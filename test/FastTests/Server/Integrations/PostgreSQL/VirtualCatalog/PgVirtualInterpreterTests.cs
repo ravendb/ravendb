@@ -1547,6 +1547,19 @@ ORDER BY ord";
             Assert.Equal("b", DecodeCell(table, row: 0, column: 0));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("select case when 'pg_catalog' ~ '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'public' ~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        [InlineData("select case when 'information_schema' !~ '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'pg_class' !~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        [InlineData("select case when 'PG_CATALOG' ~* '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'PG_CATALOG' ~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        public void Posix_regex_operators_evaluate(string sql, string expected)
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+            Assert.Equal(expected, DecodeCell(table, row: 0, column: 0));
+        }
+
         // SQLAlchemy's psycopg2 dialect runs this hstore probe on EVERY connect (Apache Superset,
         // among others). Real PG returns 0 rows (no hstore type) and the client disables native
         // hstore and proceeds. RavenDB must do the same. The JOIN over pg_type/pg_namespace is
