@@ -58,6 +58,30 @@ public class RavenDB_26925 : RavenTestBase
         Assert.Contains("Orders", names);
     }
 
+    [RavenFact(RavenTestCategory.PostgreSql)]
+    public async Task Pg_attribute_lists_collection_columns_joined_to_pg_class()
+    {
+        using var store = GetDocumentStore();
+        await Seed(store);
+        var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+        var ctx = new VirtualQueryContext { Database = database };
+
+        const string sql = """
+            select a.attname, a.atttypid, a.attnum
+            from pg_catalog.pg_class c
+            join pg_catalog.pg_attribute a on a.attrelid = c.oid
+            where c.relname = 'Orders' and a.attnum > 0 and not a.attisdropped
+            order by a.attnum
+            """;
+
+        Assert.True(PgVirtualInterpreter.TryExecute(sql, ctx, out var table));
+
+        var rows = Rows(table);
+        var names = rows.Select(r => r["attname"]).ToList();
+        Assert.Equal(new[] { "id", "Company", "json" }, names);
+        Assert.Equal("25", rows[0]["atttypid"]);
+    }
+
     private static async Task Seed(Raven.Client.Documents.IDocumentStore store)
     {
         using var session = store.OpenAsyncSession();
