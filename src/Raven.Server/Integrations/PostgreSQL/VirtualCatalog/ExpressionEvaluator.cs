@@ -243,6 +243,12 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (caseExpr.Args is not { Count: > 0 } whens)
                 return false;
 
+            // libpg_query leaves a simple CASE unrewritten: each WHEN holds the value compared with the arg.
+            var hasArg = caseExpr.Arg != null;
+            object argValue = null;
+            if (hasArg && TryEvaluate(caseExpr.Arg, scope, subqueryResolver, functionResolver, out argValue) == false)
+                return false;
+
             foreach (var whenNode in whens)
             {
                 var when = whenNode?.CaseWhen;
@@ -252,7 +258,9 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
                 if (TryEvaluate(when.Expr, scope, subqueryResolver, functionResolver, out var cond) == false)
                     return false;
 
-                if (IsTruthy(cond))
+                var matched = hasArg ? CompareValues(argValue, cond) == 0 : IsTruthy(cond);
+
+                if (matched)
                 {
                     return TryEvaluate(when.Result, scope, subqueryResolver, functionResolver, out value);
                 }

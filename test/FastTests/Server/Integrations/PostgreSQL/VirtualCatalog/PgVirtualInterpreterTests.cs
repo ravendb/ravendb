@@ -1511,6 +1511,42 @@ ORDER BY ord";
             Assert.NotEqual(Regex.InfiniteMatchTimeout, regex.MatchTimeout);
         }
 
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_matches_a_non_first_branch_by_value()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'v' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("VIEW", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_with_no_matching_value_uses_else()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'x' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("OTHER", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_first_branch_still_matches()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'r' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("TABLE", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Searched_case_still_evaluates_boolean_conditions()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case when 1 = 2 then 'a' when 2 = 2 then 'b' else 'c' end as r",
+                EmptyCtx(), out var table));
+            Assert.Equal("b", DecodeCell(table, row: 0, column: 0));
+        }
+
         // SQLAlchemy's psycopg2 dialect runs this hstore probe on EVERY connect (Apache Superset,
         // among others). Real PG returns 0 rows (no hstore type) and the client disables native
         // hstore and proceeds. RavenDB must do the same. The JOIN over pg_type/pg_namespace is
