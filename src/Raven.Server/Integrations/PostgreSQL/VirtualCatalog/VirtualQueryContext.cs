@@ -13,6 +13,8 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
         // contexts where no real connection is involved.
         public string Username { get; init; }
 
+        public IReadOnlyDictionary<string, object> Parameters { get; init; }
+
         // Equality predicates pre-extracted from the current SELECT's WHERE clause, keyed by
         // column name (case-insensitive). Set by the interpreter before each TryExecuteAsRows run
         // so virtual tables can scope their enumeration without re-walking the SQL AST. Example:

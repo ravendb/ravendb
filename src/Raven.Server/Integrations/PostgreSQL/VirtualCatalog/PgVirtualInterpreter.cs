@@ -429,6 +429,10 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             return (string name, IReadOnlyList<object> args, out object value) =>
             {
                 value = null;
+
+                if (name.Length > 1 && name[0] == '$')
+                    return ctx.Parameters != null && ctx.Parameters.TryGetValue(name.Substring(1), out value);
+
                 if (PgVirtualDatabase.TryGetFunction(name, out var function) == false)
                     return false;
                 return function.TryEvaluate(args, ctx, out value);
