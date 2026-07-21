@@ -347,6 +347,16 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (aExpr.Kind == A_Expr_Kind.AexprIn)
                 return TryEvaluateInExpr(aExpr, scope, subqueryResolver, functionResolver, out value);
 
+            if (aExpr.Kind == A_Expr_Kind.AexprNullif)
+            {
+                if (TryEvaluate(aExpr.Lexpr, scope, subqueryResolver, functionResolver, out var nullifLhs) == false)
+                    return false;
+                if (TryEvaluate(aExpr.Rexpr, scope, subqueryResolver, functionResolver, out var nullifRhs) == false)
+                    return false;
+                value = CompareValues(nullifLhs, nullifRhs) == 0 ? null : nullifLhs;
+                return true;
+            }
+
             // `x op ANY(array_expr)` - true if x op element holds for any array element. The
             // canonical use is `x = ANY(ARRAY(...))`, and we only handle equality here (extend
             // when other operators show up).
