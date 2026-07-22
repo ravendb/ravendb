@@ -17,16 +17,18 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
     internal sealed class PgSqlTranslatedRqlQuery : RqlQuery
     {
         private readonly IReadOnlyList<ConstProjection> _constProjections;
+        private readonly bool _includeJsonColumn;
 
-        public PgSqlTranslatedRqlQuery(string queryString, int[] parametersDataTypes, DocumentDatabase documentDatabase, int? limit = null, IReadOnlyList<ConstProjection> constProjections = null)
+        public PgSqlTranslatedRqlQuery(string queryString, int[] parametersDataTypes, DocumentDatabase documentDatabase, int? limit = null, IReadOnlyList<ConstProjection> constProjections = null, bool includeJsonColumn = false)
             : base(queryString, parametersDataTypes, documentDatabase, limit)
         {
             _constProjections = constProjections is { Count: > 0 } ? constProjections : null;
+            _includeJsonColumn = includeJsonColumn;
         }
 
         protected override bool IncludeDocumentIdColumn => false;
 
-        protected override bool IncludePowerBIJsonColumn => false;
+        protected override bool IncludePowerBIJsonColumn => _includeJsonColumn;
 
         protected override async Task<ICollection<PgColumn>> GenerateSchema()
         {

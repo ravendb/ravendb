@@ -74,6 +74,24 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
+        public void CastAndAliasQualifiedColumns_InProjection_Translate()
+        {
+            var rql = Translate("SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", \"t\".\"Employees\" AS \"Employees\" FROM \"public\".\"Companies\" \"t\"");
+            Assert.StartsWith("from 'Companies' select", rql);
+            Assert.Contains("Name", rql);
+            Assert.Contains("Employees", rql);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void ProjectionSelectingJson_SetsIncludeJsonFlag()
+        {
+            var sql = "SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"";
+            Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
+                sql, Array.Empty<int>(), null, out _, out _, out var includeJson));
+            Assert.True(includeJson);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
         public void WhereStringEqualsEmpty_PreservesEmptyLiteral()
         {
             var sql = "SELECT * FROM users WHERE name = ''";
