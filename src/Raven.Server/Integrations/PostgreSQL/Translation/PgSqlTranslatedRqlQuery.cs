@@ -28,7 +28,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         protected override bool IncludeDocumentIdColumn => false;
 
-        protected override bool IncludePowerBIJsonColumn => _includeJsonColumn;
+        protected override bool IncludeJsonColumn => _includeJsonColumn;
 
         protected override async Task<ICollection<PgColumn>> GenerateSchema()
         {
