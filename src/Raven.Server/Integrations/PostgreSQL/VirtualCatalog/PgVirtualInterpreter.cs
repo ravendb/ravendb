@@ -1256,6 +1256,13 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (GetRowNumberWindow(expr) != null)
                 return (PgInt8.Default, format);
 
+            if (expr.AIndirection?.Indirection is { Count: 1 } indirection)
+            {
+                var field = indirection[0]?.String?.Sval;
+                if (field is "x" or "n")
+                    return (PgInt4.Default, format);
+            }
+
             // AConst-only expression: derive type from the literal.
             if (expr.AConst != null)
                 return (InferConstType(expr.AConst), format);
