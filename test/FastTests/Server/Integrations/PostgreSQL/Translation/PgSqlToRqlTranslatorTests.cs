@@ -56,6 +56,24 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantFalse_FoldsToLimitZero()
+        {
+            Assert.Equal("from 'Companies' limit 0, 0", Translate("SELECT * FROM \"public\".\"Companies\" WHERE 1=0"));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantTrue_IsDropped()
+        {
+            Assert.Equal("from 'Companies'", Translate("SELECT * FROM \"public\".\"Companies\" WHERE 1=1"));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantTrueAndedWithRealPredicate_KeepsOnlyReal()
+        {
+            Assert.Equal("from 'orders' where amount > 10", Translate("SELECT * FROM orders WHERE 1=1 AND amount > 10"));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
         public void WhereStringEqualsEmpty_PreservesEmptyLiteral()
         {
             var sql = "SELECT * FROM users WHERE name = ''";
