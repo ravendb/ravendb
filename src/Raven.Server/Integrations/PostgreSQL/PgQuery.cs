@@ -141,6 +141,21 @@ namespace Raven.Server.Integrations.PostgreSQL
                 var processedParameter = rawParameter == null ? null : pgType.FromBytes(rawParameter, dataFormat);
                 Parameters.Add((i + 1).ToString(), processedParameter);
             }
+
+            foreach (var column in Columns.Values)
+                column.FormatCode = ResolveResultColumnFormat(column.ColumnIndex);
+        }
+
+        private PgFormat ResolveResultColumnFormat(short columnIndex)
+        {
+            return _resultColumnFormatCodes.Length switch
+            {
+                0 => PgFormat.Text,
+                1 => _resultColumnFormatCodes[0] == 1 ? PgFormat.Binary : PgFormat.Text,
+                _ => columnIndex >= 0 && columnIndex < _resultColumnFormatCodes.Length && _resultColumnFormatCodes[columnIndex] == 1
+                    ? PgFormat.Binary
+                    : PgFormat.Text
+            };
         }
     }
 }
