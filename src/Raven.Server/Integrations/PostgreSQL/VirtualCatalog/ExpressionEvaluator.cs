@@ -64,6 +64,9 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (node.TypeCast != null)
                 return TryEvaluate(node.TypeCast.Arg, scope, subqueryResolver, functionResolver, out value);
 
+            if (node.AIndirection != null)
+                return TryEvaluateIndirection(node.AIndirection, scope, subqueryResolver, functionResolver, out value);
+
             if (node.RelabelType != null)
                 return TryEvaluate(node.RelabelType.Arg, scope, subqueryResolver, functionResolver, out value);
 
@@ -184,6 +187,25 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             }
 
             return functionResolver(name, args, out value);
+        }
+
+        private static bool TryEvaluateIndirection(A_Indirection indirection, RowScope scope, ScalarSubqueryResolver subqueryResolver, ScalarFunctionResolver functionResolver, out object value)
+        {
+            value = null;
+            if (indirection?.Arg == null || indirection.Indirection is not { Count: 1 })
+                return false;
+
+            var field = indirection.Indirection[0]?.String?.Sval;
+            if (string.IsNullOrEmpty(field))
+                return false;
+
+            if (TryEvaluate(indirection.Arg, scope, subqueryResolver, functionResolver, out var inner) == false)
+                return false;
+
+            if (inner is IReadOnlyDictionary<string, object> composite && composite.TryGetValue(field, out value))
+                return true;
+
+            return false;
         }
 
         private static bool TryEvaluateConst(A_Const c, out object value)
@@ -369,6 +391,13 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
 
                 if (aExpr.Name is not { Count: 1 } || aExpr.Name[0]?.String?.Sval != "=")
                     return false; // Only `= ANY(...)` for now.
+
+                if (anyRhs is string arrayText)
+                {
+                    if (PgArrayText.TryParse(arrayText, out var elements) == false)
+                        return false;
+                    anyRhs = elements;
+                }
 
                 if (anyRhs is not System.Collections.IEnumerable enumerable)
                 {
