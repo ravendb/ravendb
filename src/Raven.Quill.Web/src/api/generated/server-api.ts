@@ -2023,7 +2023,10 @@ export interface components {
         OpenAiSettings: {
             organizationId?: null | string;
             projectId?: null | string;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @deprecated
+             */
             seed?: null | number;
             chatApi?: null | components["schemas"]["OpenAiChatApiType"];
             reasoningEffort?: null | string;
