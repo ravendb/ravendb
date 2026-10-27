@@ -50,6 +50,8 @@ if [[ $RAVEN_PLATFORM == "raspberry-pi" ]]; then
             ;;
         24) DOTNET_RUNTIME_DEPS="libicu74"
             ;;
+        26) DOTNET_RUNTIME_DEPS="libicu78"
+            ;;
     esac
     DOTNET_RUNTIME_DEPS+=", libc6 (>= 2.38), libgcc-s1 (>= 3.0), liblttng-ust1t64 (>= 2.13.0), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), zlib1g (>= 1:1.1.4)"
 elif [[ $release -eq 24 ]]; then
@@ -59,7 +61,14 @@ else
     DOTNET_RUNTIME_DEPS_PKG="dotnet-runtime-$DOTNET_RUNTIME_VERSION"
     # display available packages
     apt-cache search dotnet-runtime
-    
+
+    # a distro packages a new .NET only some time after its release (Ubuntu 26.04 had no dotnet-runtime-11.0
+    # at .NET 11 GA), so fall back to the newest runtime it packages, whose native dependencies are the same
+    if ! apt-cache show $DOTNET_RUNTIME_DEPS_PKG > /dev/null 2>&1; then
+        DOTNET_RUNTIME_DEPS_PKG=$(apt-cache search --names-only '^dotnet-runtime-[0-9]+\.[0-9]+$' | cut -d ' ' -f 1 | sort -V | tail -n 1)
+        echo "There is no dotnet-runtime-$DOTNET_RUNTIME_VERSION package, using the dependencies of $DOTNET_RUNTIME_DEPS_PKG"
+    fi
+
     # get depenencies and remove dotnet-host* dependencies
     DOTNET_RUNTIME_DEPS=$(apt show $DOTNET_RUNTIME_DEPS_PKG 2>/dev/null | sed -n -e 's/Depends: //p' | sed -E 's/(^|, )dotnet-host[^,]*(, |$)/\1/; s/, $//')
     if [ -z "$DOTNET_RUNTIME_DEPS" ]; then
