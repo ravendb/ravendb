@@ -4,7 +4,7 @@
     <Description>Newtonsoft.Json serialization conventions for the RavenDB Client</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>RavenDB</Authors>
-    <TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net11.0;net10.0;netstandard2.1;netstandard2.0</TargetFrameworks>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Raven.Client.Serialization.NewtonsoftJson</AssemblyName>
     <RootNamespace>Raven.Client.Json.Serialization.NewtonsoftJson</RootNamespace>
