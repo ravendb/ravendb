@@ -21,9 +21,7 @@ public class Program
             .AddLogger(ConsoleLogger.Default)
             .AddColumnProvider(DefaultColumnProviders.Instance)
             .AddJob(Job.Default
-                // the default in-process timeout is five minutes and covers GlobalSetup, which seeds and indexes
-                // the whole data set; at 100M documents that alone takes over an hour
-                .WithToolchain(new InProcessEmitToolchain(TimeSpan.FromHours(6), logOutput: true))
+                .WithToolchain(InProcessEmitToolchain.Default)
                 .WithWarmupCount(3)
                 .WithIterationCount(10)
                 .AsDefault());
