@@ -274,8 +274,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             var fromAlias = rangeVar.Alias?.Aliasname;
 
             // Build WHERE clause (must be applied before GROUP BY)
-            if (selectStmt.WhereClause != null)
-                TranslateWhereClause(q, selectStmt.WhereClause, fromAlias);
+            var whereCanMatch = selectStmt.WhereClause == null || TranslateWhereClause(q, selectStmt.WhereClause, fromAlias);
 
             if (isGroupBy)
             {
@@ -285,6 +284,9 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             {
                 // The caller runs this as an RQL count query, so neither the projection nor the SQL
                 // bounds may be emitted: in SQL they cap the single output row, not the count.
+                if (whereCanMatch == false)
+                    WhereMatchesNothing(q);
+
                 return BuildRql(q);
             }
             else
@@ -322,7 +324,18 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 q.Take(limit.Value);
             }
 
+            if (whereCanMatch == false)
+                q.Take(0);
+
             return BuildRql(q);
+        }
+
+        private static void WhereMatchesNothing(AsyncDocumentQuery<JObject> q)
+        {
+            q.WhereTrue();
+            q.AndAlso();
+            q.NegateNext();
+            q.WhereTrue();
         }
 
         private static SelectStmt ResolveOrdinalReferences(SelectStmt selectStmt)
@@ -1377,21 +1390,17 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             funcCall.Args is [{ AConst.Ival: not null } arg] &&
             arg.AConst.Ival.Ival == 1;
 
-        private static void TranslateWhereClause(AsyncDocumentQuery<JObject> q, Node whereNode, string fromAlias)
+        private static bool TranslateWhereClause(AsyncDocumentQuery<JObject> q, Node whereNode, string fromAlias)
         {
             if (SqlWhereParser.TryParse(whereNode, fromAlias, out var parsed) == false)
                 throw new NotSupportedException("Unsupported WHERE clause");
 
             var folded = TryFoldConstant(parsed);
-            if (folded == false)
-            {
-                q.Take(0);
-                return;
-            }
-            if (folded == true)
-                return;
+            if (folded != null)
+                return folded.Value;
 
             EmitWhere(q, SimplifyConstants(parsed), wrapInSubclause: false);
+            return true;
         }
 
         private static bool? TryFoldConstant(ParsedWhere parsed)
