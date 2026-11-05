@@ -142,9 +142,11 @@ namespace Raven.Server.Integrations.PostgreSQL
                 Parameters.Add((i + 1).ToString(), processedParameter);
             }
 
-            foreach (var column in Columns.Values)
+            foreach (var column in ResultColumns)
                 column.FormatCode = ResolveResultColumnFormat(column.ColumnIndex);
         }
+
+        protected virtual IEnumerable<PgColumn> ResultColumns => Columns.Values;
 
         private PgFormat ResolveResultColumnFormat(short columnIndex)
         {
