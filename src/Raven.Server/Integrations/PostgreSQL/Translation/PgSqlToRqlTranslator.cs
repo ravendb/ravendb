@@ -1069,11 +1069,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
             foreach (var t in selectStmt.TargetList)
             {
-                var val = t?.ResTarget?.Val;
-                while (val != null && (val.TypeCast?.Arg != null || val.RelabelType?.Arg != null))
-                    val = val.TypeCast?.Arg ?? val.RelabelType.Arg;
-
-                var fields = val?.ColumnRef?.Fields;
+                var fields = PgSqlAstHelpers.UnwrapTextCastOfColumn(t?.ResTarget?.Val)?.ColumnRef?.Fields;
                 if (fields is { Count: > 0 } && fields[^1]?.String?.Sval is { } last && PgSyntheticColumns.IsJsonColumn(last))
                     return true;
             }
@@ -1138,11 +1134,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         private static string TranslateSelectTargetValue(Node val, string fromAlias)
         {
-            while (val != null && (val.TypeCast?.Arg != null || val.RelabelType?.Arg != null))
-                val = val.TypeCast?.Arg ?? val.RelabelType.Arg;
-
-            if (val == null)
-                throw UnsupportedSelectProjection();
+            val = PgSqlAstHelpers.UnwrapTextCastOfColumn(val);
 
             if (val.ColumnRef != null)
             {
