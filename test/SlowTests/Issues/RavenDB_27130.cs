@@ -289,60 +289,6 @@ namespace SlowTests.Issues
             return (conflict, metadata.Count);
         }
 
-        // a database upgraded from 72_002 has the revisions but no tree, and it is filled on the first touch
-        // of each document rather than during the upgrade, which on a large database would take far too long
-        [RavenFact(RavenTestCategory.Revisions | RavenTestCategory.Replication)]
-        public async Task ConflictRevisions_AreListedOnFirstTouch_ForADocumentThatPredatesTheTree()
-        {
-            using var store1 = GetDocumentStore();
-            using var store2 = GetDocumentStore();
-
-            const string id = "users/1";
-            await SetupRegularAndConflictRevisionsAsync(store1, store2, id);
-
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store2);
-
-            // leave the storage as a 72_002 server does: the revisions are there, nothing was ever listed
-            using (var tx = database.DocumentsStorage.Environment.WriteTransaction())
-            {
-                tx.DeleteTree(SchemaRevisions.ConflictRevisionsSlice);
-                tx.CreateTree(SchemaRevisions.ConflictRevisionsSlice);
-                tx.Commit();
-            }
-
-            Assert.Equal(0, ReadConflictRevisionsTreeValues(database, id));
-
-            // one more conflict touches the document, which lists what was already stored and adds the new one
-            using (var session = store1.OpenAsyncSession())
-            {
-                await session.StoreAsync(new User { Name = "from-remote-again" }, id);
-                await session.SaveChangesAsync();
-            }
-
-            await EnsureReplicatingAsync(store1, store2);
-
-            var (expectedConflict, _) = await GetRevisionFlagCountsAsync(store2, id);
-            Assert.True(expectedConflict > 0, "expected some conflict/resolved revisions");
-
-            var (conflictCount, _) = ReadCountsFromTrees(database, id);
-
-            Assert.Equal(expectedConflict, conflictCount);
-        }
-
-        // the raw number of values under the document's key, the listed-marker included; 0 means never listed
-        private static long ReadConflictRevisionsTreeValues(DocumentDatabase database, string id)
-        {
-            var revisionsStorage = database.DocumentsStorage.RevisionsStorage;
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            using (context.OpenReadTransaction())
-            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
-            using (revisionsStorage.GetKeyPrefix(context, lowerId, out Slice prefix))
-            {
-                var conflictTree = context.Transaction.InnerTransaction.ReadTree(SchemaRevisions.ConflictRevisionsSlice);
-                return conflictTree?.MultiCount(prefix) ?? 0;
-            }
-        }
-
         // reads the per-document counters straight from the Voron trees, keyed by the document's lower-id prefix.
         private static (long Conflict, long Revisions) ReadCountsFromTrees(DocumentDatabase database, string id)
         {
@@ -353,8 +299,7 @@ namespace SlowTests.Issues
             using (revisionsStorage.GetKeyPrefix(context, lowerId, out Slice prefix))
             {
                 var conflictTree = context.Transaction.InnerTransaction.ReadTree(SchemaRevisions.ConflictRevisionsSlice);
-                var values = conflictTree?.MultiCount(prefix) ?? 0;
-                var conflict = values == 0 ? 0 : values - 1; // the listed-marker is not a revision
+                var conflict = conflictTree?.MultiCount(prefix) ?? 0;
 
                 var revisionsTree = context.Transaction.InnerTransaction.ReadTree(SchemaRevisions.RevisionsCountSlice);
                 var revisions = revisionsTree != null && revisionsTree.TryRead(prefix, out var revisionsValue) ? revisionsValue.ReadLittleEndianInt64() : 0;

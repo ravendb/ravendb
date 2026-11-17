@@ -183,7 +183,7 @@ namespace Raven.Server.Documents.Revisions
             };
         }
 
-        private Scan WalkRevisions(DocumentsOperationContext context)
+        private unsafe Scan WalkRevisions(DocumentsOperationContext context)
         {
             while (CanContinueBatch(context))
             {
@@ -192,12 +192,23 @@ namespace Raven.Server.Documents.Revisions
                     if (_state.Step == CleanupStep.Revisions)
                     {
                         Scan scan;
-                        while ((scan = NextRawRevision(context, out var raw)) == Scan.Found)
-                            MoveRevisionToHashedKey(context, raw);
+                        while ((scan = NextRevision(context, out var row)) == Scan.Found)
+                        {
+                            var flags = TableValueToFlags((int)RevisionsTable.Flags, ref row);
+                            var etag = TableValueToEtag((int)RevisionsTable.Etag, ref row);
+
+                            row.Read((int)RevisionsTable.RevisionPk, out var keySize);
+                            if (keySize != RevisionsStorage.RevisionKeySize) // a 6.2 key: the row written in its place may carry its twin's flags and etag
+                                (flags, etag) = MoveRevisionToHashedKey(context, row);
+
+                            if (flags.Contain(DocumentFlags.Conflicted) || flags.Contain(DocumentFlags.Resolved))
+                                context.DocumentDatabase.DocumentsStorage.RevisionsStorage.AddConflictRevision(context, _document, etag);
+                        }
 
                         if (scan == Scan.BatchLimitReached)
                             return Scan.BatchLimitReached;
 
+                        DropConflictRevisionsWithoutRow(context);
                         _state.Step = CleanupStep.RevisionAttachments;
                     }
 
@@ -239,9 +250,9 @@ namespace Raven.Server.Documents.Revisions
             return true;
         }
 
-        private unsafe Scan NextRawRevision(DocumentsOperationContext context, out TableValueReader raw)
+        private Scan NextRevision(DocumentsOperationContext context, out TableValueReader next)
         {
-            raw = default;
+            next = default;
             var schema = context.DocumentDatabase.DocumentsStorage.RevisionsStorage.RevisionsSchema;
             var revisions = new Table(schema, context.Transaction.InnerTransaction);
 
@@ -259,12 +270,7 @@ namespace Raven.Server.Documents.Revisions
 
                     _state.Cursor = etag;
                     _rows++;
-
-                    tvr.Read((int)RevisionsTable.RevisionPk, out var keySize);
-                    if (keySize == RevisionsStorage.RevisionKeySize)
-                        return Scan.Completed; // hashed keys came with 7.2.5, which writes no 6.2 key: every later etag is hashed too
-
-                    raw = tvr;
+                    next = tvr;
                     return Scan.Found;
                 }
             }
@@ -272,7 +278,7 @@ namespace Raven.Server.Documents.Revisions
             return Scan.Completed;
         }
 
-        private unsafe void MoveRevisionToHashedKey(DocumentsOperationContext context, TableValueReader stored)
+        private unsafe (DocumentFlags Flags, long Etag) MoveRevisionToHashedKey(DocumentsOperationContext context, TableValueReader stored)
         {
             var tx = context.Transaction.InnerTransaction;
             var storage = context.DocumentDatabase.DocumentsStorage;
@@ -329,6 +335,36 @@ namespace Raven.Server.Documents.Revisions
                     FullChangeVector = changeVector
                 });
             }
+
+            return (flags, etag);
+        }
+
+        // The document is walked. A listed etag with no row: a 6.2 row merged under its twin's etag, a twin deleted with its 6.2 row
+        // by a release before this one, or that release's -1 marker.
+        private void DropConflictRevisionsWithoutRow(DocumentsOperationContext context)
+        {
+            var revisionsStorage = context.DocumentDatabase.DocumentsStorage.RevisionsStorage;
+            var schema = revisionsStorage.RevisionsSchema;
+            var revisions = new Table(schema, context.Transaction.InnerTransaction);
+            var etagsIndex = schema.FixedSizeIndexes[AllRevisionsEtagsSlice];
+            var conflictRevisions = context.Transaction.InnerTransaction.ReadTree(ConflictRevisionsSlice);
+
+            var gone = new List<long>();
+            using (var it = conflictRevisions.MultiRead(_document))
+            {
+                if (it.Seek(Slices.BeforeAllKeys))
+                {
+                    do
+                    {
+                        var etag = it.CurrentKey.CreateReader().ReadBigEndianInt64();
+                        if (revisions.FindByIndex(etagsIndex, etag, out _) == false)
+                            gone.Add(etag);
+                    } while (it.MoveNext());
+                }
+            }
+
+            foreach (var etag in gone)
+                revisionsStorage.RemoveConflictRevision(context, _document, etag);
         }
 
         private Scan MoveRevisionAttachments(DocumentsOperationContext context)
@@ -499,8 +535,8 @@ namespace Raven.Server.Documents.Revisions
                         var owner = storage.RevisionsStorage.EnsureRevisionTableCreated(tx, storage.ExtractCollectionName(context, revision.Data));
                         owner.Delete(revision.StorageId);
 
-                        using (RevisionsStorage.GetKeyPrefix(context.Allocator, lowerId, out var countKey))
-                            RevisionsStorage.IncrementCountOfRevisions(context, countKey, -1);
+                        using (RevisionsStorage.GetKeyPrefix(context.Allocator, lowerId, out var lowerIdPrefix))
+                            storage.RevisionsStorage.UpdateRevisionCountsByOne(context, revision.Flags, lowerIdPrefix, owner, revision.Etag, increment: false);
                     }
 
                     using (AttachmentsStorage.BuildRevisionAttachmentPrefix(context, new RevisionKey(hash, changeVector), lowerId, out var prefixes))

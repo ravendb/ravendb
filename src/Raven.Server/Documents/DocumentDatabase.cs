@@ -522,7 +522,7 @@ namespace Raven.Server.Documents
                     if (lastCounterFixed != CountersRepairTask.Completed)
                         _ = Task.Run(() => CountersRepairTask.Start(lastCounterFixed));
 
-                    if (DocumentsStorage.RevisionsStorage.HashedRevisionPk == false)
+                    if (RevisionsStorage.AllRevisionRowsHashed(ctx.Transaction.InnerTransaction) == false) // every row hashed, every conflict revision listed
                         _ = Task.Run(() => RevisionsKeyCleaner.Start());
                 }
 
