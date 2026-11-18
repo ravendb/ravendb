@@ -310,7 +310,8 @@ namespace Corax.Querying.Matches
                 if (matchesCount == 0)
                     return 0;
                 
-                var it = term._set;
+                // Seeks in place: copies of an iterator share the buffers of its decoder.
+                ref var it = ref term._set;
                 // There is no element equal to or greater than `min(matches)-1`. No matches possible anyway.
                 if (it.Seek(EntryIdEncodings.PrepareIdForSeekInPostingList(matches[0] - 1)) == false)
                     return 0;
