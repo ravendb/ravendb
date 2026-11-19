@@ -70,17 +70,17 @@ describe("RavenETL", function () {
         expect(await container.findByText(selectors.emptyScriptText)).toBeInTheDocument();
     });
 
-    it("keeps the calculated exact progress while the tooltip is open", async () => {
+    it("keeps the calculated exact progress while the progress details panel is open", async () => {
         jest.useFakeTimers({ advanceTimers: true });
         const getEtlProgress = jest.mocked(mockServices.tasksService.mock.getEtlProgress);
 
         try {
             const Story = composeStory(stories.Default, stories.default);
 
-            const { screen, fireClick, user } = rtlRender(<Story completed={false} disabled={false} />);
+            const { screen, fireClick } = rtlRender(<Story completed={false} disabled={false} />);
             const container = within(await screen.findByTestId(containerTestId));
             await fireClick(await container.findByTitle(/Click for details/));
-            const [etlItem] = await container.findAllByText("Running");
+            await container.findAllByText("Running");
 
             const estimatedProgress = TasksStubs.getEtlTasksProgress();
             const exactProgress = TasksStubs.getEtlTasksProgress();
@@ -90,7 +90,12 @@ describe("RavenETL", function () {
                 return exact ? exactProgress : estimatedProgress;
             });
 
-            await user.hover(etlItem);
+            const openProgressDetails = async () => {
+                const buttons = await container.findAllByRole("button");
+                await fireClick(buttons.find((x) => x.closest(".clickable-progress")));
+            };
+
+            await openProgressDetails();
             expect(await screen.findByText("(~)")).toBeInTheDocument();
 
             await fireClick(await screen.findByText("calculate exact counts"));
@@ -105,6 +110,7 @@ describe("RavenETL", function () {
             );
             await waitFor(() => expect(screen.queryByText("(~)")).not.toBeInTheDocument());
 
+            // a periodic refresh does not replace the exact progress
             act(() => {
                 jest.advanceTimersByTime(10_000);
             });
@@ -113,10 +119,11 @@ describe("RavenETL", function () {
             );
             expect(screen.queryByText("(~)")).not.toBeInTheDocument();
 
-            await user.unhover(etlItem);
-            await waitFor(() => expect(screen.queryByText(/Script #1/)).not.toBeInTheDocument());
+            // closing the panel drops the exact progress
+            await fireClick(document.querySelector(".split-view-panel .icon-close").closest("button"));
+            await waitFor(() => expect(screen.queryByText("calculate exact counts")).not.toBeInTheDocument());
 
-            await user.hover(etlItem);
+            await openProgressDetails();
             expect(await screen.findByText("(~)")).toBeInTheDocument();
         } finally {
             getEtlProgress.mockReset();

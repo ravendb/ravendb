@@ -23,6 +23,13 @@ import { databaseLocationComparator, withPreventDefault } from "components/utils
 import { ErrorModal } from "components/pages/database/tasks/ongoingTasks/partials/ErrorModal";
 import { SheetPortalOutlet, useViewSheet } from "components/common/splitView/ViewSheet";
 import { taskConnectionStatusLabels } from "components/pages/database/tasks/ongoingTasks/partials/taskConnectionStatusLabels";
+import { useServices } from "hooks/useServices";
+import { useAppSelector } from "components/store";
+import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
+import {
+    mapReplicationProgress,
+    matchProgresses,
+} from "components/pages/database/tasks/ongoingTasks/partials/OngoingTasksReducer";
 
 interface ExternalReplicationTaskDistributionProps {
     task: OngoingTaskExternalReplicationInfo | OngoingTaskReplicationHubInfo | OngoingTaskReplicationSinkInfo;
@@ -76,6 +83,21 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
     const { open, renderIntoSheet } = useViewSheet();
 
     const nodeIndex = allNodes.indexOf(nodeInfo);
+
+    const { tasksService } = useServices();
+    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+
+    const fetchExactProgress = async (index: number) => {
+        const node = allNodes[index];
+        const { Results } = await tasksService.getReplicationProgress(
+            databaseName,
+            node.location,
+            true,
+            task.shared.taskName,
+            true
+        );
+        return matchProgresses(task, node, Results).map(mapReplicationProgress);
+    };
 
     const openProgressSheet = () => {
         setActiveNodeIndex(nodeIndex);
@@ -143,6 +165,7 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
                     allNodes={allNodes}
                     initialNodeIndex={nodeIndex}
                     onNodeChange={setActiveNodeIndex}
+                    fetchExactProgress={fetchExactProgress}
                 />
             )}
         </div>
