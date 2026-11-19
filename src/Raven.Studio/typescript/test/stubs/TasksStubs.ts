@@ -298,6 +298,7 @@ export class TasksStubs {
                     NumberOfTimeSeriesSegmentsToProcess: 0,
                     TransformationName: task.Configuration.Transforms[0].Name,
                     TransactionalId: "genai-batch-7f3a1c",
+                    Estimated: false,
                 },
             ],
         };
@@ -326,6 +327,7 @@ export class TasksStubs {
                     NumberOfTimeSeriesSegmentsToProcess: 0,
                     TransformationName: task.Configuration.Transforms[0].Name,
                     TransactionalId: "embeddings-batch-4d21e8",
+                    Estimated: false,
                 },
             ],
         };

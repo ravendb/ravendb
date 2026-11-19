@@ -114,8 +114,9 @@ describe("IndexesPage", function () {
             await fireClick(await screen.findByText("show exact counts"));
             expect(await screen.findByText("show estimated counts")).toBeInTheDocument();
 
-            act(() => {
-                jest.advanceTimersByTime(15_000);
+            // the async variant also flushes the requests started by the refresh, so their results are applied inside act
+            await act(async () => {
+                await jest.advanceTimersByTimeAsync(15_000);
             });
 
             await waitFor(() =>
