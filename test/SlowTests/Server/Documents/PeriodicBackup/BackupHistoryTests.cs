@@ -612,6 +612,47 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreAScheduledBackupOfADatabaseThatFailsToLoad()
+    {
+        const string loadError = "RavenDB-19358 database load failure";
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = false });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        await StoreUserAsync(store, "users/1");
+
+        var taskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "* * * * *"), store);
+        var landlord = server.ServerStore.DatabasesLandlord;
+        landlord.ForTestingPurposesOnly().OnBeforeDocumentDatabaseInitialization = database =>
+        {
+            if (database.Name == store.Database)
+                throw new InvalidOperationException(loadError);
+        };
+
+        try
+        {
+            Assert.True(landlord.UnloadDirectly(store.Database), "precondition: unload database");
+
+            BackupHistoryEntry failedStart = null;
+            Assert.True(await WaitForValueAsync(() =>
+            {
+                using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+                {
+                    var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database, TaskId = taskId });
+                    failedStart = backupHistory?.Groups.Select(group => group.FullBackup).FirstOrDefault(fullBackup => fullBackup.Error?.Contains(loadError) == true);
+                    return Task.FromResult(failedStart != null);
+                }
+            }, true, timeout: 90_000, interval: 500), "The scheduled backup of a database that fails to load is not in the history");
+
+            Assert.Equal(BackupKind.Full, failedStart.BackupKind);
+            Assert.Equal(BackupRunStatus.Failed, failedStart.Status);
+            Assert.Equal(BackupTrigger.Scheduled, failedStart.Trigger);
+        }
+        finally
+        {
+            landlord.ForTestingPurposesOnly().OnBeforeDocumentDatabaseInitialization = null;
+        }
+    }
+
     // #25: a failed history write is added to the backup result on every retry, with a wait of a second between retries
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_FailedHistoryWriteShouldBeReportedOnce()
@@ -647,6 +688,8 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(lastFullBackup, skippedEntry.LastFullBackup);
         Assert.Equal(server.ServerStore.NodeTag, skippedEntry.NodeTag);
         Assert.Null(skippedEntry.Error);
+        Assert.Equal(BackupRunStatus.Skipped, skippedEntry.Status);
+        Assert.Equal(BackupTrigger.Scheduled, skippedEntry.Trigger);
         Assert.Equal(0, reloads.Value);
         Assert.True(server.ServerStore.IdleDatabases.ContainsKey(store.Database), "The database should still be idle");
     }
@@ -1048,7 +1091,7 @@ public class BackupHistoryTests : ClusterTestBase
             LastIncrementalBackupInternal = DateTime.UtcNow,
             DurationInMs = 10
         };
-        await Server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(store.Database, incremental, new BackupResult(), DateTime.MinValue)]));
+        await Server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(store.Database, incremental.TaskId, new BackupHistoryEntry(incremental, "RavenDB-19358", BackupTrigger.Scheduled, skipped: false), new BackupResult(), DateTime.MinValue)]));
 
         using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
