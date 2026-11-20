@@ -254,7 +254,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                                 DynamicFieldName = AutoIndexField.GetSearchAutoIndexFieldName(highlighting.Field.Value),
                                 GroupKey = options.GroupKey
                             };
-                            highlightingTerms.Add(query.Metadata.IsDynamic ? termIndex.DynamicFieldName : termIndex.FieldName, termIndex);
+                            highlightingTerms[query.Metadata.IsDynamic ? termIndex.DynamicFieldName : termIndex.FieldName] = termIndex;
                         }
 
                         if (termIndex is not null)
@@ -635,7 +635,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                 ThrowExplanationsIsNotImplementedInCorax();
 
             long take = pageSize + query.Start;
-            if (take > IndexSearcher.NumberOfEntries || fieldsToFetch.IsDistinct)
+            if (take < 0 || take > IndexSearcher.NumberOfEntries || fieldsToFetch.IsDistinct)
                 take = CoraxConstants.IndexSearcher.TakeAll;
 
             bool isDistinctCount = query.PageSize == 0 && typeof(TDistinct) == typeof(HasDistinct);
@@ -655,6 +655,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
 
             long docsToLoad = pageSize;
             bool runQuery = true;
+            int freshRandomSeed = Random.Shared.Next();
             while (runQuery)
             {
                 IQueryMatch queryMatch;
@@ -676,7 +677,8 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         }
 
                         builderParameters = new CoraxQueryBuilder.Parameters(IndexSearcher, _allocator, serverContext, documentsContext, query, _index,
-                            query.QueryParameters, QueryBuilderFactories, _fieldMappings, fieldsToFetch, highlightings.Terms, (int)take, deduplicationDisabled: false, indexReadOperation: this, token: token, queryTime: queryTime, queryTimings: coraxTimings);
+                            query.QueryParameters, QueryBuilderFactories, _fieldMappings, fieldsToFetch, highlightings.Terms, (int)take, deduplicationDisabled: false, indexReadOperation: this, token: token, queryTime: queryTime, queryTimings: coraxTimings,
+                            freshRandomSeed: freshRandomSeed);
 
                         using (closeServerTransaction)
                         {
@@ -734,6 +736,9 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
 
                     // We look for items that was haven't seen before in the case of paging. 
                     int read = queryMatch.Fill(ids);
+                    // a capped term scan is in order only for its first take entries, the null and missing values it appends after the cap rank after the terms it cut
+                    if (builderParameters.TermScanLimitedByTake)
+                        read = (int)Math.Min(read, take - totalResults.Value);
                     if (read == 0)
                         goto Done;
 
@@ -818,6 +823,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         }
                         else
                         {
+                            docsToLoad++;
                             skippedResults.Value++;
                         }
                     }
@@ -855,26 +861,29 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                 if (sortingData.IncludeDistances)
                     DistancePool.Return(sortingData.DistancesBuffer);
                 
-                if (queryMatch is not SortingMatch && queryMatch is not SortingMultiMatch)
-                    break; // this is only relevant if we are sorting, since we may have filtered items and need to read more, see: RavenDB-20294
+                long sortingMatchTotalResults = queryMatch switch
+                {
+                    SortingMatch sortingMatch => sortingMatch.TotalResults,
+                    SortingMultiMatch sortingMultiMatch => sortingMultiMatch.TotalResults,
+                    _ => -1
+                };
 
-                var sortingMatchTotalResults = 0L;
-                if (queryMatch is SortingMatch) 
-                    sortingMatchTotalResults = ((SortingMatch)queryMatch).TotalResults;
-                else 
-                    sortingMatchTotalResults = ((SortingMultiMatch)queryMatch).TotalResults;
+                bool cutAtTake = sortingMatchTotalResults >= 0
+                    ? sortingMatchTotalResults != totalResults.Value
+                    : builderParameters.TermScanLimitedByTake && totalResults.Value >= take;
 
                 if (docsToLoad == 0 ||
-                    sortingMatchTotalResults == totalResults.Value ||
+                    cutAtTake == false ||
                     scannedDocuments.Value >= query.FilterLimit)
                 {
-                    totalResults.Value = (int)Math.Min(sortingMatchTotalResults, int.MaxValue);
+                    if (sortingMatchTotalResults >= 0)
+                        totalResults.Value = (int)Math.Min(sortingMatchTotalResults, int.MaxValue);
                     runQuery = false;
                 }
                 else
                 {
                     Debug.Assert(_maxNumberOfOutputsPerDocument > 0);
-                    take += (pageSize - (pageSize - docsToLoad)) * _maxNumberOfOutputsPerDocument;
+                    take = Math.Min(take + Math.Max(take - query.Start, docsToLoad * _maxNumberOfOutputsPerDocument), int.MaxValue);
                     if (take < 0) // handle overflow
                         take = int.MaxValue;
                     // start *after* all the items we already read and returned to the caller
