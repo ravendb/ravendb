@@ -500,6 +500,28 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_DisposedObjectWithoutACancellationRequestShouldBeRecordedAsFailed()
+    {
+        const string disposedObject = "RavenDB-19358 disposed object";
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        var database = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        database.ForTestingPurposesOnly().ActionToCallOnGetTempPath = _ => throw new ObjectDisposedException(disposedObject);
+
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true, OperationStatus.Faulted);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var fullBackup = GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, $"database={store.Database}")), "FullBackup");
+            Assert.Equal("Failed", GetString(fullBackup, "Status"));
+            Assert.Contains(disposedObject, GetString(fullBackup, "Error"));
+        }
+    }
+
     // #23: the details of a time with no backup are an empty success instead of not found
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupResult_ShouldBeNotFoundForATimeWithNoBackup()
@@ -1156,6 +1178,32 @@ public class BackupHistoryTests : ClusterTestBase
 
         Assert.Equal(0, await hostingNode.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
         Assert.Equal(1, await otherNode.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldNotKeepACanceledFullBackupAsTheNewestSuccessfulOne()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start, lastFullBackup: start);
+
+        var status = new PeriodicBackupStatus { TaskId = result.TaskId, BackupType = BackupType.Backup, LastFullBackup = start };
+        var canceled = BackupHistoryEntry.CreateForInterruptedBackup(status, start.AddMinutes(1), isFullBackup: true, durationInMs: 10, server.ServerStore.NodeTag, "RavenDB-19358", BackupTrigger.Scheduled, error: null);
+        await server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(store.Database, result.TaskId, canceled, new BackupResult())]));
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var fullBackup = GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, $"database={store.Database}")), "FullBackup");
+            Assert.Equal("Completed", GetString(fullBackup, "Status"));
+        }
     }
 
     // #27: a deleted task's history is never removed, because only a successful full backup of the same task removes old rows

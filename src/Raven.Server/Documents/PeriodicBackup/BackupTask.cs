@@ -113,6 +113,7 @@ namespace Raven.Server.Documents.PeriodicBackup
 
             var totalSw = Stopwatch.StartNew();
             var operationCanceled = false;
+            ObjectDisposedException objectDisposedException = null;
             var skipped = false;
 
             try
@@ -237,10 +238,11 @@ namespace Raven.Server.Documents.PeriodicBackup
 
                 return BackupResult;
             }
-            catch (ObjectDisposedException)
+            catch (ObjectDisposedException e)
             {
                 // shutting down, probably
                 operationCanceled = true;
+                objectDisposedException = e;
                 throw;
             }
             catch (Exception e) when (e.ExtractSingleInnerException() is OperationCanceledException && TaskCancelToken.Token.IsCancellationRequested)
@@ -309,6 +311,13 @@ namespace Raven.Server.Documents.PeriodicBackup
                     {
                         testingStuffInternal.AfterBackupBatchCompleted?.Invoke();
                     }
+                }
+                else if (Database.ServerStore.ServerShutdown.IsCancellationRequested == false)
+                {
+                    var error = TaskCancelToken.Token.IsCancellationRequested ? null : objectDisposedException?.ToString();
+                    var historyEntry = BackupHistoryEntry.CreateForInterruptedBackup(runningBackupStatus, _startTimeUtc, _isFullBackup, totalSw.ElapsedMilliseconds,
+                        Database.ServerStore.NodeTag, _taskName, _trigger, error);
+                    BackupHistoryStorage.UpdateBackupHistory(Database.Name, Database.ServerStore, runningBackupStatus.TaskId, historyEntry, BackupResult, _onProgress, _logger, operationCancelToken: null);
                 }
             }
         }
