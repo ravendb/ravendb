@@ -198,5 +198,29 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
             Assert.Equal(3, snapshots.Count);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K10_CreateSnapshot_WithSeveralSubConversations()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var token = ParseToken(snapshot.Token);
+
+            Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub1");
+            Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub2");
+
+            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "chats/forked");
+            Assert.Equal("chats/forked", forkResult.ConversationId);
+
+            Assert.True(DocumentExists(store, "chats/forked/sub1"));
+            Assert.True(DocumentExists(store, "chats/forked/sub2"));
+        }
     }
 }

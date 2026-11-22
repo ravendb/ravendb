@@ -2883,8 +2883,6 @@ namespace Raven.Server.Documents.Revisions
 
                 document.ChangeVector = putResult.ChangeVector;
                 document.LastModified = putResult.LastModified;
-
-                clonedData = document.Data.Clone(context);
             }
 
             Put(context, document.Id,
