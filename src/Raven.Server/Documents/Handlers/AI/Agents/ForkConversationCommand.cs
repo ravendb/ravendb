@@ -110,8 +110,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 }
             }
 
-            // Cleanup below deletes documents, which releases the memory a revision read here
-            // points at, so what the fork writes has to be taken away from storage first
+            // The cleanup below releases the memory a revision read here points at
             revisionDocs.Add((rev.Id, revision.Data.Clone(context)));
         }
 
@@ -131,8 +130,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             // Update @expires metadata if the document has an Expires field
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
-            // A snapshot's record of its members belongs to the revision it was taken from,
-            // and names revisions of the source tree - a live conversation must not carry it.
+            // The record names revisions of the source tree
             adjustedData = StripSnapshotRecord(context, adjustedData);
 
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,

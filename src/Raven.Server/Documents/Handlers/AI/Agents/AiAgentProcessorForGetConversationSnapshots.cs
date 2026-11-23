@@ -81,7 +81,6 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
 
     /// <summary>
-    /// Reads the sub-conversation revisions that the snapshot recorded in this revision.
     /// Returns false when the revision carries no such record - it was not taken as a snapshot.
     /// </summary>
     private static bool TryReadRecordedSubConversationRevisions(Document revision, Dictionary<string, string> revisionEntries)
