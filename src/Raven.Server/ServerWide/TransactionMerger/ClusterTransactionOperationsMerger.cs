@@ -23,7 +23,7 @@ public sealed class ClusterTransactionOperationsMerger : AbstractTransactionOper
         return previousTransaction.BeginAsyncCommitAndStartNewTransaction(currentContext);
     }
 
-    internal override void UpdateGlobalReplicationInfoBeforeCommit(ClusterOperationContext context)
+    internal override void UpdateGlobalStateBeforeCommit(ClusterOperationContext context)
     {
     }
 

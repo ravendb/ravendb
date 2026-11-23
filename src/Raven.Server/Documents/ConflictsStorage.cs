@@ -281,7 +281,6 @@ namespace Raven.Server.Documents
                         var lastModifiedTicks = _documentDatabase.Time.GetUtcNow().Ticks;
                         _documentsStorage.RevisionsStorage.DeleteRevision(context, conflicted.Id, conflicted.Collection, conflicted.ChangeVector, lastModifiedTicks);
                     }
-                    _documentsStorage.EnsureLastEtagIsPersisted(context, conflicted.Etag);
                     changeVectors.Add(conflicted.ChangeVector);
 
                     if (conflicted.Flags.Contain(DocumentFlags.HasAttachments) == false)
@@ -502,7 +501,6 @@ namespace Raven.Server.Documents
 
                     // we delete the data directly, without generating a tombstone, because we have a 
                     // conflict instead
-                    _documentsStorage.EnsureLastEtagIsPersisted(context, existingDoc.Etag);
 
                     //make sure that the relevant collection tree exists
 
@@ -525,7 +523,6 @@ namespace Raven.Server.Documents
 
                     // we delete the data directly, without generating a tombstone, because we have a 
                     // conflict instead
-                    _documentsStorage.EnsureLastEtagIsPersisted(context, existingTombstone.Etag);
 
                     collectionName = _documentsStorage.GetCollection(existingTombstone.Collection, throwIfDoesNotExist: true);
 
