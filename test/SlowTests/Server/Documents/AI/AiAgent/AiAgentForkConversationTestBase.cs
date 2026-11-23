@@ -213,6 +213,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return session.Advanced.Exists(documentId);
         }
 
+        protected string GetChangeVector(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            var document = session.Load<JObject>(documentId);
+            return document == null ? null : session.Advanced.GetChangeVectorFor(document);
+        }
+
         protected bool HasOpenActionCalls(IDocumentStore store, string conversationId)
         {
             using var session = store.OpenSession();

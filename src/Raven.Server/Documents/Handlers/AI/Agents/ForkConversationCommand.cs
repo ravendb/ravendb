@@ -111,7 +111,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 }
             }
 
-            revisionDocs.Add((rev.Id, revision.Data));
+            // Cleanup below deletes documents, which releases the memory a revision read here
+            // points at, so what the fork writes has to be taken away from storage first
+            revisionDocs.Add((rev.Id, revision.Data.Clone(context)));
         }
 
         // Step 3: If the target already has a document, clean up all sub-conversation documents

@@ -83,5 +83,43 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.True(DocumentExists(store, historyId));
             }
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B5_RewindInPlace_WithSeveralSubConversations()
+        {
+            // Several shapes in one run: the fork reads the revisions before the cleanup deletes
+            // documents, and whether the released memory has been taken over by then depends on
+            // what else the transaction did.
+            await RewindAndAssert(subsInSnapshot: 2, nested: false);
+            await RewindAndAssert(subsInSnapshot: 5, nested: false);
+            await RewindAndAssert(subsInSnapshot: 2, nested: true);
+        }
+
+        private async Task RewindAndAssert(int subsInSnapshot, bool nested)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            for (var i = 1; i <= subsInSnapshot; i++)
+                CreateSubConversationDoc(store, "chats/1", "chats/1/sub" + i);
+
+            if (nested)
+                CreateSubConversationDoc(store, "chats/1/sub1", "chats/1/sub1/nested");
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/later");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "chats/1", GetChangeVector(store, "chats/1"));
+            Assert.Equal("chats/1", forkResult.ConversationId);
+
+            for (var i = 1; i <= subsInSnapshot; i++)
+                Assert.True(DocumentExists(store, "chats/1/sub" + i), "sub" + i + " should have been restored");
+
+            Assert.False(DocumentExists(store, "chats/1/later"));
+        }
     }
 }
