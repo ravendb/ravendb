@@ -68,7 +68,7 @@ public class GetConversationSnapshotsOperation : IMaintenanceOperation<List<AiCo
             if (response == null)
                 return;
 
-            if (response.TryGet("Snapshots", out BlittableJsonReaderArray snapshots) == false || snapshots == null)
+            if (response.TryGet(nameof(GetConversationSnapshotsResponse.Snapshots), out BlittableJsonReaderArray snapshots) == false || snapshots == null)
                 return;
 
             foreach (BlittableJsonReaderObject item in snapshots)

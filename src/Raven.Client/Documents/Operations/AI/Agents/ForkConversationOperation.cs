@@ -79,12 +79,12 @@ public class ForkConversationOperation : IMaintenanceOperation<AiForkConversatio
         {
             url = $"{node.Url}/databases/{node.Database}/ai/agent/fork";
 
-            var body = new DynamicJsonValue
+            var body = new ForkConversationRequestBody
             {
-                ["SnapshotToken"] = _snapshotToken,
-                ["NewConversationId"] = _newConversationId,
-                ["ExpectedChangeVector"] = _expectedChangeVector
-            };
+                SnapshotToken = _snapshotToken,
+                NewConversationId = _newConversationId,
+                ExpectedChangeVector = _expectedChangeVector
+            }.ToJson();
 
             var request = new HttpRequestMessage
             {
