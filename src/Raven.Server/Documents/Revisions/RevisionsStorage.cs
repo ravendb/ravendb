@@ -840,7 +840,6 @@ namespace Raven.Server.Documents.Revisions
             DocumentFlags tombstoneFlags)
         {
             var writeTables = new Dictionary<string, Table>();
-            long maxEtagDeleted = 0;
             var deleted = 0L;
 
             var first = true;
@@ -856,7 +855,6 @@ namespace Raven.Server.Documents.Revisions
                     continue;
                 }
 
-                maxEtagDeleted = Math.Max(maxEtagDeleted, lastRevisionToDelete.Etag);
                 DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
 
                 deleted++;
@@ -875,14 +873,12 @@ namespace Raven.Server.Documents.Revisions
 
                 if (skipLast == false)
                 {
-                    maxEtagDeleted = Math.Max(maxEtagDeleted, lastRevisionToDelete.Etag);
                     DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
                     deleted++;
                     UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, table, lastRevisionToDelete.Etag, increment: false);
                 }
             }
 
-            _database.DocumentsStorage.EnsureLastEtagIsPersisted(context, maxEtagDeleted);
             return deleted;
         }
 
