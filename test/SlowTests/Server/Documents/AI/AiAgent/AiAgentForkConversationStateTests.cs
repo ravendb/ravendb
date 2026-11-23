@@ -153,7 +153,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
 
             // Rewind to snapshot (which had only original.txt)
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             // After rewind, only original.txt should remain

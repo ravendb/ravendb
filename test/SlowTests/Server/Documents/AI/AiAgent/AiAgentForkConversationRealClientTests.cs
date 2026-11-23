@@ -292,7 +292,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 $"Expected turn 2 ({messagesAfterTurn2}) to have more messages than the checkpoint ({messagesAtCheckpoint}).");
 
             // Rewind IN PLACE: fork the snapshot back onto the SAME conversation id.
-            var rewind = await store.AI.ForkConversationAsync(snapshot.Token, chat.Id);
+            var rewind = await store.AI.ForkConversationAsync(snapshot.Token, chat.Id, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));
 
@@ -357,7 +357,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 $"Expected 3 turns ({messagesAfterTurn3}) to have more messages than 1 turn ({messagesAfterTurn1}).");
 
             // Rewind to the chosen message: fork turn 2's token onto the same id, dropping turns 2 and 3.
-            var rewind = await store.AI.ForkConversationAsync(rewindPointToken, chat.Id);
+            var rewind = await store.AI.ForkConversationAsync(rewindPointToken, chat.Id, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));
 

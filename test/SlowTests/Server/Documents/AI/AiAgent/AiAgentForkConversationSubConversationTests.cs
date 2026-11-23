@@ -62,7 +62,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // Create a rogue document not tracked in SubConversationIds
             PutRogueDocument(store, "chats/1/Rogue/xyz");
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             // Rogue document survives because it is not tracked in SubConversationIds

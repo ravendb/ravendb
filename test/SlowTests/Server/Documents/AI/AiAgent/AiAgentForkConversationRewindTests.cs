@@ -24,7 +24,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var beforeRewind = await GetDetailedMessagesAsync(store, "chats/1");
             AssertExactMessageCount(beforeRewind, 3, "before rewind: 3 turns");
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             var afterRewind = await GetDetailedMessagesAsync(store, "chats/1");
@@ -47,7 +47,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "chats/1/sub1"));
             Assert.True(DocumentExists(store, "chats/1/sub2"));
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             Assert.False(DocumentExists(store, "chats/1/sub1"));
@@ -74,7 +74,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             List<string> historyIds = GetLinkedConversations(store, "chats/1");
             Assert.NotEmpty(historyIds);
 
-            var forkResult = await store.AI.ForkConversationAsync(r4.SnapshotToken, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync(r4.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             // History documents should still exist after rewind

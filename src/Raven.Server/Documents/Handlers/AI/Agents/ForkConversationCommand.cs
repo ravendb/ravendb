@@ -64,8 +64,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         // Cluster identity ("|") must be resolved before reaching this command by the processor
         Debug.Assert(targetId.EndsWith("|") == false, $"Cluster identity must be resolved before ForkConversationCommand. Got: {targetId}");
 
-        if (_expectedChangeVector != null)
-            VerifyExpectedChangeVector(context, targetId);
+        VerifyExpectedChangeVector(context, targetId);
 
         // Step 2: Load all revisions — fail atomically if any are missing.
         // Note: we trust the token to an extent — there is no trust boundary between generating
@@ -170,6 +169,18 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
     {
         using var existingDoc = _database.DocumentsStorage.Get(context, targetId);
+        if (_expectedChangeVector == null)
+        {
+            if (existingDoc != null)
+            {
+                throw new InvalidOperationException(
+                    $"The conversation '{targetId}' already exists. Overwriting it requires its change vector " +
+                    "in expectedChangeVector, or an empty string to require that it does not exist.");
+            }
+
+            return;
+        }
+
         if (_expectedChangeVector == string.Empty)
         {
             if (existingDoc != null)

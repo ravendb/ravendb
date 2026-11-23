@@ -1,3 +1,6 @@
+using System;
+using System.Linq;
+using Raven.Client.Documents;
 using System.Threading.Tasks;
 using Tests.Infrastructure;
 using Xunit;
@@ -31,26 +34,39 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(msgsB);
             Assert.NotEmpty(msgsB.Messages);
         }
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task G2_Fork_TwoClientsForkToSameNewId()
         {
-            // Both forks succeed because there's no change vector check — last writer wins.
-            // The result is effectively idempotent since both write the same revision data.
+            // The id is free when both start, so whoever gets there first creates the conversation
+            // and the other is refused: writing over what is already there has to be asked for.
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
-            var task1 = store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
-            var task2 = store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
+            var outcomes = await Task.WhenAll(
+                TryForkAsync(store, r2.SnapshotToken, "same-target"),
+                TryForkAsync(store, r2.SnapshotToken, "same-target"));
 
-            await Task.WhenAll(task1, task2);
+            Assert.Equal(1, outcomes.Count(succeeded => succeeded));
 
             var msgs = await store.AI.GetConversationMessagesAsync("same-target");
             Assert.NotNull(msgs);
             Assert.NotEmpty(msgs.Messages);
+        }
+
+        private static async Task<bool> TryForkAsync(IDocumentStore store, string token, string target)
+        {
+            try
+            {
+                await store.AI.ForkConversationAsync(token, target);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         [RavenFact(RavenTestCategory.Ai)]

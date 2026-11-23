@@ -41,7 +41,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotBeforeRunning: false);
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/existing");
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/existing", GetChangeVector(store, "chats/existing"));
 
             Assert.Equal("chats/existing", forkResult.ConversationId);
             Assert.NotNull(forkResult.ChangeVector);
@@ -73,6 +73,27 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.True(DocumentExists(store, "archives/fork-1"));
             Assert.True(DocumentExists(store, "archives/fork-1/Search/abc"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task J4_Fork_ToIdThatAlreadyExists_WithoutChangeVector_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "conversation 1 turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotBeforeRunning: true);
+
+            await RunTurnAsync(database, "chats/existing", "different conversation", snapshotBeforeRunning: false);
+            var before = await GetDetailedMessagesAsync(store, "chats/existing");
+
+            var error = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/existing"));
+
+            Assert.Contains("expectedChangeVector", error.Message);
+
+            var after = await GetDetailedMessagesAsync(store, "chats/existing");
+            Assert.Equal(before.Messages.Count, after.Messages.Count);
         }
     }
 }
