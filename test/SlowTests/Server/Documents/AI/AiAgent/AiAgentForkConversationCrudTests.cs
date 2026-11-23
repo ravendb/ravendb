@@ -222,5 +222,49 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "chats/forked/sub1"));
             Assert.True(DocumentExists(store, "chats/forked/sub2"));
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K11_GetConversationSnapshots_TokenCoversSubConversations()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            var live = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+            var liveToken = ParseToken(live.SnapshotToken);
+            Assert.Contains(liveToken.Revisions, r => r.Id == "chats/1/sub1");
+
+            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            var listedToken = ParseToken(snapshots[0].Token);
+
+            Assert.Contains(listedToken.Revisions, r => r.Id == "chats/1/sub1");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K12_Fork_FromListedSnapshot_RestoresSubConversations()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
+
+            var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "chats/forked");
+            Assert.Equal("chats/forked", forkResult.ConversationId);
+
+            Assert.Contains("chats/forked/sub1", GetSubConversationIds(store, "chats/forked"));
+            Assert.True(DocumentExists(store, "chats/forked/sub1"),
+                "the forked conversation lists a sub-conversation that was not restored");
+        }
     }
 }

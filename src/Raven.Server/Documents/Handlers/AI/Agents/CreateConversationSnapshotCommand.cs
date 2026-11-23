@@ -28,17 +28,28 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         _conversationId = conversationId;
     }
 
+    internal const string SubConversationRevisionsField = "SubConversationRevisions";
+
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        CollectRevisionsRecursive(context, _conversationId, revisions);
+        CollectSubConversationRevisions(context, _conversationId, subRevisions);
 
-        if (revisions.Count == 0)
+        var recorded = new DynamicJsonValue();
+        foreach (var (id, cv) in subRevisions)
+            recorded[id] = cv;
+
+        // The record marks the revision as a snapshot
+        var rootCv = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId,
+            SubConversationRevisionsField, recorded);
+
+        if (rootCv == null)
             return 0;
 
-        if (revisions.TryGetValue(_conversationId, out var rootCv) == false)
-            throw new InvalidOperationException($"Root conversation '{_conversationId}' was not found in collected revisions.");
+        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [_conversationId] = rootCv };
+        foreach (var (id, cv) in subRevisions)
+            revisions[id] = cv;
 
         using var rootRevision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, rootCv);
         CreatedAt = rootRevision?.LastModified ?? _database.Time.GetUtcNow();
@@ -48,21 +59,9 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         return 1;
     }
 
-    /// <summary>
-    /// Recursively force-creates a revision for the given document and all its sub-conversations.
-    /// </summary>
-    private void CollectRevisionsRecursive(DocumentsOperationContext context, string documentId, Dictionary<string, string> revisions)
+    private void CollectSubConversationRevisions(DocumentsOperationContext context, string documentId, Dictionary<string, string> revisions)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
-
-        if (revisions.ContainsKey(documentId))
-            return;
-
-        var cv = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, documentId);
-        if (cv == null)
-            return;
-
-        revisions[documentId] = cv;
 
         List<string> subConversationIds = null;
         using (var document = _database.DocumentsStorage.Get(context, documentId))
@@ -77,12 +76,21 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             }
         }
 
-        if (subConversationIds != null)
+        if (subConversationIds == null)
+            return;
+
+        foreach (var subId in subConversationIds)
         {
-            foreach (var subId in subConversationIds)
-            {
-                CollectRevisionsRecursive(context, subId, revisions);
-            }
+            if (revisions.ContainsKey(subId) || string.Equals(subId, _conversationId, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var cv = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId);
+            if (cv == null)
+                continue;
+
+            revisions[subId] = cv;
+
+            CollectSubConversationRevisions(context, subId, revisions);
         }
     }
 

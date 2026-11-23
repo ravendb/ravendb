@@ -2862,8 +2862,11 @@ namespace Raven.Server.Documents.Revisions
         /// the <see cref="DocumentFlags.HasRevisions"/> flag, it is added first (with a put
         /// that skips revision creation). Returns the document's change vector, or <c>null</c>
         /// if the document does not exist.
+        /// When <paramref name="additionalField"/> is given, it is written into the revision only -
+        /// the document itself is left as it is.
         /// </summary>
-        public string ForceCreateRevision(DocumentsOperationContext context, string documentId)
+        public string ForceCreateRevision(DocumentsOperationContext context, string documentId,
+            string additionalField = null, object additionalValue = null)
         {
             var document = _documentsStorage.Get(context, documentId);
             if (document == null)
@@ -2878,11 +2881,22 @@ namespace Raven.Server.Documents.Revisions
                 var putResult = _documentsStorage.Put(context, document.Id,
                     document.ChangeVector,
                     clonedData,
+                    lastModifiedTicks: document.LastModified.Ticks,
                     flags: document.Flags,
                     nonPersistentFlags: NonPersistentDocumentFlags.SkipRevisionCreation);
 
                 document.ChangeVector = putResult.ChangeVector;
                 document.LastModified = putResult.LastModified;
+            }
+
+            if (additionalField != null)
+            {
+                clonedData.Modifications = new DynamicJsonValue(clonedData)
+                {
+                    [additionalField] = additionalValue
+                };
+
+                clonedData = context.ReadObject(clonedData, documentId);
             }
 
             Put(context, document.Id,

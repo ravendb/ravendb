@@ -42,9 +42,9 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                         [conversationId] = revision.ChangeVector
                     };
 
-                    // Recursively collect sub-conversation revisions (handles nested sub-agents).
-                    // Missing sub-conversation revisions are skipped, producing a partial token.
-                    CollectSubConversationRevisions(context, revisionsStorage, revision, revisionEntries);
+                    // Revisions the collection's revisions policy made carry no record
+                    if (TryReadRecordedSubConversationRevisions(revision, revisionEntries) == false)
+                        CollectSubConversationRevisions(context, revisionsStorage, revision, revisionEntries);
 
                     var token = SnapshotTokenDto.Build(context, conversationId, revision.LastModified, revisionEntries);
                     snapshots.Add((token, revision.LastModified));
@@ -79,6 +79,24 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
         }
     }
 
+
+    /// <summary>
+    /// Reads the sub-conversation revisions that the snapshot recorded in this revision.
+    /// Returns false when the revision carries no such record - it was not taken as a snapshot.
+    /// </summary>
+    private static bool TryReadRecordedSubConversationRevisions(Document revision, Dictionary<string, string> revisionEntries)
+    {
+        if (revision.Data.TryGet(CreateConversationSnapshotCommand.SubConversationRevisionsField, out BlittableJsonReaderObject recorded) == false || recorded == null)
+            return false;
+
+        foreach (var subId in recorded.GetPropertyNames())
+        {
+            if (recorded.TryGet(subId, out string cv) && string.IsNullOrEmpty(cv) == false)
+                revisionEntries[subId] = cv;
+        }
+
+        return true;
+    }
     /// <summary>
     /// Recursively collects sub-conversation revisions from a revision's SubConversationIds.
     /// Sub-conversations whose revision is not found are skipped — the resulting token will

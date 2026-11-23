@@ -130,6 +130,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             // Update @expires metadata if the document has an Expires field
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
+            // A snapshot's record of its members belongs to the revision it was taken from,
+            // and names revisions of the source tree - a live conversation must not carry it.
+            adjustedData = StripSnapshotRecord(context, adjustedData);
+
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
@@ -148,6 +152,17 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         return revisionDocs.Count;
+    }
+
+    private static BlittableJsonReaderObject StripSnapshotRecord(DocumentsOperationContext context, BlittableJsonReaderObject data)
+    {
+        if (data.TryGet(CreateConversationSnapshotCommand.SubConversationRevisionsField, out BlittableJsonReaderObject _) == false)
+            return data;
+
+        data.Modifications ??= new DynamicJsonValue(data);
+        data.Modifications.Remove(CreateConversationSnapshotCommand.SubConversationRevisionsField);
+
+        return context.ReadObject(data, "forked-conversation");
     }
 
     private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
