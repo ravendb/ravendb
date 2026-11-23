@@ -66,6 +66,19 @@ namespace FastTests.Server.Cluster
         }
 
         [RavenFact(RavenTestCategory.Cluster)]
+        public void RenameIndexCommandRequires72_002()
+        {
+            Assert.Equal(72_002, ClusterCommandsVersionManager.ClusterCommandsVersions[nameof(RenameIndexCommand)]);
+
+            var versionManager = new ClusterCommandsVersionManager();
+            versionManager.SetClusterVersion(72_001);
+            Assert.False(versionManager.CanPutCommand(nameof(RenameIndexCommand)));
+
+            versionManager.SetClusterVersion(72_002);
+            Assert.True(versionManager.CanPutCommand(nameof(RenameIndexCommand)));
+        }
+
+        [RavenFact(RavenTestCategory.Cluster)]
         public void AllClusterCommandHasCtor()
         {
             List<Exception> exceptions = new List<Exception>();
