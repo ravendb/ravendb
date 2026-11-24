@@ -1,5 +1,10 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using Raven.Client.Documents;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -120,6 +125,89 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.True(DocumentExists(store, "chats/1/sub" + i), "sub" + i + " should have been restored");
 
             Assert.False(DocumentExists(store, "chats/1/later"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B6_RewindInPlace_LeavesTheSameTreeAsForkingToANewId()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/ab");
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Summarize/cd");
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Lookup/ef");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            await store.AI.ForkConversationAsync(snapshot.Token, "chats/copy");
+            await store.AI.ForkConversationAsync(snapshot.Token, "chats/1", GetChangeVector(store, "chats/1"));
+
+            var rewound = DescribeTree(store, "chats/1");
+            Assert.Equal(DescribeTree(store, "chats/copy"), rewound);
+
+            Assert.Contains("sub /Search/ab:", rewound);
+            Assert.Contains("sub /Summarize/cd:", rewound);
+            Assert.DoesNotContain("/Lookup/ef", rewound);
+        }
+
+        private string DescribeTree(IDocumentStore store, string conversationId)
+        {
+            var description = new StringBuilder();
+
+            description.AppendLine("root:").AppendLine(Normalize(GetDocumentAsJObject(store, conversationId), conversationId));
+
+            foreach (var subId in GetSubConversationIds(store, conversationId).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var sub = GetDocumentAsJObject(store, subId);
+                description.AppendLine($"sub {subId.Substring(conversationId.Length)}:")
+                    .AppendLine(sub == null ? "(missing)" : Normalize(sub, conversationId));
+            }
+
+            return description.ToString();
+        }
+
+        private static string Normalize(JObject document, string conversationId)
+        {
+            var copy = (JObject)document.DeepClone();
+
+            // Stamped when written rather than copied, or shared instead of copied
+            copy.Remove("@metadata");
+            copy.Remove("Id");
+            copy.Remove("CreatedAt");
+            copy.Remove("LastMessageAt");
+            copy.Remove("LinkedConversations");
+            if (copy["Messages"] is JArray messages)
+            {
+                foreach (var message in messages.OfType<JObject>())
+                    message.Remove("date");
+            }
+
+            // Forking rewrites ids, and rewritten properties are re-serialised at the end
+            return SortKeys(copy).ToString(Newtonsoft.Json.Formatting.Indented).Replace(conversationId, "<conversation>");
+        }
+
+        private static JToken SortKeys(JToken token)
+        {
+            switch (token)
+            {
+                case JObject o:
+                    var sorted = new JObject();
+                    foreach (var property in o.Properties().OrderBy(p => p.Name, StringComparer.Ordinal))
+                        sorted.Add(property.Name, SortKeys(property.Value));
+                    return sorted;
+
+                case JArray a:
+                    var items = new JArray();
+                    foreach (var item in a)
+                        items.Add(SortKeys(item));
+                    return items;
+
+                default:
+                    return token;
+            }
         }
     }
 }
