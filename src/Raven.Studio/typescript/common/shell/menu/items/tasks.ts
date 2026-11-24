@@ -2,6 +2,7 @@
 import intermediateMenuItem = require("common/shell/menu/intermediateMenuItem");
 import leafMenuItem = require("common/shell/menu/leafMenuItem");
 import BackupsPage = require("components/pages/database/tasks/backups/BackupsPage");
+import BackupHistoryPage = require("components/pages/database/tasks/backups/history/BackupHistoryPage");
 import CreateSampleData = require("components/pages/database/tasks/createSampleData/CreateSampleData");
 import EditCdcSinkTask = require("components/pages/database/tasks/ongoingTasks/editTasks/editCdcSinkTask/EditCdcSinkTask");
 import EditGenAiTask = require("components/pages/database/tasks/ongoingTasks/editTasks/editGenAiTask/EditGenAiTask");
@@ -25,6 +26,16 @@ function getTasksMenuItem(appUrls: computedAppUrls) {
             nav: true,
             css: 'icon-backups',
             dynamicHash: appUrls.backupsUrl,
+        }),
+        new leafMenuItem({
+            route: 'databases/tasks/backupHistory',
+            moduleId: reactUtils.bridgeToReact(BackupHistoryPage.default, "nonShardedView"),
+            shardingMode: "allShards",
+            title: 'Backup History',
+            nav: false,
+            css: 'icon-backup-history',
+            dynamicHash: appUrls.backupHistoryUrl,
+            itemRouteToHighlight: 'databases/tasks/backups',
         }),
         new leafMenuItem({
             route: 'databases/tasks/editPeriodicBackupTask',

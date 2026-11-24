@@ -74,6 +74,7 @@ class appUrl {
         migrateDatabaseUrl: ko.pureComputed(() => appUrl.forMigrateDatabase(appUrl.currentDatabase())),
         sampleDataUrl: ko.pureComputed(() => appUrl.forSampleData(appUrl.currentDatabase())),
         backupsUrl: ko.pureComputed(() => appUrl.forBackups(appUrl.currentDatabase())),
+        backupHistoryUrl: ko.pureComputed(() => appUrl.forBackupHistory(appUrl.currentDatabase())),
         ongoingTasksUrl: ko.pureComputed(() => appUrl.forOngoingTasks(appUrl.currentDatabase())),
         editExternalReplicationTaskUrl: ko.pureComputed(() => appUrl.forEditExternalReplication(appUrl.currentDatabase())),
         editReplicationHubTaskUrl: ko.pureComputed(() => appUrl.forEditReplicationHub(appUrl.currentDatabase())),
@@ -668,6 +669,11 @@ class appUrl {
     static forBackups(db: database | string): string {
         const databasePart = appUrl.getEncodedDbPart(db);
         return "#databases/tasks/backups?" + databasePart;
+    }
+
+    static forBackupHistory(db: database | string): string {
+        const databasePart = appUrl.getEncodedDbPart(db);
+        return "#databases/tasks/backupHistory?" + databasePart;
     }
     
     static forOngoingTasks(db: database | string): string {

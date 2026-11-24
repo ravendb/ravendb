@@ -277,8 +277,8 @@ export function BackupsPage() {
             {operationConfirm && <OngoingTaskOperationConfirm {...operationConfirm} toggle={cancelOperationConfirm} />}
 
             <div className="flex-vertical">
-                {hasDatabaseAdminAccess && (
-                    <div className="flex-shrink-0 hstack gap-2 mb-4">
+                <div className="flex-shrink-0 hstack gap-2 mb-4">
+                    {hasDatabaseAdminAccess && (
                         <Button
                             variant="secondary"
                             onClick={navigateToRestoreDatabase}
@@ -286,7 +286,12 @@ export function BackupsPage() {
                         >
                             <Icon icon="restore-backup" /> Restore a database from a backup
                         </Button>
-                        <FlexGrow />
+                    )}
+                    <a href={appUrl.forBackupHistory(db.name)} className="btn btn-secondary">
+                        <Icon icon="backup-history" /> Backup history
+                    </a>
+                    <FlexGrow />
+                    {hasDatabaseAdminAccess && (
                         <AboutViewFloating>
                             <AccordionItemWrapper targetId="1" icon="about" color="info">
                                 <p>
@@ -316,8 +321,8 @@ export function BackupsPage() {
                                 </a>
                             </AccordionItemWrapper>
                         </AboutViewFloating>
-                    </div>
-                )}
+                    )}
+                </div>
 
                 <div className="flex-shrink-0">
                     <HrHeader>
