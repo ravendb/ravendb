@@ -41,11 +41,13 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             recorded[id] = cv;
 
         // The record marks the revision as a snapshot
-        var rootCv = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId,
-            SubConversationRevisionsField, recorded);
+        var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId,
+            out _, SubConversationRevisionsField, recorded);
 
-        if (rootCv == null)
+        if (rootDocument == null)
             return 0;
+
+        var rootCv = rootDocument.ChangeVector;
 
         var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [_conversationId] = rootCv };
         foreach (var (id, cv) in subRevisions)
@@ -84,11 +86,11 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             if (revisions.ContainsKey(subId) || string.Equals(subId, _conversationId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var cv = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId);
-            if (cv == null)
+            var subDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
+            if (subDocument == null)
                 continue;
 
-            revisions[subId] = cv;
+            revisions[subId] = subDocument.ChangeVector;
 
             CollectSubConversationRevisions(context, subId, revisions);
         }

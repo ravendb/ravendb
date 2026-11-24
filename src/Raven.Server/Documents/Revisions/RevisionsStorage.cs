@@ -2858,15 +2858,20 @@ namespace Raven.Server.Documents.Revisions
         }
 
         /// <summary>
-        /// Force-creates a revision for the given document. If the document does not have
-        /// the <see cref="DocumentFlags.HasRevisions"/> flag, it is added first (with a put
-        /// that skips revision creation). Returns the document's change vector, or <c>null</c>
-        /// if the document does not exist.
-        /// When <paramref name="additionalField"/> is given, it is written into the revision only.
+        /// Force-creates a revision for the given document, adding <see cref="DocumentFlags.HasRevisions"/>
+        /// if it is missing. Returns the document, or <c>null</c> if it does not exist;
+        /// <paramref name="revisionCreated"/> is false when a revision with identical content already exists.
+        /// <paramref name="additionalField"/> is written into the revision only.
+        /// The returned document's <see cref="Document.Data"/> points at memory the put replaced - read only its metadata.
+        /// <paramref name="keepDocumentLastModified"/> is false only for the batch command, which has
+        /// always re-dated the document when adding the flag.
         /// </summary>
-        public string ForceCreateRevision(DocumentsOperationContext context, string documentId,
-            string additionalField = null, object additionalValue = null)
+        public Document ForceCreateRevision(DocumentsOperationContext context, string documentId,
+            out bool revisionCreated, string additionalField = null, object additionalValue = null,
+            bool keepDocumentLastModified = true)
         {
+            revisionCreated = false;
+
             var document = _documentsStorage.Get(context, documentId);
             if (document == null)
                 return null;
@@ -2880,7 +2885,7 @@ namespace Raven.Server.Documents.Revisions
                 var putResult = _documentsStorage.Put(context, document.Id,
                     document.ChangeVector,
                     clonedData,
-                    lastModifiedTicks: document.LastModified.Ticks,
+                    lastModifiedTicks: keepDocumentLastModified ? document.LastModified.Ticks : null,
                     flags: document.Flags,
                     nonPersistentFlags: NonPersistentDocumentFlags.SkipRevisionCreation);
 
@@ -2898,14 +2903,14 @@ namespace Raven.Server.Documents.Revisions
                 clonedData = context.ReadObject(clonedData, documentId);
             }
 
-            Put(context, document.Id,
+            revisionCreated = Put(context, document.Id,
                 clonedData,
                 document.Flags,
                 nonPersistentFlags: NonPersistentDocumentFlags.ForceRevisionCreation,
                 context.GetChangeVector(document.ChangeVector),
                 document.LastModified.Ticks);
 
-            return document.ChangeVector;
+            return document;
         }
 
         private IEnumerable<Document> GetRevisions(DocumentsOperationContext context, Slice prefixSlice, Slice lastKey, long start, long take)
