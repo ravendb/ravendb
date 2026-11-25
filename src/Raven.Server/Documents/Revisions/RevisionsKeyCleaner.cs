@@ -11,6 +11,8 @@ using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Json;
 using Raven.Server.Logging;
 using Raven.Server.NotificationCenter;
+using Raven.Server.NotificationCenter.Notifications;
+using Raven.Server.NotificationCenter.Notifications.Details;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow.Binary;
@@ -45,9 +47,9 @@ namespace Raven.Server.Documents.Revisions
         public async Task Start()
         {
             var lastProgress = string.Empty;
-            try
+            while (true)
             {
-                while (true)
+                try
                 {
                     _cancellationToken.ThrowIfCancellationRequested();
 
@@ -67,14 +69,27 @@ namespace Raven.Server.Documents.Revisions
 
                     await Task.Delay(TimeSpan.FromMilliseconds(250), _cancellationToken);
                 }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception e)
-            {
-                if (_logger.IsErrorEnabled)
-                    _logger.Error($"An error occurred in the revisions key cleanup, last progress: '{lastProgress}'; it continues on the next database load", e);
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception e)
+                {
+                    if (_logger.IsErrorEnabled)
+                        _logger.Error($"An error occurred in the revisions key cleanup, last progress: '{lastProgress}'", e);
+
+                    _database.NotificationCenter.Add(AlertRaised.Create(
+                        _database.Name,
+                        "Revisions key cleanup failed",
+                        $"Moving revisions stored under 6.2 keys to hashed keys failed, last progress: '{lastProgress}'. " +
+                        "Until it completes, old revisions of documents it has not reached are not pruned and revision tombstones are kept.",
+                        AlertReason.BackgroundTask_Error,
+                        NotificationSeverity.Error,
+                        key: TombstoneCleanerIdentifier,
+                        details: new ExceptionDetails(e)));
+
+                    await Task.Delay(TimeSpan.FromMinutes(5), _cancellationToken);
+                }
             }
         }
 
