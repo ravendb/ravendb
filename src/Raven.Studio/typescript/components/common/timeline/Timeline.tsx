@@ -6,6 +6,7 @@ import {
     KeyboardEvent,
     ReactNode,
     useMemo,
+    useRef,
     useState,
 } from "react";
 import classNames from "classnames";
@@ -83,8 +84,10 @@ type TooltipHandlers = Pick<HTMLAttributes<HTMLElement>, "onMouseEnter" | "onFoc
 type GetTooltipHandlers = (renderContent: () => ReactNode) => TooltipHandlers;
 
 interface ActiveTooltip {
+    overlayKey: number;
     target: HTMLElement;
     content: ReactNode;
+    groups: TimelineGroup[];
 }
 
 export function Timeline<T extends TimelineCell>({
@@ -96,6 +99,7 @@ export function Timeline<T extends TimelineCell>({
     onCellClick,
 }: TimelineProps<T>) {
     const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip>(null);
+    const shownTooltipsCount = useRef(0);
 
     const scale = useMemo(() => createTimelineScale(range), [range]);
     const ticks = useMemo(() => getTimelineTicks(range), [range]);
@@ -104,9 +108,18 @@ export function Timeline<T extends TimelineCell>({
         (tick) => nowPosition == null || Math.abs(tick.position - nowPosition) > NOW_LABEL_CLEARANCE_IN_PERCENT
     );
 
+    // Each target gets a new Overlay: moving an open Popper to another target clears its position
+    // for a frame, so the tooltip drops to the end of the page and makes it scroll.
+    const showTooltip = (target: HTMLElement, content: ReactNode) => {
+        shownTooltipsCount.current += 1;
+        setActiveTooltip({ overlayKey: shownTooltipsCount.current, target, content, groups });
+    };
+
+    const visibleTooltip = activeTooltip?.groups === groups ? activeTooltip : null;
+
     const getTooltipHandlers: GetTooltipHandlers = (renderContent) => ({
-        onMouseEnter: (e) => setActiveTooltip({ target: e.currentTarget, content: renderContent() }),
-        onFocus: (e) => setActiveTooltip({ target: e.currentTarget, content: renderContent() }),
+        onMouseEnter: (e) => showTooltip(e.currentTarget, renderContent()),
+        onFocus: (e) => showTooltip(e.currentTarget, renderContent()),
         onMouseLeave: () => setActiveTooltip(null),
         onBlur: () => setActiveTooltip(null),
     });
@@ -156,11 +169,11 @@ export function Timeline<T extends TimelineCell>({
                 )}
             </div>
             <TimelineLegend items={legend} />
-            {activeTooltip && (
-                <Overlay target={activeTooltip.target} show placement="top">
+            {visibleTooltip && (
+                <Overlay key={visibleTooltip.overlayKey} target={visibleTooltip.target} show placement="top">
                     {(props) => (
                         <Tooltip {...props} className="timeline-tooltip">
-                            {activeTooltip.content}
+                            {visibleTooltip.content}
                         </Tooltip>
                     )}
                 </Overlay>
