@@ -95,5 +95,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
             Assert.Equal(before.Messages.Count, after.Messages.Count);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task J5_Fork_ToClusterIdentity_GetsSequentialIds()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "source/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "source/1", "turn 2", snapshotBeforeRunning: true);
+
+            var first = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats|");
+            Assert.Equal("chats/1", first.ConversationId);
+
+            var second = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats|");
+            Assert.Equal("chats/2", second.ConversationId);
+
+            foreach (var id in new[] { "chats/1", "chats/2" })
+            {
+                var messages = await GetDetailedMessagesAsync(store, id);
+                AssertExactMessageCount(messages, 1, $"{id}: snapshot was taken before turn 2");
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task J6_Fork_ToIdEndingWithSeparator_GetsServerSideId()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "source/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "source/1", "turn 2", snapshotBeforeRunning: true);
+
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/");
+
+            Assert.StartsWith("chats/", forkResult.ConversationId);
+            Assert.EndsWith($"-{database.ServerStore.NodeTag}", forkResult.ConversationId);
+
+            var messages = await GetDetailedMessagesAsync(store, forkResult.ConversationId);
+            AssertExactMessageCount(messages, 1, "snapshot was taken before turn 2");
+        }
     }
 }
