@@ -1,4 +1,5 @@
 import { Meta, StoryObj } from "@storybook/react-webpack5";
+import { fn } from "storybook/test";
 import moment from "moment";
 import { withBootstrap5, withStorybookContexts } from "test/storybookTestUtils";
 import { RichPanel } from "components/common/RichPanel";
@@ -10,7 +11,7 @@ import {
     TimelineLegendItem,
     TimelineOverlap,
 } from "./Timeline";
-import { formatTimelineRange } from "./timelineUtils";
+import { formatTimelineRange, TimeRange } from "./timelineUtils";
 
 const NOW = moment("2026-11-24T12:30:00").toDate();
 
@@ -22,6 +23,7 @@ interface TimelineStoryArgs {
     hasOverlaps: boolean;
     hasLongValues: boolean;
     width: number;
+    onRangeSelect?: (range: TimeRange) => void;
 }
 
 export default {
@@ -35,6 +37,7 @@ export default {
                 now={NOW}
                 legend={LEGEND}
                 renderCellDetails={(cell) => <div className="fw-semibold">{cell.label}</div>}
+                onRangeSelect={args.onRangeSelect}
             />
         </RichPanel>
     ),
@@ -59,6 +62,10 @@ export const LongValues: Story = {
 
 export const Narrow: Story = {
     args: { width: 700 },
+};
+
+export const ZoomBySelection: Story = {
+    args: { onRangeSelect: fn() },
 };
 
 const LEGEND: TimelineLegendItem[] = [

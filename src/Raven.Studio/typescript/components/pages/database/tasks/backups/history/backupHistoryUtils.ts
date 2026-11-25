@@ -76,7 +76,7 @@ export interface BackupRunLocation {
     createdAt: string;
 }
 
-export const DEFAULT_TIMESPAN_IN_DAYS = 7;
+const DEFAULT_TIMESPAN_IN_DAYS = 7;
 
 export const DEFAULT_SORT: BackupHistorySort = { sortBy: "Date", isDescending: true };
 
@@ -227,7 +227,16 @@ export function getTimespanOptions(retentionPeriodInDays: number | null): Filter
         return options;
     }
 
-    return [...options, { value: retentionPeriodInDays, label: `${formatDays(retentionPeriodInDays)} (all)` }];
+    return [
+        ...options,
+        { value: retentionPeriodInDays, label: `${formatDays(retentionPeriodInDays)} (retention period)` },
+    ];
+}
+
+export function getDefaultTimespanInDays(retentionPeriodInDays: number | null) {
+    return retentionPeriodInDays != null && retentionPeriodInDays < DEFAULT_TIMESPAN_IN_DAYS
+        ? retentionPeriodInDays
+        : DEFAULT_TIMESPAN_IN_DAYS;
 }
 
 export function getTimespanStart(now: Date, timespanInDays: number) {
@@ -267,6 +276,17 @@ export function getRunLocation(row: BackupTimelineRow, bucket: BackupTimelineBuc
         taskName: getTaskName(row),
         createdAt: bucket.FirstRunAt,
     };
+}
+
+export function getTaskNotes(shardNumber: number | undefined, isTaskDeleted: boolean): string[] {
+    const notes: string[] = [];
+    if (shardNumber != null) {
+        notes.push(`shard #${shardNumber}`);
+    }
+    if (isTaskDeleted) {
+        notes.push("deleted task");
+    }
+    return notes;
 }
 
 export function getStatusCounts(byStatus: Record<string, number>) {
@@ -310,14 +330,13 @@ type GetBucketRange = (bucketStart: string) => TimeRange;
 function mapToTimelineRow(row: BackupTimelineRow, getBucketRange: GetBucketRange): TimelineRow<BackupTimelineCell> {
     const subtitleParts = [
         row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
-        row.ShardNumber != null && `shard #${row.ShardNumber}`,
-        row.IsTaskDeleted && "deleted task",
+        ...getTaskNotes(row.ShardNumber, row.IsTaskDeleted),
     ];
 
     return {
         id: `${row.TaskId}/${row.ShardNumber ?? ""}`,
         title: getTaskName(row),
-        subtitle: subtitleParts.filter(Boolean).join(", "),
+        subtitle: subtitleParts.join(", "),
         cells: row.Buckets.map((bucket) => mapToTimelineCell(row, bucket, getBucketRange(bucket.Start))),
     };
 }

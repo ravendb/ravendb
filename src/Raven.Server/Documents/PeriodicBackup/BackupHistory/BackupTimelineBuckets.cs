@@ -2,7 +2,7 @@ using System;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
-internal readonly record struct BackupTimelineBuckets(DateTime Start, DateTime End, long SizeInTicks)
+internal readonly record struct BackupTimelineBuckets(DateTime Start, long SizeInTicks, DateTime From, DateTime To)
 {
     internal long GetIndex(long ticks) => (ticks - Start.Ticks) / SizeInTicks;
 

@@ -47,6 +47,8 @@ const regionOptions: { value: Region; label: string }[] = [
     { value: "Asia", label: "Asia" },
 ];
 
+const DEFAULT_SEEN_WITHIN_IN_DAYS = 30;
+
 interface FilterMenuStoryArgs {
     label?: string;
 }
@@ -57,13 +59,17 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
     const [serverNames, setServerNames] = useState<string[]>([]);
     const [isOnline, setIsOnline] = useState<boolean>(null);
     const [lastSeen, setLastSeen] = useState<DateRange>({ start: null, end: null });
+    const [seenWithinInDays, setSeenWithinInDays] = useState<number>(null);
 
     const matchesName = (server: Server) => server.name.includes(name.trim());
     const matchesRegion = (server: Server) => regions.length === 0 || regions.includes(server.region);
     const matchesServerName = (server: Server) => serverNames.length === 0 || serverNames.includes(server.name);
     const matchesOnline = (server: Server) => isOnline == null || server.isOnline === isOnline;
     const matchesLastSeen = (server: Server) =>
-        (lastSeen.start == null || server.lastSeen >= lastSeen.start) && (lastSeen.end == null || server.lastSeen <= lastSeen.end);
+        (lastSeen.start == null || server.lastSeen >= lastSeen.start) &&
+        (lastSeen.end == null || server.lastSeen <= lastSeen.end);
+    const matchesSeenWithin = (server: Server) =>
+        moment().diff(server.lastSeen, "days") <= (seenWithinInDays ?? DEFAULT_SEEN_WITHIN_IN_DAYS);
 
     const categories: FilterCategory[] = [
         {
@@ -82,7 +88,15 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
             type: "checkboxList",
             options: regionOptions.map((option) => ({
                 ...option,
-                count: servers.filter((x) => x.region === option.value && matchesName(x) && matchesServerName(x) && matchesOnline(x) && matchesLastSeen(x)).length,
+                count: servers.filter(
+                    (x) =>
+                        x.region === option.value &&
+                        matchesName(x) &&
+                        matchesServerName(x) &&
+                        matchesOnline(x) &&
+                        matchesLastSeen(x) &&
+                        matchesSeenWithin(x)
+                ).length,
             })),
             selectedValues: regions,
             onChange: (values) => setRegions(values),
@@ -117,10 +131,30 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
             value: lastSeen,
             onChange: setLastSeen,
         },
+        {
+            key: "seenWithin",
+            label: "Seen within",
+            icon: "clock",
+            type: "singleChoice",
+            options: [
+                { value: 1, label: "1 day" },
+                { value: 7, label: "7 days" },
+                { value: DEFAULT_SEEN_WITHIN_IN_DAYS, label: "30 days" },
+            ],
+            selectedValue: seenWithinInDays,
+            defaultValue: DEFAULT_SEEN_WITHIN_IN_DAYS,
+            onChange: setSeenWithinInDays,
+        } satisfies SingleChoiceFilterCategory<number>,
     ];
 
     const visibleServers = servers.filter(
-        (x) => matchesName(x) && matchesRegion(x) && matchesServerName(x) && matchesOnline(x) && matchesLastSeen(x)
+        (x) =>
+            matchesName(x) &&
+            matchesRegion(x) &&
+            matchesServerName(x) &&
+            matchesOnline(x) &&
+            matchesLastSeen(x) &&
+            matchesSeenWithin(x)
     );
 
     return (

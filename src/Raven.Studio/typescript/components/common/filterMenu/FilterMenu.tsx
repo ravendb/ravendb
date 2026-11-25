@@ -45,6 +45,7 @@ export interface SingleChoiceFilterCategory<T = unknown> extends FilterCategoryB
     type: "singleChoice";
     options: FilterOption<T>[];
     selectedValue: T | null;
+    defaultValue?: T;
     onChange(value: T | null): void;
 }
 
@@ -76,7 +77,7 @@ export function isFilterCategoryActive(category: FilterCategory): boolean {
         case "checkboxList":
             return category.selectedValues.length > 0;
         case "singleChoice":
-            return category.selectedValue != null;
+            return category.selectedValue != null && category.selectedValue !== category.defaultValue;
         case "dateRange":
             return category.value.start != null || category.value.end != null;
     }
@@ -438,16 +439,18 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
 }
 
 function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilterCategory; onEnter: () => void }) {
-    const { options, selectedValue, onChange } = category;
+    const { options, selectedValue, defaultValue, onChange } = category;
+    const shownValue = selectedValue ?? defaultValue;
+    const pick = (value: unknown) => onChange(value === defaultValue ? null : value);
     const pickAndClose = (value: unknown) => {
-        onChange(value);
+        pick(value);
         onEnter();
     };
 
     return (
         <>
             {options.map((option) => {
-                const isSelected = option.value === selectedValue;
+                const isSelected = option.value === shownValue;
                 return (
                     <Dropdown.Item
                         key={String(option.value)}
@@ -455,7 +458,7 @@ function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilte
                         type="button"
                         className="filter-menu-option"
                         aria-pressed={isSelected}
-                        onClick={() => onChange(option.value)}
+                        onClick={() => pick(option.value)}
                         onKeyDown={handleEnterKey(() => pickAndClose(option.value))}
                     >
                         <FilterOptionLabel option={option} />
