@@ -1,32 +1,52 @@
 import moment from "moment";
-import { groupBy } from "lodash";
+import { groupBy, sum, sumBy } from "lodash";
 import genUtils from "common/generalUtils";
+import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
+import { FilterOption } from "components/common/filterMenu/FilterMenu";
 import { sortItem } from "components/common/SortDropdown";
 import {
+    TimelineCell,
     TimelineGroup,
-    TimelineItem,
     TimelineItemColor,
     TimelineLegendItem,
+    TimelineOverlap,
+    TimelineRow,
 } from "components/common/timeline/Timeline";
+import {
+    formatTimelineDate,
+    formatTimelineRange,
+    intersectRanges,
+    TimeRange,
+} from "components/common/timeline/timelineUtils";
 import IconName from "typings/server/icons";
+import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
+import BackupHistoryCounts = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryCounts;
 import BackupHistoryEntry = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryEntry;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
+import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
+import BackupTimelineBucket = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineBucket;
+import BackupTimelineOverlap = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineOverlap;
+import BackupTimelineRow = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineRow;
 import BackupHistorySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
+import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
-import BackupType = Raven.Client.Documents.Operations.Backups.BackupType;
 
 export type BackupTriggerFilter = "Automatic" | "Manual";
 
 export interface BackupHistoryFilters {
     taskName: string;
-    backupTypes: BackupType[];
+    runTypes: BackupRunType[];
     triggers: BackupTriggerFilter[];
     nodeTags: string[];
     statuses: BackupRunStatus[];
     timespanInDays: number;
 }
+
+type BackupHistoryCheckboxFilter = "runTypes" | "triggers" | "nodeTags" | "statuses";
+
+export type BackupHistoryFilterCounts = Record<BackupHistoryCheckboxFilter, Record<string, number>>;
 
 export interface BackupHistorySort {
     sortBy: BackupHistorySortBy;
@@ -37,31 +57,38 @@ export interface BackupRunReference {
     taskId: number;
     shardNumber?: number;
     taskName: string;
+    isTaskDeleted: boolean;
+    serverWideTaskName: string | null;
     entry: BackupHistoryEntry;
 }
 
-export interface BackupRunTimelineItem extends TimelineItem {
-    run: BackupHistoryRun;
+export interface BackupTimelineCell extends TimelineCell {
+    row: BackupTimelineRow;
+    bucket: BackupTimelineBucket;
+    count: number;
+}
+
+export interface BackupRunLocation {
+    taskId: number;
+    shardNumber?: number;
+    nodeTag: string;
+    taskName: string;
+    createdAt: string;
 }
 
 export const DEFAULT_TIMESPAN_IN_DAYS = 7;
 
 export const DEFAULT_SORT: BackupHistorySort = { sortBy: "Date", isDescending: true };
 
-export const TIMESPAN_OPTIONS = [
-    { value: 7, label: "7 days" },
-    { value: 30, label: "30 days" },
-];
+const TIMESPANS_IN_DAYS = [7, 30];
 
-export const BACKUP_TYPE_OPTIONS: { value: BackupType; label: string }[] = [
-    { value: "Backup", label: "Full" },
-    { value: "Snapshot", label: "Snapshot" },
-];
+const RUN_TYPES: BackupRunType[] = ["Full", "Incremental", "Snapshot"];
 
-export const TRIGGER_OPTIONS: { value: BackupTriggerFilter; label: string }[] = [
-    { value: "Automatic", label: "Automatic" },
-    { value: "Manual", label: "Manual" },
-];
+export const RUN_TYPE_OPTIONS = RUN_TYPES.map((type) => ({ value: type, label: type }));
+
+const TRIGGER_FILTERS: BackupTriggerFilter[] = ["Automatic", "Manual"];
+
+export const TRIGGER_OPTIONS = TRIGGER_FILTERS.map((filter) => ({ value: filter, label: filter }));
 
 export const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
     { value: "TaskName", label: "Task name" },
@@ -120,19 +147,28 @@ export function isBackupRunStatus(value: string): value is BackupRunStatus {
     return STATUSES.some((status) => status === value);
 }
 
+export function getTriggerLabel(trigger: BackupTrigger): BackupTriggerFilter {
+    return TRIGGER_FILTERS.find((filter) => SERVER_TRIGGERS[filter].includes(trigger));
+}
+
 export function getServerTriggers(triggers: BackupTriggerFilter[]): BackupTrigger[] {
     return triggers.flatMap((trigger) => SERVER_TRIGGERS[trigger]);
 }
 
-export function getTriggerLabel(trigger: BackupTrigger): BackupTriggerFilter {
-    return trigger === "Scheduled" ? "Automatic" : "Manual";
-}
-
-export function matchesLocalFilters(entry: BackupHistoryEntry, { nodeTags, statuses }: BackupHistoryFilters) {
-    return (
-        (nodeTags.length === 0 || nodeTags.includes(entry.NodeTag)) &&
-        (statuses.length === 0 || statuses.includes(getStatus(entry)))
+export function getFilterCounts(counts: BackupHistoryCounts): BackupHistoryFilterCounts {
+    const triggerCounts = Object.fromEntries(
+        TRIGGER_FILTERS.map((filter) => [
+            filter,
+            sumBy(SERVER_TRIGGERS[filter], (trigger) => counts.ByTrigger[trigger] ?? 0),
+        ])
     );
+
+    return {
+        runTypes: counts.ByRunType,
+        triggers: triggerCounts,
+        nodeTags: counts.ByNode,
+        statuses: counts.ByStatus,
+    };
 }
 
 export function getTaskName(entry: Pick<BackupHistoryEntry, "TaskName">) {
@@ -140,81 +176,192 @@ export function getTaskName(entry: Pick<BackupHistoryEntry, "TaskName">) {
 }
 
 export function getRunReference(run: BackupHistoryRun): BackupRunReference {
-    return { taskId: run.TaskId, shardNumber: run.ShardNumber, taskName: getTaskName(run), entry: run };
+    return {
+        taskId: run.TaskId,
+        shardNumber: run.ShardNumber,
+        taskName: getTaskName(run),
+        isTaskDeleted: run.IsTaskDeleted,
+        serverWideTaskName: run.ServerWideTaskName,
+        entry: run,
+    };
 }
 
-export function getBackupTypeLabel(entry: BackupHistoryEntry) {
+export function getGroupRunReference(group: BackupGroup, entry: BackupHistoryEntry): BackupRunReference {
+    return {
+        taskId: group.TaskId,
+        shardNumber: group.ShardNumber,
+        taskName: getTaskName(group),
+        isTaskDeleted: group.IsTaskDeleted,
+        serverWideTaskName: group.ServerWideTaskName,
+        entry,
+    };
+}
+
+export function getRunType(entry: Pick<BackupHistoryEntry, "BackupKind" | "BackupType">): BackupRunType {
     if (entry.BackupKind === "Incremental") {
         return "Incremental";
     }
     return entry.BackupType === "Snapshot" ? "Snapshot" : "Full";
 }
 
-export function getKindLabel(entry: BackupHistoryEntry) {
-    const kind = entry.BackupKind === "Full" ? "Full" : "Incremental";
-    return `${kind} ${entry.BackupType === "Snapshot" ? "snapshot" : "backup"}`;
-}
-
 export function formatDate(entry: BackupHistoryEntry) {
     return genUtils.formatUtcDateAsLocal(entry.CreatedAt);
 }
 
-export function formatShortDate(entry: BackupHistoryEntry) {
-    return genUtils.formatUtcDateAsLocal(entry.CreatedAt, "MMM D, HH:mm:ss");
+export function formatDurationInMs(durationInMs: number | null) {
+    return durationInMs == null ? "Unknown" : genUtils.formatDuration(moment.duration(durationInMs), true);
 }
 
 export function formatDuration(entry: BackupHistoryEntry) {
-    return entry.DurationInMs == null ? "Unknown" : genUtils.formatDuration(moment.duration(entry.DurationInMs), true);
+    return formatDurationInMs(entry.DurationInMs);
+}
+
+export function getTimespanOptions(retentionPeriodInDays: number | null): FilterOption<number>[] {
+    const shorterTimespans =
+        retentionPeriodInDays == null
+            ? TIMESPANS_IN_DAYS
+            : TIMESPANS_IN_DAYS.filter((days) => days < retentionPeriodInDays);
+    const options = shorterTimespans.map((days) => ({ value: days, label: formatDays(days) }));
+
+    if (retentionPeriodInDays == null) {
+        return options;
+    }
+
+    return [...options, { value: retentionPeriodInDays, label: `${formatDays(retentionPeriodInDays)} (all)` }];
 }
 
 export function getTimespanStart(now: Date, timespanInDays: number) {
     return moment(now).subtract(timespanInDays, "days").toDate();
 }
 
-export function mapToTimelineGroups(runs: BackupHistoryRun[]): TimelineGroup<BackupRunTimelineItem>[] {
-    return Object.entries(groupBy(runs, (run) => run.NodeTag))
+export function mapToTimelineGroups(
+    timeline: BackupHistoryTimeline,
+    range: TimeRange,
+    stepInMs: number
+): TimelineGroup<BackupTimelineCell>[] {
+    const getBucketRange = (bucketStart: string) => {
+        const start = new Date(bucketStart);
+        return intersectRanges({ start, end: new Date(start.getTime() + stepInMs) }, range);
+    };
+
+    const overlapsByNode = groupBy(timeline.Overlaps, (overlap) => overlap.NodeTag);
+
+    return Object.entries(groupBy(timeline.Rows, (row) => row.NodeTag))
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([nodeTag, nodeRuns]) => ({
+        .map(([nodeTag, rows]) => ({
             id: nodeTag,
             title: `Node ${nodeTag}`,
             icon: "node",
-            rows: Object.entries(groupBy(nodeRuns, getRowKey))
-                .map(([rowKey, rowRuns]) => mapToTimelineRow(rowKey, rowRuns))
+            rows: rows
+                .map((row) => mapToTimelineRow(row, getBucketRange))
                 .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
+            overlaps: (overlapsByNode[nodeTag] ?? []).map((overlap) => mapToTimelineOverlap(overlap, getBucketRange)),
         }));
 }
 
-function getRowKey(run: BackupHistoryRun) {
-    return `${run.TaskId}/${run.ShardNumber ?? ""}`;
-}
-
-function mapToTimelineRow(rowKey: string, runs: BackupHistoryRun[]) {
-    const latestRun = runs.reduce((latest, run) => (run.CreatedAt > latest.CreatedAt ? run : latest));
-    const shardInfo = latestRun.ShardNumber != null ? `, shard #${latestRun.ShardNumber}` : "";
-    const typeLabel = latestRun.BackupType === "Snapshot" ? "Snapshot" : "Backup";
-
+export function getRunLocation(row: BackupTimelineRow, bucket: BackupTimelineBucket): BackupRunLocation {
     return {
-        id: rowKey,
-        title: getTaskName(latestRun),
-        subtitle: typeLabel + shardInfo,
-        items: runs.map(mapToTimelineItem).sort((a, b) => getSeverity(a.run) - getSeverity(b.run)),
+        taskId: row.TaskId,
+        shardNumber: row.ShardNumber,
+        nodeTag: row.NodeTag,
+        taskName: getTaskName(row),
+        createdAt: bucket.FirstRunAt,
     };
 }
 
-function getSeverity(entry: BackupHistoryEntry) {
-    return STATUS_INFO[getStatus(entry)].severity;
+export function getStatusCounts(byStatus: Record<string, number>) {
+    return [...STATUSES]
+        .sort((a, b) => STATUS_INFO[b].severity - STATUS_INFO[a].severity)
+        .filter((status) => byStatus[status] > 0)
+        .map((status) => ({ status, count: byStatus[status] }));
 }
 
-function mapToTimelineItem(run: BackupHistoryRun): BackupRunTimelineItem {
-    const start = new Date(run.CreatedAt);
+export interface RangeTexts {
+    title: string;
+    emptyText: string;
+}
+
+interface GetRangeTextsArgs {
+    range: TimeRange;
+    isZoomed: boolean;
+    timespanInDays: number;
+    hasActiveFilters: boolean;
+}
+
+export function getRangeTexts({ range, isZoomed, timespanInDays, hasActiveFilters }: GetRangeTextsArgs): RangeTexts {
+    const emptyTextStart = hasActiveFilters ? "No backups match the filters in" : "No backups found in";
+
+    if (!isZoomed) {
+        const days = formatDays(timespanInDays);
+        return { title: `Last ${days}`, emptyText: `${emptyTextStart} the last ${days}` };
+    }
+
+    const formattedRange = formatTimelineRange(range);
+
+    return { title: formattedRange, emptyText: `${emptyTextStart} ${formattedRange}` };
+}
+
+function formatDays(days: number) {
+    return pluralizeHelpers.pluralize(days, "day", "days");
+}
+
+type GetBucketRange = (bucketStart: string) => TimeRange;
+
+function mapToTimelineRow(row: BackupTimelineRow, getBucketRange: GetBucketRange): TimelineRow<BackupTimelineCell> {
+    const subtitleParts = [
+        row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
+        row.ShardNumber != null && `shard #${row.ShardNumber}`,
+        row.IsTaskDeleted && "deleted task",
+    ];
 
     return {
-        id: `${run.CreatedAt}/${run.BackupKind}`,
+        id: `${row.TaskId}/${row.ShardNumber ?? ""}`,
+        title: getTaskName(row),
+        subtitle: subtitleParts.filter(Boolean).join(", "),
+        cells: row.Buckets.map((bucket) => mapToTimelineCell(row, bucket, getBucketRange(bucket.Start))),
+    };
+}
+
+function mapToTimelineCell(
+    row: BackupTimelineRow,
+    bucket: BackupTimelineBucket,
+    { start, end }: TimeRange
+): BackupTimelineCell {
+    const statusCounts = getStatusCounts(bucket.ByStatus);
+    const count = sum(statusCounts.map((x) => x.count));
+    const worstStatus = statusCounts[0].status;
+
+    return {
+        id: bucket.Start,
         start,
-        end: new Date(start.getTime() + (run.DurationInMs ?? 0)),
-        color: STATUS_INFO[getStatus(run)].color,
-        isHatched: run.BackupType === "Snapshot",
-        label: `${getTaskName(run)}, ${getKindLabel(run)}, ${STATUS_INFO[getStatus(run)].label}, ${formatShortDate(run)}`,
-        run,
+        end,
+        color: STATUS_INFO[worstStatus].color,
+        isHatched: bucket.SnapshotsCount === count,
+        label: `${getTaskName(row)}, ${getCellSummary({ start, end }, bucket.FirstRunAt, statusCounts, count)}`,
+        row,
+        bucket,
+        count,
+    };
+}
+
+type StatusCounts = ReturnType<typeof getStatusCounts>;
+
+function getCellSummary(range: TimeRange, firstRunAt: string, statusCounts: StatusCounts, count: number) {
+    if (count === 1) {
+        return `${formatTimelineDate(firstRunAt)}: ${STATUS_INFO[statusCounts[0].status].label}`;
+    }
+
+    const statuses = statusCounts.map(
+        (x) => `${x.count.toLocaleString()} ${STATUS_INFO[x.status].label.toLowerCase()}`
+    );
+    return `${formatTimelineRange(range)}: ${count.toLocaleString()} backups, ${statuses.join(", ")}`;
+}
+
+function mapToTimelineOverlap(overlap: BackupTimelineOverlap, getBucketRange: GetBucketRange): TimelineOverlap {
+    return {
+        id: overlap.Start,
+        ...getBucketRange(overlap.Start),
+        durationInMs: overlap.DurationInMs,
+        names: overlap.TaskNames.map((name) => getTaskName({ TaskName: name })),
     };
 }

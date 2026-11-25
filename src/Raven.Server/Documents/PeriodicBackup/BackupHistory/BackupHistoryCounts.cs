@@ -7,15 +7,30 @@ public sealed class BackupHistoryCounts
 {
     public long Total { get; set; }
     public Dictionary<string, long> ByTrigger { get; set; } = [];
-    public Dictionary<string, long> ByBackupType { get; set; } = [];
+    public Dictionary<string, long> ByRunType { get; set; } = [];
+    public Dictionary<string, long> ByNode { get; set; } = [];
+    public Dictionary<string, long> ByStatus { get; set; } = [];
 
-    internal void Add(BackupHistoryEntry entry)
+    internal void Add(BackupHistoryEntry entry, BackupHistoryQuery query)
     {
         Total++;
-        if (entry.Trigger.HasValue)
+
+        var matchesTrigger = query.MatchesTrigger(entry);
+        var matchesRunType = query.MatchesRunType(entry);
+        var matchesNode = query.MatchesNode(entry);
+        var matchesStatus = query.MatchesStatus(entry);
+
+        if (entry.Trigger.HasValue && matchesRunType && matchesNode && matchesStatus)
             AddCount(ByTrigger, entry.Trigger.Value.ToString());
 
-        AddCount(ByBackupType, entry.BackupType.ToString());
+        if (matchesTrigger && matchesNode && matchesStatus)
+            AddCount(ByRunType, entry.GetRunType().ToString());
+
+        if (entry.NodeTag != null && matchesTrigger && matchesRunType && matchesStatus)
+            AddCount(ByNode, entry.NodeTag);
+
+        if (matchesTrigger && matchesRunType && matchesNode)
+            AddCount(ByStatus, entry.GetStatus().ToString());
     }
 
     internal void Add(BackupHistoryCounts other)
@@ -23,7 +38,9 @@ public sealed class BackupHistoryCounts
         Total += other.Total;
 
         AddCounts(ByTrigger, other.ByTrigger);
-        AddCounts(ByBackupType, other.ByBackupType);
+        AddCounts(ByRunType, other.ByRunType);
+        AddCounts(ByNode, other.ByNode);
+        AddCounts(ByStatus, other.ByStatus);
     }
 
     internal static void AddCount(Dictionary<string, long> counts, string key, long count = 1)
@@ -43,7 +60,9 @@ public sealed class BackupHistoryCounts
         {
             [nameof(Total)] = Total,
             [nameof(ByTrigger)] = DynamicJsonValue.Convert(ByTrigger),
-            [nameof(ByBackupType)] = DynamicJsonValue.Convert(ByBackupType)
+            [nameof(ByRunType)] = DynamicJsonValue.Convert(ByRunType),
+            [nameof(ByNode)] = DynamicJsonValue.Convert(ByNode),
+            [nameof(ByStatus)] = DynamicJsonValue.Convert(ByStatus)
         };
     }
 }

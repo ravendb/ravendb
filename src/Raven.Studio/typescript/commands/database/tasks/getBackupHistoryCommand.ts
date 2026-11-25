@@ -3,24 +3,54 @@ import endpoints = require("endpoints");
 import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 import BackupHistorySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy;
+import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
+import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
-import BackupType = Raven.Client.Documents.Operations.Backups.BackupType;
 
-export interface BackupHistoryQuery {
+export interface BackupHistoryFilterQuery {
     from?: Date;
     to?: Date;
     taskName?: string;
     triggers?: BackupTrigger[];
-    backupTypes?: BackupType[];
-    groupBy?: BackupHistoryGroupBy;
-    includeIncrementals?: boolean;
-    sortBy?: BackupHistorySortBy;
-    descending?: boolean;
+    runTypes?: BackupRunType[];
+    nodeTags?: string[];
+    statuses?: BackupRunStatus[];
     taskId?: number;
     shardNumber?: number;
+}
+
+export interface BackupHistoryQuery extends BackupHistoryFilterQuery {
+    groupBy?: BackupHistoryGroupBy;
+    sortBy?: BackupHistorySortBy;
+    descending?: boolean;
     fullBackupCreatedAt?: string;
     start?: number;
     pageSize?: number;
+    nodeTag?: string;
+}
+
+export function getBackupHistoryFilterArgs({
+    from,
+    to,
+    taskName,
+    triggers,
+    runTypes,
+    nodeTags,
+    statuses,
+    taskId,
+    shardNumber,
+}: BackupHistoryFilterQuery) {
+    return {
+        from: from?.toISOString(),
+        to: to?.toISOString(),
+        taskName: taskName || undefined,
+        trigger: triggers,
+        runType: runTypes,
+        node: nodeTags,
+        status: statuses,
+        taskId,
+        shardNumber,
+    };
 }
 
 class getBackupHistoryCommand extends commandBase {
@@ -32,39 +62,18 @@ class getBackupHistoryCommand extends commandBase {
     }
 
     execute(): JQueryPromise<BackupHistory> {
-        const {
-            from,
-            to,
-            taskName,
-            triggers,
-            backupTypes,
-            groupBy,
-            includeIncrementals,
-            sortBy,
-            descending,
-            taskId,
-            shardNumber,
-            fullBackupCreatedAt,
-            start,
-            pageSize,
-        } = this.historyQuery;
+        const { groupBy, sortBy, descending, fullBackupCreatedAt, start, pageSize, nodeTag } = this.historyQuery;
 
         const args = {
             database: this.databaseName,
-            from: from?.toISOString(),
-            to: to?.toISOString(),
-            taskName: taskName || undefined,
-            trigger: triggers,
-            backupType: backupTypes,
+            ...getBackupHistoryFilterArgs(this.historyQuery),
             groupBy,
-            includeIncrementals,
             sortBy,
             descending,
-            taskId,
-            shardNumber,
             fullBackupCreatedAt,
             start,
             pageSize,
+            nodeTag,
         };
 
         const url = endpoints.global.backupDatabase.periodicBackupHistory + this.urlEncodeArgs(args);

@@ -6,51 +6,84 @@ export interface TimeRange {
     end: Date;
 }
 
-export interface TimelineOverlap<T extends TimeRange> extends TimeRange {
-    items: T[];
-}
-
 export interface TimelineTick {
     date: Date;
     label: string;
     position: number;
 }
 
-const MIN_DURATION_IN_MS = 1;
+export const TIMELINE_LABEL_WIDTH_IN_PX = 160;
 
-export function findOverlaps<T extends TimeRange>(items: T[]): TimelineOverlap<T>[] {
-    const events = items
-        .flatMap((item) => {
-            const start = item.start.getTime();
-            const end = Math.max(item.end.getTime(), start + MIN_DURATION_IN_MS);
-            return [
-                { time: start, item, isStart: true },
-                { time: end, item, isStart: false },
-            ];
-        })
-        .sort((a, b) => a.time - b.time || Number(a.isStart) - Number(b.isStart));
+const MIN_CELL_WIDTH_IN_PX = 8;
 
-    const activeItems = new Set<T>();
-    const overlaps: TimelineOverlap<T>[] = [];
-    let current: { start: number; items: Set<T> } = null;
+const SECOND_IN_MS = 1000;
+const MINUTE_IN_MS = 60 * SECOND_IN_MS;
+const HOUR_IN_MS = 60 * MINUTE_IN_MS;
+const DAY_IN_MS = 24 * HOUR_IN_MS;
 
-    for (const event of events) {
-        if (event.isStart) {
-            activeItems.add(event.item);
-        } else {
-            activeItems.delete(event.item);
-        }
+export const TIMELINE_STEPS_IN_MS = [
+    SECOND_IN_MS,
+    5 * SECOND_IN_MS,
+    10 * SECOND_IN_MS,
+    15 * SECOND_IN_MS,
+    30 * SECOND_IN_MS,
+    MINUTE_IN_MS,
+    5 * MINUTE_IN_MS,
+    15 * MINUTE_IN_MS,
+    30 * MINUTE_IN_MS,
+    HOUR_IN_MS,
+    3 * HOUR_IN_MS,
+    6 * HOUR_IN_MS,
+    12 * HOUR_IN_MS,
+    DAY_IN_MS,
+    2 * DAY_IN_MS,
+    7 * DAY_IN_MS,
+    30 * DAY_IN_MS,
+];
 
-        if (activeItems.size >= 2) {
-            current ??= { start: event.time, items: new Set() };
-            activeItems.forEach((item) => current.items.add(item));
-        } else if (current) {
-            overlaps.push({ start: new Date(current.start), end: new Date(event.time), items: [...current.items] });
-            current = null;
-        }
+export const MIN_TIMELINE_STEP_IN_MS = TIMELINE_STEPS_IN_MS[0];
+
+export function getTimelineStep({ start, end }: TimeRange, timelineWidthInPx: number): number {
+    const laneWidthInPx = Math.max(timelineWidthInPx - TIMELINE_LABEL_WIDTH_IN_PX, MIN_CELL_WIDTH_IN_PX);
+    const maxCellsCount = laneWidthInPx / MIN_CELL_WIDTH_IN_PX;
+    const durationInMs = end.getTime() - start.getTime();
+
+    return TIMELINE_STEPS_IN_MS.find((step) => durationInMs / step <= maxCellsCount) ?? TIMELINE_STEPS_IN_MS.at(-1);
+}
+
+export function alignToStep(date: Date, stepInMs: number): Date {
+    const dayStart = moment(date).startOf("day").valueOf();
+
+    return new Date(dayStart + Math.floor((date.getTime() - dayStart) / stepInMs) * stepInMs);
+}
+
+export function intersectRanges(range: TimeRange, bounds: TimeRange): TimeRange {
+    return {
+        start: range.start < bounds.start ? bounds.start : range.start,
+        end: range.end > bounds.end ? bounds.end : range.end,
+    };
+}
+
+export function moveRangeInto(range: TimeRange, bounds: TimeRange): TimeRange {
+    const durationInMs = Math.min(getDurationInMs(range), getDurationInMs(bounds));
+
+    if (range.start < bounds.start) {
+        return { start: bounds.start, end: new Date(bounds.start.getTime() + durationInMs) };
     }
+    if (range.end > bounds.end) {
+        return { start: new Date(bounds.end.getTime() - durationInMs), end: bounds.end };
+    }
+    return range;
+}
 
-    return overlaps;
+export function shiftRange(range: TimeRange, stepsCount: number): TimeRange {
+    const offsetInMs = stepsCount * getDurationInMs(range);
+
+    return { start: new Date(range.start.getTime() + offsetInMs), end: new Date(range.end.getTime() + offsetInMs) };
+}
+
+export function getDurationInMs({ start, end }: TimeRange) {
+    return end.getTime() - start.getTime();
 }
 
 export function createTimelineScale({ start, end }: TimeRange) {
@@ -64,11 +97,12 @@ export function getTimelineTicks(range: TimeRange): TimelineTick[] {
 
     return scale.ticks(TICKS_COUNT).map((date) => {
         const value = moment(date);
-        const isDayStart = value.isSame(value.clone().startOf("day"));
 
         return {
             date,
-            label: isDayStart ? value.format("MMM D") : value.format("HH:mm"),
+            label: value.isSame(value.clone().startOf("day"))
+                ? value.format("MMM D")
+                : value.format(getTimeFormat(value)),
             position: scale(date),
         };
     });
@@ -78,6 +112,19 @@ export function isInRange(item: TimeRange, range: TimeRange) {
     return item.end >= range.start && item.start <= range.end;
 }
 
-export function formatTimelineDate(date: Date) {
+export function formatTimelineDate(date: Date | string) {
     return moment(date).format("MMM D, HH:mm:ss");
+}
+
+export function formatTimelineRange({ start, end }: TimeRange) {
+    const startValue = moment(start);
+    const endValue = moment(end);
+    const timeFormat = startValue.seconds() || endValue.seconds() ? "HH:mm:ss" : "HH:mm";
+    const endFormat = startValue.isSame(endValue, "day") ? timeFormat : `MMM D, ${timeFormat}`;
+
+    return `${startValue.format(`MMM D, ${timeFormat}`)} - ${endValue.format(endFormat)}`;
+}
+
+function getTimeFormat(value: moment.Moment) {
+    return value.seconds() ? "HH:mm:ss" : "HH:mm";
 }

@@ -37,6 +37,13 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
+        [RavenAction("/periodic-backup/history/timeline", "GET", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        public async Task GetBackupHistoryTimeline()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline(this))
+                await processor.ExecuteAsync();
+        }
+
         [RavenAction("/periodic-backup/history/full-backups", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
         public async Task GetFullBackupsOfBackupHistoryGroups()
         {

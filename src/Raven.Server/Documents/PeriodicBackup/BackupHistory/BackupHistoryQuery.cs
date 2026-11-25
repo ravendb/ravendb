@@ -9,12 +9,13 @@ public sealed class BackupHistoryQuery
     public int? ShardNumber { get; init; }
     public long? TaskId { get; init; }
     public long? FullBackupTicks { get; init; }
-    public bool IncludeIncrementals { get; init; } = true;
     public DateTime? From { get; init; }
     public DateTime? To { get; init; }
     public string TaskName { get; init; }
     public HashSet<BackupTrigger> Triggers { get; init; } = [];
-    public HashSet<BackupType> BackupTypes { get; init; } = [];
+    public HashSet<BackupRunType> RunTypes { get; init; } = [];
+    public HashSet<string> NodeTags { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<BackupRunStatus> Statuses { get; init; } = [];
     public int Start { get; init; }
     public int PageSize { get; init; } = int.MaxValue;
     public BackupHistorySortBy SortBy { get; init; }
@@ -28,6 +29,17 @@ public sealed class BackupHistoryQuery
         (From.HasValue == false || entry.CreatedAt >= From.Value) && (To.HasValue == false || entry.CreatedAt <= To.Value);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
-        (Triggers.Count == 0 || (entry.Trigger.HasValue && Triggers.Contains(entry.Trigger.Value))) &&
-        (BackupTypes.Count == 0 || BackupTypes.Contains(entry.BackupType));
+        MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry) && MatchesStatus(entry);
+
+    internal bool MatchesTrigger(BackupHistoryEntry entry) =>
+        Triggers.Count == 0 || (entry.Trigger.HasValue && Triggers.Contains(entry.Trigger.Value));
+
+    internal bool MatchesRunType(BackupHistoryEntry entry) =>
+        RunTypes.Count == 0 || RunTypes.Contains(entry.GetRunType());
+
+    internal bool MatchesNode(BackupHistoryEntry entry) =>
+        NodeTags.Count == 0 || (entry.NodeTag != null && NodeTags.Contains(entry.NodeTag));
+
+    internal bool MatchesStatus(BackupHistoryEntry entry) =>
+        Statuses.Count == 0 || Statuses.Contains(entry.GetStatus());
 }

@@ -138,7 +138,10 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
     }
 
     private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord) =>
-        DatabasesLandlord.CreateDatabaseConfiguration(_serverStore, databaseRecord.DatabaseName, databaseRecord.Settings).Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
+        GetRetentionPeriod(_serverStore, databaseRecord);
+
+    internal static TimeSpan GetRetentionPeriod(ServerStore serverStore, RawDatabaseRecord databaseRecord) =>
+        DatabasesLandlord.CreateDatabaseConfiguration(serverStore, databaseRecord.DatabaseName, databaseRecord.Settings).Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
 
     private readonly record struct DatabaseToClean(string DatabaseName, DateTime CutoffTime, HashSet<long> TasksToKeepNewestFullBackup);
 

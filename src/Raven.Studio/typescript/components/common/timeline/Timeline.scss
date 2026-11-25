@@ -11,8 +11,8 @@ $bar-colors: (
 );
 
 .timeline {
-    --timeline-label-width: 160px;
-    --timeline-bar-min-width: 6px;
+    --timeline-cell-gap: 2px;
+    --timeline-cell-min-width: 3px;
     --timeline-end-padding: #{sizes.$gutter};
 
     .timeline-row {
@@ -138,23 +138,24 @@ $bar-colors: (
             height: 20px;
         }
 
-        .timeline-bar {
+        .timeline-cell {
             height: 10px;
         }
     }
 
-    .timeline-bar {
+    .timeline-cell {
         position: absolute;
         z-index: 2;
         top: 50%;
         height: 20px;
+        margin-left: calc(var(--timeline-cell-gap) / 2);
         padding: 0;
         border: none;
         border-radius: sizes.$border-radius-sm;
         transform: translateY(-50%);
         cursor: default;
 
-        &.timeline-bar-clickable {
+        &.timeline-cell-clickable {
             cursor: pointer;
         }
 
@@ -192,12 +193,12 @@ $bar-colors: (
     }
 
     @each $name, $color in $bar-colors {
-        .timeline-bar-#{$name} {
+        .timeline-cell-#{$name} {
             background-color: $color;
         }
     }
 
-    .timeline-bar-hatched {
+    .timeline-cell-hatched {
         background-image: repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.35) 0 2px, transparent 2px 6px);
     }
 

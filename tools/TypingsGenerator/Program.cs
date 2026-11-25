@@ -552,8 +552,10 @@ namespace TypingsGenerator
             scripter.AddType(typeof(GetPeriodicBackupStatusOperationResult));
             scripter.AddType(typeof(Raven.Server.ServerWide.Backups.BackupDecisionLogDetails));
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory));
+            scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline));
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy));
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy));
+            scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType));
 
             // ongoing tasks - subscription
             scripter.AddType(typeof(OngoingTaskSubscription));
