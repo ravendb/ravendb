@@ -157,8 +157,6 @@ internal sealed class SnapshotTokenDto : IDynamicJson
         if (string.IsNullOrEmpty(token))
             throw new InvalidOperationException("Snapshot token is empty.");
 
-        string Truncated() => token.Length > 200 ? token[..200] + "..." : token;
-
         SnapshotTokenDto dto;
         try
         {
@@ -167,19 +165,22 @@ internal sealed class SnapshotTokenDto : IDynamicJson
         }
         catch (Exception e)
         {
-            throw new InvalidOperationException($"Invalid snapshot token format. Expected a valid JSON string, but got: '{Truncated()}'", e);
+            // The token itself stays out of the message - it comes from the request body, which has no size limit
+            throw new InvalidOperationException(
+                $"Invalid snapshot token format. Expected a valid JSON string, got {token.Length} chars that failed to parse.", e);
         }
 
         if (string.IsNullOrEmpty(dto.ConversationId))
-            throw new InvalidOperationException($"Invalid snapshot token: missing ConversationId. Token: '{Truncated()}'");
+            throw new InvalidOperationException("Invalid snapshot token: missing ConversationId.");
 
         if (dto.Revisions == null || dto.Revisions.Count == 0)
-            throw new InvalidOperationException($"Invalid snapshot token: Revisions array is missing or empty. At least one revision (the main conversation) is required. Token: '{Truncated()}'");
+            throw new InvalidOperationException(
+                "Invalid snapshot token: Revisions array is missing or empty. At least one revision (the main conversation) is required.");
 
         foreach (var rev in dto.Revisions)
         {
             if (string.IsNullOrEmpty(rev.Id) || string.IsNullOrEmpty(rev.ChangeVector))
-                throw new InvalidOperationException($"Invalid snapshot token: each revision must have an Id and ChangeVector. Token: '{Truncated()}'");
+                throw new InvalidOperationException("Invalid snapshot token: each revision must have an Id and ChangeVector.");
         }
 
         return dto;
