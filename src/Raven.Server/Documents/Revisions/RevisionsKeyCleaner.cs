@@ -246,23 +246,35 @@ namespace Raven.Server.Documents.Revisions
 
         private bool MoveToNextDocument(DocumentsOperationContext context)
         {
-            using (var counts = context.Transaction.InnerTransaction.ReadTree(RevisionsCountSlice).Iterate(prefetch: false))
+            var schema = context.DocumentDatabase.DocumentsStorage.RevisionsStorage.RevisionsSchema;
+            var revisions = new Table(schema, context.Transaction.InnerTransaction);
+            using (KeyPastDocument(context, out var start))
             {
-                var seekKey = _document.Size == 0 ? Slices.BeforeAllKeys : _document;
-                if (counts.Seek(seekKey) == false)
-                    return false;
+                foreach (var read in revisions.SeekForwardFrom(schema.Indexes[IdAndEtagSlice], start, skip: 0))
+                {
+                    using (Slice.External(context.Allocator, read.Key, read.Key.Size - sizeof(long), out var document))
+                        _document = document.Clone(context.Allocator);
 
-                // Seek lands on the first key >= seekKey; step past the document that was just finished
-                if (SliceComparer.Equals(counts.CurrentKey, _document) && counts.MoveNext() == false)
-                    return false;
-
-                _state.Cursor = 0;
-                _state.End = context.DocumentDatabase.DocumentsStorage.ReadLastEtag(context.Transaction.InnerTransaction);
-                _document = counts.CurrentKey.Clone(context.Allocator);
+                    _state.Cursor = 0;
+                    _state.End = context.DocumentDatabase.DocumentsStorage.ReadLastEtag(context.Transaction.InnerTransaction);
+                    _rows++;
+                    return true;
+                }
             }
 
-            _rows++;
-            return true;
+            return false;
+        }
+
+        private ByteStringContext<ByteStringMemoryCache>.InternalScope KeyPastDocument(DocumentsOperationContext context, out Slice start)
+        {
+            if (_document.Size == 0)
+            {
+                start = Slices.BeforeAllKeys;
+                return default;
+            }
+
+            using (Slice.External(context.Allocator, _document, _document.Size - 1, out var lowerId))
+                return RevisionsStorage.GetKeyWithEtag(context, lowerId, long.MaxValue, out start);
         }
 
         private Scan NextRevision(DocumentsOperationContext context, out TableValueReader next)
