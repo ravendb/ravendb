@@ -1840,29 +1840,10 @@ namespace Raven.Server.Documents.Revisions
 
         public Document GetRevisionBefore(DocumentsOperationContext context, string id, DateTime max)
         {
-            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
-            using (GetKeyPrefix(context, lowerId, out Slice prefixSlice))
-            using (GetLastKey(context, lowerId, out Slice lastKey))
-            {
-                // Here we assume a reasonable number of revisions and scan the entire history
-                // This is because we want to handle out of order revisions from multiple nodes so the local etag
-                // order is different than the last modified order
-                Document result = null;
-                var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
-                foreach (var tvr in table.SeekBackwardFrom(RevisionsSchema.Indexes[IdAndEtagSlice], prefixSlice, lastKey, 0))
-                {
-                    var lastModified = TableValueToDateTime((int)RevisionsTable.LastModified, ref tvr.Result.Reader);
-                    if (lastModified > max)
-                        continue;
+            // 'max' is included here, GetRevisionsByDate excludes its bound, and LastModified is kept in ticks
+            var before = max == DateTime.MaxValue ? (DateTime?)null : max.AddTicks(1);
 
-                    if (result == null ||
-                        result.LastModified < lastModified)
-                    {
-                        result = TableValueToRevision(context, ref tvr.Result.Reader);
-                    }
-                }
-                return result;
-            }
+            return GetRevisionsByDate(context, id, take: 1, before: before).FirstOrDefault();
         }
 
         private unsafe Document GetRevisionBefore(DocumentsOperationContext context,
