@@ -1,5 +1,5 @@
 import "./BackupHistoryPage.scss";
-import { ChangeEvent, useState } from "react";
+import { ChangeEvent, CSSProperties, useRef, useState } from "react";
 import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import appUrl from "common/appUrl";
@@ -12,6 +12,7 @@ import RichAlert from "components/common/RichAlert";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
+import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
 import { BackupHistoryTable } from "./BackupHistoryTable";
 import { BackupHistoryTimeline } from "./BackupHistoryTimeline";
@@ -28,8 +29,15 @@ import { useBackupHistoryFilters } from "./useBackupHistoryFilters";
 import { useBackupHistoryTimeline } from "./useBackupHistoryTimeline";
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
+type PageStyle = CSSProperties & Record<"--backup-history-visible-height", string>;
+
 export default function BackupHistoryPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+    const pageRef = useRef<HTMLDivElement>(null);
+    const { height: visibleHeight } = useResizeObserver({ ref: pageRef });
+    const pageStyle: PageStyle = {
+        "--backup-history-visible-height": visibleHeight ? `${visibleHeight}px` : undefined,
+    };
     const [now, setNow] = useState(() => serverTime.default.getServerNow());
     const refreshNow = () => setNow(serverTime.default.getServerNow());
     const [refreshKey, setRefreshKey] = useState(0);
@@ -59,7 +67,7 @@ export default function BackupHistoryPage() {
     const groupByLabel = GROUP_BY_OPTIONS.find((x) => x.value === groupBy).label;
 
     return (
-        <div className="content-padding vstack backup-history-page">
+        <div ref={pageRef} className="content-padding vstack backup-history-page" style={pageStyle}>
             <AboutViewHeading
                 title="Backup History"
                 icon="backup-history"

@@ -37,7 +37,7 @@ import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistor
 
 const DEFAULT_PAGE_SIZE = 50;
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
-const INCREMENTALS_PAGE_SIZE = 50;
+const INCREMENTALS_PAGE_SIZE = 10;
 
 interface BackupHistoryTableProps {
     serverQuery: BackupHistoryFilterQuery;

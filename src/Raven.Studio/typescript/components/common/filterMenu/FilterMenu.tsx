@@ -127,7 +127,8 @@ export function FilterMenu({ categories, title }: FilterMenuProps) {
                 aria-label={activeFiltersCount > 0 ? `${title} (${activeFiltersCount} active)` : title}
                 className={classNames({ active: activeFiltersCount > 0 })}
             >
-                <Icon icon="filter" margin="m-0" />
+                <Icon icon="filter" />
+                Filter
                 {activeFiltersCount > 0 && (
                     <Badge pill bg="primary" className="filter-menu-count ms-1">
                         {activeFiltersCount}
