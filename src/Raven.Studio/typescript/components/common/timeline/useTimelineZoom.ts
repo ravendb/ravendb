@@ -1,21 +1,13 @@
-import { useState } from "react";
+import { useResettableState } from "components/hooks/useResettableState";
 import { getDurationInMs, intersectRanges, moveRangeInto, shiftRange, TimeRange } from "./timelineUtils";
-
-interface ZoomState<T> {
-    resetKey: T;
-    ranges: TimeRange[];
-}
 
 export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
 
-export function useTimelineZoom<T>(fullRange: TimeRange, resetKey: T) {
-    const [state, setState] = useState<ZoomState<T>>({ resetKey, ranges: [] });
+export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
+    const [ranges, setRanges] = useResettableState<TimeRange[]>([], [resetKey]);
 
-    const ranges = state.resetKey === resetKey ? state.ranges : [];
     const range = ranges.at(-1) ?? fullRange;
     const isZoomed = ranges.length > 0;
-
-    const setRanges = (newRanges: TimeRange[]) => setState({ resetKey, ranges: newRanges });
 
     const zoomIn = (target: TimeRange) => setRanges([...ranges, intersectRanges(target, fullRange)]);
 

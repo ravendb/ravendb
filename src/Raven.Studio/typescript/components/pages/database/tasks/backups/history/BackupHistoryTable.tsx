@@ -1,6 +1,7 @@
-import { Fragment, ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, ReactNode, useRef, useState } from "react";
 import { useAsync } from "react-async-hook";
 import classNames from "classnames";
+import { upperFirst } from "lodash";
 import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
 import appUrl from "common/appUrl";
@@ -15,10 +16,12 @@ import { RichPanel } from "components/common/RichPanel";
 import { accessManagerSelectors } from "components/common/shell/accessManagerSliceSelectors";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useBoolean from "components/hooks/useBoolean";
+import { useResettableState } from "components/hooks/useResettableState";
 import { useServices } from "components/hooks/useServices";
 import { useAppSelector } from "components/store";
 import { BackupRunDetails } from "./BackupRunDetails";
 import { BackupStatusBadge } from "./BackupStatusBadge";
+import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
     BackupHistorySort,
     BackupRunReference,
@@ -29,6 +32,7 @@ import {
     getRunType,
     getStatusInfo,
     getTaskName,
+    getTaskNotes,
     getTriggerLabel,
     isBackupRunStatus,
 } from "./backupHistoryUtils";
@@ -45,17 +49,23 @@ interface BackupHistoryTableProps {
     groupBy: BackupHistoryGroupBy;
     refreshKey: number;
     emptyText: string;
+    reportedUnreachableNodeTags: string[];
 }
 
-export function BackupHistoryTable({ serverQuery, sort, groupBy, refreshKey, emptyText }: BackupHistoryTableProps) {
+export function BackupHistoryTable({
+    serverQuery,
+    sort,
+    groupBy,
+    refreshKey,
+    emptyText,
+    reportedUnreachableNodeTags,
+}: BackupHistoryTableProps) {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const { tasksService } = useServices();
     const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
     const rowsRef = useRef<HTMLDivElement>(null);
 
-    const pageResetKey = useMemo(() => ({}), [serverQuery, sort, groupBy, pageSize]);
-    const [pageState, setPageState] = useState({ page: 1, resetKey: pageResetKey });
-    const page = pageState.resetKey === pageResetKey ? pageState.page : 1;
+    const [page, setPage] = useResettableState(1, [serverQuery, sort, groupBy, pageSize]);
 
     const asyncHistory = useAsync(
         () =>
@@ -91,7 +101,7 @@ export function BackupHistoryTable({ serverQuery, sort, groupBy, refreshKey, emp
     const pagination: PaginationBarState = {
         ...getPageRange(page, pageSize, totalCount),
         onPageChange: (nextPage) => {
-            setPageState({ page: nextPage, resetKey: pageResetKey });
+            setPage(nextPage);
             scrollRowsToTop();
         },
         pageSizeSelector: {
@@ -109,6 +119,11 @@ export function BackupHistoryTable({ serverQuery, sort, groupBy, refreshKey, emp
             className={classNames("backup-history-table", { "backup-history-reloading": asyncHistory.loading })}
             aria-busy={asyncHistory.loading}
         >
+            <UnreachableNodeAlerts
+                nodes={history.UnreachableNodes}
+                reportedNodeTags={reportedUnreachableNodeTags}
+                className="mb-2"
+            />
             <div className="backup-history-row backup-history-table-header">
                 <div>Task name</div>
                 <div>Node</div>
@@ -131,6 +146,7 @@ export function BackupHistoryTable({ serverQuery, sort, groupBy, refreshKey, emp
                               key={`${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
                               group={group}
                               serverQuery={serverQuery}
+                              reportedUnreachableNodeTags={reportedUnreachableNodeTags}
                           />
                       ))}
             </div>
@@ -142,9 +158,10 @@ export function BackupHistoryTable({ serverQuery, sort, groupBy, refreshKey, emp
 interface BackupGroupPanelProps {
     group: BackupGroup;
     serverQuery: BackupHistoryFilterQuery;
+    reportedUnreachableNodeTags: string[];
 }
 
-function BackupGroupPanel({ group, serverQuery }: BackupGroupPanelProps) {
+function BackupGroupPanel({ group, serverQuery, reportedUnreachableNodeTags }: BackupGroupPanelProps) {
     const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(false);
     const hasIncrementals = group.IncrementalBackupsCount > 0;
 
@@ -181,7 +198,11 @@ function BackupGroupPanel({ group, serverQuery }: BackupGroupPanelProps) {
                     </Collapse>
                     <Collapse in={isExpanded} mountOnEnter unmountOnExit>
                         <div>
-                            <IncrementalBackupRows group={group} serverQuery={serverQuery} />
+                            <IncrementalBackupRows
+                                group={group}
+                                serverQuery={serverQuery}
+                                reportedUnreachableNodeTags={reportedUnreachableNodeTags}
+                            />
                         </div>
                     </Collapse>
                 </div>
@@ -190,13 +211,11 @@ function BackupGroupPanel({ group, serverQuery }: BackupGroupPanelProps) {
     );
 }
 
-function IncrementalBackupRows({ group, serverQuery }: BackupGroupPanelProps) {
+function IncrementalBackupRows({ group, serverQuery, reportedUnreachableNodeTags }: BackupGroupPanelProps) {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const { tasksService } = useServices();
 
-    const pageResetKey = useMemo(() => ({}), [serverQuery, group]);
-    const [pageState, setPageState] = useState({ page: 1, resetKey: pageResetKey });
-    const page = pageState.resetKey === pageResetKey ? pageState.page : 1;
+    const [page, setPage] = useResettableState(1, [serverQuery, group]);
 
     const asyncRuns = useAsync(
         () =>
@@ -231,7 +250,7 @@ function IncrementalBackupRows({ group, serverQuery }: BackupGroupPanelProps) {
 
     const pagination: PaginationBarState = {
         ...getPageRange(page, INCREMENTALS_PAGE_SIZE, history.TotalResults),
-        onPageChange: (nextPage) => setPageState({ page: nextPage, resetKey: pageResetKey }),
+        onPageChange: setPage,
     };
 
     return (
@@ -241,6 +260,11 @@ function IncrementalBackupRows({ group, serverQuery }: BackupGroupPanelProps) {
             aria-busy={asyncRuns.loading}
             className={classNames({ "backup-history-reloading": asyncRuns.loading })}
         >
+            <UnreachableNodeAlerts
+                nodes={history.UnreachableNodes}
+                reportedNodeTags={reportedUnreachableNodeTags}
+                className="p-2"
+            />
             {history.Runs.map((run) => (
                 <BackupEntryRow key={`${run.NodeTag}/${run.CreatedAt}`} run={getRunReference(run)} isNested />
             ))}
@@ -290,6 +314,7 @@ function BackupEntryRow({ run, isEntryInHistory = true, isNested, expandButton }
     const editUrl = useTaskEditUrl(run);
     const { value: isDetailsOpen, toggle: toggleIsDetailsOpen } = useBoolean(false);
     const { entry, taskName } = run;
+    const taskNotes = getTaskNotes(run.shardNumber, run.isTaskDeleted);
 
     return (
         <>
@@ -307,7 +332,9 @@ function BackupEntryRow({ run, isEntryInHistory = true, isNested, expandButton }
                                 {taskName}
                             </span>
                         )}
-                        {run.isTaskDeleted && <small className="text-muted">Deleted task</small>}
+                        {taskNotes.length > 0 && (
+                            <small className="text-muted text-truncate">{upperFirst(taskNotes.join(", "))}</small>
+                        )}
                     </div>
                 </div>
                 <div>

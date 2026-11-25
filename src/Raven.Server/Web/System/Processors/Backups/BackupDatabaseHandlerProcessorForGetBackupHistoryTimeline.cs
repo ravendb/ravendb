@@ -78,7 +78,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         if (bucketsCount > MaxBucketsCount)
             throw new BadRequestException($"The time from 'bucketsStart' to 'to' holds {bucketsCount} buckets of {bucketSizeInMs} ms, but the maximum is {MaxBucketsCount}");
 
-        return new BackupTimelineBuckets(bucketsStart, end, bucketSizeInTicks);
+        return new BackupTimelineBuckets(bucketsStart, bucketSizeInTicks, query.From.Value, end);
     }
 
     private int GetRetentionPeriodInDays(RawDatabaseRecord databaseRecord)
@@ -88,8 +88,11 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         {
             retentionPeriod = BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
         }
-        catch (Exception)
+        catch (Exception e)
         {
+            if (Logger.IsWarnEnabled)
+                Logger.Warn($"Failed to read the backup history retention period of '{DatabaseName}', using the server setting instead.", e);
+
             retentionPeriod = ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
         }
 

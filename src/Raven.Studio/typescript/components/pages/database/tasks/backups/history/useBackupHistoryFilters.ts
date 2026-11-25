@@ -11,7 +11,7 @@ import {
     BackupHistoryFilterCounts,
     BackupHistoryFilters,
     BackupTriggerFilter,
-    DEFAULT_TIMESPAN_IN_DAYS,
+    getDefaultTimespanInDays,
     getTimespanOptions,
     RUN_TYPE_OPTIONS,
     STATUS_OPTIONS,
@@ -29,7 +29,7 @@ const INITIAL_FILTERS: BackupHistoryFilters = {
     timespanInDays: null,
 };
 
-export function useBackupHistoryFilters(onFilterChange: () => void) {
+export function useBackupHistoryFilters(onFilterChange: () => void, retentionPeriodInDays: number | null) {
     const allNodeTags = useAppSelector(clusterSelectors.allNodeTags);
     const [filters, setFilters] = useState(INITIAL_FILTERS);
 
@@ -42,10 +42,9 @@ export function useBackupHistoryFilters(onFilterChange: () => void) {
 
     const nodeOptions = allNodeTags.map((nodeTag) => ({ value: nodeTag, label: `Node ${nodeTag}` }));
 
-    const getFilterCategories = (
-        counts: BackupHistoryFilterCounts | null,
-        retentionPeriodInDays: number | null
-    ): FilterCategory[] => [
+    const defaultTimespanInDays = getDefaultTimespanInDays(retentionPeriodInDays);
+
+    const getFilterCategories = (counts: BackupHistoryFilterCounts | null): FilterCategory[] => [
         {
             key: "runType",
             label: "Backup type",
@@ -71,6 +70,7 @@ export function useBackupHistoryFilters(onFilterChange: () => void) {
             type: "singleChoice",
             options: getTimespanOptions(retentionPeriodInDays),
             selectedValue: filters.timespanInDays,
+            defaultValue: defaultTimespanInDays,
             onChange: setFilter("timespanInDays"),
         } satisfies SingleChoiceFilterCategory<number>,
         {
@@ -81,7 +81,7 @@ export function useBackupHistoryFilters(onFilterChange: () => void) {
             options: withCounts(nodeOptions, counts?.nodeTags),
             selectedValues: filters.nodeTags,
             onChange: setFilter("nodeTags"),
-        },
+        } satisfies CheckboxListFilterCategory<string>,
         {
             key: "status",
             label: "Status",
@@ -103,7 +103,7 @@ export function useBackupHistoryFilters(onFilterChange: () => void) {
     return {
         filters,
         hasActiveFilters,
-        timespanInDays: filters.timespanInDays ?? DEFAULT_TIMESPAN_IN_DAYS,
+        timespanInDays: filters.timespanInDays ?? defaultTimespanInDays,
         setTaskName: setFilter("taskName"),
         getFilterCategories,
     };

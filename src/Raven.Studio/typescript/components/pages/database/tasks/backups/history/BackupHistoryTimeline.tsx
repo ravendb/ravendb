@@ -20,7 +20,10 @@ import { Timeline } from "components/common/timeline/Timeline";
 import {
     formatTimelineDate,
     formatTimelineRange,
+    intersectRanges,
     MIN_TIMELINE_STEP_IN_MS,
+    snapRangeToStep,
+    TimeRange,
 } from "components/common/timeline/timelineUtils";
 import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
 import {
@@ -61,6 +64,14 @@ export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: B
     const backToNow = () => {
         zoom.reset();
         onBackToNow();
+    };
+
+    const zoomInto = (selectedRange: TimeRange) => {
+        const target = intersectRanges(snapRangeToStep(selectedRange, loaded.stepInMs), loaded.range);
+        const isWholeRange = target.start <= loaded.range.start && target.end >= loaded.range.end;
+        if (!isWholeRange) {
+            zoom.zoomIn(target);
+        }
     };
 
     const openCell = (cell: BackupTimelineCell) => {
@@ -147,6 +158,7 @@ export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: B
                                             <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />
                                         )}
                                         onCellClick={openCell}
+                                        onRangeSelect={canZoomIn ? zoomInto : undefined}
                                     />
                                 ))}
                         </div>

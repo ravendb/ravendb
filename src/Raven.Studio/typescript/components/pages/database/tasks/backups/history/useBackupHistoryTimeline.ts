@@ -6,6 +6,7 @@ import { useServices } from "components/hooks/useServices";
 import { useTimelineZoom } from "components/common/timeline/useTimelineZoom";
 import { alignToStep, getTimelineStep, TimeRange } from "components/common/timeline/timelineUtils";
 import { BackupHistoryFilters, getServerTriggers, getTimespanStart } from "./backupHistoryUtils";
+import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
 
 interface UseBackupHistoryTimelineProps {
     databaseName: string;
@@ -13,6 +14,7 @@ interface UseBackupHistoryTimelineProps {
     now: Date;
     timespanInDays: number;
     refreshKey: number;
+    onTimelineLoaded: (timeline: BackupHistoryTimeline) => void;
 }
 
 export type BackupHistoryTimelineState = ReturnType<typeof useBackupHistoryTimeline>;
@@ -23,6 +25,7 @@ export function useBackupHistoryTimeline({
     now,
     timespanInDays,
     refreshKey,
+    onTimelineLoaded,
 }: UseBackupHistoryTimelineProps) {
     const { tasksService } = useServices();
     const containerRef = useRef<HTMLDivElement>(null);
@@ -65,7 +68,10 @@ export function useBackupHistoryTimeline({
             return { timeline, range, stepInMs };
         },
         [databaseName, serverQuery, stepInMs, refreshKey],
-        { setLoading: (state) => ({ ...state, loading: true }) }
+        {
+            setLoading: (state) => ({ ...state, loading: true }),
+            onSuccess: (result) => result && onTimelineLoaded(result.timeline),
+        }
     );
 
     return { containerRef, zoom, serverQuery, asyncTimeline };

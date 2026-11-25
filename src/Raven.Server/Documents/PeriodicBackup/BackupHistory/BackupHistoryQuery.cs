@@ -28,6 +28,8 @@ public sealed class BackupHistoryQuery
     internal bool IsInTimeRange(BackupHistoryEntry entry) =>
         (From.HasValue == false || entry.CreatedAt >= From.Value) && (To.HasValue == false || entry.CreatedAt <= To.Value);
 
+    internal bool Matches(BackupHistoryEntry entry, string taskName) => MatchesTaskName(taskName) && MatchesValues(entry);
+
     internal bool MatchesValues(BackupHistoryEntry entry) =>
         MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry) && MatchesStatus(entry);
 

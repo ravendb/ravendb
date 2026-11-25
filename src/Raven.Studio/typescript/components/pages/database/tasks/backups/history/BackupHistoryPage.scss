@@ -11,6 +11,10 @@
         max-width: 400px;
     }
 
+    .backup-history-sort .sort-dropdown-toggle {
+        min-width: 0;
+    }
+
     .backup-history-range-label {
         margin-left: sizes.$gutter-xs;
         color: colors.$text-muted-var;
@@ -29,9 +33,8 @@
         minmax(0, 1.2fr) minmax(0, 1.1fr) 136px;
 
     display: flex;
-    flex: 1 1 0;
     flex-direction: column;
-    min-height: max(320px, var(--backup-history-visible-height, 0px));
+    max-height: max(320px, var(--backup-history-visible-height, 100vh));
 
     .backup-history-table-header,
     .backup-history-table-rows {

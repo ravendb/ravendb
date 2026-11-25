@@ -8,7 +8,6 @@ import { AboutViewHeading } from "components/common/AboutView";
 import ButtonWithSpinner from "components/common/ButtonWithSpinner";
 import { FilterChips, FilterMenu } from "components/common/filterMenu/FilterMenu";
 import { Icon } from "components/common/Icon";
-import RichAlert from "components/common/RichAlert";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
@@ -16,6 +15,7 @@ import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
 import { BackupHistoryTable } from "./BackupHistoryTable";
 import { BackupHistoryTimeline } from "./BackupHistoryTimeline";
+import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
     BackupHistorySort,
     DEFAULT_SORT,
@@ -47,20 +47,28 @@ export default function BackupHistoryPage() {
         setRefreshKey((key) => key + 1);
     };
 
-    const { filters, hasActiveFilters, timespanInDays, setTaskName, getFilterCategories } =
-        useBackupHistoryFilters(refreshNow);
+    const [retentionPeriodInDays, setRetentionPeriodInDays] = useState<number>(null);
+    const { filters, hasActiveFilters, timespanInDays, setTaskName, getFilterCategories } = useBackupHistoryFilters(
+        refreshNow,
+        retentionPeriodInDays
+    );
     const taskNameInput = useDebouncedInput({ value: filters.taskName, onDebouncedUpdate: setTaskName });
 
     const [sort, setSort] = useState<BackupHistorySort>(DEFAULT_SORT);
     const [groupBy, setGroupBy] = useState<BackupHistoryGroupBy>("FullBackup");
 
-    const timelineState = useBackupHistoryTimeline({ databaseName, filters, now, timespanInDays, refreshKey });
+    const timelineState = useBackupHistoryTimeline({
+        databaseName,
+        filters,
+        now,
+        timespanInDays,
+        refreshKey,
+        onTimelineLoaded: (loaded) => setRetentionPeriodInDays(loaded.RetentionPeriodInDays),
+    });
     const { zoom, serverQuery, asyncTimeline } = timelineState;
     const timeline = asyncTimeline.result?.timeline;
-    const filterCategories = getFilterCategories(
-        timeline ? getFilterCounts(timeline.Counts) : null,
-        timeline?.RetentionPeriodInDays ?? null
-    );
+    const filterCategories = getFilterCategories(timeline ? getFilterCounts(timeline.Counts) : null);
+    const timelineUnreachableNodes = timeline?.UnreachableNodes ?? [];
     const rangeTexts = getRangeTexts({ range: zoom.range, isZoomed: zoom.isZoomed, timespanInDays, hasActiveFilters });
 
     const sortByLabel = SORT_BY_OPTIONS.find((x) => x.value === sort.sortBy).label;
@@ -108,6 +116,7 @@ export default function BackupHistoryPage() {
                 </div>
                 <div className="d-flex align-items-center gap-2 flex-wrap">
                     <SortDropdown
+                        className="backup-history-sort"
                         label={
                             <>
                                 <span className="text-muted me-1">Group by:</span>
@@ -123,6 +132,7 @@ export default function BackupHistoryPage() {
                         />
                     </SortDropdown>
                     <SortDropdown
+                        className="backup-history-sort"
                         label={
                             <>
                                 <span className="text-muted me-1">Sort by:</span>
@@ -144,7 +154,7 @@ export default function BackupHistoryPage() {
                             setSelected={(isDescending) => setSort({ ...sort, isDescending })}
                         />
                     </SortDropdown>
-                    <FilterMenu categories={filterCategories} title="Filter backups" />
+                    <FilterMenu categories={filterCategories} title="Filter backups" label="Filter" />
                     <ButtonWithSpinner
                         icon="refresh"
                         isSpinning={asyncTimeline.loading}
@@ -158,11 +168,7 @@ export default function BackupHistoryPage() {
             <FilterChips categories={filterCategories} className="mt-2" />
 
             <div className="vstack flex-grow-1 gap-3 mt-3">
-                {timeline?.UnreachableNodes.map((node) => (
-                    <RichAlert key={node.NodeTag} variant="warning">
-                        The history of node {node.NodeTag} could not be loaded: {node.Error}
-                    </RichAlert>
-                ))}
+                <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 <BackupHistoryTimeline
                     state={timelineState}
                     now={now}
@@ -175,6 +181,7 @@ export default function BackupHistoryPage() {
                     groupBy={groupBy}
                     refreshKey={refreshKey}
                     emptyText={rangeTexts.emptyText}
+                    reportedUnreachableNodeTags={timelineUnreachableNodes.map((node) => node.NodeTag)}
                 />
             </div>
         </div>

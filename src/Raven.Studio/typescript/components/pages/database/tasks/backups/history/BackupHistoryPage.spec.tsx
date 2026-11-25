@@ -233,6 +233,7 @@ describe("BackupHistoryPage", () => {
         const { screen } = await rtlRender_WithWaitForLoad(<Sharded />);
 
         expect(screen.getAllByText("Backup, shard #0").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("Shard #0").length).toBeGreaterThan(0);
     });
 
     it("shows an empty state when there are no backups", async () => {
@@ -249,13 +250,15 @@ describe("BackupHistoryPage", () => {
         expect(await screen.findAllByText("No backups match the filters in the last 7 days")).toHaveLength(2);
     });
 
-    it("offers the whole retention period as a timespan", async () => {
+    it("offers the retention period as a timespan and marks the default one", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<LongRetentionPeriod />);
         const filterBar = getFilterBar(screen);
 
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
         await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
-        await fireClick(filterBar.getByRole("button", { name: "90 days (all)" }));
+        expect(filterBar.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+
+        await fireClick(filterBar.getByRole("button", { name: "90 days (retention period)" }));
 
         expect(await screen.findByText("Last 90 days")).toBeInTheDocument();
     });
