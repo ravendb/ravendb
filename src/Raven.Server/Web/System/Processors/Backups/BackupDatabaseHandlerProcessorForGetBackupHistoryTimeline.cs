@@ -1,0 +1,117 @@
+using System;
+using System.Threading.Tasks;
+using JetBrains.Annotations;
+using Raven.Client.Exceptions;
+using Raven.Server.Documents.PeriodicBackup.BackupHistory;
+using Raven.Server.Json;
+using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Context;
+
+namespace Raven.Server.Web.System.Processors.Backups;
+
+internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline : AbstractBackupHistoryHandlerProcessor
+{
+    private const int MaxBucketsCount = 10_000;
+
+    private const long MaxBucketSizeInMs = 366L * 24 * 60 * 60 * 1000;
+
+    public BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline([NotNull] RequestHandler requestHandler) : base(requestHandler)
+    {
+    }
+
+    protected override bool ShardNumberRequired => false;
+
+    protected override async ValueTask HandleCurrentNodeAsync()
+    {
+        var shardNumber = GetOptionalShardNumber();
+        var query = GetQuery(shardNumber);
+        var buckets = GetBuckets(query);
+
+        using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            BackupHistoryTimeline timeline;
+            using (context.OpenReadTransaction())
+            using (var databaseRecord = ReadDatabaseRecord(context, shardNumber))
+            {
+                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecord, query, buckets);
+                timeline.RetentionPeriodInDays = GetRetentionPeriodInDays(databaseRecord);
+            }
+
+            if (IsNodeRequest() == false)
+                await JoinOtherNodesTimelineAsync(timeline);
+
+            await WriteResultAsync(context, nameof(BackupHistoryTimeline), timeline.ToJson());
+        }
+    }
+
+    private BackupTimelineBuckets GetBuckets(BackupHistoryQuery query)
+    {
+        if (query.FullBackupTicks.HasValue)
+            throw new BadRequestException("'fullBackupCreatedAt' cannot be specified for the timeline");
+
+        if (query.From.HasValue == false)
+            throw new BadRequestException("'from' must be specified");
+
+        long? bucketSizeInMs;
+        try
+        {
+            bucketSizeInMs = RequestHandler.GetLongQueryString("bucketSizeInMs", required: false);
+        }
+        catch (ArgumentException e)
+        {
+            throw new BadRequestException(e.Message);
+        }
+
+        if (bucketSizeInMs is null or <= 0 or > MaxBucketSizeInMs)
+            throw new BadRequestException($"'bucketSizeInMs' must be specified, between 1 and {MaxBucketSizeInMs}");
+
+        var bucketsStart = GetUtcDateTimeQueryString("bucketsStart", required: false) ?? query.From.Value;
+        if (bucketsStart > query.From.Value)
+            throw new BadRequestException("'bucketsStart' must not be later than 'from'");
+
+        var end = query.To ?? DateTime.UtcNow;
+        if (end < query.From.Value)
+            throw new BadRequestException("'to' must not be earlier than 'from'");
+
+        var bucketSizeInTicks = bucketSizeInMs.Value * TimeSpan.TicksPerMillisecond;
+        var bucketsCount = (end.Ticks - bucketsStart.Ticks) / bucketSizeInTicks + 1;
+        if (bucketsCount > MaxBucketsCount)
+            throw new BadRequestException($"The time from 'bucketsStart' to 'to' holds {bucketsCount} buckets of {bucketSizeInMs} ms, but the maximum is {MaxBucketsCount}");
+
+        return new BackupTimelineBuckets(bucketsStart, end, bucketSizeInTicks);
+    }
+
+    private int GetRetentionPeriodInDays(RawDatabaseRecord databaseRecord)
+    {
+        TimeSpan retentionPeriod;
+        try
+        {
+            retentionPeriod = BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
+        }
+        catch (Exception)
+        {
+            retentionPeriod = ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
+        }
+
+        return (int)Math.Ceiling(retentionPeriod.TotalDays);
+    }
+
+    private async Task JoinOtherNodesTimelineAsync(BackupHistoryTimeline timeline)
+    {
+        var otherNodeTags = GetOtherNodeTags();
+        if (otherNodeTags.Count == 0)
+            return;
+
+        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), createBody: null, nameof(BackupHistoryTimeline),
+                     JsonDeserializationServer.BackupHistoryTimeline))
+        {
+            if (otherNodeTimeline == null)
+            {
+                timeline.UnreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
+                continue;
+            }
+
+            timeline.Join(otherNodeTimeline);
+        }
+    }
+}

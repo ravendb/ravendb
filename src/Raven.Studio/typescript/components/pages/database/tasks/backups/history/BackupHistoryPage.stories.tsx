@@ -1,9 +1,10 @@
 import { Meta, StoryObj } from "@storybook/react-webpack5";
-import { userEvent } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import {
     databaseAccessArgType,
     databaseArgType,
     DatabaseType,
+    securityClearanceArgType,
     withBootstrap5,
     withForceRerender,
     withStorybookContexts,
@@ -12,14 +13,18 @@ import { mockServices } from "test/mocks/services/MockServices";
 import { mockStore } from "test/mocks/store/MockStore";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import BackupHistoryPage from "./BackupHistoryPage";
+import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.SecurityClearance;
 
 interface BackupHistoryStoryArgs {
     databaseType: DatabaseType;
+    securityClearance: SecurityClearance;
     databaseAccess: databaseAccessLevel;
     isEmpty: boolean;
     hasLongValues: boolean;
+    hasBackupsEveryMinute: boolean;
     hasUnreachableNode: boolean;
     hasLoadError: boolean;
+    retentionPeriodInDays: number;
 }
 
 export default {
@@ -37,15 +42,19 @@ export default {
     },
     argTypes: {
         databaseType: databaseArgType,
+        securityClearance: securityClearanceArgType,
         databaseAccess: databaseAccessArgType,
     },
     args: {
         databaseType: "cluster",
+        securityClearance: "ValidUser",
         databaseAccess: "DatabaseAdmin",
         isEmpty: false,
         hasLongValues: false,
+        hasBackupsEveryMinute: false,
         hasUnreachableNode: false,
         hasLoadError: false,
+        retentionPeriodInDays: 30,
     },
 } satisfies Meta<BackupHistoryStoryArgs>;
 
@@ -67,6 +76,10 @@ export const TimelineHidden: Story = {
     },
 };
 
+export const ClusterAdmin: Story = {
+    args: { securityClearance: "ClusterAdmin" },
+};
+
 export const ReadOnlyAccess: Story = {
     args: { databaseAccess: "DatabaseRead" },
 };
@@ -79,6 +92,37 @@ export const LongValues: Story = {
     args: { hasLongValues: true },
 };
 
+export const BackupsEveryMinute: Story = {
+    args: { hasBackupsEveryMinute: true },
+};
+
+export const ZoomedIn: Story = {
+    args: { hasBackupsEveryMinute: true },
+    play: async ({ canvas }) => {
+        const nodeA = await canvas.findByRole("group", { name: "Node A" });
+        const cells = await within(nodeA).findAllByRole("button", { name: /^Daily backup, .*: [\d,]+ backups/ });
+        await userEvent.click(cells.at(-2));
+    },
+};
+
+export const ExpandedGroupOfBackupsEveryMinute: Story = {
+    args: { hasBackupsEveryMinute: true },
+    play: async ({ canvas }) => {
+        const expandButtons = await canvas.findAllByRole("button", { name: "Show the incremental backups" });
+        await userEvent.click(expandButtons[0]);
+    },
+};
+
+export const NoMatchingBackups: Story = {
+    play: async ({ canvas }) => {
+        await userEvent.type(await canvas.findByRole("textbox", { name: "Search by name" }), "No such task");
+    },
+};
+
+export const LongRetentionPeriod: Story = {
+    args: { retentionPeriodInDays: 90 },
+};
+
 export const UnreachableNode: Story = {
     args: { hasUnreachableNode: true },
 };
@@ -89,11 +133,14 @@ export const LoadError: Story = {
 
 function commonInit({
     databaseType,
+    securityClearance,
     databaseAccess,
     isEmpty,
     hasLongValues,
+    hasBackupsEveryMinute,
     hasUnreachableNode,
     hasLoadError,
+    retentionPeriodInDays,
 }: BackupHistoryStoryArgs) {
     const { cluster, accessManager } = mockStore;
     const { tasksService } = mockServices;
@@ -104,17 +151,25 @@ function commonInit({
     cluster.with_Cluster(nodeTags);
 
     const db = getActiveDatabase(databaseType);
+    accessManager.with_securityClearance(securityClearance);
     accessManager.with_databaseAccess({ [db.name]: databaseAccess });
 
     if (hasLoadError) {
         tasksService.withBackupHistoryError();
     } else if (isEmpty) {
-        tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory());
+        tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory(), retentionPeriodInDays);
     } else if (hasUnreachableNode) {
-        tasksService.withBackupHistory(BackupHistoryStubs.historyWithUnreachableNode());
+        tasksService.withBackupHistory(BackupHistoryStubs.historyWithUnreachableNode(), retentionPeriodInDays);
     } else {
         tasksService.withBackupHistory(
-            BackupHistoryStubs.history({ nodeTags, hasLongValues, isSharded: databaseType === "sharded" })
+            BackupHistoryStubs.history({
+                nodeTags,
+                hasLongValues,
+                isSharded: databaseType === "sharded",
+                hasBackupsEveryMinute,
+                days: hasBackupsEveryMinute ? 8 : undefined,
+            }),
+            retentionPeriodInDays
         );
     }
 }

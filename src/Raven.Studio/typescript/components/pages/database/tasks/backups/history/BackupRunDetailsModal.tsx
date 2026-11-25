@@ -1,23 +1,51 @@
+import { useAsync } from "react-async-hook";
 import Button from "react-bootstrap/Button";
 import ReactBootstrapModal from "react-bootstrap/Modal";
+import { EmptySet } from "components/common/EmptySet";
+import { LoadError } from "components/common/LoadError";
+import { LoadingView } from "components/common/LoadingView";
 import { Modal, ModalHeader } from "components/common/Modal";
+import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
+import { useServices } from "components/hooks/useServices";
+import { useAppSelector } from "components/store";
 import { BackupRunDetails } from "./BackupRunDetails";
 import { BackupStatusBadge } from "./BackupStatusBadge";
 import {
+    BackupRunLocation,
     BackupRunReference,
     formatDate,
     formatDuration,
-    getBackupTypeLabel,
+    getRunReference,
+    getRunType,
     getTriggerLabel,
 } from "./backupHistoryUtils";
 
 interface BackupRunDetailsModalProps {
-    run: BackupRunReference;
+    location: BackupRunLocation;
     onClose: () => void;
 }
 
-export function BackupRunDetailsModal({ run, onClose }: BackupRunDetailsModalProps) {
-    const { entry, taskName } = run;
+export function BackupRunDetailsModal({ location, onClose }: BackupRunDetailsModalProps) {
+    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+    const { tasksService } = useServices();
+    const { taskId, shardNumber, nodeTag, taskName, createdAt } = location;
+
+    const asyncRun = useAsync(async () => {
+        const from = new Date(createdAt);
+        const history = await tasksService.getBackupHistory(databaseName, {
+            taskId,
+            shardNumber,
+            nodeTag,
+            from,
+            to: new Date(from.getTime() + 1),
+            groupBy: "None",
+            pageSize: 1,
+        });
+
+        return history.Runs[0] ?? null;
+    }, [databaseName, taskId, shardNumber, nodeTag, createdAt]);
+
+    const run = asyncRun.result;
 
     return (
         <Modal show onHide={onClose} size="lg">
@@ -25,23 +53,14 @@ export function BackupRunDetailsModal({ run, onClose }: BackupRunDetailsModalPro
                 <h3 className="mb-0">{taskName}</h3>
             </ModalHeader>
             <ReactBootstrapModal.Body>
-                <dl className="backup-run-summary">
-                    <dt>Node</dt>
-                    <dd>{entry.NodeTag}</dd>
-                    <dt>Backup type</dt>
-                    <dd>{getBackupTypeLabel(entry)}</dd>
-                    <dt>Trigger</dt>
-                    <dd>{entry.Trigger ? getTriggerLabel(entry.Trigger) : "Unknown"}</dd>
-                    <dt>Date</dt>
-                    <dd>{formatDate(entry)}</dd>
-                    <dt>Duration</dt>
-                    <dd>{formatDuration(entry)}</dd>
-                    <dt>Status</dt>
-                    <dd>
-                        <BackupStatusBadge entry={entry} />
-                    </dd>
-                </dl>
-                <BackupRunDetails run={run} />
+                {asyncRun.loading && <LoadingView />}
+                {asyncRun.status === "error" && <LoadError refresh={asyncRun.execute} />}
+                {asyncRun.status === "success" &&
+                    (run ? (
+                        <BackupRunSummary run={getRunReference(run)} />
+                    ) : (
+                        <EmptySet>This backup is no longer in the history</EmptySet>
+                    ))}
             </ReactBootstrapModal.Body>
             <ReactBootstrapModal.Footer>
                 <Button variant="secondary" onClick={onClose}>
@@ -49,5 +68,31 @@ export function BackupRunDetailsModal({ run, onClose }: BackupRunDetailsModalPro
                 </Button>
             </ReactBootstrapModal.Footer>
         </Modal>
+    );
+}
+
+function BackupRunSummary({ run }: { run: BackupRunReference }) {
+    const { entry } = run;
+
+    return (
+        <>
+            <dl className="backup-run-summary">
+                <dt>Node</dt>
+                <dd>{entry.NodeTag}</dd>
+                <dt>Backup type</dt>
+                <dd>{getRunType(entry)}</dd>
+                <dt>Trigger</dt>
+                <dd>{entry.Trigger ? getTriggerLabel(entry.Trigger) : "Unknown"}</dd>
+                <dt>Date</dt>
+                <dd>{formatDate(entry)}</dd>
+                <dt>Duration</dt>
+                <dd>{formatDuration(entry)}</dd>
+                <dt>Status</dt>
+                <dd>
+                    <BackupStatusBadge entry={entry} />
+                </dd>
+            </dl>
+            <BackupRunDetails run={run} />
+        </>
     );
 }

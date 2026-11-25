@@ -58,6 +58,13 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
     const [isOnline, setIsOnline] = useState<boolean>(null);
     const [lastSeen, setLastSeen] = useState<DateRange>({ start: null, end: null });
 
+    const matchesName = (server: Server) => server.name.includes(name.trim());
+    const matchesRegion = (server: Server) => regions.length === 0 || regions.includes(server.region);
+    const matchesServerName = (server: Server) => serverNames.length === 0 || serverNames.includes(server.name);
+    const matchesOnline = (server: Server) => isOnline == null || server.isOnline === isOnline;
+    const matchesLastSeen = (server: Server) =>
+        (lastSeen.start == null || server.lastSeen >= lastSeen.start) && (lastSeen.end == null || server.lastSeen <= lastSeen.end);
+
     const categories: FilterCategory[] = [
         {
             key: "name",
@@ -73,7 +80,10 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
             label: "Region",
             icon: "global",
             type: "checkboxList",
-            options: regionOptions,
+            options: regionOptions.map((option) => ({
+                ...option,
+                count: servers.filter((x) => x.region === option.value && matchesName(x) && matchesServerName(x) && matchesOnline(x) && matchesLastSeen(x)).length,
+            })),
             selectedValues: regions,
             onChange: (values) => setRegions(values),
         } satisfies CheckboxListFilterCategory<Region>,
@@ -110,13 +120,7 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
     ];
 
     const visibleServers = servers.filter(
-        (x) =>
-            x.name.includes(name.trim()) &&
-            (regions.length === 0 || regions.includes(x.region)) &&
-            (serverNames.length === 0 || serverNames.includes(x.name)) &&
-            (isOnline == null || x.isOnline === isOnline) &&
-            (lastSeen.start == null || x.lastSeen >= lastSeen.start) &&
-            (lastSeen.end == null || x.lastSeen <= lastSeen.end)
+        (x) => matchesName(x) && matchesRegion(x) && matchesServerName(x) && matchesOnline(x) && matchesLastSeen(x)
     );
 
     return (

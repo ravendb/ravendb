@@ -1,10 +1,15 @@
-import moment from "moment";
-import { groupBy, orderBy } from "lodash";
-import { BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
+import { countBy, groupBy, maxBy, minBy, orderBy, sumBy } from "lodash";
+import { BackupHistoryFilterQuery, BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
+import { BackupHistoryTimelineQuery } from "commands/database/tasks/getBackupHistoryTimelineCommand";
 import { BackupResultLog } from "commands/database/tasks/getBackupResultCommand";
+import { getRunType } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
 import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
 import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
+import BackupHistoryCounts = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryCounts;
 import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
+import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
+import BackupTimelineOverlap = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineOverlap;
+import BackupTimelineRow = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineRow;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupType = Raven.Client.Documents.Operations.Backups.BackupType;
 
@@ -17,12 +22,26 @@ interface StubTask {
     incrementalEveryHours: number;
 }
 
+type ValueFilter = "trigger" | "runType" | "node" | "status";
+
 interface BackupHistoryStubOptions {
     nodeTags?: string[];
     days?: number;
     hasLongValues?: boolean;
     isSharded?: boolean;
+    hasBackupsEveryMinute?: boolean;
 }
+
+type GetBucketStart = (date: string) => string;
+
+const DEFAULT_RETENTION_PERIOD_IN_DAYS = 30;
+
+const MINUTE_IN_MS = 60_000;
+const HOUR_IN_MS = 60 * MINUTE_IN_MS;
+
+const SERVER_WIDE_BACKUP_NAME = "Nightly backup";
+
+const SERVER_WIDE_TASK_NAME = `Server Wide Backup, ${SERVER_WIDE_BACKUP_NAME}`;
 
 const LONG_TASK_NAME = "Daily backup of all orders, customers and invoices to the Azure archive in West Europe";
 
@@ -44,16 +63,17 @@ export class BackupHistoryStubs {
         days = 30,
         hasLongValues = false,
         isSharded = false,
+        hasBackupsEveryMinute = false,
     }: BackupHistoryStubOptions = {}): BackupHistory {
-        const now = moment.utc();
+        const nowInMs = Date.now();
 
         const runs = [
             ...nodeTags.flatMap((nodeTag, nodeIndex) =>
-                getTasks(nodeIndex, hasLongValues).flatMap((task) =>
-                    getTaskRuns(task, nodeTag, nodeIndex, days, now, isSharded ? nodeIndex : undefined)
+                getTasks(nodeIndex, hasLongValues, hasBackupsEveryMinute).flatMap((task) =>
+                    getTaskRuns(task, nodeTag, nodeIndex, days, nowInMs, isSharded ? nodeIndex : undefined)
                 )
             ),
-            ...getManualRuns(nodeTags[0], now, isSharded ? 0 : undefined),
+            ...getOtherRuns(nodeTags[0], nowInMs, isSharded ? 0 : undefined),
         ];
 
         return createHistory(runs);
@@ -84,7 +104,13 @@ export class BackupHistoryStubs {
     }
 
     static query(history: BackupHistory, query: BackupHistoryQuery): BackupHistory {
-        const runs = history.Runs.filter((run) => matchesQuery(run, query));
+        const runs = history.Runs.filter(
+            (run) =>
+                isInScope(run, query) &&
+                matchesValues(run, query) &&
+                (query.nodeTag == null || run.NodeTag === query.nodeTag) &&
+                (query.fullBackupCreatedAt == null || getFullBackupCreatedAt(run) === query.fullBackupCreatedAt)
+        );
         const sortedRuns = orderBy(runs, getSortKey(query), query.descending === false ? "asc" : "desc");
         const start = query.start ?? 0;
         const pageSize = query.pageSize ?? 50;
@@ -97,11 +123,9 @@ export class BackupHistoryStubs {
             };
         }
 
-        const groups = Object.values(groupBy(sortedRuns, getGroupKey))
-            .map((groupRuns) => createGroup(groupRuns, query.includeIncrementals ?? true))
-            .filter(
-                (group) => query.fullBackupCreatedAt == null || group.FullBackup.CreatedAt === query.fullBackupCreatedAt
-            );
+        const groups = Object.values(groupBy(sortedRuns, getGroupKey)).map((groupRuns) =>
+            createGroup(groupRuns, history.Runs)
+        );
 
         return {
             ...history,
@@ -110,6 +134,97 @@ export class BackupHistoryStubs {
             TotalResults: groups.length,
         };
     }
+
+    static timeline(
+        history: BackupHistory,
+        query: BackupHistoryTimelineQuery,
+        retentionPeriodInDays = DEFAULT_RETENTION_PERIOD_IN_DAYS
+    ): BackupHistoryTimeline {
+        const scopedRuns = history.Runs.filter((run) => isInScope(run, query));
+        const runs = scopedRuns.filter((run) => matchesValues(run, query));
+        const bucketsStart = query.bucketsStart.getTime();
+        const getBucketStart: GetBucketStart = (date) => {
+            const index = Math.floor((Date.parse(date) - bucketsStart) / query.bucketSizeInMs);
+            return new Date(bucketsStart + index * query.bucketSizeInMs).toISOString();
+        };
+
+        return {
+            DatabaseName: history.DatabaseName,
+            Rows: Object.values(groupBy(runs, (run) => `${run.NodeTag}/${run.TaskId}/${run.ShardNumber ?? ""}`)).map(
+                (rowRuns) => createTimelineRow(rowRuns, getBucketStart)
+            ),
+            Overlaps: Object.entries(
+                groupBy(
+                    runs.filter((run) => run.Status !== "Skipped"),
+                    (run) => run.NodeTag
+                )
+            ).flatMap(([nodeTag, nodeRuns]) => getTimelineOverlaps(nodeTag, nodeRuns, getBucketStart)),
+            Counts: getCounts(scopedRuns, query),
+            RetentionPeriodInDays: retentionPeriodInDays,
+            UnreachableNodes: history.UnreachableNodes,
+        };
+    }
+}
+
+function createTimelineRow(runs: BackupHistoryRun[], getBucketStart: GetBucketStart): BackupTimelineRow {
+    const latestRun = maxBy(runs, (run) => run.CreatedAt);
+
+    return {
+        NodeTag: latestRun.NodeTag,
+        TaskId: latestRun.TaskId,
+        ShardNumber: latestRun.ShardNumber,
+        TaskName: latestRun.TaskName,
+        BackupType: latestRun.BackupType,
+        IsTaskDeleted: latestRun.IsTaskDeleted,
+        Buckets: orderBy(Object.entries(groupBy(runs, (run) => getBucketStart(run.CreatedAt))), ([start]) => start).map(
+            ([start, bucketRuns]) => ({
+                Start: start,
+                FirstRunAt: minBy(bucketRuns, (run) => run.CreatedAt).CreatedAt,
+                SnapshotsCount: bucketRuns.filter((run) => getRunType(run) === "Snapshot").length,
+                MaxDurationInMs: maxBy(bucketRuns, (run) => run.DurationInMs)?.DurationInMs,
+                ByStatus: countBy(bucketRuns, (run) => run.Status),
+            })
+        ),
+    };
+}
+
+function getTimelineOverlaps(
+    nodeTag: string,
+    runs: BackupHistoryRun[],
+    getBucketStart: GetBucketStart
+): BackupTimelineOverlap[] {
+    const ranges = orderBy(
+        runs.map((run) => ({
+            name: run.TaskName,
+            start: Date.parse(run.CreatedAt),
+            end: Date.parse(run.CreatedAt) + Math.max(run.DurationInMs ?? 0, 1),
+        })),
+        (range) => range.start
+    );
+
+    const overlaps: { start: string; durationInMs: number; names: string[] }[] = [];
+    ranges.forEach((range, index) => {
+        for (let otherIndex = index + 1; ranges[otherIndex]?.start < range.end; otherIndex++) {
+            const other = ranges[otherIndex];
+            if (other.name === range.name) {
+                continue;
+            }
+            overlaps.push({
+                start: new Date(other.start).toISOString(),
+                durationInMs: Math.min(range.end, other.end) - other.start,
+                names: [range.name, other.name],
+            });
+        }
+    });
+
+    return Object.entries(groupBy(overlaps, (overlap) => getBucketStart(overlap.start))).map(
+        ([start, bucketOverlaps]) => ({
+            NodeTag: nodeTag,
+            Start: start,
+            DurationInMs: sumBy(bucketOverlaps, (overlap) => overlap.durationInMs),
+            TaskNames: [...new Set(bucketOverlaps.flatMap((overlap) => overlap.names))].sort(),
+        })
+    );
 }
 
 function createHistory(runs: BackupHistoryRun[]): BackupHistory {
@@ -118,22 +233,47 @@ function createHistory(runs: BackupHistoryRun[]): BackupHistory {
         Groups: [],
         Runs: runs,
         TotalResults: runs.length,
-        Counts: { Total: runs.length, ByTrigger: {}, ByBackupType: {} },
         UnreachableNodes: [],
     };
 }
 
-function matchesQuery(run: BackupHistoryRun, query: BackupHistoryQuery) {
-    const createdAt = new Date(run.CreatedAt);
-
+function isInScope(run: BackupHistoryRun, query: BackupHistoryFilterQuery) {
     return (
-        (query.from == null || createdAt >= query.from) &&
+        (query.from == null || new Date(run.CreatedAt) >= query.from) &&
+        (query.to == null || new Date(run.CreatedAt) <= query.to) &&
         (!query.taskName || run.TaskName.toLowerCase().includes(query.taskName.toLowerCase())) &&
-        (!query.triggers?.length || query.triggers.includes(run.Trigger)) &&
-        (!query.backupTypes?.length || query.backupTypes.includes(run.BackupType)) &&
         (query.taskId == null || run.TaskId === query.taskId) &&
         (query.shardNumber == null || run.ShardNumber === query.shardNumber)
     );
+}
+
+function matchesValues(run: BackupHistoryRun, query: BackupHistoryFilterQuery, ignoredFilter?: ValueFilter) {
+    return (
+        (ignoredFilter === "trigger" || isSelected(query.triggers, run.Trigger)) &&
+        (ignoredFilter === "runType" || isSelected(query.runTypes, getRunType(run))) &&
+        (ignoredFilter === "node" || isSelected(query.nodeTags, run.NodeTag)) &&
+        (ignoredFilter === "status" || isSelected(query.statuses, run.Status))
+    );
+}
+
+function isSelected<T>(selectedValues: T[] | undefined, value: T) {
+    return !selectedValues?.length || selectedValues.includes(value);
+}
+
+function getCounts(runs: BackupHistoryRun[], query: BackupHistoryFilterQuery): BackupHistoryCounts {
+    const countIgnoring = (filter: ValueFilter, getValue: (run: BackupHistoryRun) => string) =>
+        countBy(
+            runs.filter((run) => matchesValues(run, query, filter)),
+            getValue
+        );
+
+    return {
+        Total: runs.length,
+        ByTrigger: countIgnoring("trigger", (run) => run.Trigger),
+        ByRunType: countIgnoring("runType", getRunType),
+        ByNode: countIgnoring("node", (run) => run.NodeTag),
+        ByStatus: countIgnoring("status", (run) => run.Status),
+    };
 }
 
 function getSortKey(query: BackupHistoryQuery) {
@@ -149,13 +289,17 @@ function getSortKey(query: BackupHistoryQuery) {
     }
 }
 
-function getGroupKey(run: BackupHistoryRun) {
-    const fullBackupCreatedAt = run.BackupKind === "Full" ? run.CreatedAt : run.LastFullBackup;
-    return `${run.TaskId}/${run.ShardNumber ?? ""}/${fullBackupCreatedAt}`;
+function getFullBackupCreatedAt(run: BackupHistoryRun) {
+    return run.BackupKind === "Full" ? run.CreatedAt : run.LastFullBackup;
 }
 
-function createGroup(runs: BackupHistoryRun[], includeIncrementals: boolean): BackupGroup {
-    const fullBackup = runs.find((run) => run.BackupKind === "Full");
+function getGroupKey(run: BackupHistoryRun) {
+    return `${run.TaskId}/${run.ShardNumber ?? ""}/${getFullBackupCreatedAt(run)}`;
+}
+
+function createGroup(runs: BackupHistoryRun[], allRuns: BackupHistoryRun[]): BackupGroup {
+    const groupKey = getGroupKey(runs[0]);
+    const fullBackup = allRuns.find((run) => run.BackupKind === "Full" && getGroupKey(run) === groupKey);
     const incrementals = orderBy(
         runs.filter((run) => run.BackupKind === "Incremental"),
         (run) => run.CreatedAt
@@ -166,6 +310,8 @@ function createGroup(runs: BackupHistoryRun[], includeIncrementals: boolean): Ba
         TaskId: firstRun.TaskId,
         TaskName: firstRun.TaskName,
         ShardNumber: firstRun.ShardNumber,
+        IsTaskDeleted: firstRun.IsTaskDeleted,
+        ServerWideTaskName: firstRun.ServerWideTaskName,
         FullBackup: fullBackup ?? {
             CreatedAt: firstRun.LastFullBackup,
             BackupKind: "Full",
@@ -178,14 +324,11 @@ function createGroup(runs: BackupHistoryRun[], includeIncrementals: boolean): Ba
         },
         FullBackupInHistory: fullBackup != null,
         IncrementalBackupsCount: incrementals.length,
-        IncrementalBackupsByStatus: Object.fromEntries(
-            Object.entries(groupBy(incrementals, (run) => run.Status)).map(([status, x]) => [status, x.length])
-        ),
-        IncrementalBackups: includeIncrementals ? incrementals : [],
+        IncrementalBackupsByStatus: countBy(incrementals, (run) => run.Status),
     };
 }
 
-function getTasks(nodeIndex: number, hasLongValues: boolean): StubTask[] {
+function getTasks(nodeIndex: number, hasLongValues: boolean, hasBackupsEveryMinute: boolean): StubTask[] {
     const fullBackupHoursAgo = 20 - nodeIndex * 5;
 
     return [
@@ -195,7 +338,7 @@ function getTasks(nodeIndex: number, hasLongValues: boolean): StubTask[] {
             backupType: "Backup",
             fullBackupHoursAgo,
             fullBackupDurationInMinutes: 90 + nodeIndex * 30,
-            incrementalEveryHours: 1,
+            incrementalEveryHours: hasBackupsEveryMinute ? 1 / 60 : 1,
         },
         {
             taskId: 2,
@@ -213,12 +356,12 @@ function getTaskRuns(
     nodeTag: string,
     nodeIndex: number,
     days: number,
-    now: moment.Moment,
+    nowInMs: number,
     shardNumber: number
 ): BackupHistoryRun[] {
     const fullBackups = Array.from({ length: days }, (_, day) =>
         createRun(task, nodeTag, shardNumber, {
-            createdAt: now.clone().subtract(task.fullBackupHoursAgo + day * 24, "hours"),
+            createdAt: getTimeAgo(nowInMs, (task.fullBackupHoursAgo + day * 24) * HOUR_IN_MS),
             durationInMs: task.fullBackupDurationInMinutes * 60_000,
             isFull: true,
             index: day + nodeIndex,
@@ -227,8 +370,8 @@ function getTaskRuns(
 
     const incrementalsCount = Math.floor((days * 24) / task.incrementalEveryHours);
     const incrementals = Array.from({ length: incrementalsCount }, (_, i) => {
-        const createdAt = now.clone().subtract(i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1, "hours");
-        const lastFullBackup = fullBackups.find((full) => full.CreatedAt <= createdAt.toISOString());
+        const createdAt = getTimeAgo(nowInMs, (i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1) * HOUR_IN_MS);
+        const lastFullBackup = fullBackups.find((full) => full.CreatedAt <= createdAt);
 
         return createRun(task, nodeTag, shardNumber, {
             createdAt,
@@ -242,14 +385,17 @@ function getTaskRuns(
     return [...fullBackups, ...incrementals.filter((run) => run.LastFullBackup)];
 }
 
-function getManualRuns(nodeTag: string, now: moment.Moment, shardNumber: number): BackupHistoryRun[] {
-    const oneTimeCreatedAt = now.clone().subtract(90, "seconds").toISOString();
+function getOtherRuns(nodeTag: string, nowInMs: number, shardNumber: number): BackupHistoryRun[] {
+    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * MINUTE_IN_MS);
+    const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * HOUR_IN_MS);
 
     return [
         {
             TaskId: 0,
             TaskName: "One Time Backup #1",
             ShardNumber: shardNumber,
+            IsTaskDeleted: false,
+            ServerWideTaskName: null,
             NodeTag: nodeTag,
             CreatedAt: oneTimeCreatedAt,
             DurationInMs: 390,
@@ -264,15 +410,33 @@ function getManualRuns(nodeTag: string, now: moment.Moment, shardNumber: number)
             TaskId: 3,
             TaskName: "Custom local remote",
             ShardNumber: shardNumber,
+            IsTaskDeleted: true,
+            ServerWideTaskName: null,
             NodeTag: nodeTag,
-            CreatedAt: now.clone().subtract(3, "minutes").toISOString(),
+            CreatedAt: getTimeAgo(nowInMs, 3 * MINUTE_IN_MS),
             DurationInMs: 13_157,
             BackupType: "Backup",
             BackupKind: "Full",
-            LastFullBackup: now.clone().subtract(4, "days").toISOString(),
+            LastFullBackup: getTimeAgo(nowInMs, 4 * 24 * HOUR_IN_MS),
             Trigger: "BackupNow",
             Status: "Failed",
             Error: LONG_ERROR,
+        },
+        {
+            TaskId: 4,
+            TaskName: SERVER_WIDE_TASK_NAME,
+            ShardNumber: shardNumber,
+            IsTaskDeleted: false,
+            ServerWideTaskName: SERVER_WIDE_BACKUP_NAME,
+            NodeTag: nodeTag,
+            CreatedAt: serverWideCreatedAt,
+            DurationInMs: 95_000,
+            BackupType: "Backup",
+            BackupKind: "Full",
+            LastFullBackup: serverWideCreatedAt,
+            Trigger: "Scheduled",
+            Status: "Completed",
+            Error: null,
         },
     ];
 }
@@ -281,15 +445,17 @@ function createRun(
     task: StubTask,
     nodeTag: string,
     shardNumber: number,
-    run: { createdAt: moment.Moment; durationInMs: number; isFull: boolean; index: number; lastFullBackup?: string }
+    run: { createdAt: string; durationInMs: number; isFull: boolean; index: number; lastFullBackup?: string }
 ): BackupHistoryRun {
     const status = getStatus(run.index);
-    const createdAt = run.createdAt.toISOString();
+    const { createdAt } = run;
 
     return {
         TaskId: task.taskId,
         TaskName: task.taskName,
         ShardNumber: shardNumber,
+        IsTaskDeleted: false,
+        ServerWideTaskName: null,
         NodeTag: nodeTag,
         CreatedAt: createdAt,
         DurationInMs: run.durationInMs,
@@ -300,6 +466,10 @@ function createRun(
         Status: status,
         Error: status === "Failed" ? "Unable to connect to the remote server" : null,
     };
+}
+
+function getTimeAgo(nowInMs: number, agoInMs: number) {
+    return new Date(nowInMs - agoInMs).toISOString();
 }
 
 function getStatus(index: number): BackupRunStatus {

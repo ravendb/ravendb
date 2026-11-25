@@ -1,11 +1,25 @@
 import { composeStories } from "@storybook/react-webpack5";
+import { mockServices } from "test/mocks/services/MockServices";
 import { commonSelectors, rtlRender_WithWaitForLoad, within } from "test/rtlTestUtils";
+import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupHistoryPage.stories";
 
-const { Default, Sharded, ReadOnlyAccess, Empty, UnreachableNode, LoadError } = composeStories(stories);
+const {
+    Default,
+    Sharded,
+    ClusterAdmin,
+    ReadOnlyAccess,
+    Empty,
+    BackupsEveryMinute,
+    LongRetentionPeriod,
+    UnreachableNode,
+    LoadError,
+} = composeStories(stories);
 
-const OVERLAP_LABEL = /^Overlap from/;
+const OVERLAP_LABEL = /^Overlap,/;
+const MANY_BACKUPS_LABEL = /^Daily backup, .*: [\d,]+ backups,/;
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
+const TABLE_CELL = ".backup-history-row > div";
 
 describe("BackupHistoryPage", () => {
     it("groups the backups by node and marks the overlapping ones", async () => {
@@ -20,10 +34,11 @@ describe("BackupHistoryPage", () => {
 
     it("shows only the backups with the selected status", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
 
-        await fireClick(screen.getByRole("button", { name: "Filter backups" }));
-        await fireClick(screen.getByRole("button", { name: "Status" }));
-        await fireClick(screen.getByRole("checkbox", { name: "Failed" }));
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Status" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Failed \d+$/ }));
 
         const runLabels = within(screen.getByRole("group", { name: "Node A" }))
             .getAllByRole("button")
@@ -31,17 +46,74 @@ describe("BackupHistoryPage", () => {
             .filter((label) => !OVERLAP_LABEL.test(label));
 
         expect(runLabels.length).toBeGreaterThan(0);
-        expect(runLabels.every((label) => label.includes(", Failed,"))).toBe(true);
+        expect(runLabels.every((label) => /(: Failed|: [\d,]+ backups, [\d,]+ failed)$/.test(label))).toBe(true);
     });
 
-    it("shows the whole timespan on the days scale", async () => {
+    it("pages only the backups that match the filters", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-        expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
+        const filterBar = getFilterBar(screen);
 
-        await fireClick(screen.getByRole("tab", { name: "Days" }));
+        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
+        await fireClick(filterBar.getByRole("radio", { name: "None" }));
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Node" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
+        await fireClick(filterBar.getByRole("button", { name: "Back to filters" }));
+        await fireClick(filterBar.getByRole("button", { name: "Status" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
+
+        const rowsCount = screen.getAllByRole("button", { name: "Show details" }).length;
+        expect(screen.getByText(`1-${rowsCount} of ${rowsCount}`)).toBeInTheDocument();
+        expect(filterBar.getByRole("checkbox", { name: `Failed ${rowsCount}` })).toBeInTheDocument();
+    });
+
+    it("groups backups that run every minute into time slots", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
 
         expect(screen.getByText("Last 7 days")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Previous 24 hours" })).not.toBeInTheDocument();
+        expect(getManyBackupsCells(screen).length).toBeLessThanOrEqual(7 * 24);
+    });
+
+    it("zooms into time slots until it shows single backups, and zooms back out", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
+
+        await fireClick(getManyBackupsCells(screen).at(-2));
+        expect(await screen.findByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+        expect(screen.queryByText("Last 7 days")).not.toBeInTheDocument();
+
+        await fireClick((await findManyBackupsCells(screen)).at(-2));
+        const singleBackups = await within(screen.getByRole("group", { name: "Node A" })).findAllByRole("button", {
+            name: /^Daily backup, .*: Completed$/,
+        });
+        expect(singleBackups.length).toBeGreaterThan(0);
+
+        await fireClick(screen.getByRole("button", { name: "Zoom out" }));
+        await fireClick(screen.getByRole("button", { name: "Zoom out" }));
+
+        expect(await screen.findByText("Last 7 days")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Zoom out" })).not.toBeInTheDocument();
+    });
+
+    it("loads the timeline once", async () => {
+        const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
+        getTimeline.mockClear();
+
+        await rtlRender_WithWaitForLoad(<Default />);
+
+        expect(getTimeline).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads the latest backups again on refresh and stays zoomed in", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
+
+        await fireClick(getManyBackupsCells(screen).at(-2));
+        await screen.findByRole("button", { name: "Zoom out" });
+
+        mockServices.tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory());
+        await fireClick(getFilterBar(screen).getByRole("button", { name: "Refresh" }));
+
+        expect((await screen.findAllByText(/^No backups found in /)).length).toBeGreaterThan(0);
+        expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
     });
 
     it("shows the details of a backup clicked on the timeline", async () => {
@@ -66,11 +138,40 @@ describe("BackupHistoryPage", () => {
         expect((await screen.findAllByText("Incremental")).length).toBeGreaterThan(0);
     });
 
+    it("pages the incremental backups of a group", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
+
+        await fireClick(screen.getAllByRole("button", { name: "Show the incremental backups" })[0]);
+
+        const incrementals = await screen.findByRole("group", { name: "Incremental backups of Daily backup" });
+        expect(await within(incrementals).findByText(/^1-50 of [\d,]+$/)).toBeInTheDocument();
+        expect(within(incrementals).getAllByText("Incremental")).toHaveLength(50);
+
+        await fireClick(within(incrementals).getByRole("button", { name: "Next page" }));
+
+        expect(await within(incrementals).findByText(/^51-100 of [\d,]+$/)).toBeInTheDocument();
+    });
+
+    it("filters by the backup type shown in the table", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
+
+        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
+        await fireClick(filterBar.getByRole("radio", { name: "None" }));
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Backup type" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Full \d+$/ }));
+
+        const rowsCount = (await screen.findAllByRole("button", { name: "Show details" })).length;
+        expect(screen.getAllByText("Full", { selector: TABLE_CELL })).toHaveLength(rowsCount);
+    });
+
     it("lists every backup when the history is not grouped", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
 
-        await fireClick(screen.getByRole("button", { name: /^Group by:/ }));
-        await fireClick(screen.getByRole("radio", { name: "None" }));
+        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
+        await fireClick(filterBar.getByRole("radio", { name: "None" }));
 
         expect((await screen.findAllByText("Incremental")).length).toBeGreaterThan(0);
         expect(screen.queryByText(/^\d+ incremental backups \(/)).not.toBeInTheDocument();
@@ -89,10 +190,31 @@ describe("BackupHistoryPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
         await fireClick(screen.getByRole("button", { name: "Hide the timeline" }));
-        expect(screen.queryByRole("tab", { name: "Days" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Show the timeline" })).toHaveAttribute("aria-expanded", "false");
 
         await fireClick(screen.getByRole("button", { name: "Show the timeline" }));
-        expect(screen.getByRole("tab", { name: "Days" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Hide the timeline" })).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("shows deleted tasks without links", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
+
+        expect(screen.queryByRole("link", { name: "Custom local remote" })).not.toBeInTheDocument();
+        expect(screen.getAllByText("Deleted task").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("Backup, deleted task").length).toBeGreaterThan(0);
+    });
+
+    it("shows server-wide tasks without links for a user who is not a cluster admin", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
+
+        expect(screen.queryByRole("link", { name: /^Server Wide Backup/ })).not.toBeInTheDocument();
+    });
+
+    it("links server-wide tasks to their server-wide settings for a cluster admin", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<ClusterAdmin />);
+
+        const links = screen.getAllByRole("link", { name: /^Server Wide Backup/ });
+        expect(links[0]).toHaveAttribute("href", "#admin/settings/editServerWideBackup?&taskName=Nightly%20backup");
     });
 
     it("links the task names to the task for a database admin", async () => {
@@ -116,8 +238,26 @@ describe("BackupHistoryPage", () => {
     it("shows an empty state when there are no backups", async () => {
         const { screen } = await rtlRender_WithWaitForLoad(<Empty />);
 
-        expect(screen.getByText("No backups found in the last 24 hours")).toBeInTheDocument();
-        expect(screen.getByText("No backups found in the last 7 days")).toBeInTheDocument();
+        expect(screen.getAllByText("No backups found in the last 7 days")).toHaveLength(2);
+    });
+
+    it("says that no backups match the filters", async () => {
+        const { screen, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+
+        await fillInput(getFilterBar(screen).getByRole("textbox", { name: "Search by name" }), "No such task");
+
+        expect(await screen.findAllByText("No backups match the filters in the last 7 days")).toHaveLength(2);
+    });
+
+    it("offers the whole retention period as a timespan", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<LongRetentionPeriod />);
+        const filterBar = getFilterBar(screen);
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
+        await fireClick(filterBar.getByRole("button", { name: "90 days (all)" }));
+
+        expect(await screen.findByText("Last 90 days")).toBeInTheDocument();
     });
 
     it("warns about a node that did not answer", async () => {
@@ -135,3 +275,19 @@ describe("BackupHistoryPage", () => {
         expect(screen.getAllByText(commonSelectors.loadingError).length).toBeGreaterThan(0);
     });
 });
+
+type Screen = Awaited<ReturnType<typeof rtlRender_WithWaitForLoad>>["screen"];
+
+function getFilterBar(screen: Screen) {
+    return within(screen.getByRole("search", { name: "Backup history filters" }));
+}
+
+function getManyBackupsCells(screen: Screen) {
+    return within(screen.getByRole("group", { name: "Node A" })).getAllByRole("button", { name: MANY_BACKUPS_LABEL });
+}
+
+async function findManyBackupsCells(screen: Screen) {
+    return within(await screen.findByRole("group", { name: "Node A" })).findAllByRole("button", {
+        name: MANY_BACKUPS_LABEL,
+    });
+}

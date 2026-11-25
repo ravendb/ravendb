@@ -16,6 +16,12 @@
         color: colors.$text-muted-var;
         font-size: bs5variables.$font-size-base;
     }
+
+    .backup-history-reloading {
+        opacity: 0.5;
+        pointer-events: none;
+        transition: opacity 0.2s 0.3s;
+    }
 }
 
 .backup-history-table {
@@ -41,6 +47,12 @@
     .pagination-bar {
         flex-shrink: 0;
         margin-top: sizes.$gutter-sm;
+    }
+
+    .backup-history-nested-pagination {
+        margin-top: 0;
+        padding: sizes.$gutter-xs sizes.$gutter-sm;
+        border-top: 1px solid colors.$border-color-light-var;
     }
 
     .backup-history-row {
@@ -81,6 +93,12 @@
         display: flex;
         align-items: center;
         gap: sizes.$gutter-xxs;
+        min-width: 0;
+    }
+
+    .backup-history-task-label {
+        display: flex;
+        flex-direction: column;
         min-width: 0;
     }
 
@@ -126,12 +144,8 @@
 .backup-run-tooltip {
     text-align: start;
 
-    .backup-run-tooltip-error {
-        display: -webkit-box;
-        margin-top: sizes.$gutter-xxxs;
-        overflow: hidden;
-        -webkit-line-clamp: 3;
-        -webkit-box-orient: vertical;
-        overflow-wrap: break-word;
+    .backup-run-tooltip-counts {
+        margin: 0;
+        padding-left: sizes.$gutter-sm;
     }
 }
