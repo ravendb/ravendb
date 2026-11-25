@@ -144,12 +144,12 @@ describe("BackupHistoryPage", () => {
         await fireClick(screen.getAllByRole("button", { name: "Show the incremental backups" })[0]);
 
         const incrementals = await screen.findByRole("group", { name: "Incremental backups of Daily backup" });
-        expect(await within(incrementals).findByText(/^1-50 of [\d,]+$/)).toBeInTheDocument();
-        expect(within(incrementals).getAllByText("Incremental")).toHaveLength(50);
+        expect(await within(incrementals).findByText(/^1-10 of [\d,]+$/)).toBeInTheDocument();
+        expect(within(incrementals).getAllByText("Incremental")).toHaveLength(10);
 
         await fireClick(within(incrementals).getByRole("button", { name: "Next page" }));
 
-        expect(await within(incrementals).findByText(/^51-100 of [\d,]+$/)).toBeInTheDocument();
+        expect(await within(incrementals).findByText(/^11-20 of [\d,]+$/)).toBeInTheDocument();
     });
 
     it("filters by the backup type shown in the table", async () => {
