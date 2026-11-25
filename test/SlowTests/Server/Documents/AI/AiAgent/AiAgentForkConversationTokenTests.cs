@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -17,24 +18,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         public void F_SnapshotToken_Parsing_Validation()
         {
             // Empty
-            Assert.Throws<InvalidOperationException>(() => ParseToken(""));
+            Assert.Throws<BadRequestException>(() => ParseToken(""));
 
             // Not JSON
-            var ex1 = Assert.Throws<InvalidOperationException>(() => ParseToken("not json"));
+            var ex1 = Assert.Throws<BadRequestException>(() => ParseToken("not json"));
             Assert.Contains("Invalid snapshot token format", ex1.Message);
 
             // Null Revisions
-            var ex2 = Assert.Throws<InvalidOperationException>(() =>
+            var ex2 = Assert.Throws<BadRequestException>(() =>
                 ParseToken("{\"ConversationId\":\"x\",\"Revisions\":null}"));
             Assert.Contains("missing or empty", ex2.Message);
 
             // Empty Revisions
-            var ex3 = Assert.Throws<InvalidOperationException>(() =>
+            var ex3 = Assert.Throws<BadRequestException>(() =>
                 ParseToken("{\"ConversationId\":\"x\",\"Revisions\":[]}"));
             Assert.Contains("missing or empty", ex3.Message);
 
             // Missing ConversationId
-            var ex4 = Assert.Throws<InvalidOperationException>(() =>
+            var ex4 = Assert.Throws<BadRequestException>(() =>
                 ParseToken("{\"Revisions\":[{\"Id\":\"x\",\"ChangeVector\":\"cv\"}]}"));
             Assert.Contains("missing ConversationId", ex4.Message);
 
@@ -60,7 +61,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             tokenJson["Revisions"][0]["ChangeVector"] = "TAMPERED:99-fake";
             var tamperedToken = tokenJson.ToString();
 
-            var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
+            var ex = await Assert.ThrowsAsync<BadRequestException>(async () =>
                 await store.AI.ForkConversationAsync(tamperedToken, "forked/1"));
 
             Assert.Contains("no longer exists", ex.Message);

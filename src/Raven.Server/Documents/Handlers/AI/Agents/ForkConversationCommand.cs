@@ -72,7 +72,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         // or corruption, not a security boundary.
         if (_revisions.Any(r => string.Equals(r.Id, _sourceConversationId, StringComparison.OrdinalIgnoreCase)) == false)
         {
-            throw new InvalidOperationException(
+            throw new BadRequestException(
                 $"The snapshot token does not contain a revision for the root conversation '{_sourceConversationId}'.");
         }
 
@@ -82,7 +82,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             var revision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, rev.ChangeVector);
             if (revision == null)
             {
-                throw new InvalidOperationException(
+                throw new BadRequestException(
                     $"The snapshot token references a revision (document: '{rev.Id}', change vector: '{rev.ChangeVector}') that no longer exists. " +
                     "The revision may have been purged by the revisions retention policy or by an explicit purge operation.");
             }
@@ -91,7 +91,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             if (rev.Id.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
                 (rev.Id.Length > _sourceConversationId.Length && rev.Id[_sourceConversationId.Length] != '/'))
             {
-                throw new InvalidOperationException(
+                throw new BadRequestException(
                     $"The snapshot token contains a revision for document '{rev.Id}' which is outside " +
                     $"the scope of conversation '{_sourceConversationId}'. Only the root conversation " +
                     "and its sub-conversations (prefixed with the root ID) are allowed.");
@@ -104,7 +104,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 if (collection != null &&
                     string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
                 {
-                    throw new InvalidOperationException(
+                    throw new BadRequestException(
                         $"The snapshot token references a revision for document '{rev.Id}' which belongs to collection '{collection}', " +
                         $"not the expected '{Constants.Documents.Collections.AiAgentConversationCollection}' collection.");
                 }
@@ -171,7 +171,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         {
             if (existingDoc != null)
             {
-                throw new InvalidOperationException(
+                throw new BadRequestException(
                     $"The conversation '{targetId}' already exists. Overwriting it requires its change vector " +
                     "in expectedChangeVector, or an empty string to require that it does not exist.");
             }

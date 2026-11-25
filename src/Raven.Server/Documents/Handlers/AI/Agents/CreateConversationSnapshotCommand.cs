@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -155,7 +156,7 @@ internal sealed class SnapshotTokenDto : IDynamicJson
     public static SnapshotTokenDto Parse(JsonOperationContext context, string token)
     {
         if (string.IsNullOrEmpty(token))
-            throw new InvalidOperationException("Snapshot token is empty.");
+            throw new BadRequestException("Snapshot token is empty.");
 
         SnapshotTokenDto dto;
         try
@@ -166,21 +167,21 @@ internal sealed class SnapshotTokenDto : IDynamicJson
         catch (Exception e)
         {
             // The token itself stays out of the message - it comes from the request body, which has no size limit
-            throw new InvalidOperationException(
+            throw new BadRequestException(
                 $"Invalid snapshot token format. Expected a valid JSON string, got {token.Length} chars that failed to parse.", e);
         }
 
         if (string.IsNullOrEmpty(dto.ConversationId))
-            throw new InvalidOperationException("Invalid snapshot token: missing ConversationId.");
+            throw new BadRequestException("Invalid snapshot token: missing ConversationId.");
 
         if (dto.Revisions == null || dto.Revisions.Count == 0)
-            throw new InvalidOperationException(
+            throw new BadRequestException(
                 "Invalid snapshot token: Revisions array is missing or empty. At least one revision (the main conversation) is required.");
 
         foreach (var rev in dto.Revisions)
         {
             if (string.IsNullOrEmpty(rev.Id) || string.IsNullOrEmpty(rev.ChangeVector))
-                throw new InvalidOperationException("Invalid snapshot token: each revision must have an Id and ChangeVector.");
+                throw new BadRequestException("Invalid snapshot token: each revision must have an Id and ChangeVector.");
         }
 
         return dto;
