@@ -53,16 +53,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     {
         // Step 1: Determine the target conversation ID
         var targetId = _newConversationId;
-        if (string.IsNullOrEmpty(targetId))
-        {
-            targetId = Guid.NewGuid().ToString();
-        }
-        else if (targetId.EndsWith("/"))
-        {
-            targetId = _database.DocumentsStorage.DocumentPut.BuildDocumentId(targetId, _database.DocumentsStorage.GenerateNextEtag(), out _);
-        }
-        // Cluster identity ("|") must be resolved before reaching this command by the processor
-        Debug.Assert(targetId.EndsWith("|") == false, $"Cluster identity must be resolved before ForkConversationCommand. Got: {targetId}");
+        Debug.Assert(string.IsNullOrEmpty(targetId) == false && targetId.EndsWith("|") == false,
+            $"The target id must be settled before ForkConversationCommand. Got: '{targetId}'");
 
         VerifyExpectedChangeVector(context, targetId);
 

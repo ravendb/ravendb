@@ -41,6 +41,9 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                 newConversationId = r.ClusterId;
             }
 
+            newConversationId = RequestHandler.Database.DocumentsStorage.DocumentPut.BuildDocumentId(
+                newConversationId, RequestHandler.Database.DocumentsStorage.GenerateNextEtag(), out _);
+
             // Execute the fork
             var cmd = new ForkConversationCommand(RequestHandler.Database, dto.ConversationId, newConversationId, dto.Revisions, expectedChangeVector);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
