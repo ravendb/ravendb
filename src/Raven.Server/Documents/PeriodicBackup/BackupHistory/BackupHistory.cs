@@ -21,18 +21,17 @@ public class BackupHistory
     public List<BackupGroup> Groups { get; init; } = [];
     public List<BackupHistoryRun> Runs { get; init; } = [];
     public long TotalResults { get; set; }
-    public BackupHistoryCounts Counts { get; init; } = new();
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
     
     private readonly Dictionary<(long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
     private long _runsOfOtherNodesNotReturned;
 
-    public void Add(BackupHistoryEntry entry, long taskId, int? shardNumber, string taskName, bool includeIncrementals)
+    internal void Add(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
-        var key = (taskId, shardNumber, entry.GetFullBackupTicks());
+        var key = (task.TaskId, task.ShardNumber, entry.GetFullBackupTicks());
         if (_groupsByKey.TryGetValue(key, out var group) == false)
         {
-            group = new BackupGroup(entry, taskId, shardNumber, taskName);
+            group = new BackupGroup(entry, task, taskName);
             _groupsByKey.Add(key, group);
             Groups.Add(group);
         }
@@ -43,15 +42,11 @@ public class BackupHistory
             return;
         }
 
-        if (includeIncrementals)
-            group.AddIncrementalBackup(entry);
-        else
-            group.CountIncrementalBackup(entry);
+        group.CountIncrementalBackup(entry);
     }
 
     internal void Join(BackupHistory other)
     {
-        Counts.Add(other.Counts);
         Runs.AddRange(other.Runs);
         _runsOfOtherNodesNotReturned += other.TotalResults - other.Groups.Count - other.Runs.Count;
 
@@ -112,11 +107,9 @@ public class BackupHistory
         new()
         {
             [nameof(DatabaseName)] = DatabaseName,
-            [nameof(Groups)] = 
-                new DynamicJsonArray(collection: Groups.Select(group => group.ToJson())),
+            [nameof(Groups)] = new DynamicJsonArray(Groups.Select(group => group.ToJson())),
             [nameof(Runs)] = new DynamicJsonArray(Runs.Select(run => run.ToJson())),
             [nameof(TotalResults)] = TotalResults,
-            [nameof(Counts)] = Counts.ToJson(),
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
         };
 

@@ -313,13 +313,17 @@ export default class MockTasksService extends AutoMockService<TasksService> {
         return this.mockResolvedValue(this.mocks.getTaskErrors, dto, TasksStubs.taskErrors());
     }
 
-    withBackupHistory(dto?: MockedValue<BackupHistory>) {
+    withBackupHistory(dto?: MockedValue<BackupHistory>, retentionPeriodInDays?: number) {
         const history = this.createValue(dto, BackupHistoryStubs.history());
         this.mocks.getBackupHistory.mockImplementation(async (_, query) => BackupHistoryStubs.query(history, query));
+        this.mocks.getBackupHistoryTimeline.mockImplementation(async (_, query) =>
+            BackupHistoryStubs.timeline(history, query, retentionPeriodInDays)
+        );
         return history;
     }
 
     withBackupHistoryError() {
+        this.mocks.getBackupHistoryTimeline.mockRejectedValue(new Error("Failed to load the backup timeline"));
         return this.mocks.getBackupHistory.mockRejectedValue(new Error("Failed to load the backup history"));
     }
 

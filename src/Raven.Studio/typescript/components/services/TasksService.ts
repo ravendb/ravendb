@@ -51,6 +51,7 @@ import geAiModelsCommand from "commands/database/tasks/geAiModelsCommand";
 import getJsonSchemaFromSampleObjectCommand from "commands/database/tasks/getJsonSchemaFromSampleObjectCommand";
 import getTaskErrorsCommand from "commands/database/tasks/getTaskErrorsCommand";
 import getBackupHistoryCommand from "commands/database/tasks/getBackupHistoryCommand";
+import getBackupHistoryTimelineCommand from "commands/database/tasks/getBackupHistoryTimelineCommand";
 import getBackupResultCommand from "commands/database/tasks/getBackupResultCommand";
 import getEtlStatsCommand from "commands/database/tasks/getEtlStatsCommand";
 import deleteTaskErrorsCommand from "commands/database/tasks/deleteTaskErrorsCommand";
@@ -120,6 +121,10 @@ export default class TasksService {
 
     async getBackupHistory(...args: ConstructorParameters<typeof getBackupHistoryCommand>) {
         return new getBackupHistoryCommand(...args).execute();
+    }
+
+    async getBackupHistoryTimeline(...args: ConstructorParameters<typeof getBackupHistoryTimelineCommand>) {
+        return new getBackupHistoryTimelineCommand(...args).execute();
     }
 
     async getBackupResult(...args: ConstructorParameters<typeof getBackupResultCommand>) {

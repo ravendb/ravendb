@@ -1,38 +1,55 @@
-import { findOverlaps } from "./timelineUtils";
+import moment from "moment";
+import { alignToStep, formatTimelineRange, getTimelineStep } from "./timelineUtils";
 
-function range(id: string, startInSeconds: number, endInSeconds: number) {
-    return { id, start: new Date(startInSeconds * 1000), end: new Date(endInSeconds * 1000) };
+const HOUR_IN_MS = 3_600_000;
+const DAY_IN_MS = 24 * HOUR_IN_MS;
+
+function lastDays(days: number) {
+    const end = moment("2026-11-25T10:37:12");
+    return { start: end.clone().subtract(days, "days").toDate(), end: end.toDate() };
 }
 
-describe("findOverlaps", () => {
-    it("finds the time when items run together", () => {
-        const long = range("long", 0, 3 * 3600);
-        const short = range("short", 3600, 3601);
-
-        expect(findOverlaps([long, short])).toEqual([{ start: short.start, end: short.end, items: [long, short] }]);
+describe("getTimelineStep", () => {
+    it.each([
+        { days: 7, width: 940, step: 3 * HOUR_IN_MS },
+        { days: 7, width: 1580, step: HOUR_IN_MS },
+        { days: 30, width: 940, step: 12 * HOUR_IN_MS },
+        { days: 365, width: 1580, step: 7 * DAY_IN_MS },
+    ])("keeps the cells of $days days readable at $width px", ({ days, width, step }) => {
+        expect(getTimelineStep(lastDays(days), width)).toBe(step);
     });
 
-    it("does not count items that only touch", () => {
-        expect(findOverlaps([range("first", 0, 10), range("second", 10, 20)])).toEqual([]);
+    it("goes down to one second for a short range", () => {
+        const start = moment("2026-11-25T10:00:00");
+
+        expect(getTimelineStep({ start: start.toDate(), end: start.clone().add(1, "minute").toDate() }, 1580)).toBe(
+            1000
+        );
+    });
+});
+
+describe("alignToStep", () => {
+    it("moves the date back to a whole step of the local day", () => {
+        const aligned = alignToStep(lastDays(7).start, 3 * HOUR_IN_MS);
+
+        expect(moment(aligned).format("YYYY-MM-DD HH:mm:ss")).toBe("2026-11-18 09:00:00");
+    });
+});
+
+describe("formatTimelineRange", () => {
+    it("shows the day once for a range within one day", () => {
+        const start = moment("2026-11-24T12:00:00");
+
+        expect(formatTimelineRange({ start: start.toDate(), end: start.clone().add(3, "hours").toDate() })).toBe(
+            "Nov 24, 12:00 - 15:00"
+        );
     });
 
-    it("finds an item without duration that starts during another one", () => {
-        const long = range("long", 0, 10);
-        const instant = range("instant", 5, 5);
+    it("shows both days and the seconds when they are needed", () => {
+        const start = moment("2026-11-24T23:59:30");
 
-        expect(findOverlaps([long, instant])).toEqual([
-            { start: instant.start, end: new Date(5001), items: [long, instant] },
-        ]);
-    });
-
-    it("splits separate overlaps", () => {
-        const a = range("a", 0, 10);
-        const b = range("b", 5, 15);
-        const c = range("c", 12, 20);
-
-        expect(findOverlaps([a, b, c])).toEqual([
-            { start: b.start, end: a.end, items: [a, b] },
-            { start: c.start, end: b.end, items: [b, c] },
-        ]);
+        expect(formatTimelineRange({ start: start.toDate(), end: start.clone().add(1, "minute").toDate() })).toBe(
+            "Nov 24, 23:59:30 - Nov 25, 00:00:30"
+        );
     });
 });

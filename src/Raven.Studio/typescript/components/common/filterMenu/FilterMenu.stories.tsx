@@ -43,6 +43,10 @@ function FilterMenuStory() {
     const [regions, setRegions] = useState<Region[]>([]);
     const [isOnline, setIsOnline] = useState<boolean>(null);
 
+    const matchesName = (server: Server) => server.name.includes(name.trim());
+    const matchesRegion = (server: Server) => regions.length === 0 || regions.includes(server.region);
+    const matchesOnline = (server: Server) => isOnline == null || server.isOnline === isOnline;
+
     const categories: FilterCategory[] = [
         {
             key: "name",
@@ -58,7 +62,10 @@ function FilterMenuStory() {
             label: "Region",
             icon: "global",
             type: "checkboxList",
-            options: regionOptions,
+            options: regionOptions.map((option) => ({
+                ...option,
+                count: servers.filter((x) => x.region === option.value && matchesName(x) && matchesOnline(x)).length,
+            })),
             selectedValues: regions,
             onChange: (values) => setRegions(values),
         } satisfies CheckboxListFilterCategory<Region>,
@@ -76,12 +83,7 @@ function FilterMenuStory() {
         } satisfies SingleChoiceFilterCategory<boolean>,
     ];
 
-    const visibleServers = servers.filter(
-        (x) =>
-            x.name.includes(name.trim()) &&
-            (regions.length === 0 || regions.includes(x.region)) &&
-            (isOnline == null || x.isOnline === isOnline)
-    );
+    const visibleServers = servers.filter((x) => matchesName(x) && matchesRegion(x) && matchesOnline(x));
 
     return (
         <div className="vstack gap-2" style={{ maxWidth: 600 }}>

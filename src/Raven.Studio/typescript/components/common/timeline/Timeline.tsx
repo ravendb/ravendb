@@ -1,5 +1,13 @@
 import "./Timeline.scss";
-import { CSSProperties, HTMLAttributes, ReactNode, useMemo, useState } from "react";
+import {
+    ButtonHTMLAttributes,
+    CSSProperties,
+    HTMLAttributes,
+    KeyboardEvent,
+    ReactNode,
+    useMemo,
+    useState,
+} from "react";
 import classNames from "classnames";
 import Overlay from "react-bootstrap/Overlay";
 import Tooltip from "react-bootstrap/Tooltip";
@@ -8,35 +16,41 @@ import { Icon } from "components/common/Icon";
 import IconName from "typings/server/icons";
 import {
     createTimelineScale,
-    findOverlaps,
-    formatTimelineDate,
+    formatTimelineRange,
     getTimelineTicks,
     isInRange,
-    TimelineOverlap,
+    TIMELINE_LABEL_WIDTH_IN_PX,
     TimeRange,
 } from "./timelineUtils";
 
 export type TimelineItemColor = "success" | "danger" | "secondary" | "orange" | "info";
 
-export interface TimelineItem extends TimeRange {
+export interface TimelineCell extends TimeRange {
     id: string;
     color: TimelineItemColor;
     isHatched?: boolean;
     label: string;
 }
 
-export interface TimelineRow<T extends TimelineItem = TimelineItem> {
+export interface TimelineOverlap extends TimeRange {
+    id: string;
+    durationInMs: number;
+    names: string[];
+}
+
+export interface TimelineRow<T extends TimelineCell = TimelineCell> {
     id: string;
     title: string;
     subtitle?: string;
-    items: T[];
+    cells: T[];
 }
 
-export interface TimelineGroup<T extends TimelineItem = TimelineItem> {
+export interface TimelineGroup<T extends TimelineCell = TimelineCell> {
     id: string;
     title: string;
     icon?: IconName;
     rows: TimelineRow<T>[];
+    overlaps: TimelineOverlap[];
 }
 
 export interface TimelineLegendItem {
@@ -45,18 +59,22 @@ export interface TimelineLegendItem {
     isHatched?: boolean;
 }
 
-interface TimelineProps<T extends TimelineItem> {
+interface TimelineProps<T extends TimelineCell> {
     groups: TimelineGroup<T>[];
     range: TimeRange;
     now?: Date;
     legend: TimelineLegendItem[];
-    renderItemDetails: (item: T) => ReactNode;
-    onItemClick?: (item: T) => void;
+    renderCellDetails: (cell: T) => ReactNode;
+    onCellClick?: (cell: T) => void;
 }
 
-const MAX_OVERLAP_ITEMS_IN_TOOLTIP = 5;
+const MAX_OVERLAP_NAMES_IN_TOOLTIP = 5;
 
 const NOW_LABEL_CLEARANCE_IN_PERCENT = 6;
+
+const TIMELINE_STYLE: CSSProperties & Record<"--timeline-label-width", string> = {
+    "--timeline-label-width": `${TIMELINE_LABEL_WIDTH_IN_PX}px`,
+};
 
 type TimelineScale = ReturnType<typeof createTimelineScale>;
 
@@ -69,13 +87,13 @@ interface ActiveTooltip {
     content: ReactNode;
 }
 
-export function Timeline<T extends TimelineItem>({
+export function Timeline<T extends TimelineCell>({
     groups,
     range,
     now,
     legend,
-    renderItemDetails,
-    onItemClick,
+    renderCellDetails,
+    onCellClick,
 }: TimelineProps<T>) {
     const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip>(null);
 
@@ -94,7 +112,7 @@ export function Timeline<T extends TimelineItem>({
     });
 
     return (
-        <div className="timeline">
+        <div className="timeline" style={TIMELINE_STYLE}>
             <div className="timeline-row timeline-axis-row">
                 <div />
                 <div className="timeline-axis">
@@ -127,8 +145,8 @@ export function Timeline<T extends TimelineItem>({
                         range={range}
                         scale={scale}
                         getTooltipHandlers={getTooltipHandlers}
-                        renderItemDetails={renderItemDetails}
-                        onItemClick={onItemClick}
+                        renderCellDetails={renderCellDetails}
+                        onCellClick={onCellClick}
                     />
                 ))}
                 {nowPosition != null && (
@@ -151,26 +169,23 @@ export function Timeline<T extends TimelineItem>({
     );
 }
 
-interface TimelineGroupRowsProps<T extends TimelineItem> {
+interface TimelineGroupRowsProps<T extends TimelineCell> {
     group: TimelineGroup<T>;
     range: TimeRange;
     scale: TimelineScale;
     getTooltipHandlers: GetTooltipHandlers;
-    renderItemDetails: (item: T) => ReactNode;
-    onItemClick?: (item: T) => void;
+    renderCellDetails: (cell: T) => ReactNode;
+    onCellClick?: (cell: T) => void;
 }
 
-function TimelineGroupRows<T extends TimelineItem>({
+function TimelineGroupRows<T extends TimelineCell>({
     group,
     range,
     scale,
     getTooltipHandlers,
-    renderItemDetails,
-    onItemClick,
+    renderCellDetails,
+    onCellClick,
 }: TimelineGroupRowsProps<T>) {
-    const overlaps = useMemo(() => findOverlaps(group.rows.flatMap((row) => row.items)), [group.rows]);
-    const visibleOverlaps = overlaps.filter((overlap) => isInRange(overlap, range));
-
     return (
         <div role="group" aria-label={group.title} className="timeline-group">
             <div className="timeline-row timeline-group-row">
@@ -179,18 +194,16 @@ function TimelineGroupRows<T extends TimelineItem>({
                     {group.title}
                 </div>
                 <div className="timeline-lane">
-                    <div className="timeline-lane-track">
-                        {visibleOverlaps.map((overlap) => (
-                            <button
-                                key={overlap.start.getTime()}
-                                type="button"
-                                className="timeline-bar timeline-overlap"
-                                style={getBarStyle(overlap, scale)}
-                                aria-label={getOverlapLabel(overlap)}
-                                {...getTooltipHandlers(() => <OverlapDetails overlap={overlap} />)}
-                            />
-                        ))}
-                    </div>
+                    <TimelineTrack
+                        label={`${group.title} overlaps`}
+                        items={group.overlaps.filter((overlap) => isInRange(overlap, range))}
+                        scale={scale}
+                        getButtonProps={(overlap) => ({
+                            className: "timeline-cell timeline-overlap",
+                            "aria-label": getOverlapLabel(overlap),
+                            ...getTooltipHandlers(() => <OverlapDetails overlap={overlap} />),
+                        })}
+                    />
                 </div>
             </div>
             {group.rows.map((row) => (
@@ -200,24 +213,20 @@ function TimelineGroupRows<T extends TimelineItem>({
                         {row.subtitle && <div className="timeline-label-subtitle">{row.subtitle}</div>}
                     </div>
                     <div className="timeline-lane">
-                        <div className="timeline-lane-track">
-                            {row.items
-                                .filter((item) => isInRange(item, range))
-                                .map((item) => (
-                                    <button
-                                        key={item.id}
-                                        type="button"
-                                        className={classNames("timeline-bar", `timeline-bar-${item.color}`, {
-                                            "timeline-bar-hatched": item.isHatched,
-                                            "timeline-bar-clickable": onItemClick,
-                                        })}
-                                        style={getBarStyle(item, scale)}
-                                        aria-label={item.label}
-                                        onClick={onItemClick ? () => onItemClick(item) : undefined}
-                                        {...getTooltipHandlers(() => renderItemDetails(item))}
-                                    />
-                                ))}
-                        </div>
+                        <TimelineTrack
+                            label={row.title}
+                            items={row.cells.filter((cell) => isInRange(cell, range))}
+                            scale={scale}
+                            getButtonProps={(cell) => ({
+                                className: classNames("timeline-cell", `timeline-cell-${cell.color}`, {
+                                    "timeline-cell-hatched": cell.isHatched,
+                                    "timeline-cell-clickable": onCellClick,
+                                }),
+                                "aria-label": cell.label,
+                                onClick: onCellClick ? () => onCellClick(cell) : undefined,
+                                ...getTooltipHandlers(() => renderCellDetails(cell)),
+                            })}
+                        />
                     </div>
                 </div>
             ))}
@@ -225,34 +234,100 @@ function TimelineGroupRows<T extends TimelineItem>({
     );
 }
 
-function getBarStyle({ start, end }: TimeRange, scale: TimelineScale): CSSProperties {
+interface TimelineTrackProps<T extends TimeRange & { id: string }> {
+    label: string;
+    items: T[];
+    scale: TimelineScale;
+    getButtonProps: (item: T) => ButtonHTMLAttributes<HTMLButtonElement>;
+}
+
+function TimelineTrack<T extends TimeRange & { id: string }>({
+    label,
+    items,
+    scale,
+    getButtonProps,
+}: TimelineTrackProps<T>) {
+    const [focusedIndex, setFocusedIndex] = useState(0);
+    const tabbableIndex = Math.min(focusedIndex, items.length - 1);
+
+    const moveFocus = (e: KeyboardEvent<HTMLDivElement>) => {
+        const nextIndex = getNextFocusedIndex(e.key, tabbableIndex, items.length);
+        if (nextIndex == null) {
+            return;
+        }
+
+        e.preventDefault();
+        e.currentTarget.querySelectorAll("button")[nextIndex]?.focus();
+    };
+
+    if (items.length === 0) {
+        return <div className="timeline-lane-track" />;
+    }
+
+    return (
+        <div className="timeline-lane-track" role="toolbar" aria-label={label} onKeyDown={moveFocus}>
+            {items.map((item, index) => {
+                const { onFocus, ...buttonProps } = getButtonProps(item);
+
+                return (
+                    <button
+                        key={item.id}
+                        type="button"
+                        style={getCellStyle(item, scale)}
+                        tabIndex={index === tabbableIndex ? 0 : -1}
+                        onFocus={(e) => {
+                            setFocusedIndex(index);
+                            onFocus?.(e);
+                        }}
+                        {...buttonProps}
+                    />
+                );
+            })}
+        </div>
+    );
+}
+
+function getNextFocusedIndex(key: string, index: number, itemsCount: number): number | null {
+    switch (key) {
+        case "ArrowLeft":
+            return Math.max(index - 1, 0);
+        case "ArrowRight":
+            return Math.min(index + 1, itemsCount - 1);
+        case "Home":
+            return 0;
+        case "End":
+            return itemsCount - 1;
+        default:
+            return null;
+    }
+}
+
+function getCellStyle({ start, end }: TimeRange, scale: TimelineScale): CSSProperties {
     const left = scale(start);
-    const width = `max(${scale(end) - left}%, var(--timeline-bar-min-width))`;
 
     return {
-        left: `min(${left}%, 100% - ${width})`,
-        width,
+        left: `${left}%`,
+        width: `max(calc(${scale(end) - left}% - var(--timeline-cell-gap)), var(--timeline-cell-min-width))`,
     };
 }
 
-function getOverlapLabel(overlap: TimelineOverlap<TimelineItem>) {
-    return `Overlap from ${formatTimelineDate(overlap.start)} to ${formatTimelineDate(overlap.end)}: ${overlap.items.map((item) => item.label).join("; ")}`;
+function getOverlapLabel(overlap: TimelineOverlap) {
+    return `Overlap, ${formatTimelineRange(overlap)}: ${overlap.names.join(", ")}`;
 }
 
-function OverlapDetails({ overlap }: { overlap: TimelineOverlap<TimelineItem> }) {
-    const duration = genUtils.formatMillis(overlap.end.getTime() - overlap.start.getTime());
-    const hiddenItemsCount = overlap.items.length - MAX_OVERLAP_ITEMS_IN_TOOLTIP;
+function OverlapDetails({ overlap }: { overlap: TimelineOverlap }) {
+    const hiddenNamesCount = overlap.names.length - MAX_OVERLAP_NAMES_IN_TOOLTIP;
 
     return (
         <div className="text-start">
-            <div className="fw-semibold">
-                Overlap at {formatTimelineDate(overlap.start)} ({duration})
-            </div>
+            <div className="fw-semibold">Overlap</div>
+            <div>{formatTimelineRange(overlap)}</div>
+            <div>Ran at the same time for {genUtils.formatMillis(overlap.durationInMs)}:</div>
             <ul className="timeline-overlap-items">
-                {overlap.items.slice(0, MAX_OVERLAP_ITEMS_IN_TOOLTIP).map((item) => (
-                    <li key={item.id}>{item.label}</li>
+                {overlap.names.slice(0, MAX_OVERLAP_NAMES_IN_TOOLTIP).map((name) => (
+                    <li key={name}>{name}</li>
                 ))}
-                {hiddenItemsCount > 0 && <li>and {hiddenItemsCount.toLocaleString()} more</li>}
+                {hiddenNamesCount > 0 && <li>and {hiddenNamesCount.toLocaleString()} more</li>}
             </ul>
         </div>
     );
@@ -279,8 +354,8 @@ function LegendSwatch({ item }: { item: TimelineLegendItem }) {
     return (
         <span
             className={classNames("timeline-legend-swatch", {
-                [`timeline-bar-${item.color}`]: item.color,
-                "timeline-bar-hatched": item.isHatched,
+                [`timeline-cell-${item.color}`]: item.color,
+                "timeline-cell-hatched": item.isHatched,
             })}
         />
     );

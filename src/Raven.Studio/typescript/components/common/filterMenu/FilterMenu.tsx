@@ -11,9 +11,10 @@ import { Checkbox } from "components/common/Checkbox";
 import { CustomDropdownToggle } from "components/common/Dropdown";
 import IconName from "typings/server/icons";
 
-interface FilterOption<T> {
+export interface FilterOption<T> {
     value: T;
     label: string;
+    count?: number;
 }
 
 interface FilterCategoryBase {
@@ -350,7 +351,7 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
                             onEnter();
                         })}
                     >
-                        {option.label}
+                        <FilterOptionLabel option={option} />
                     </Checkbox>
                 </div>
             ))}
@@ -379,11 +380,20 @@ function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilte
                         onClick={() => onChange(option.value)}
                         onKeyDown={handleEnterKey(() => pickAndClose(option.value))}
                     >
-                        {option.label}
-                        {isSelected && <Icon icon="check" margin="ms-auto" />}
+                        <FilterOptionLabel option={option} />
+                        {isSelected && <Icon icon="check" margin="ms-2" />}
                     </Dropdown.Item>
                 );
             })}
+        </>
+    );
+}
+
+function FilterOptionLabel({ option }: { option: FilterOption<unknown> }) {
+    return (
+        <>
+            <span className="filter-menu-option-label">{option.label}</span>
+            {option.count != null && <span className="filter-menu-option-count"> {option.count.toLocaleString()}</span>}
         </>
     );
 }

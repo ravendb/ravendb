@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import moment from "moment";
 import Button from "react-bootstrap/Button";
 import ButtonGroup from "react-bootstrap/ButtonGroup";
 import Collapse from "react-bootstrap/Collapse";
+import classNames from "classnames";
 import useBoolean from "components/hooks/useBoolean";
 import {
     RichPanel,
@@ -12,63 +12,63 @@ import {
     RichPanelInfo,
     RichPanelName,
 } from "components/common/RichPanel";
-import SegmentedControl, { SegmentedControlItem } from "components/common/SegmentedControl";
 import { Icon } from "components/common/Icon";
 import { EmptySet } from "components/common/EmptySet";
+import { LoadError } from "components/common/LoadError";
+import { LoadingView } from "components/common/LoadingView";
 import { Timeline } from "components/common/timeline/Timeline";
-import { TimeRange } from "components/common/timeline/timelineUtils";
+import {
+    formatTimelineDate,
+    formatTimelineRange,
+    MIN_TIMELINE_STEP_IN_MS,
+} from "components/common/timeline/timelineUtils";
 import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
 import {
-    BackupRunReference,
-    formatDuration,
-    formatShortDate,
-    getKindLabel,
-    getRunReference,
-    getStatus,
+    BackupRunLocation,
+    BackupTimelineCell,
+    formatDurationInMs,
+    getRunLocation,
+    getStatusCounts,
     getStatusInfo,
     getTaskName,
-    getTimespanStart,
     mapToTimelineGroups,
+    RangeTexts,
     TIMELINE_LEGEND,
 } from "./backupHistoryUtils";
-import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
-
-type TimelineScale = "hours" | "days";
-
-const SCALE_ITEMS: SegmentedControlItem<TimelineScale>[] = [
-    { value: "hours", label: "Hours" },
-    { value: "days", label: "Days" },
-];
-
-const RANGE_DATE_FORMAT = "MMM D, HH:mm";
+import { BackupHistoryTimelineState } from "./useBackupHistoryTimeline";
 
 interface BackupHistoryTimelineProps {
-    runs: BackupHistoryRun[];
+    state: BackupHistoryTimelineState;
     now: Date;
-    timespanInDays: number;
+    rangeTexts: RangeTexts;
     onBackToNow: () => void;
 }
 
-export function BackupHistoryTimeline({ runs, now, timespanInDays, onBackToNow }: BackupHistoryTimelineProps) {
-    const [scale, setScale] = useState<TimelineScale>("hours");
-    const [requestedDaysBack, setDaysBack] = useState(0);
-    const [selectedRun, setSelectedRun] = useState<BackupRunReference>(null);
+export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
+    const { containerRef, zoom, asyncTimeline } = state;
+    const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
     const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(true);
     const toggleLabel = isExpanded ? "Hide the timeline" : "Show the timeline";
 
-    const daysBack = Math.min(requestedDaysBack, timespanInDays - 1);
-    const isHoursScale = scale === "hours";
-
-    const groups = useMemo(() => mapToTimelineGroups(runs), [runs]);
-    const range = useMemo(
-        () => (isHoursScale ? getDayRange(now, daysBack) : getTimespanRange(now, timespanInDays)),
-        [isHoursScale, now, daysBack, timespanInDays]
+    const loaded = asyncTimeline.result;
+    const groups = useMemo(
+        () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs) : []),
+        [loaded]
     );
-    const rangeTexts = getRangeTexts(range, isHoursScale, daysBack, timespanInDays);
+    const isReloading = loaded != null && asyncTimeline.loading;
+    const canZoomIn = loaded?.stepInMs > MIN_TIMELINE_STEP_IN_MS;
 
     const backToNow = () => {
-        setDaysBack(0);
+        zoom.reset();
         onBackToNow();
+    };
+
+    const openCell = (cell: BackupTimelineCell) => {
+        if (cell.count > 1 && canZoomIn) {
+            zoom.zoomIn(cell);
+        } else {
+            setSelectedRun(getRunLocation(cell.row, cell.bucket));
+        }
     };
 
     return (
@@ -81,35 +81,38 @@ export function BackupHistoryTimeline({ runs, now, timespanInDays, onBackToNow }
                     </RichPanelName>
                 </RichPanelInfo>
                 <RichPanelActions>
-                    {isExpanded && (
-                        <SegmentedControl<TimelineScale> items={SCALE_ITEMS} selected={scale} onSelect={setScale} />
-                    )}
-                    {isExpanded && isHoursScale && (
-                        <ButtonGroup>
-                            <Button
-                                variant="secondary"
-                                title="Previous 24 hours"
-                                aria-label="Previous 24 hours"
-                                disabled={daysBack >= timespanInDays - 1}
-                                onClick={() => setDaysBack(daysBack + 1)}
-                            >
-                                <Icon icon="chevron-left" margin="m-0" />
+                    {isExpanded && zoom.isZoomed && (
+                        <>
+                            <Button variant="secondary" onClick={zoom.zoomOut}>
+                                <Icon icon="minus" />
+                                Zoom out
                             </Button>
-                            <Button
-                                variant="secondary"
-                                title="Next 24 hours"
-                                aria-label="Next 24 hours"
-                                disabled={daysBack === 0}
-                                onClick={() => setDaysBack(daysBack - 1)}
-                            >
-                                <Icon icon="chevron-right" margin="m-0" />
+                            <ButtonGroup>
+                                <Button
+                                    variant="secondary"
+                                    title="Show earlier backups"
+                                    aria-label="Show earlier backups"
+                                    disabled={!zoom.canPanBack}
+                                    onClick={zoom.panBack}
+                                >
+                                    <Icon icon="chevron-left" margin="m-0" />
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    title="Show later backups"
+                                    aria-label="Show later backups"
+                                    disabled={!zoom.canPanForward}
+                                    onClick={zoom.panForward}
+                                >
+                                    <Icon icon="chevron-right" margin="m-0" />
+                                </Button>
+                            </ButtonGroup>
+                            <Button variant="secondary" onClick={backToNow} title="Show the latest backups">
+                                <Icon icon="clock" />
+                                Back to now
                             </Button>
-                        </ButtonGroup>
+                        </>
                     )}
-                    <Button variant="secondary" onClick={backToNow} title="Load the latest backups">
-                        <Icon icon="refresh" />
-                        Back to now
-                    </Button>
                     <Button
                         variant="secondary"
                         title={toggleLabel}
@@ -124,67 +127,68 @@ export function BackupHistoryTimeline({ runs, now, timespanInDays, onBackToNow }
             <Collapse in={isExpanded}>
                 <div>
                     <RichPanelDetails className="d-block p-3">
-                        {groups.length === 0 ? (
-                            <EmptySet>{rangeTexts.emptyText}</EmptySet>
-                        ) : (
-                            <Timeline
-                                groups={groups}
-                                range={range}
-                                now={now}
-                                legend={TIMELINE_LEGEND}
-                                renderItemDetails={(item) => <BackupRunTooltip run={item.run} />}
-                                onItemClick={(item) => setSelectedRun(getRunReference(item.run))}
-                            />
-                        )}
+                        <div
+                            ref={containerRef}
+                            className={classNames({ "backup-history-reloading": isReloading })}
+                            aria-busy={asyncTimeline.loading}
+                        >
+                            {asyncTimeline.status === "error" && <LoadError refresh={asyncTimeline.execute} />}
+                            {!loaded && asyncTimeline.status !== "error" && <LoadingView />}
+                            {loaded &&
+                                (groups.length === 0 ? (
+                                    <EmptySet>{rangeTexts.emptyText}</EmptySet>
+                                ) : (
+                                    <Timeline
+                                        groups={groups}
+                                        range={loaded.range}
+                                        now={now}
+                                        legend={TIMELINE_LEGEND}
+                                        renderCellDetails={(cell) => (
+                                            <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />
+                                        )}
+                                        onCellClick={openCell}
+                                    />
+                                ))}
+                        </div>
                     </RichPanelDetails>
                 </div>
             </Collapse>
-            {selectedRun && <BackupRunDetailsModal run={selectedRun} onClose={() => setSelectedRun(null)} />}
+            {selectedRun && <BackupRunDetailsModal location={selectedRun} onClose={() => setSelectedRun(null)} />}
         </RichPanel>
     );
 }
 
-function BackupRunTooltip({ run }: { run: BackupHistoryRun }) {
+function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZoomIn: boolean }) {
+    const statusCounts = getStatusCounts(cell.bucket.ByStatus);
+
+    if (cell.count === 1) {
+        return (
+            <div className="backup-run-tooltip">
+                <div className="fw-semibold text-truncate">{getTaskName(cell.row)}</div>
+                <div>{getStatusInfo(statusCounts[0].status).label}</div>
+                <div>Started: {formatTimelineDate(cell.bucket.FirstRunAt)}</div>
+                <div>Duration: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
+                <div className="text-muted mt-1">Click to see the details</div>
+            </div>
+        );
+    }
+
     return (
         <div className="backup-run-tooltip">
-            <div className="fw-semibold text-truncate">{getTaskName(run)}</div>
-            <div>
-                {getKindLabel(run)}, {getStatusInfo(getStatus(run)).label.toLowerCase()}
+            <div className="fw-semibold text-truncate">{getTaskName(cell.row)}</div>
+            <div>{formatTimelineRange(cell)}</div>
+            <div>{cell.count.toLocaleString()} backups:</div>
+            <ul className="backup-run-tooltip-counts">
+                {statusCounts.map(({ status, count }) => (
+                    <li key={status}>
+                        {count.toLocaleString()} {getStatusInfo(status).label.toLowerCase()}
+                    </li>
+                ))}
+            </ul>
+            <div>Longest: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
+            <div className="text-muted mt-1">
+                {canZoomIn ? "Click to zoom in" : "Click to see the details of the first one"}
             </div>
-            <div>Started: {formatShortDate(run)}</div>
-            <div>Duration: {formatDuration(run)}</div>
-            {run.Error && <div className="backup-run-tooltip-error">{run.Error}</div>}
-            <div className="text-muted mt-1">Click to see the details</div>
         </div>
     );
-}
-
-function getDayRange(now: Date, daysBack: number): TimeRange {
-    const end = moment(now).subtract(daysBack, "days");
-    return { start: end.clone().subtract(1, "day").toDate(), end: end.toDate() };
-}
-
-function getTimespanRange(now: Date, timespanInDays: number): TimeRange {
-    return { start: getTimespanStart(now, timespanInDays), end: now };
-}
-
-function getRangeTexts({ start, end }: TimeRange, isHoursScale: boolean, daysBack: number, timespanInDays: number) {
-    if (!isHoursScale) {
-        return {
-            title: `Last ${timespanInDays} days`,
-            emptyText: `No backups found in the last ${timespanInDays} days`,
-        };
-    }
-
-    if (daysBack === 0) {
-        return { title: "Last 24 hours", emptyText: "No backups found in the last 24 hours" };
-    }
-
-    const formattedStart = moment(start).format(RANGE_DATE_FORMAT);
-    const formattedEnd = moment(end).format(RANGE_DATE_FORMAT);
-
-    return {
-        title: `${formattedStart} - ${formattedEnd}`,
-        emptyText: `No backups found between ${formattedStart} and ${formattedEnd}`,
-    };
 }

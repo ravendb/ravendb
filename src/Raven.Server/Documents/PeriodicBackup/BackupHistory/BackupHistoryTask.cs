@@ -1,0 +1,14 @@
+using Raven.Client.Documents.Operations.Backups;
+using Raven.Server.ServerWide.Commands;
+
+namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
+
+internal readonly record struct BackupHistoryTask(long TaskId, int? ShardNumber, bool IsDeleted, string ServerWideTaskName)
+{
+    private const long OneTimeBackupTaskId = 0;
+
+    internal static BackupHistoryTask Create(long taskId, int? shardNumber, PeriodicBackupConfiguration configuration) =>
+        new(taskId, shardNumber,
+            IsDeleted: configuration == null && taskId != OneTimeBackupTaskId,
+            ServerWideTaskName: PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(configuration?.Name));
+}

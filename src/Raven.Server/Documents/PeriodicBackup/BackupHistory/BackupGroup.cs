@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using Raven.Client.Documents.Operations.Backups;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -15,11 +13,13 @@ public class BackupGroup
         TaskId = taskId;
     }
     
-    public BackupGroup(BackupHistoryEntry entry, long taskId, int? shardNumber, string taskName)
+    internal BackupGroup(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
-        TaskId = taskId;
-        ShardNumber = shardNumber;
+        TaskId = task.TaskId;
+        ShardNumber = task.ShardNumber;
         TaskName = taskName;
+        IsTaskDeleted = task.IsDeleted;
+        ServerWideTaskName = task.ServerWideTaskName;
 
         if (entry.BackupKind == BackupKind.Incremental)
         {
@@ -37,30 +37,18 @@ public class BackupGroup
     public long TaskId { get; init; }
     public int? ShardNumber { get; init; }
     public string TaskName { get; set; }
+    public bool IsTaskDeleted { get; set; }
+    public string ServerWideTaskName { get; set; }
     public BackupHistoryEntry FullBackup { get; set; }
     public bool FullBackupInHistory { get; set; }
     public long IncrementalBackupsCount { get; set; }
     public Dictionary<string, long> IncrementalBackupsByStatus { get; set; } = [];
-    private readonly List<BackupHistoryEntry> _incrementalBackups = [];
-    public IReadOnlyList<BackupHistoryEntry> IncrementalBackups
-    {
-        get => _incrementalBackups;
-        private init => _incrementalBackups.AddRange(value ?? []);
-    }
-
-    public void AddIncrementalBackup(BackupHistoryEntry entry)
-    {
-        Debug.Assert(entry.BackupKind == BackupKind.Incremental);
-
-        _incrementalBackups.Add(entry);
-        CountIncrementalBackup(entry);
-    }
 
     internal void CountIncrementalBackup(BackupHistoryEntry entry)
     {
         IncrementalBackupsCount++;
 
-        BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.Status.ToString());
+        BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.GetStatus().ToString());
     }
 
     internal (long TaskId, int? ShardNumber, long FullBackupTicks) Key => (TaskId, ShardNumber, FullBackup.CreatedAt.Ticks);
@@ -80,9 +68,6 @@ public class BackupGroup
         IncrementalBackupsCount += other.IncrementalBackupsCount;
 
         BackupHistoryCounts.AddCounts(IncrementalBackupsByStatus, other.IncrementalBackupsByStatus);
-
-        _incrementalBackups.AddRange(other.IncrementalBackups);
-        _incrementalBackups.Sort((x, y) => x.CreatedAt.CompareTo(y.CreatedAt));
     }
     
     public DynamicJsonValue ToJson()
@@ -91,6 +76,8 @@ public class BackupGroup
         {
             [nameof(TaskId)] = TaskId,
             [nameof(TaskName)] = TaskName,
+            [nameof(IsTaskDeleted)] = IsTaskDeleted,
+            [nameof(ServerWideTaskName)] = ServerWideTaskName,
             [nameof(FullBackup)] = FullBackup,
             [nameof(FullBackupInHistory)] = FullBackupInHistory,
             [nameof(IncrementalBackupsCount)] = IncrementalBackupsCount,
@@ -99,9 +86,6 @@ public class BackupGroup
 
         if (ShardNumber.HasValue)
             json[nameof(ShardNumber)] = ShardNumber;
-
-        if (IncrementalBackups.Count > 0)
-            json[nameof(IncrementalBackups)] = IncrementalBackups;
 
         return json;
     }

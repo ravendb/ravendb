@@ -1,76 +1,59 @@
 import "./BackupHistoryPage.scss";
-import { ChangeEvent, useMemo, useState } from "react";
-import { useAsync } from "react-async-hook";
+import { ChangeEvent, useState } from "react";
 import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import appUrl from "common/appUrl";
-import { BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
+import serverTime from "common/helpers/database/serverTime";
 import { AboutViewHeading } from "components/common/AboutView";
+import ButtonWithSpinner from "components/common/ButtonWithSpinner";
 import { FilterChips, FilterMenu } from "components/common/filterMenu/FilterMenu";
 import { Icon } from "components/common/Icon";
-import { LoadError } from "components/common/LoadError";
-import { LoadingView } from "components/common/LoadingView";
 import RichAlert from "components/common/RichAlert";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
-import { useServices } from "components/hooks/useServices";
 import { useAppSelector } from "components/store";
 import { BackupHistoryTable } from "./BackupHistoryTable";
 import { BackupHistoryTimeline } from "./BackupHistoryTimeline";
 import {
     BackupHistorySort,
     DEFAULT_SORT,
-    getServerTriggers,
-    getTimespanStart,
+    getFilterCounts,
+    getRangeTexts,
     GROUP_BY_OPTIONS,
-    matchesLocalFilters,
     SORT_BY_OPTIONS,
     SORT_DIRECTION_OPTIONS,
 } from "./backupHistoryUtils";
 import { useBackupHistoryFilters } from "./useBackupHistoryFilters";
+import { useBackupHistoryTimeline } from "./useBackupHistoryTimeline";
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
-
-const MAX_TIMELINE_RUNS = 10_000;
 
 export default function BackupHistoryPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
-    const { tasksService } = useServices();
-    const [now, setNow] = useState(() => new Date());
-    const refreshNow = () => setNow(new Date());
+    const [now, setNow] = useState(() => serverTime.default.getServerNow());
+    const refreshNow = () => setNow(serverTime.default.getServerNow());
+    const [refreshKey, setRefreshKey] = useState(0);
 
-    const { filters, timespanInDays, setTaskName, filterCategories } = useBackupHistoryFilters(refreshNow);
+    const refresh = () => {
+        refreshNow();
+        setRefreshKey((key) => key + 1);
+    };
+
+    const { filters, hasActiveFilters, timespanInDays, setTaskName, getFilterCategories } =
+        useBackupHistoryFilters(refreshNow);
     const taskNameInput = useDebouncedInput({ value: filters.taskName, onDebouncedUpdate: setTaskName });
 
     const [sort, setSort] = useState<BackupHistorySort>(DEFAULT_SORT);
     const [groupBy, setGroupBy] = useState<BackupHistoryGroupBy>("FullBackup");
 
-    const serverQuery = useMemo<BackupHistoryQuery>(
-        () => ({
-            from: getTimespanStart(now, timespanInDays),
-            taskName: filters.taskName,
-            triggers: getServerTriggers(filters.triggers),
-            backupTypes: filters.backupTypes,
-        }),
-        [now, timespanInDays, filters.taskName, filters.triggers, filters.backupTypes]
+    const timelineState = useBackupHistoryTimeline({ databaseName, filters, now, timespanInDays, refreshKey });
+    const { zoom, serverQuery, asyncTimeline } = timelineState;
+    const timeline = asyncTimeline.result?.timeline;
+    const filterCategories = getFilterCategories(
+        timeline ? getFilterCounts(timeline.Counts) : null,
+        timeline?.RetentionPeriodInDays ?? null
     );
-
-    const asyncTimelineHistory = useAsync(
-        () =>
-            tasksService.getBackupHistory(databaseName, {
-                ...serverQuery,
-                groupBy: "None",
-                pageSize: MAX_TIMELINE_RUNS,
-            }),
-        [databaseName, serverQuery],
-        { setLoading: (state) => ({ ...state, loading: true }) }
-    );
-
-    const timelineHistory = asyncTimelineHistory.result;
-    const timelineRuns = useMemo(
-        () => timelineHistory?.Runs.filter((run) => matchesLocalFilters(run, filters)) ?? [],
-        [timelineHistory, filters]
-    );
+    const rangeTexts = getRangeTexts({ range: zoom.range, isZoomed: zoom.isZoomed, timespanInDays, hasActiveFilters });
 
     const sortByLabel = SORT_BY_OPTIONS.find((x) => x.value === sort.sortBy).label;
     const groupByLabel = GROUP_BY_OPTIONS.find((x) => x.value === groupBy).label;
@@ -83,7 +66,11 @@ export default function BackupHistoryPage() {
                 backUrl={appUrl.forBackups(databaseName)}
                 marginBottom={3}
             />
-            <div className="d-flex align-items-end justify-content-between gap-2 flex-wrap">
+            <div
+                role="search"
+                aria-label="Backup history filters"
+                className="d-flex align-items-end justify-content-between gap-2 flex-wrap"
+            >
                 <div className="backup-history-search">
                     <label htmlFor="backupHistoryTaskName" className="small-label ms-1 mb-1">
                         Search by name
@@ -150,39 +137,36 @@ export default function BackupHistoryPage() {
                         />
                     </SortDropdown>
                     <FilterMenu categories={filterCategories} title="Filter backups" />
+                    <ButtonWithSpinner
+                        icon="refresh"
+                        isSpinning={asyncTimeline.loading}
+                        onClick={refresh}
+                        title="Load the latest backups"
+                    >
+                        Refresh
+                    </ButtonWithSpinner>
                 </div>
             </div>
             <FilterChips categories={filterCategories} className="mt-2" />
 
             <div className="vstack flex-grow-1 gap-3 mt-3">
-                {timelineHistory?.UnreachableNodes.map((node) => (
+                {timeline?.UnreachableNodes.map((node) => (
                     <RichAlert key={node.NodeTag} variant="warning">
                         The history of node {node.NodeTag} could not be loaded: {node.Error}
                     </RichAlert>
                 ))}
-                {timelineHistory?.TotalResults > timelineHistory?.Runs.length && (
-                    <RichAlert variant="info">
-                        The timeline shows the first {timelineHistory.Runs.length.toLocaleString()} of{" "}
-                        {timelineHistory.TotalResults.toLocaleString()} backups. Use the filters to see the rest.
-                    </RichAlert>
-                )}
-
-                {asyncTimelineHistory.status === "error" && <LoadError refresh={asyncTimelineHistory.execute} />}
-                {timelineHistory == null && asyncTimelineHistory.loading && <LoadingView />}
-                {timelineHistory && (
-                    <BackupHistoryTimeline
-                        runs={timelineRuns}
-                        now={now}
-                        timespanInDays={timespanInDays}
-                        onBackToNow={refreshNow}
-                    />
-                )}
+                <BackupHistoryTimeline
+                    state={timelineState}
+                    now={now}
+                    rangeTexts={rangeTexts}
+                    onBackToNow={refreshNow}
+                />
                 <BackupHistoryTable
                     serverQuery={serverQuery}
-                    filters={filters}
                     sort={sort}
                     groupBy={groupBy}
-                    timespanInDays={timespanInDays}
+                    refreshKey={refreshKey}
+                    emptyText={rangeTexts.emptyText}
                 />
             </div>
         </div>
