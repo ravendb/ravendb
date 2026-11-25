@@ -952,7 +952,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     public Task<int> HandleQueryAndAgentCallsAsync(JsonOperationContext context, List<AiToolCall> toolCalls, CancellationToken token)
     {
-        if (toolCalls == null || toolCalls.Count == 0)
+        if (toolCalls.Count == 0)
             return Task.FromResult(0);
 
         Dictionary<string, List<(AiToolCall, DynamicJsonValue)>> reqs = [];
