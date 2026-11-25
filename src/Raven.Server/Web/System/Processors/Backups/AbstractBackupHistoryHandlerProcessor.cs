@@ -28,7 +28,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 {
     private const int DefaultPageSize = 50;
 
-    private static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
+    protected static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
 
     protected string DatabaseName { get; private set; }
 

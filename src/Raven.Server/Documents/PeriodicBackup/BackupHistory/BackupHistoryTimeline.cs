@@ -27,7 +27,7 @@ public sealed class BackupHistoryTimeline
     private readonly Dictionary<(string NodeTag, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
 
-    internal void Add(BackupHistoryEntry entry, BackupHistoryTask task, string taskName, BackupTimelineBuckets buckets)
+    internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, string taskName, BackupTimelineBuckets buckets)
     {
         var key = (entry.NodeTag, task.TaskId, task.ShardNumber);
         if (_rowsByKey.TryGetValue(key, out var row) == false)
@@ -38,17 +38,24 @@ public sealed class BackupHistoryTimeline
         }
 
         row.Add(entry, taskName, buckets);
+    }
 
+    internal void AddRun(BackupHistoryEntry entry, string taskName, bool isMatching, BackupTimelineBuckets buckets)
+    {
         if (entry.GetStatus() == BackupRunStatus.Skipped)
+            return;
+
+        var startTicks = entry.CreatedAt.Ticks;
+        var durationInTicks = (entry.DurationInMs ?? 0) * TimeSpan.TicksPerMillisecond;
+        var endTicks = startTicks + Math.Max(durationInTicks, MinRunDurationInTicks);
+        if (endTicks <= buckets.From.Ticks)
             return;
 
         var nodeTag = entry.NodeTag ?? string.Empty;
         if (_runsByNode.TryGetValue(nodeTag, out var runs) == false)
             _runsByNode.Add(nodeTag, runs = []);
 
-        var startTicks = entry.CreatedAt.Ticks;
-        var durationInTicks = (entry.DurationInMs ?? 0) * TimeSpan.TicksPerMillisecond;
-        runs.Add(new TimedRun(startTicks, startTicks + Math.Max(durationInTicks, MinRunDurationInTicks), taskName ?? string.Empty));
+        runs.Add(new TimedRun(startTicks, endTicks, taskName ?? string.Empty, isMatching));
     }
 
     internal void AddOverlaps(BackupTimelineBuckets buckets)
@@ -59,8 +66,8 @@ public sealed class BackupHistoryTimeline
         {
             foreach (var overlap in FindOverlaps(runs))
             {
-                var startTicks = Math.Max(overlap.StartTicks, buckets.Start.Ticks);
-                var endTicks = Math.Min(overlap.EndTicks, buckets.End.Ticks);
+                var startTicks = Math.Max(overlap.StartTicks, buckets.From.Ticks);
+                var endTicks = Math.Min(overlap.EndTicks, buckets.To.Ticks);
                 if (startTicks >= endTicks)
                     continue;
 
@@ -101,24 +108,30 @@ public sealed class BackupHistoryTimeline
     internal static List<(long StartTicks, long EndTicks, HashSet<string> TaskNames)> FindOverlaps(List<TimedRun> runs)
     {
         var events = runs
-            .SelectMany(run => new[] { (Ticks: run.StartTicks, IsStart: true, run.TaskName), (Ticks: run.EndTicks, IsStart: false, run.TaskName) })
+            .SelectMany(run => new[] { (Ticks: run.StartTicks, IsStart: true, Run: run), (Ticks: run.EndTicks, IsStart: false, Run: run) })
             .OrderBy(e => e.Ticks)
             .ThenBy(e => e.IsStart)
             .ToList();
 
         var overlaps = new List<(long StartTicks, long EndTicks, HashSet<string> TaskNames)>();
         var activeRunsCountByTaskName = new Dictionary<string, int>();
+        var activeMatchingRunsCount = 0;
         long? overlapStartTicks = null;
         HashSet<string> taskNames = null;
 
-        foreach (var (ticks, isStart, taskName) in events)
+        foreach (var (ticks, isStart, run) in events)
         {
-            if (isStart)
-                activeRunsCountByTaskName[taskName] = activeRunsCountByTaskName.GetValueOrDefault(taskName) + 1;
-            else if (--activeRunsCountByTaskName[taskName] == 0)
-                activeRunsCountByTaskName.Remove(taskName);
+            var change = isStart ? 1 : -1;
+            if (run.IsMatching)
+                activeMatchingRunsCount += change;
 
-            if (activeRunsCountByTaskName.Count >= 2)
+            var activeRunsCount = activeRunsCountByTaskName.GetValueOrDefault(run.TaskName) + change;
+            if (activeRunsCount == 0)
+                activeRunsCountByTaskName.Remove(run.TaskName);
+            else
+                activeRunsCountByTaskName[run.TaskName] = activeRunsCount;
+
+            if (activeRunsCountByTaskName.Count >= 2 && activeMatchingRunsCount > 0)
             {
                 if (overlapStartTicks.HasValue == false)
                 {
@@ -149,5 +162,5 @@ public sealed class BackupHistoryTimeline
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
         };
 
-    internal readonly record struct TimedRun(long StartTicks, long EndTicks, string TaskName);
+    internal readonly record struct TimedRun(long StartTicks, long EndTicks, string TaskName, bool IsMatching);
 }

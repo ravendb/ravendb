@@ -79,6 +79,12 @@ function BackupRunSummary({ run }: { run: BackupRunReference }) {
             <dl className="backup-run-summary">
                 <dt>Node</dt>
                 <dd>{entry.NodeTag}</dd>
+                {run.shardNumber != null && (
+                    <>
+                        <dt>Shard</dt>
+                        <dd>#{run.shardNumber}</dd>
+                    </>
+                )}
                 <dt>Backup type</dt>
                 <dd>{getRunType(entry)}</dd>
                 <dt>Trigger</dt>

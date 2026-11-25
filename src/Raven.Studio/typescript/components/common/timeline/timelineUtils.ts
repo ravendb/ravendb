@@ -57,6 +57,15 @@ export function alignToStep(date: Date, stepInMs: number): Date {
     return new Date(dayStart + Math.floor((date.getTime() - dayStart) / stepInMs) * stepInMs);
 }
 
+export function snapRangeToStep({ start, end }: TimeRange, stepInMs: number): TimeRange {
+    const alignedEnd = alignToStep(end, stepInMs);
+
+    return {
+        start: alignToStep(start, stepInMs),
+        end: alignedEnd < end ? new Date(alignedEnd.getTime() + stepInMs) : alignedEnd,
+    };
+}
+
 export function intersectRanges(range: TimeRange, bounds: TimeRange): TimeRange {
     return {
         start: range.start < bounds.start ? bounds.start : range.start,
