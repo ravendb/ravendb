@@ -2844,7 +2844,8 @@ namespace Raven.Server.Documents.Revisions
         /// <summary>
         /// Force-creates a revision for the given document, adding <see cref="DocumentFlags.HasRevisions"/>
         /// if it is missing. Returns the document, or <c>null</c> if it does not exist;
-        /// <paramref name="revisionCreated"/> is false when a revision with identical content already exists.
+        /// <paramref name="revisionCreated"/> is false when a revision is already stored for the document's
+        /// current change vector, which is what the put dedupes on - not the content.
         /// <paramref name="additionalField"/> is written into the revision only.
         /// The returned document's <see cref="Document.Data"/> points at memory the put replaced - read only its metadata.
         /// <paramref name="keepDocumentLastModified"/> is false only for the batch command, which has
