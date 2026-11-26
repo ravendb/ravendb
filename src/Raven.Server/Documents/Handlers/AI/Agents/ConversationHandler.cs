@@ -61,6 +61,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private string _snapshotToken;
     private bool _isNewConversation;
     private bool _requireSnapshot;
+    private Dictionary<string, string> _frozenSubRevisions;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -1056,13 +1057,23 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                _request.ArtificialActions is { Length: > 0 };
     }
 
+    private async Task FreezeSubConversationsIfRequiredAsync()
+    {
+        if (_requireSnapshot == false)
+            return;
+
+        var cmd = new FreezeSubConversationsCommand(database, _document.Id);
+        await database.TxMerger.Enqueue(cmd);
+        _frozenSubRevisions = cmd.SubRevisions;
+    }
+
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs, bool withSnapshot = false)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
             Attachments = _request.AttachmentCommands,
-            Snapshot = withSnapshot && _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id) : null
+            Snapshot = withSnapshot && _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id, _frozenSubRevisions) : null
         };
         await database.TxMerger.Enqueue(cmd);
 
@@ -1476,6 +1487,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
 
+        await FreezeSubConversationsIfRequiredAsync();
+
         return await TalkAsync(context, token: token);
     }
 
@@ -1489,6 +1502,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
+
+        await FreezeSubConversationsIfRequiredAsync();
 
         await using var writer = new AsyncBlittableJsonTextWriter(context, outputStream);
         return await StreamingTalkAsync(context, streamPropertyPath, async (data) =>

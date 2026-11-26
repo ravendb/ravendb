@@ -206,6 +206,46 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        protected async Task<AiInternalConversationResult> RunTurnTouchingDuringTheCallAsync(
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
+            string documentToTouch, string agentValue)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        using (var session = store.OpenSession())
+                        {
+                            var document = session.Load<JObject>(documentToTouch);
+                            document["Agent"] = agentValue;
+                            session.SaveChanges();
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
         protected async Task<AiInternalConversationResult> RunFailingTurnAsync(
             DocumentDatabase database, string conversationId, string prompt)
         {

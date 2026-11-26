@@ -330,6 +330,26 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K18_ASnapshotHoldsTheSubConversationsAsTheyWereBeforeTheTurn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            // a sub-conversation persists itself while the turn is in flight
+            var r2 = await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 2",
+                documentToTouch: "chats/1/sub1", agentValue: "changed-during-turn");
+
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+
+            var forkedSub = GetDocumentAsJObject(store, "forked/1/sub1");
+            Assert.NotNull(forkedSub);
+            Assert.Equal("sub-agent", forkedSub["Agent"]?.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K16_ATurnThatFails_LeavesNoSnapshot()
         {
             using var store = GetDocumentStore();

@@ -19,24 +19,35 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 {
     private readonly DocumentDatabase _database;
     private readonly string _conversationId;
+    private readonly Dictionary<string, string> _frozenSubRevisions;
 
     public string SnapshotToken { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public string RootChangeVector { get; private set; }
 
-    public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
+    /// <param name="frozenSubRevisions">
+    /// Taken by <see cref="FreezeSubConversationsCommand"/> before the turn ran. Sub-conversations
+    /// persist themselves while the turn is in flight, so collecting them here would pair a
+    /// pre-turn root with post-turn sub-conversations.
+    /// </param>
+    public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId,
+        Dictionary<string, string> frozenSubRevisions = null)
     {
         _database = database;
         _conversationId = conversationId;
+        _frozenSubRevisions = frozenSubRevisions;
     }
 
     internal const string SubConversationRevisionsField = "SubConversationRevisions";
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        CollectSubConversationRevisions(context, _conversationId, subRevisions);
+        var subRevisions = _frozenSubRevisions;
+        if (subRevisions == null)
+        {
+            subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions);
+        }
 
         var recorded = new DynamicJsonValue();
         foreach (var (id, cv) in subRevisions)
@@ -63,12 +74,13 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         return 1;
     }
 
-    private void CollectSubConversationRevisions(DocumentsOperationContext context, string documentId, Dictionary<string, string> revisions)
+    internal static void CollectSubConversationRevisions(DocumentDatabase database, DocumentsOperationContext context,
+        string rootConversationId, string documentId, Dictionary<string, string> revisions)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
 
         List<string> subConversationIds = null;
-        using (var document = _database.DocumentsStorage.Get(context, documentId))
+        using (var document = database.DocumentsStorage.Get(context, documentId))
         {
             if (document?.Data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray subIds) == true && subIds != null)
             {
@@ -85,16 +97,16 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
         foreach (var subId in subConversationIds)
         {
-            if (revisions.ContainsKey(subId) || string.Equals(subId, _conversationId, StringComparison.OrdinalIgnoreCase))
+            if (revisions.ContainsKey(subId) || string.Equals(subId, rootConversationId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var subDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
+            var subDocument = database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
             if (subDocument == null)
                 continue;
 
             revisions[subId] = subDocument.ChangeVector;
 
-            CollectSubConversationRevisions(context, subId, revisions);
+            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions);
         }
     }
 
