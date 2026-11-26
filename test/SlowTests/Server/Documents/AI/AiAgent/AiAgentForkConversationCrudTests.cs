@@ -266,5 +266,49 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "chats/forked/sub1"),
                 "the forked conversation lists a sub-conversation that was not restored");
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K13_GetConversationSnapshots_ForAConversationThatNeverExisted_IsNotFound()
+        {
+            using var store = GetDocumentStore();
+
+            // null rather than an empty list, the same way GetConversationMessages reports a 404
+            Assert.Null(await store.AI.GetConversationSnapshotsAsync("chats/no-such-thing"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K14_GetConversationSnapshots_ForAConversationWithoutSnapshots_IsEmpty()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
+
+            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.Empty(snapshots);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K15_GetConversationSnapshots_ForADeletedConversation_StillLists()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Delete("chats/1");
+                await session.SaveChangesAsync();
+            }
+
+            // The conversation is gone, but its snapshots are what a restore would fork from
+            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.NotEmpty(snapshots);
+
+            var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "restored/1");
+            Assert.Equal("restored/1", forkResult.ConversationId);
+        }
     }
 }

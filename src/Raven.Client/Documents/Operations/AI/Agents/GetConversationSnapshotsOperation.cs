@@ -63,10 +63,10 @@ public class GetConversationSnapshotsOperation : IMaintenanceOperation<List<AiCo
 
         public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
         {
-            Result = [];
-
             if (response == null)
-                return;
+                return; // 404 — conversation not found
+
+            Result = [];
 
             if (response.TryGet(nameof(GetConversationSnapshotsResponse.Snapshots), out BlittableJsonReaderArray snapshots) == false || snapshots == null)
                 return;

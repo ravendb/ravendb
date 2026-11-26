@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Documents.AI;
@@ -29,6 +30,17 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
         using (context.OpenReadTransaction())
         {
             var revisionsStorage = RequestHandler.Database.DocumentsStorage.RevisionsStorage;
+
+            // A deleted conversation keeps its revisions and can still be forked back to life,
+            // so only a conversation that left nothing behind is missing
+            using (var document = RequestHandler.Database.DocumentsStorage.Get(context, conversationId))
+            {
+                if (document == null && revisionsStorage.GetRevisionsCount(context, conversationId) == 0)
+                {
+                    RequestHandler.HttpContext.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                    return;
+                }
+            }
 
             var snapshots = new List<(string Token, DateTime CreatedAt)>();
 
