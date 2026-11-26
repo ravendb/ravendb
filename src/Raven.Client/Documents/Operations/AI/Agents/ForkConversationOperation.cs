@@ -22,9 +22,17 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 ///
 /// <para>
 /// If <c>newConversationId</c> resolves to an ID where a conversation document
-/// already exists (whether the original conversation or a different one), the existing document
-/// is overwritten with the forked state. Any sub-conversations tracked by the overwritten
-/// document that do not exist in the fork are deleted.
+/// already exists (whether the original conversation or a different one), overwriting it
+/// requires that document's change vector in <c>expectedChangeVector</c>; without one the
+/// operation is refused. Rewinding a conversation in place takes this path. Any
+/// sub-conversations tracked by the overwritten document that do not exist in the fork are
+/// deleted.
+/// </para>
+///
+/// <para>
+/// The target may not be one of the source conversation's own sub-conversations: the fork
+/// would land the root on top of it. The source conversation itself is allowed, and is how
+/// a conversation is rewound in place.
 /// </para>
 ///
 /// <para>

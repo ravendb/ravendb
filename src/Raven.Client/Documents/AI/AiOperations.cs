@@ -203,9 +203,16 @@ public class AiOperations
     ///
     /// <para>
     /// If <paramref name="newConversationId"/> resolves to an ID that already exists (whether
-    /// the original conversation or a different one), the existing document is overwritten
-    /// with the forked state. Any sub-conversations tracked by the overwritten document that
-    /// do not exist in the fork are deleted.
+    /// the original conversation or a different one), overwriting it requires that document's
+    /// change vector in <paramref name="expectedChangeVector"/>; without one the operation is
+    /// refused. Rewinding a conversation in place takes this path. Any sub-conversations
+    /// tracked by the overwritten document that do not exist in the fork are deleted.
+    /// </para>
+    ///
+    /// <para>
+    /// The target may not be one of the source conversation's own sub-conversations: the fork
+    /// would land the root on top of it. The source conversation itself is allowed, and is how
+    /// a conversation is rewound in place.
     /// </para>
     ///
     /// <para>
@@ -229,10 +236,10 @@ public class AiOperations
     /// </list>
     /// </param>
     /// <param name="expectedChangeVector">
-    /// Optional concurrency guard for the target conversation document. When non-null, the server
-    /// verifies it against the existing document's change vector before overwriting. Pass an empty
-    /// string to assert that the target document does not yet exist. This check applies only to the
-    /// root conversation document, not to its sub-conversations.
+    /// Concurrency guard for the target conversation document, required whenever that document
+    /// already exists: the server verifies it before overwriting. Pass an empty string to assert
+    /// that the target does not yet exist, and <c>null</c> only when forking to a fresh ID. The
+    /// check applies to the root conversation document, not to its sub-conversations.
     /// </param>
     /// <param name="token">A cancellation token.</param>
     /// <returns>
@@ -307,7 +314,10 @@ public class AiOperations
     /// </param>
     /// <param name="pageSize">Maximum number of snapshots to return. Default is 25.</param>
     /// <param name="token">A cancellation token.</param>
-    /// <returns>A list of available snapshots, or an empty list if none exist.</returns>
+    /// <returns>
+    /// A list of available snapshots; empty when the conversation exists but has none, and
+    /// <c>null</c> when the conversation was never there and left no revisions behind.
+    /// </returns>
     public Task<List<AiConversationSnapshot>> GetConversationSnapshotsAsync(
         string conversationId,
         DateTime? before = null,
