@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
@@ -38,10 +39,14 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
             if (Snapshot is not null)
             {
+                // the caller's expectation has to be answered before the snapshot's own put moves
+                // the change vector, or taking a snapshot would silently waive the check
+                AssertExpectedChangeVector(context);
+
                 Snapshot.ExecuteDirectly(context);
 
                 if (Snapshot.RootChangeVector != null)
-                    expectedChangeVector = context.GetLazyString(Snapshot.RootChangeVector);// the snapshot advanced the document change vector
+                    expectedChangeVector = context.GetLazyString(Snapshot.RootChangeVector);
             }
 
             if (_historyDocs != null)
@@ -67,6 +72,24 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             }
 
             return 1;
+        }
+
+        private void AssertExpectedChangeVector(DocumentsOperationContext context)
+        {
+            if (_expectedChangeVector == null || _expectedChangeVector.Length == 0)
+                return;
+
+            using var current = _database.DocumentsStorage.Get(context, _conversation.Id, DocumentFields.ChangeVector);
+            if (current == null || current.ChangeVector == _expectedChangeVector)
+                return;
+
+            throw new ConcurrencyException(
+                $"The conversation '{_conversation.Id}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
+            {
+                Id = _conversation.Id,
+                ExpectedChangeVector = _expectedChangeVector,
+                ActualChangeVector = current.ChangeVector
+            };
         }
 
         public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)

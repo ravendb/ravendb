@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Raven.Client.Exceptions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -309,6 +310,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "restored/1");
             Assert.Equal("restored/1", forkResult.ConversationId);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K17_AWriteDuringASnapshotTurn_IsStillRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var clientChangeVector = GetChangeVector(store, "chats/1");
+
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnWithConcurrentWriteAsync(
+                database, store, "chats/1", "turn 2", clientChangeVector, snapshotBeforeRunning: true));
+
+            // and the same turn without a snapshot refuses it too
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnWithConcurrentWriteAsync(
+                database, store, "chats/1", "turn 2", GetChangeVector(store, "chats/1"), snapshotBeforeRunning: false));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
