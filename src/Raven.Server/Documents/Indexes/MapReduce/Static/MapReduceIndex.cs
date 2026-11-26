@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -10,8 +10,8 @@ using Jint.Native.Object;
 using Raven.Client;
 using Raven.Client.Documents.Changes;
 using Raven.Client.Documents.Indexes;
-using Raven.Client.Exceptions.Documents.Indexes;
 using Raven.Client.Json.Serialization.NewtonsoftJson.Internal;
+using Raven.Client.Exceptions.Documents.Indexes;
 using Raven.Server.Config;
 using Raven.Server.Documents.Indexes.Configuration;
 using Raven.Server.Documents.Indexes.Debugging;
@@ -436,6 +436,15 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
             return PutMapResults(indexItem.LowerId, indexItem.Id, wrapper, indexContext, stats);
         }
 
+        protected override void DisposeIndex()
+        {
+            base.DisposeIndex();
+
+            // a wrapper keeps its reduce key buffer between documents
+            foreach (var wrapper in _enumerationWrappers.Values)
+                wrapper.ReleaseReduceKeyBuffer();
+        }
+
         internal override bool IsStale(QueryOperationContext queryContext, TransactionOperationContext indexContext, long? cutoff = null, long? referenceCutoff = null, long? compareExchangeReferenceCutoff = null, List<string> stalenessReasons = null)
         {
             var isStale = base.IsStale(queryContext, indexContext, cutoff, referenceCutoff, compareExchangeReferenceCutoff, stalenessReasons);
@@ -523,6 +532,8 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
             private readonly bool _isMultiMap;
             private IPropertyAccessor _propertyAccessor;
             private readonly AbstractStaticIndexBase _compiledIndex;
+            private readonly MapReduceIndexingContext _mapReduceContext;
+            private readonly Enumerator _enumerator;
 
             public AnonymousObjectToBlittableMapResultsEnumerableWrapper(MapReduceIndex index, TransactionOperationContext indexContext)
             {
@@ -560,6 +571,8 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
                 _isMultiMap = index.IsMultiMap;
                 _reduceKeyProcessor = new ReduceKeyProcessor(index.Definition.GroupByFields.Count, index._unmanagedBuffersPool, index.Definition.Version);
                 _compiledIndex = index._compiled;
+                _mapReduceContext = index.MapReduceWorkContext;
+                _enumerator = new Enumerator(this);
             }
 
             public void InitializeForEnumeration(IEnumerable items, TransactionOperationContext indexContext, IndexingStatsScope stats)
@@ -574,6 +587,11 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
                 _createBlittableResultStats = _stats.For(IndexingOperation.Reduce.CreateBlittableJson, start: false);
             }
 
+            public void ReleaseReduceKeyBuffer()
+            {
+                _reduceKeyProcessor.ReleaseBuffer();
+            }
+
             IEnumerator<MapResult> IEnumerable<MapResult>.GetEnumerator()
             {
                 return GetEnumerator();
@@ -586,35 +604,43 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
 
             private Enumerator GetEnumerator()
             {
-                return new Enumerator(_items.GetEnumerator(), this, _createBlittableResultStats);
+                _enumerator.Initialize(_items.GetEnumerator(), _createBlittableResultStats);
+                return _enumerator;
             }
 
             private sealed class Enumerator : IEnumerator<MapResult>
             {
-                private readonly IEnumerator _enumerator;
                 private readonly AnonymousObjectToBlittableMapResultsEnumerableWrapper _parent;
-                private readonly IndexingStatsScope _createBlittableResult;
                 private readonly Dictionary<string, CompiledIndexField> _groupByFields;
                 private readonly Dictionary<string, int> _orderedMultipleGroupByFieldPositions;
                 private readonly object[] _orderedMultipleGroupByValues;
                 private readonly ReduceKeyProcessor _reduceKeyProcessor;
                 private readonly Queue<(string PropertyName, object PropertyValue)> _propertyQueue = new Queue<(string PropertyName, object PropertyValue)>();
-                private readonly CurrentIndexingScope _indexingScope;
+                private IEnumerator _enumerator;
+                private IndexingStatsScope _createBlittableResult;
+                private CurrentIndexingScope _indexingScope;
 
-                public Enumerator(IEnumerator enumerator, AnonymousObjectToBlittableMapResultsEnumerableWrapper parent, IndexingStatsScope createBlittableResult)
+                public Enumerator(AnonymousObjectToBlittableMapResultsEnumerableWrapper parent)
                 {
-                    _enumerator = enumerator;
                     _parent = parent;
-                    _createBlittableResult = createBlittableResult;
                     _groupByFields = _parent._groupByFields;
                     _orderedMultipleGroupByFieldPositions = _parent._orderedMultipleGroupByFieldPositions;
                     _reduceKeyProcessor = _parent._reduceKeyProcessor;
 
                     if (_orderedMultipleGroupByFieldPositions is {Count: > 0})
                         _orderedMultipleGroupByValues = new object[_orderedMultipleGroupByFieldPositions.Count];
+                }
 
+                public void Initialize(IEnumerator enumerator, IndexingStatsScope createBlittableResult)
+                {
+                    _enumerator = enumerator;
+                    _createBlittableResult = createBlittableResult;
                     _indexingScope = CurrentIndexingScope.Current;
                     Debug.Assert(ReferenceEquals(_indexingScope.IndexContext, _parent._indexContext), "the map results are written with the context of the indexing scope");
+
+                    // a document does not see the group by values of the previous document
+                    if (_orderedMultipleGroupByValues is not null)
+                        Array.Clear(_orderedMultipleGroupByValues);
                 }
 
                 public bool MoveNext()
@@ -839,7 +865,8 @@ namespace Raven.Server.Documents.Indexes.MapReduce.Static
 
                 public void Dispose()
                 {
-                    _reduceKeyProcessor.ReleaseBuffer();
+                    _enumerator = null;
+                    _propertyQueue.Clear();
                 }
 
                 [DoesNotReturn]
