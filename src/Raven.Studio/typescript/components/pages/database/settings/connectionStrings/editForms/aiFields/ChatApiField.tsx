@@ -61,7 +61,7 @@ export default function ChatApiField({ baseName, defaultDescription }: ChatApiFi
     );
 }
 
-const CHAT_API_OPTIONS: SelectOption<OpenAiChatApiType | null>[] = [
+const CHAT_API_OPTIONS: SelectOption<OpenAiChatApiType>[] = [
     { label: "Default", value: null },
     { label: "Responses", value: "Responses" },
     { label: "Chat Completions", value: "ChatCompletions" },
