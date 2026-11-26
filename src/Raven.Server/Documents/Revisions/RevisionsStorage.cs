@@ -2801,7 +2801,9 @@ namespace Raven.Server.Documents.Revisions
                 // at the top. When the queue exceeds 'take', we dequeue the oldest, keeping
                 // only the newest 'take' entries. We store the change vector string to
                 // re-fetch the full Document only for the entries that made it through.
-                var heap = new PriorityQueue<string, DateTime>();
+                // The etag breaks ties, or revisions sharing a LastModified come back in an
+                // arbitrary order. They share it whenever one transaction writes a document twice.
+                var heap = new PriorityQueue<string, (DateTime LastModified, long Etag)>();
 
                 foreach (var tvr in table.SeekBackwardFrom(RevisionsSchema.Indexes[IdAndEtagSlice], prefixSlice, lastKey, 0))
                 {
@@ -2810,15 +2812,16 @@ namespace Raven.Server.Documents.Revisions
                     if (before.HasValue && lastModified >= before.Value)
                         continue;
 
+                    var etag = TableValueToEtag((int)RevisionsTable.Etag, ref tvr.Result.Reader);
                     var cv = ReadChangeVectorFromTvr(context, ref tvr.Result.Reader);
 
                     if (heap.Count < take)
                     {
-                        heap.Enqueue(cv, lastModified);
+                        heap.Enqueue(cv, (lastModified, etag));
                     }
                     else
                     {
-                        heap.EnqueueDequeue(cv, lastModified);
+                        heap.EnqueueDequeue(cv, (lastModified, etag));
                     }
                 }
 
