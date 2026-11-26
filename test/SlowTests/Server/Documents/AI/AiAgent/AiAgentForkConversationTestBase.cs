@@ -166,6 +166,35 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        protected async Task<AiInternalConversationResult> RunFailingTurnAsync(
+            DocumentDatabase database, string conversationId, string prompt)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    {
+                        Content = new StringContent("{\"error\":{\"message\":\"refused\",\"type\":\"invalid_request_error\"}}")
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
         protected async Task<AiConversationMessagesResult> GetDetailedMessagesAsync(
             Raven.Client.Documents.IDocumentStore store, string conversationId)
         {

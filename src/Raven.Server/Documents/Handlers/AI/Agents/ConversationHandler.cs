@@ -609,7 +609,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             }
 
             _elapsed = sw.Elapsed;
-            _conversationId = await TryPersistAsync(context, historyDocs);
+            _conversationId = await TryPersistAsync(context, historyDocs, withSnapshot: true);
         }
         finally
         {
@@ -1056,27 +1056,22 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                _request.ArtificialActions is { Length: > 0 };
     }
 
-    private async Task CreateSnapshotIfRequiredAsync()
-    {
-        if (_requireSnapshot == false)
-            return;
-
-        var (token, _, rootCv) = await CreateSnapshotForConversationAsync(database, _document.Id);
-        _snapshotToken = token;
-
-        // Snapshot creation advances the document CV; use the resulting CV as the new baseline to avoid a false concurrency conflict.
-        if (rootCv != null)
-            _document.ChangeVector = rootCv;
-    }
-
-    protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
+    protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs, bool withSnapshot = false)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
-            Attachments = _request.AttachmentCommands
+            Attachments = _request.AttachmentCommands,
+            Snapshot = withSnapshot && _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id) : null
         };
         await database.TxMerger.Enqueue(cmd);
+
+        if (cmd.Snapshot != null)
+        {
+            _snapshotToken = cmd.Snapshot.SnapshotToken;
+            _requireSnapshot = false;
+        }
+
         _document.ChangeVector = cmd.PutResult.ChangeVector;
         return cmd.PutResult.Id;
     }
@@ -1481,8 +1476,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
 
-        await CreateSnapshotIfRequiredAsync();
-
         return await TalkAsync(context, token: token);
     }
 
@@ -1496,8 +1489,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
-
-        await CreateSnapshotIfRequiredAsync();
 
         await using var writer = new AsyncBlittableJsonTextWriter(context, outputStream);
         return await StreamingTalkAsync(context, streamPropertyPath, async (data) =>

@@ -126,7 +126,7 @@ internal class AiAgentProcessorForTestConversation : AbstractAiAgentProcessor
 
         private bool IsSelfOrChild(string parentId, string candidateId) => candidateId == parentId || candidateId.StartsWith(parentId + "/");
 
-        protected override Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
+        protected override Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs, bool withSnapshot = false)
         {
             // In test mode, we don't persist the conversation document, we just save it in _documents
             _documents[_document.Id] = _document.ToBlittable(_documentsContext);

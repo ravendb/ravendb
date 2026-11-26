@@ -310,5 +310,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "restored/1");
             Assert.Equal("restored/1", forkResult.ConversationId);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K16_ATurnThatFails_LeavesNoSnapshot()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            var before = await store.AI.GetConversationSnapshotsAsync("chats/1");
+
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                RunFailingTurnAsync(database, "chats/1", "turn 3"));
+
+            var after = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.Equal(before.Count, after.Count);
+        }
     }
 }

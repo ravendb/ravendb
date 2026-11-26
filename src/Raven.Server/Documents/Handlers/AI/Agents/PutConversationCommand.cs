@@ -18,6 +18,9 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly DocumentDatabase _database;
         private readonly AiAgentConfiguration _configuration;
         public MergedBatchCommand Attachments { get; set; }
+
+        public CreateConversationSnapshotCommand Snapshot { get; set; }
+
         private const string AiAgentConversationHistoryIdPrefix = "ConversationHistory";
 
         public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database)
@@ -31,6 +34,16 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
         {
+            var expectedChangeVector = _expectedChangeVector;
+
+            if (Snapshot is not null)
+            {
+                Snapshot.ExecuteDirectly(context);
+
+                if (Snapshot.RootChangeVector != null)
+                    expectedChangeVector = context.GetLazyString(Snapshot.RootChangeVector);// the snapshot advanced the document change vector
+            }
+
             if (_historyDocs != null)
             {
                 foreach (var historyDoc in _historyDocs)
@@ -44,7 +57,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             }
 
             _conversationDoc = _conversation.ToBlittable(context);
-            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
             if (Attachments is not null)
             {
