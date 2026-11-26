@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
 using Xunit;
@@ -100,6 +101,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.True(DocumentExists(store, "forked/1"));
             Assert.True(DocumentExists(store, "forked/1/A"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task C7_Fork_IntoItsOwnSubConversation_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync(snapshot.Token, "chats/1/Search/abc", GetChangeVector(store, "chats/1/Search/abc")));
+
+            Assert.Contains("one of its own", ex.Message);
+
+            // nothing was written: the sub-conversation still holds its own content, and the
+            // level below it - where the source tree would have been nested - stays empty
+            Assert.Equal("sub-agent", GetDocumentAsJObject(store, "chats/1/Search/abc")["Agent"]?.ToString());
+            Assert.False(DocumentExists(store, "chats/1/Search/abc/Search/abc"));
+            Assert.Contains("chats/1/Search/abc", GetSubConversationIds(store, "chats/1"));
+
+            // the same snapshot still forks to a target outside the conversation
+            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            Assert.Equal("forked/1", forkResult.ConversationId);
+            Assert.True(DocumentExists(store, "forked/1/Search/abc"));
         }
     }
 }

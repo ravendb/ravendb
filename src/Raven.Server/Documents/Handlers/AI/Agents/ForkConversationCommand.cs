@@ -56,6 +56,17 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         Debug.Assert(string.IsNullOrEmpty(targetId) == false && targetId.EndsWith("|") == false,
             $"The target id must be settled before ForkConversationCommand. Got: '{targetId}'");
 
+        // AdjustId maps the source onto the target, so a target inside the source's own subtree
+        // lands the root on an existing sub-conversation and nests the rest one level deeper
+        if (targetId.Length > _sourceConversationId.Length &&
+            targetId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) &&
+            targetId[_sourceConversationId.Length] == '/')
+        {
+            throw new BadRequestException(
+                $"Cannot fork conversation '{_sourceConversationId}' into '{targetId}', which is one of its own " +
+                "sub-conversations. Choose a target outside the conversation, or the conversation itself to rewind it in place.");
+        }
+
         VerifyExpectedChangeVector(context, targetId);
 
         // Step 2: Load all revisions — fail atomically if any are missing.
