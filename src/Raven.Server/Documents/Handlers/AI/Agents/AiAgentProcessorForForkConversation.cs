@@ -37,7 +37,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                     newConversationId,
                     RequestHandler.Database.IdentityPartsSeparator,
                     RequestHandler.Database.Name,
-                    RequestHandler.GetRaftRequestIdFromQuery());
+                    RequestHandler.GetRaftRequestIdFromQuery() ?? Guid.NewGuid().ToString());
                 newConversationId = r.ClusterId;
             }
 
