@@ -3,8 +3,8 @@ using System.Globalization;
 using System.Threading.Tasks;
 using FastTests;
 using FastTests.Utils;
-using Orders;
 using Raven.Client;
+using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
 

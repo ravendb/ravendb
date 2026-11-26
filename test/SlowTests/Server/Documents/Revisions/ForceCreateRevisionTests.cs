@@ -5,12 +5,12 @@ using System.Threading.Tasks;
 using FastTests;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Orders;
 using Raven.Client;
 using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents;
 using Raven.Server.ServerWide.Context;
+using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -31,8 +31,8 @@ namespace SlowTests.Server.Documents.Revisions
 
                 using (var session = store.OpenSession())
                 {
-                    session.Store(new Company { Name = "HR", Phone = "555" }, "companies/batch");
-                    session.Store(new Company { Name = "HR", Phone = "555" }, "companies/direct");
+                    session.Store(new Company { Name = "HR", Phone = 555 }, "companies/batch");
+                    session.Store(new Company { Name = "HR", Phone = 555 }, "companies/direct");
                     session.SaveChanges();
                 }
 

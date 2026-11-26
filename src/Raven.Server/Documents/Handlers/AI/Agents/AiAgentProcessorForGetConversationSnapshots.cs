@@ -99,7 +99,6 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
         }
     }
 
-
     /// <summary>
     /// Returns false when the revision carries no such record - it was not taken as a snapshot.
     /// </summary>
@@ -116,6 +115,7 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
         return true;
     }
+
     /// <summary>
     /// Recursively collects sub-conversation revisions from a revision's SubConversationIds.
     /// Sub-conversations whose revision is not found are skipped — the resulting token will
