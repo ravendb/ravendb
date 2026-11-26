@@ -22,6 +22,8 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
     public override async ValueTask ExecuteAsync()
     {
+        using var operationToken = RequestHandler.CreateHttpRequestBoundOperationToken();
+
         var conversationId = RequestHandler.GetStringQueryString("conversationId");
         var pageSize = RequestHandler.GetPageSize(25);
         var before = RequestHandler.GetDateTimeQueryString("before", required: false);
@@ -64,7 +66,7 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                 }
             }
 
-            await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
+            await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream(), operationToken.Token))
             {
                 writer.WriteStartObject();
                 writer.WritePropertyName(nameof(GetConversationSnapshotsResponse.Snapshots));
