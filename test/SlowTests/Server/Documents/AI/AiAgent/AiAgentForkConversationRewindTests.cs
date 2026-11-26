@@ -148,8 +148,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var rewound = DescribeTree(store, "chats/1");
             Assert.Equal(DescribeTree(store, "chats/copy"), rewound);
 
-            Assert.Contains("sub /Search/ab:", rewound);
-            Assert.Contains("sub /Summarize/cd:", rewound);
+            // the descriptions agreeing is not enough: both would read "(missing)" if neither
+            // tree had been restored
+            foreach (var id in new[] { "chats/1/Search/ab", "chats/1/Summarize/cd", "chats/copy/Search/ab", "chats/copy/Summarize/cd" })
+                Assert.True(DocumentExists(store, id), $"{id} was not restored");
+
             Assert.DoesNotContain("/Lookup/ef", rewound);
         }
 

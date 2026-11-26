@@ -52,6 +52,11 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
             {
                 using (revision)
                 {
+                    // Deleting a conversation leaves a revision holding nothing but the collection
+                    // name; forking it would restore an empty conversation
+                    if (revision.Flags.Contain(DocumentFlags.DeleteRevision))
+                        continue;
+
                     var revisionEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                     {
                         [conversationId] = revision.ChangeVector

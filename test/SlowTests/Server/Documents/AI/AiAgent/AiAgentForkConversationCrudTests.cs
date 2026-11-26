@@ -304,12 +304,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            // The conversation is gone, but its snapshots are what a restore would fork from
             var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
             Assert.NotEmpty(snapshots);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "restored/1");
             Assert.Equal("restored/1", forkResult.ConversationId);
+
+            var messages = await GetDetailedMessagesAsync(store, "restored/1");
+            AssertExactMessageCount(messages, 1, "restored from the snapshot taken before turn 2");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
