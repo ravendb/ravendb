@@ -197,7 +197,6 @@ export interface AiConnection extends ConnectionBase {
         reasoningEffort?: string;
         chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
         apiKey?: string;
-        // No UI yet: kept from the loaded connection string so a save does not clear it
         enablePromptCache?: boolean;
     };
     embeddedSettings?: {

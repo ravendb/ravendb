@@ -14,7 +14,7 @@ type FormData = ConnectionFormData<AiConnection>;
 interface PromptCacheFieldProps {
     baseName: Extract<
         FormData["connectorType"],
-        "azureOpenAiSettings" | "googleSettings" | "openAiSettings" | "anthropicSettings"
+        "azureOpenAiSettings" | "googleSettings" | "openAiSettings" | "anthropicSettings" | "ollamaSettings"
     >;
     serverDefaultValue: boolean;
     label?: string;
