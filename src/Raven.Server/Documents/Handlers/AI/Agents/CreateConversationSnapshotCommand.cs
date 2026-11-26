@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
@@ -150,7 +151,7 @@ internal sealed class SnapshotTokenDto : IDynamicJson
             dto.Revisions.Add(new SnapshotRevisionEntry { Id = id, ChangeVector = cv });
 
         using var blittable = context.ReadObject(dto.ToJson(), "snapshot-token");
-        return blittable.ToString();
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(blittable.ToString()));
     }
 
     public static SnapshotTokenDto Parse(JsonOperationContext context, string token)
@@ -161,7 +162,7 @@ internal sealed class SnapshotTokenDto : IDynamicJson
         SnapshotTokenDto dto;
         try
         {
-            using var obj = context.Sync.ReadForMemory(token, "snapshot-token");
+            using var obj = context.Sync.ReadForMemory(Encoding.UTF8.GetString(Convert.FromBase64String(token)), "snapshot-token");
             dto = Raven.Server.Json.JsonDeserializationServer.SnapshotTokenDto(obj);
         }
         catch (Exception e)

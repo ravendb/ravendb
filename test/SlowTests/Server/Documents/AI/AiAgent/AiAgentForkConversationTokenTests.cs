@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI.Agents;
@@ -14,6 +15,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
         }
 
+        private static string AsToken(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+
         [RavenFact(RavenTestCategory.Ai)]
         public void F_SnapshotToken_Parsing_Validation()
         {
@@ -26,21 +29,21 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Null Revisions
             var ex2 = Assert.Throws<BadRequestException>(() =>
-                ParseToken("{\"ConversationId\":\"x\",\"Revisions\":null}"));
+                ParseToken(AsToken("{\"ConversationId\":\"x\",\"Revisions\":null}")));
             Assert.Contains("missing or empty", ex2.Message);
 
             // Empty Revisions
             var ex3 = Assert.Throws<BadRequestException>(() =>
-                ParseToken("{\"ConversationId\":\"x\",\"Revisions\":[]}"));
+                ParseToken(AsToken("{\"ConversationId\":\"x\",\"Revisions\":[]}")));
             Assert.Contains("missing or empty", ex3.Message);
 
             // Missing ConversationId
             var ex4 = Assert.Throws<BadRequestException>(() =>
-                ParseToken("{\"Revisions\":[{\"Id\":\"x\",\"ChangeVector\":\"cv\"}]}"));
+                ParseToken(AsToken("{\"Revisions\":[{\"Id\":\"x\",\"ChangeVector\":\"cv\"}]}")));
             Assert.Contains("missing ConversationId", ex4.Message);
 
             // Valid token parses correctly
-            var token = "{\"ConversationId\":\"chats/42\",\"CreatedAt\":\"2026-04-23T14:30:00Z\",\"Revisions\":[{\"Id\":\"chats/42\",\"ChangeVector\":\"A:10-abc\"}]}";
+            var token = AsToken("{\"ConversationId\":\"chats/42\",\"CreatedAt\":\"2026-04-23T14:30:00Z\",\"Revisions\":[{\"Id\":\"chats/42\",\"ChangeVector\":\"A:10-abc\"}]}");
             var parsed = ParseToken(token);
             Assert.Equal("chats/42", parsed.ConversationId);
             Assert.Single(parsed.Revisions);
@@ -57,9 +60,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
-            var tokenJson = JObject.Parse(r2.SnapshotToken);
+            var tokenJson = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(r2.SnapshotToken)));
             tokenJson["Revisions"][0]["ChangeVector"] = "TAMPERED:99-fake";
-            var tamperedToken = tokenJson.ToString();
+            var tamperedToken = Convert.ToBase64String(Encoding.UTF8.GetBytes(tokenJson.ToString()));
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(async () =>
                 await store.AI.ForkConversationAsync(tamperedToken, "forked/1"));
