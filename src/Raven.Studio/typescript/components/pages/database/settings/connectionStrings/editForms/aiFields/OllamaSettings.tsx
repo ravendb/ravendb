@@ -18,6 +18,7 @@ import EmbeddingsMaxConcurrentBatches from "./EmbeddingsMaxConcurrentBatchesFiel
 import { SelectOption } from "components/common/select/Select";
 import { useAsyncDebounce } from "components/hooks/useAsyncDebounce";
 import TemperatureField from "./TemperatureField";
+import PromptCacheField from "./PromptCacheField";
 import OptionalLabel from "components/common/OptionalLabel";
 import ChatApiField from "./ChatApiField";
 import ReasoningEffortField from "./ReasoningEffortField";
@@ -46,6 +47,7 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             ApiKey: formValues.modelType === "Chat" ? formValues.ollamaSettings.apiKey : null,
             ReasoningEffort: formValues.modelType === "Chat" ? formValues.ollamaSettings.reasoningEffort : null,
             ChatApi: formValues.modelType === "Chat" ? formValues.ollamaSettings.chatApi : null,
+            EnablePromptCache: formValues.ollamaSettings.enablePromptCache,
         };
         return isServerWide
             ? tasksService.testServerWideAiConnectionString("Ollama", formValues.modelType, settings)
@@ -171,6 +173,7 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 </div>
             )}
             <ReasoningEffortField baseName="ollamaSettings" />
+            <PromptCacheField baseName="ollamaSettings" serverDefaultValue={true} />
             <TemperatureField baseName="ollamaSettings" />
             {formValues.modelType === "TextEmbeddings" && <EmbeddingsMaxConcurrentBatches baseName="ollamaSettings" />}
             <div className="d-flex mb-2">
