@@ -24,9 +24,6 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
             body.TryGet(nameof(ForkConversationRequestBody.NewConversationId), out string newConversationId);
             body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
 
-            if (string.IsNullOrEmpty(snapshotToken))
-                throw new ArgumentException("SnapshotToken is required.");
-
             // Parse the token using the DTO
             var dto = SnapshotTokenDto.Parse(context, snapshotToken);
 

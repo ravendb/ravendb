@@ -52,6 +52,22 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task F9_Fork_WithAMalformedToken_IsRefusedAsABadRequest()
+        {
+            using var store = GetDocumentStore();
+
+            // an entry that is there but is null survives deserialization
+            await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync(AsToken("{\"ConversationId\":\"chats/1\",\"Revisions\":[null]}"), "forked/1"));
+
+            await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync(AsToken("{\"ConversationId\":\"chats/1\",\"Revisions\":[{\"Id\":\"chats/1\"}]}"), "forked/1"));
+
+            // the empty token never reaches the server - the operation refuses it on the client
+            await Assert.ThrowsAsync<ArgumentException>(() => store.AI.ForkConversationAsync("", "forked/1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task F6_Fork_WithTamperedChangeVector_Throws()
         {
             using var store = GetDocumentStore();

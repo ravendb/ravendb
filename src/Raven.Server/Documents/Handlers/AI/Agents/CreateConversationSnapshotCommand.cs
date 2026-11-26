@@ -193,7 +193,7 @@ internal sealed class SnapshotTokenDto : IDynamicJson
 
         foreach (var rev in dto.Revisions)
         {
-            if (string.IsNullOrEmpty(rev.Id) || string.IsNullOrEmpty(rev.ChangeVector))
+            if (rev == null || string.IsNullOrEmpty(rev.Id) || string.IsNullOrEmpty(rev.ChangeVector))
                 throw new BadRequestException("Invalid snapshot token: each revision must have an Id and ChangeVector.");
         }
 
