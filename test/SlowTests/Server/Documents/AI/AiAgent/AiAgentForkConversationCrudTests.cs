@@ -1,6 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using FastTests.Utils;
+using Newtonsoft.Json.Linq;
+using Raven.Client;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
+using Raven.Server.Documents;
+using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -373,6 +381,79 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forked = await store.AI.ForkConversationAsync(after[0].Token, "forked/1");
             var messages = await GetDetailedMessagesAsync(store, forked.ConversationId);
             AssertExactMessageCount(messages, 2, "the failing turn left nothing behind");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K19_PurgeConversationSnapshots_LeavesDocumentsOutsideTheConversationAlone()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // an ordinary document with a revisions policy, nothing to do with the agent
+            await RevisionsHelper.SetupRevisionsAsync(store);
+            for (int i = 0; i < 3; i++)
+            {
+                using var session = store.OpenSession();
+                var company = session.Load<Company>("companies/1") ?? new Company();
+                company.Name = $"HR v{i}";
+                session.Store(company, "companies/1");
+                session.SaveChanges();
+            }
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            // SubConversationIds is an ordinary field, so anyone with write access can name
+            // a document that is not a sub-conversation at all
+            using (var session = store.OpenSession())
+            {
+                var chat = session.Load<JObject>("chats/1");
+                chat["SubConversationIds"] = new JArray("companies/1");
+                session.SaveChanges();
+            }
+
+            await store.AI.PurgeConversationSnapshotsAsync("chats/1");
+
+            using (var session = store.OpenSession())
+            {
+                Assert.Equal(3, session.Advanced.Revisions.GetMetadataFor("companies/1").Count);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K20_PurgeConversationSnapshots_LeavesTheHistoryARevisionsPolicyKeeps()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Constants.Documents.Collections.AiAgentConversationCollection] = new() { Disabled = false }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r3 = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            // the policy already has a revision for every version the conversation passed through, so
+            // the snapshot creates none of its own - it names the policy's, and those are not ours to delete
+            var kept = CountRevisions(store, "chats/1");
+            Assert.True(kept > 0, "the policy is expected to keep a history of its own");
+
+            await store.AI.PurgeConversationSnapshotsAsync("chats/1");
+
+            Assert.Equal(kept, CountRevisions(store, "chats/1"));
+
+            var forked = await store.AI.ForkConversationAsync(r3.SnapshotToken, "forked/1");
+            Assert.Equal("forked/1", forked.ConversationId);
+        }
+
+        private int CountRevisions(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024).Count;
         }
     }
 }

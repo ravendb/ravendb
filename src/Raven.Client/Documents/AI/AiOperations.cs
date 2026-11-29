@@ -337,12 +337,26 @@ public class AiOperations
     }
 
     /// <summary>
-    /// Deletes all snapshots for the specified conversation,
-    /// invalidating any outstanding snapshot tokens. The conversation itself is not affected.
+    /// Deletes the snapshots taken for the specified conversation. The conversation itself is not
+    /// affected.
     ///
     /// <para>
     /// Use this when the conversation has no more need to fork its snapshots,
     /// or to reclaim storage used by accumulated snapshots.
+    /// </para>
+    ///
+    /// <para>
+    /// Only the revisions this feature created are deleted. History that a revisions policy on the
+    /// collection keeps is left alone, and so is every document outside the conversation. Where
+    /// such a policy is configured the snapshots name its revisions rather than making their own,
+    /// so there is nothing here to delete and the outstanding tokens keep working.
+    /// </para>
+    ///
+    /// <para>
+    /// Write access to the database is enough to call this, although deleting revisions is
+    /// otherwise a database administrator's operation (<c>admin/revisions</c>). The exception is
+    /// deliberate: these revisions are the conversation's own, and removing them is part of using
+    /// it. Removing the history a revisions policy keeps still takes an administrator.
     /// </para>
     /// </summary>
     /// <param name="conversationId">The conversation whose snapshots should be purged.</param>
@@ -353,8 +367,9 @@ public class AiOperations
     }
 
     /// <summary>
-    /// Deletes all snapshots for the specified conversation that were created strictly before the given date,
-    /// invalidating the corresponding snapshot tokens. The conversation itself is not affected.
+    /// Deletes the snapshots taken for the specified conversation strictly before the given date.
+    /// The conversation itself is not affected, and the limits described in
+    /// <see cref="PurgeConversationSnapshotsAsync(string, CancellationToken)"/> apply here too.
     /// </summary>
     /// <param name="conversationId">The conversation whose snapshots should be purged.</param>
     /// <param name="before">Only snapshots created strictly before this date (UTC, exclusive) will be deleted.</param>

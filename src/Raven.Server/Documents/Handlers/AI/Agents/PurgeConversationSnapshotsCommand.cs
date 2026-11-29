@@ -86,25 +86,29 @@ internal sealed class PurgeConversationSnapshotsCommand : MergedTransactionComma
         {
             foreach (var subId in subConversationIds)
             {
+                if (IsWithinConversation(subId) == false)
+                    continue;
+
                 CollectSubConversationIdsRecursive(context, subId, collected);
             }
         }
     }
 
+    private bool IsWithinConversation(string documentId)
+    {
+        return documentId.Length > _conversationId.Length &&
+               documentId.StartsWith(_conversationId, StringComparison.OrdinalIgnoreCase) &&
+               documentId[_conversationId.Length] == '/';
+    }
+
     private void PurgeRevisionsFor(DocumentsOperationContext context, string documentId)
     {
-        if (_before.HasValue == false)
-        {
-            _database.DocumentsStorage.RevisionsStorage.ForceDeleteAllRevisionsFor(context, documentId);
-            return;
-        }
-
-        // Collect change vectors of revisions older than the cutoff, then delete individually.
         var changeVectorsToDelete = new List<string>();
 
         foreach (var revision in _database.DocumentsStorage.RevisionsStorage.GetRevisionsByDate(context, documentId, before: _before))
         {
-            changeVectorsToDelete.Add(revision.ChangeVector);
+            if (revision.Flags.Contain(DocumentFlags.ForceCreated))
+                changeVectorsToDelete.Add(revision.ChangeVector);
         }
 
         if (changeVectorsToDelete.Count == 0)

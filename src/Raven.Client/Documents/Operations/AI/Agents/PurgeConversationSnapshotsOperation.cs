@@ -9,8 +9,8 @@ using Sparrow.Json;
 namespace Raven.Client.Documents.Operations.AI.Agents;
 
 /// <summary>
-/// Deletes snapshots for the specified conversation, invalidating corresponding snapshot tokens.
-/// The conversation itself is not affected.
+/// Deletes the snapshots taken for the specified conversation. The conversation itself is not
+/// affected, and neither is history that a revisions policy on the collection keeps.
 /// </summary>
 public class PurgeConversationSnapshotsOperation : IMaintenanceOperation
 {
