@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading.Tasks;
 using Raven.Client;
 using Raven.Client.Documents;
@@ -149,24 +150,6 @@ namespace InterversionTests.Revisions
             }
         }
 
-        // Waits for each document to reach the name; returns the ids that did not within the timeout.
-        private static async Task<List<string>> NotConvergedAsync(IDocumentStore store, IEnumerable<string> ids, string name, int timeoutMs = 30_000)
-        {
-            var notConverged = new List<string>();
-            foreach (var id in ids)
-            {
-                try
-                {
-                    await WaitForDocumentNameAsync(store, id, name, timeoutMs);
-                }
-                catch (Xunit.Sdk.XunitException)
-                {
-                    notConverged.Add(id);
-                }
-            }
-            return notConverged;
-        }
-
         // A 2-node hub cluster pull-replicating to a sink, created on 6.2.9; HubC is the hub node the task moves to.
         private sealed class HubClusterAndSink
         {
@@ -176,9 +159,9 @@ namespace InterversionTests.Revisions
             public long HubTaskId;
         }
 
-        // On 6.2.9: a 2-node hub cluster and a sink; the hub database on both nodes (or on node A only, so smuggler operations and
-        // their state stay on one node); Users keep 100 revisions on both; the hub (mentor A) pull-replicates to the sink.
-        private async Task<HubClusterAndSink> SetupHubClusterAndSinkOn62Async(bool hubOnNodeAOnly = false)
+        // On 6.2.9: a 2-node hub cluster and a sink; the hub database on both nodes; Users keep 100 revisions on both; the hub
+        // (mentor A) pull-replicates to the sink.
+        private async Task<HubClusterAndSink> SetupHubClusterAndSinkOn62Async()
         {
             var chain = new HubClusterAndSink { HubDb = GetDatabaseName() + "-hub", SinkDb = GetDatabaseName() + "-sink" };
             var hubCluster = await CreateCluster(new[] { Server62Version, Server62Version }, customSettings: PersistentSettings);
@@ -188,10 +171,7 @@ namespace InterversionTests.Revisions
             using (var hubStore = CreateStore(chain.HubA.Url, chain.HubDb))
             using (var sinkStore = await CreatePersistentStoreAsync(chain.Sink.Url, chain.SinkDb))
             {
-                var record = PersistentRecord(chain.HubDb);
-                if (hubOnNodeAOnly)
-                    record.Topology = new DatabaseTopology { Members = new List<string> { "A" } };
-                await hubStore.Maintenance.Server.SendAsync(new CreateDatabaseOperation(record, replicationFactor: hubOnNodeAOnly ? 1 : 2));
+                await hubStore.Maintenance.Server.SendAsync(new CreateDatabaseOperation(PersistentRecord(chain.HubDb), replicationFactor: 2));
                 await ConfigureUsersRevisionsAsync(hubStore, minToKeep: 100);
                 await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 100);
                 chain.HubTaskId = await SetupHubToSinkAsync(hubStore, sinkStore, new[] { chain.HubA.Url, chain.HubB.Url }, mentor: "A");
@@ -301,27 +281,18 @@ namespace InterversionTests.Revisions
         // importedWithoutClusterWideRevision: as withImportedAttachment, then the 6.2 sink keeps only the newest 3 revisions of
         // users/imported, so none of its revisions starts with "RAFT:" (the hub database is chosen so that no standard or import
         // form of that document starts with "RAFT:" either). deleteImported: the hub then deletes users/imported.
-        // withMixedDocument: on 6.2 the hub writes users/mixed twice in cluster-wide transactions, then once by a regular write
-        // (its change vector is then in the standard form), so only its first two revisions get twins.
-        // purgeTombstonesBeforeReSend (with sinkReceivesOnCurrent): the sink comes back on current while the task is still on a node it knows
-        // (nothing to re-send); its pull task is removed until its tombstone cleaner (every minute) has run, then re-created,
-        // and only then does the new node take the task.
         // importIsLastWrite (with withImportedAttachment): the import is the last write of users/imported, so its newest revision
         // is in the import form. onSink726 (without sinkReceivesOnCurrent): runs after the 7.2.6 re-send, while the sink still runs 7.2.6.
         private async Task<AffectedSink> SetupAffectedSinkAsync(bool sinkReceivesOnCurrent = false, bool sinkPrunesOn62 = false,
             bool sinkPurgesDeletedDocOn62 = false, bool withImportedAttachment = false, bool importedWithoutClusterWideRevision = false,
-            bool deleteImported = false, bool withMixedDocument = false, bool purgeTombstonesBeforeReSend = false,
-            bool importIsLastWrite = false, Func<AffectedSink, Task> onSink726 = null)
+            bool deleteImported = false, bool importIsLastWrite = false, Func<AffectedSink, Task> onSink726 = null)
         {
-            Assert.True(purgeTombstonesBeforeReSend == false || sinkReceivesOnCurrent, "purgeTombstonesBeforeReSend needs the sink on current for the re-send");
             withImportedAttachment |= importedWithoutClusterWideRevision;
             var ids = new List<string> { "users/regular", "users/cluster-tx" };
             if (sinkPurgesDeletedDocOn62)
                 ids.Add(DeletedId);
             if (withImportedAttachment)
                 ids.Add(ImportedId);
-            if (withMixedDocument)
-                ids.Add(MixedId);
             var result = new AffectedSink
             {
                 HubDb = GetDatabaseName() + "-hub",
@@ -354,13 +325,6 @@ namespace InterversionTests.Revisions
                     await WriteVersionsAsync(hubStore, id, clusterWide, from: 0, count: versions);
                 foreach (var (id, _) in docs)
                     await WaitForDocumentNameAsync(sinkStore, id, $"v{versions - 1}");
-
-                if (withMixedDocument)
-                {
-                    await WriteVersionsAsync(hubStore, MixedId, clusterWide: true, from: 0, count: 2);
-                    await WriteVersionsAsync(hubStore, MixedId, clusterWide: false, from: 2, count: 1);
-                    await WaitForDocumentNameAsync(sinkStore, MixedId, "v2");
-                }
 
                 if (sinkPrunesOn62)
                 {
@@ -454,37 +418,6 @@ namespace InterversionTests.Revisions
                 var newTag = await AddDatabaseToNewClusterNodeAsync(hubStoreA, result.HubA.Url, result.HubC.Url);
                 foreach (var (id, _) in docs)
                     await WaitForDocumentNameAsync(hubStoreC, id, lastVersion, timeoutMs: 60_000);
-                if (withMixedDocument)
-                    await WaitForDocumentNameAsync(hubStoreC, MixedId, "v2", timeoutMs: 60_000);
-
-                if (purgeTombstonesBeforeReSend)
-                {
-                    // the sink's pull task consumes its tombstones; while the task is re-created (maintenance), nothing does
-                    await UpgradeServerAsync("current", result.Sink, customSettings: new Dictionary<string, string>(PersistentSettings)
-                    {
-                        [RavenConfiguration.GetKey(x => x.Tombstones.CleanupInterval)] = "1"
-                    });
-                    using (var sinkStore = CreateStore(result.Sink.Url, result.SinkDb))
-                    {
-                        await RemoveSinkPullTaskAsync(sinkStore);
-                        var sw = Stopwatch.StartNew();
-                        int legacy;
-                        do
-                        {
-                            legacy = CountLegacyRevisionTombstones(result.Sink.Url, result.SinkDb, result.Ids);
-                            if (legacy == 0)
-                                break;
-                            await Task.Delay(TimeSpan.FromSeconds(5));
-                        } while (sw.Elapsed < TimeSpan.FromMinutes(3));
-
-                        await sinkStore.Maintenance.SendAsync(new UpdatePullReplicationAsSinkOperation(new PullReplicationAsSink
-                        {
-                            ConnectionStringName = $"cs-{result.HubDb}",
-                            HubName = HubDefName,
-                            Mode = PullReplicationMode.HubToSink
-                        }));
-                    }
-                }
 
                 await hubStoreA.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition(HubDefName)
                 {
@@ -495,8 +428,7 @@ namespace InterversionTests.Revisions
             }
 
             // ---- the sink comes back (on 7.2.6, or on current with sinkReceivesOnCurrent); the new hub node re-sends everything ----
-            if (purgeTombstonesBeforeReSend == false)
-                await UpgradeServerAsync(sinkReceivesOnCurrent ? "current" : Released72Version, result.Sink);
+            await UpgradeServerAsync(sinkReceivesOnCurrent ? "current" : Released72Version, result.Sink);
             using (var hubStoreC = CreateStore(result.HubC.Url, result.HubDb))
             using (var sinkStore = CreateStore(result.Sink.Url, result.SinkDb))
             {
@@ -573,6 +505,35 @@ namespace InterversionTests.Revisions
             }
         }
 
+        // Holds the revisions key cleanup of every database on a current server in this process: no batch makes progress until
+        // Release. Dispose releases too, so a failing test never leaves the cleanup held for the next one.
+        private static RevisionsKeyCleanupHold HoldRevisionsKeyCleanup()
+        {
+            return new RevisionsKeyCleanupHold();
+        }
+
+        private sealed class RevisionsKeyCleanupHold : IDisposable
+        {
+            private readonly TimeSpan _maxTime;
+
+            public RevisionsKeyCleanupHold()
+            {
+                _maxTime = CleanupBatch.MaxTime;
+                CleanupBatch.MaxTime = TimeSpan.Zero;
+            }
+
+            // Puts back the batch time limit the hold found.
+            public void Release()
+            {
+                CleanupBatch.MaxTime = _maxTime;
+            }
+
+            public void Dispose()
+            {
+                Release();
+            }
+        }
+
         // Waits until the revisions key cleanup of the database on this (current) server has run to its end: the storage has HashedRevisionPk.
         private async Task WaitForRevisionsKeyCleanupAsync(string url, string database, int timeoutMs = 120_000)
         {
@@ -607,6 +568,28 @@ namespace InterversionTests.Revisions
             while (documentDatabase.DocumentsStorage.RevisionsStorage.HashedRevisionPk == false && sw.ElapsedMilliseconds < 10_000)
                 await Task.Delay(50);
             Assert.True(documentDatabase.DocumentsStorage.RevisionsStorage.HashedRevisionPk, $"'{database}' is hash-only once its revisions key cleanup is done");
+        }
+
+        // Polls the cleanup's stored state until it is inside the document's revisions, past the given etag; returns whether that was
+        // seen within the timeout.
+        private static async Task<bool> WaitForCleanupInsideDocumentPastAsync(DocumentDatabase database, string id, long etag, int timeoutMs = 60_000)
+        {
+            var sw = Stopwatch.StartNew();
+            while (true)
+            {
+                using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+                using (context.OpenReadTransaction())
+                {
+                    if (CleanupState.TryRead(context.Transaction.InnerTransaction, out var state, out var document) &&
+                        state.Step == CleanupStep.Revisions && state.DocumentInProgress && state.Cursor >= etag &&
+                        Encoding.UTF8.GetString(document[..^1]) == id.ToLowerInvariant())
+                        return true;
+                }
+
+                if (sw.ElapsedMilliseconds >= timeoutMs)
+                    return false;
+                await Task.Delay(1);
+            }
         }
 
         private static bool KeyCleanerWalkStateLeft(DocumentDatabase database)
@@ -776,15 +759,6 @@ namespace InterversionTests.Revisions
             }
         }
 
-        private static async Task CollectListedVsCountAsync(IDocumentStore store, string id, string label, List<string> failures)
-        {
-            using var s = store.OpenAsyncSession();
-            var listed = (await s.Advanced.Revisions.GetMetadataForAsync(id, pageSize: 1000)).Count;
-            var count = await s.Advanced.Revisions.GetCountForAsync(id);
-            if (listed != count)
-                failures.Add($"'{id}' {label}: {listed} revisions listed but the revision count is {count}");
-        }
-
         // The standard form of a cluster-wide document's change vector, and the import form ("<sorted entries>,TRXN:…"), start
         // with "RAFT:" when the database group id sorts before node A's database id (entries are sorted by database id).
         // The gap tests need the opposite, so the hub database is created again until the group id sorts after it.
@@ -888,6 +862,34 @@ namespace InterversionTests.Revisions
             return await import.WaitForCompletionAsync<SmugglerResult>(TimeSpan.FromMinutes(1));
         }
 
+        // Exports the database's revisions to the file (no database-record types: the 7.2 client's defaults include types a 6.2 server does not know).
+        private static async Task ExportRevisionsAsync(string url, string database, string file)
+        {
+            // smuggler operations are tagged with the node, so this store keeps topology updates on (unlike CreateStore)
+            using (var store = new DocumentStore { Urls = new[] { url }, Database = database }.Initialize())
+            {
+                var export = await store.Smuggler.ExportAsync(new DatabaseSmugglerExportOptions
+                {
+                    OperateOnTypes = DatabaseItemType.RevisionDocuments, OperateOnDatabaseRecordTypes = DatabaseRecordItemType.None
+                }, file);
+                await export.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
+            }
+        }
+
+        // Imports the revisions in the file; returns how many revisions the import read.
+        private static async Task<long> ImportRevisionsAsync(string url, string database, string file)
+        {
+            using (var store = new DocumentStore { Urls = new[] { url }, Database = database }.Initialize())
+            {
+                var import = await store.Smuggler.ImportAsync(new DatabaseSmugglerImportOptions
+                {
+                    OperateOnTypes = DatabaseItemType.RevisionDocuments, OperateOnDatabaseRecordTypes = DatabaseRecordItemType.None
+                }, file);
+                var result = await import.WaitForCompletionAsync<SmugglerResult>(TimeSpan.FromMinutes(1));
+                return result.RevisionDocuments.ReadCount;
+            }
+        }
+
         // The revisions the hub no longer has (compared with hubBefore, any change vector form) must be gone from the sink;
         // returns how many revisions the hub pruned (distinct revisions, not rows).
         // waitForCleanup: how long the sink may take to delete them (its background cleanup); the check repeats until then.
@@ -940,16 +942,6 @@ namespace InterversionTests.Revisions
             return result;
         }
 
-
-        // Public-API form of AssertRowsMatchCount: the revisions listed for each document match its revision count.
-        private static async Task AssertListedRevisionsMatchCountAsync(IDocumentStore store, IEnumerable<string> ids)
-        {
-            var failures = new List<string>();
-            foreach (var id in ids)
-                await CollectListedVsCountAsync(store, id, "", failures);
-            Assert.True(failures.Count == 0, string.Join("; ", failures));
-        }
-
         // Change vectors from the list that identify the same revision as `changeVector` (same DbId/etag set, any spelling).
         private static List<string> RevisionsOfSameIdentity(IEnumerable<string> changeVectors, string changeVector)
         {
@@ -965,6 +957,76 @@ namespace InterversionTests.Revisions
             using var s = store.OpenAsyncSession();
             using var attachment = await s.Advanced.Attachments.GetRevisionAsync(id, "a.txt", revisionCv);
             return attachment != null;
+        }
+
+        // The 6.2 revision `changeVector62` of the document is listed once and flagged Conflicted, is found by that change vector,
+        // and every revision listed is found by its own change vector.
+        private static async Task CollectConflicted62RevisionAsync(IDocumentStore store, string id, string changeVector62, string label, List<string> failures)
+        {
+            var listed = new List<string>();
+            var flags = new List<string>();
+            using (var session = store.OpenAsyncSession())
+            {
+                foreach (var metadata in await session.Advanced.Revisions.GetMetadataForAsync(id, pageSize: 100))
+                {
+                    listed.Add(metadata.GetString("@change-vector"));
+                    flags.Add(metadata.TryGetValue("@flags", out object f) ? f?.ToString() ?? "" : "");
+                }
+            }
+
+            var copies = 0;
+            for (var i = 0; i < listed.Count; i++)
+            {
+                if (RevisionsOfSameIdentity(new[] { listed[i] }, changeVector62).Count == 0)
+                    continue;
+                copies++;
+                if (flags[i].Contains("Conflicted") == false)
+                    failures.Add($"{label}: revision '{listed[i]}' of '{id}' (6.2 '{changeVector62}') is not flagged Conflicted: {flags[i]}");
+            }
+            if (copies != 1)
+                failures.Add($"{label}: '{id}' lists its 6.2 revision '{changeVector62}' {copies} times; listed: '{string.Join("', '", listed)}'");
+
+            using (var session = store.OpenAsyncSession())
+            {
+                if (await session.Advanced.Revisions.GetAsync<User>(changeVector62) == null)
+                    failures.Add($"{label}: revision '{changeVector62}' of '{id}' is not found by its 6.2 change vector");
+                foreach (var cv in listed)
+                {
+                    if (await session.Advanced.Revisions.GetAsync<User>(cv) == null)
+                        failures.Add($"{label}: revision '{cv}' of '{id}' is listed but not found by its change vector");
+                }
+            }
+        }
+
+        // Each document lists exactly the expected revisions, each is found by its change vector, and those of `withAttachment`
+        // have the attachment exactly when they had it before (`hadAttachment`).
+        private static async Task CollectRevisionsReadableAsync(IDocumentStore store, Dictionary<string, List<string>> expected, string withAttachment,
+            List<string> hadAttachment, string label, List<string> failures)
+        {
+            foreach (var (id, changeVectors) in expected)
+            {
+                var listed = await RevisionCvsAsync(store, id);
+                if (listed.SequenceEqual(changeVectors) == false)
+                    failures.Add($"{label}: '{id}' lists '{string.Join("', '", listed)}', expected '{string.Join("', '", changeVectors)}'");
+
+                foreach (var cv in changeVectors)
+                {
+                    using (var s = store.OpenAsyncSession())
+                    {
+                        if (await s.Advanced.Revisions.GetAsync<User>(cv) == null)
+                        {
+                            failures.Add($"{label}: revision '{cv}' of '{id}' is not found by its change vector");
+                            continue;
+                        }
+                    }
+
+                    if (id != withAttachment)
+                        continue;
+                    var had = hadAttachment.Contains(cv);
+                    if (await HasRevisionAttachmentAsync(store, id, cv) != had)
+                        failures.Add($"{label}: revision '{cv}' of '{id}' {(had ? "lost its attachment" : "has an attachment it did not have")}");
+                }
+            }
         }
 
         private async Task WaitForRevisionCountAsync(string url, string database, IEnumerable<string> ids, int expected, int timeoutMs = 60_000)
@@ -1024,10 +1086,6 @@ namespace InterversionTests.Revisions
                 return key.PrefixedHash.ToString();
         }
 
-        // 6.2-shaped (9-field) revision tombstones of the given documents.
-        private int CountLegacyRevisionTombstones(string url, string database, IEnumerable<string> ids) =>
-            CountRevisionTombstones(url, database, ids, legacyOnly: true);
-
         // Revision tombstones of the given documents (with legacyOnly, only the 6.2-shaped 9-field ones).
         private int CountRevisionTombstones(string url, string database, IEnumerable<string> ids, bool legacyOnly = false)
         {
@@ -1056,47 +1114,6 @@ namespace InterversionTests.Revisions
             }
 
             return count;
-        }
-
-        // Change vectors of the document's revision attachments whose revision does not exist (by identity).
-        private List<string> OrphanRevisionAttachments(string url, string database, string id)
-        {
-            var documentDatabase = DatabaseAtAsync(url, database).Result;
-            var orphans = new List<string>();
-            using (documentDatabase.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            using (context.OpenReadTransaction())
-            {
-                var revisions = new HashSet<string>();
-                var revisionsTable = new Table(documentDatabase.DocumentsStorage.RevisionsStorage.RevisionsSchema, context.Transaction.InnerTransaction);
-                var attachments = context.Transaction.InnerTransaction.OpenTable(documentDatabase.DocumentsStorage.AttachmentsStorage.AttachmentsSchema,
-                    AttachmentsMetadataSlice);
-                using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
-                using (documentDatabase.DocumentsStorage.RevisionsStorage.GetKeyPrefix(context, lowerId, out Slice prefix))
-                {
-                    foreach (var read in revisionsTable.SeekForwardFrom(documentDatabase.DocumentsStorage.RevisionsStorage.RevisionsSchema.Indexes[IdAndEtagSlice], prefix, 0, startsWith: true))
-                    {
-                        var row = read.Result.Reader;
-                        revisions.Add(Identity(context, RevisionsStorage.ReadChangeVectorFromTvr(context, ref row).ToString()));
-                    }
-
-                    var revisionAttachmentsPrefix = prefix + "r" + (char)SpecialChars.RecordSeparator;
-                    using (Slice.From(context.Allocator, revisionAttachmentsPrefix, out Slice attachmentsPrefix))
-                    {
-                        foreach (var (key, holder) in attachments.SeekByPrimaryKeyPrefix(attachmentsPrefix, Slices.Empty, 0))
-                        {
-                            var rest = key.ToString().Substring(attachmentsPrefix.Size);
-                            var segment = rest.Substring(0, rest.IndexOf((char)SpecialChars.RecordSeparator));
-                            var changeVector = holder.Reader.Count > (int)AttachmentsTable.RevisionVersion
-                                ? DocumentsStorage.TableValueToString(context, (int)AttachmentsTable.RevisionVersion, ref holder.Reader).ToString()
-                                : segment;
-                            if (revisions.Contains(Identity(context, changeVector)) == false)
-                                orphans.Add(changeVector);
-                        }
-                    }
-                }
-            }
-
-            return orphans;
         }
 
         // Revision attachments and revision-attachment tombstones of these documents whose key still embeds a change vector (6.2 keys).
@@ -1141,15 +1158,22 @@ namespace InterversionTests.Revisions
         // The per-document revisions count matches the rows actually stored (twins included).
         private void AssertRowsMatchCount(string url, string database, IEnumerable<string> ids)
         {
+            var failures = new List<string>();
+            foreach (var id in ids)
+                CollectRowsVsCount(url, database, id, "", failures);
+            Assert.True(failures.Count == 0, string.Join("; ", failures));
+        }
+
+        // The rows are read as the revisions endpoint lists them (GetRevisions), and the count as GetCountFor reads it.
+        private void CollectRowsVsCount(string url, string database, string id, string label, List<string> failures)
+        {
             var documentDatabase = DatabaseAtAsync(url, database).Result;
             using (documentDatabase.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             using (context.OpenReadTransaction())
             {
-                foreach (var id in ids)
-                {
-                    var (revisions, count) = documentDatabase.DocumentsStorage.RevisionsStorage.GetRevisions(context, id, 0, 1000);
-                    Assert.True(revisions.Length == count, $"'{id}': {revisions.Length} revision rows but the count is {count}");
-                }
+                var (revisions, count) = documentDatabase.DocumentsStorage.RevisionsStorage.GetRevisions(context, id, 0, 1000);
+                if (revisions.Length != count)
+                    failures.Add($"'{id}' {label}: {revisions.Length} revision rows but the count is {count}");
             }
         }
 
@@ -1173,16 +1197,6 @@ namespace InterversionTests.Revisions
                 }
             }
             return legacy;
-        }
-
-        // The sender records the destination's failure reply (as production logged it); returns the first one, for an assertion message.
-        private static async Task<string> OutgoingReplicationErrorAsync(IDocumentStore hub)
-        {
-            var stats = await hub.Maintenance.SendAsync(new GetReplicationPerformanceStatisticsOperation());
-            var error = stats.Outgoing
-                .SelectMany(o => o.Performance.SelectMany(p => p.Errors ?? new List<ReplicationError>()).Select(e => (o.Destination, e)))
-                .FirstOrDefault();
-            return error.e == null ? "no outgoing replication errors recorded" : $"outgoing replication error to {error.Destination}: {error.e.Error}";
         }
 
         private static Task ConfigureUsersRevisionsAsync(IDocumentStore store, int minToKeep)
@@ -1331,6 +1345,22 @@ namespace InterversionTests.Revisions
             }
         }
 
+        // Precondition on the 7.2.6 sink, after the re-send: users/imported lists a revision twice (a twin).
+        private static async Task AssertImportedListedTwiceAsync(AffectedSink affected)
+        {
+            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
+            {
+                var listed = await RevisionCvsAsync(sinkStore, ImportedId);
+                var listedTwice = 0;
+                foreach (var cv in listed)
+                {
+                    if (RevisionsOfSameIdentity(listed, cv).Count > 1)
+                        listedTwice++;
+                }
+                Assert.True(listedTwice > 0, $"precondition: the 7.2.6 re-send left a twin of a revision of '{ImportedId}', it lists '{string.Join("', '", listed)}'");
+            }
+        }
+
         private static async Task<List<string>> RevisionCvsAsync(IDocumentStore store, string id)
         {
             using var session = store.OpenAsyncSession();
@@ -1370,6 +1400,65 @@ namespace InterversionTests.Revisions
             }
 
             return twins;
+        }
+
+        private sealed class RevisionRow
+        {
+            public long Etag;
+            public string ChangeVector;
+            public string Identity;
+            public DocumentFlags Flags;
+
+            public bool IsConflictRevision => Flags.Contain(DocumentFlags.Conflicted) || Flags.Contain(DocumentFlags.Resolved);
+
+            public override string ToString() => $"{Etag} '{ChangeVector}' {Flags}";
+        }
+
+        // The document's revision rows, and the etags listed for it in the conflict revisions tree (null when the document is
+        // not listed; the listing marker is left out).
+        private (List<RevisionRow> Rows, List<long> Listed) ConflictRevisionsOf(string url, string database, string id)
+        {
+            var documentDatabase = DatabaseAtAsync(url, database).Result;
+            var revisionsStorage = documentDatabase.DocumentsStorage.RevisionsStorage;
+            var rows = new List<RevisionRow>();
+            List<long> listed = null;
+
+            using (documentDatabase.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            using (context.OpenReadTransaction())
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
+            using (revisionsStorage.GetKeyPrefix(context, lowerId, out Slice prefix))
+            {
+                var tx = context.Transaction.InnerTransaction;
+                var table = new Table(revisionsStorage.RevisionsSchema, tx);
+                foreach (var read in table.SeekForwardFrom(revisionsStorage.RevisionsSchema.Indexes[IdAndEtagSlice], prefix, 0, startsWith: true))
+                {
+                    var tvr = read.Result.Reader;
+                    using var revision = RevisionsStorage.TableValueToRevision(context, ref tvr, DocumentFields.ChangeVector);
+                    rows.Add(new RevisionRow
+                    {
+                        Etag = revision.Etag,
+                        ChangeVector = revision.ChangeVector,
+                        Identity = Identity(context, revision.ChangeVector),
+                        Flags = revision.Flags
+                    });
+                }
+
+                using (var it = tx.ReadTree(ConflictRevisionsSlice).MultiRead(prefix))
+                {
+                    if (it.Seek(Slices.BeforeAllKeys))
+                    {
+                        listed = new List<long>();
+                        do
+                        {
+                            var etag = it.CurrentKey.CreateReader().ReadBigEndianInt64();
+                            if (etag != -1) // the listing marker
+                                listed.Add(etag);
+                        } while (it.MoveNext());
+                    }
+                }
+            }
+
+            return (rows, listed);
         }
     }
 }

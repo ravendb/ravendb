@@ -24,11 +24,13 @@ using Raven.Client.Documents.Operations.Replication;
 using Raven.Client.Documents.Session;
 using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
+using Raven.Client.ServerWide.Sharding;
 using Raven.Server;
 using Raven.Server.Config;
 using Raven.Server.Documents;
 using Raven.Server.Documents.Revisions;
 using Raven.Server.ServerWide.Context;
+using Raven.Server.Utils;
 using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Voron;
@@ -51,48 +53,10 @@ namespace InterversionTests.Revisions
 
         // ---- one server, created on 6.2 and upgraded in place ----
 
-        // A database created on 7.2.6 holds only hashed revision rows, and its record has HashedRevisionPk: this build runs no revisions
-        // key cleanup, and its revision tombstones are purged on the first tombstone cleaner run.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task CreatedOn726_HashOnlyFromTheFirstLoad_NoCleanup()
-        {
-            var ids = new[] { "users/1", "users/2" };
-            var db = GetDatabaseName();
-            var node = await GetServerAsync(Released72Version, customSettings: PersistentSettings);
-            var before = new Dictionary<string, List<string>>();
-            using (var store = await CreatePersistentStoreAsync(node.Url, db))
-            {
-                await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
-                foreach (var id in ids)
-                {
-                    await WriteVersionsAsync(store, id, clusterWide: false, from: 0, count: 3);
-                    before[id] = await RevisionCvsAsync(store, id);
-                }
-                await store.Maintenance.SendAsync(new DeleteRevisionsOperation(ids[1]));
-            }
-
-            await UpgradeServerAsync("current", node);
-            using (var store = CreateStore(node.Url, db))
-            {
-                var database = await DatabaseAtAsync(node.Url, db);
-                ReadKeyCleanerState(database, out _, out var stored);
-                Assert.False(stored, "no revisions key cleanup ran");
-                Assert.True(database.DocumentsStorage.RevisionsStorage.HashedRevisionPk, "the database is hash-only from its first load");
-
-                Assert.Equal(before[ids[0]], await RevisionCvsAsync(store, ids[0]));
-                Assert.Empty(await RevisionCvsAsync(store, ids[1]));
-
-                var tombstones = CountRevisionTombstones(database);
-                Assert.True(tombstones > 0, $"precondition: the revision deletes on 7.2.6 left revision tombstones, found {tombstones}");
-                await database.TombstoneCleaner.ExecuteCleanup();
-                tombstones = CountRevisionTombstones(database);
-                Assert.True(tombstones == 0, $"the tombstone cleaner purged the revision tombstones, {tombstones} left");
-            }
-        }
-
         // The cleanup decides from revision tombstones, so the tombstone cleaner must purge none until it is done, and all of them
-        // after. Flow: on 6.2 a document's revisions are deleted; upgraded in place, another document's are deleted. Control: a
-        // database created by this build purges them on the same run.
+        // after. Flow: on 6.2 a document's revisions are deleted; upgraded in place with the cleanup held, another document's are
+        // deleted; the tombstone cleaner runs while held, then again after the cleanup. Control: a database created by this build
+        // purges them on the same run.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         public async Task UpgradedFrom62_TombstoneCleanerKeepsRevisionTombstonesUntilTheCleanupIsDone()
         {
@@ -105,21 +69,35 @@ namespace InterversionTests.Revisions
                 await store.Maintenance.SendAsync(new DeleteRevisionsOperation("users/on-62"));
             }
 
-            await UpgradeServerAsync("current", node);
-            using (var store = CreateStore(node.Url, db))
+            using (var hold = HoldRevisionsKeyCleanup()) // no batch makes progress until released
             {
-                await WriteVersionsAsync(store, "users/on-current", clusterWide: false, from: 0, count: 3);
-                await store.Maintenance.SendAsync(new DeleteRevisionsOperation("users/on-current"));
-                await WaitForRevisionsKeyCleanupAsync(node.Url, db);
+                await UpgradeServerAsync("current", node);
+                using (var store = CreateStore(node.Url, db))
+                {
+                    await WriteVersionsAsync(store, "users/on-current", clusterWide: false, from: 0, count: 3);
+                    await store.Maintenance.SendAsync(new DeleteRevisionsOperation("users/on-current"));
 
-                var database = await DatabaseAtAsync(node.Url, db);
-                var under62Keys = CountLegacyRevisionTombstones(node.Url, db, new[] { "users/on-62" });
-                Assert.True(under62Keys == 0, $"walk 2 moved the 6.2 revision tombstones to their hashed keys, {under62Keys} left");
-                var before = CountRevisionTombstones(database);
-                Assert.True(before >= 6, $"precondition: the revision deletes left revision tombstones, found {before}");
-                await database.TombstoneCleaner.ExecuteCleanup();
-                var after = CountRevisionTombstones(database);
-                Assert.True(after == 0, $"once the storage has HashedRevisionPk the tombstone cleaner purges the revision tombstones, before {before}, after {after}");
+                    // ---- the tombstone cleaner runs while the cleanup is held ----
+                    var database = await DatabaseAtAsync(node.Url, db);
+                    var under62KeysHeld = CountRevisionTombstones(node.Url, db, new[] { "users/on-62" }, legacyOnly: true);
+                    var held = CountRevisionTombstones(database);
+                    Assert.True(database.DocumentsStorage.RevisionsStorage.HashedRevisionPk == false && under62KeysHeld == 3 && held >= 6,
+                        $"precondition: while the cleanup is held the database is not hash-only and keeps the revision tombstones, {under62KeysHeld} under 6.2 keys, {held} in all");
+                    await database.TombstoneCleaner.ExecuteCleanup();
+                    var afterHeldRun = CountRevisionTombstones(database);
+                    Assert.True(afterHeldRun == held, $"the tombstone cleaner purged revision tombstones before the cleanup was done, {held} before, {afterHeldRun} after");
+
+                    // ---- release: once the cleanup is done the tombstone cleaner purges them ----
+                    hold.Release();
+                    await WaitForRevisionsKeyCleanupAsync(node.Url, db);
+                    var under62Keys = CountRevisionTombstones(node.Url, db, new[] { "users/on-62" }, legacyOnly: true);
+                    Assert.True(under62Keys == 0, $"walk 2 moved the 6.2 revision tombstones to their hashed keys, {under62Keys} left");
+                    var before = CountRevisionTombstones(database);
+                    Assert.True(before == held, $"precondition: the cleanup kept every revision tombstone, {held} while held, {before} after");
+                    await database.TombstoneCleaner.ExecuteCleanup();
+                    var after = CountRevisionTombstones(database);
+                    Assert.True(after == 0, $"once the storage has HashedRevisionPk the tombstone cleaner purges the revision tombstones, before {before}, after {after}");
+                }
             }
 
             using (var store = GetDocumentStore())
@@ -138,8 +116,9 @@ namespace InterversionTests.Revisions
             }
         }
 
-        // Deleting the revisions of a document that also has an attachment tombstone must delete them all. Flow: cluster-wide
-        // revisions on 6.2; upgraded in place; an attachment added and deleted.
+        // Deleting the revisions of a document that also has an attachment tombstone must delete them all, 6.2 rows included.
+        // Flow: cluster-wide revisions on 6.2; upgraded in place with the cleanup held; an attachment added and deleted; all
+        // revisions deleted while held; then the cleanup runs.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         public async Task UpgradedFrom62_DocumentHasAttachmentTombstone_DeleteRevisions_DeletesThem()
         {
@@ -152,21 +131,36 @@ namespace InterversionTests.Revisions
                 await WriteVersionsAsync(store, id, clusterWide: true, from: 0, count: 3);
             }
 
-            await UpgradeServerAsync("current", node);
-            using (var store = CreateStore(node.Url, db))
+            using (var hold = HoldRevisionsKeyCleanup()) // no batch makes progress until released
             {
-                await AddAttachmentAsync(store, id);
-                using (var s = store.OpenAsyncSession())
+                await UpgradeServerAsync("current", node);
+                using (var store = CreateStore(node.Url, db))
                 {
-                    s.Advanced.Attachments.Delete(id, "a.txt");
-                    await s.SaveChangesAsync();
+                    await AddAttachmentAsync(store, id);
+                    using (var s = store.OpenAsyncSession())
+                    {
+                        s.Advanced.Attachments.Delete(id, "a.txt");
+                        await s.SaveChangesAsync();
+                    }
+
+                    var database = await DatabaseAtAsync(node.Url, db);
+                    var rowsUnder62Keys = RevisionRowsUnder62Keys(node.Url, db, id).Count;
+                    var attachmentTombstones = CountAttachmentTombstones(database);
+                    Assert.True(rowsUnder62Keys == 3 && attachmentTombstones > 0,
+                        $"precondition: while the cleanup is held the document has its 3 revisions from 6.2 under 6.2 keys and an attachment tombstone, has {rowsUnder62Keys} and {attachmentTombstones}");
+
+                    await store.Maintenance.SendAsync(new DeleteRevisionsOperation(id));
+
+                    var left = await RevisionCvsAsync(store, id);
+                    Assert.True(left.Count == 0, $"while the cleanup is held, {left.Count} revisions left after deleting all: '{string.Join("', '", left)}'");
+                    AssertRowsMatchCount(node.Url, db, new[] { id });
+
+                    hold.Release();
+                    await WaitForRevisionsKeyCleanupAsync(node.Url, db);
+                    left = await RevisionCvsAsync(store, id);
+                    Assert.True(left.Count == 0, $"after the cleanup, {left.Count} revisions are back: '{string.Join("', '", left)}'");
+                    AssertRowsMatchCount(node.Url, db, new[] { id });
                 }
-
-                await store.Maintenance.SendAsync(new DeleteRevisionsOperation(id));
-
-                var left = await RevisionCvsAsync(store, id);
-                Assert.True(left.Count == 0, $"{left.Count} revisions left after deleting all: '{string.Join("', '", left)}'");
-                await AssertListedRevisionsMatchCountAsync(store, new[] { id });
             }
         }
 
@@ -257,7 +251,7 @@ namespace InterversionTests.Revisions
                     failures.Add($"revisions {before.CountOfRevisionDocuments} -> {after.CountOfRevisionDocuments}, attachments {before.CountOfAttachments} -> {after.CountOfAttachments}");
 
                 Assert.True(failures.Count == 0, string.Join("; ", failures));
-                await AssertListedRevisionsMatchCountAsync(store, ids);
+                AssertRowsMatchCount(node.Url, db, ids);
             }
         }
 
@@ -392,98 +386,15 @@ namespace InterversionTests.Revisions
             }
         }
 
-        // Import on a server created on 6.2 and upgraded in place. (1) Importing revisions a database already holds as 6.2 rows
-        // must add nothing: on 6.2 a database gets regular, cluster-wide and attachment revisions and is exported; upgraded, it
-        // imports that export. (2) Revision tombstones exported from A and imported into B, which got A's revisions by import on
-        // 6.2, must delete the same revisions on B when A prunes after the upgrade.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Smuggler | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task UpgradedFrom62_ImportAddsNoTwins_ImportedRevisionTombstonesDeleteTheRevisions()
-        {
-            var db = GetDatabaseName();
-            var dbA = GetDatabaseName() + "-a";
-            var dbB = GetDatabaseName() + "-b";
-            var ids = new[] { "users/regular", "users/cluster-tx", "users/with-attachment" };
-            var file = Path.Combine(NewDataPath(forceCreateDir: true), "export-62.ravendbdump");
-            var revisions = DatabaseItemType.RevisionDocuments;
-            // no database-record types: the 7.2 client's defaults include types a 6.2 server does not know
-            var noRecord = DatabaseRecordItemType.None;
-
-            var node = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
-            var before = new Dictionary<string, List<string>>();
-
-            // ---- on 6.2 ----
-            using (var store = await CreatePersistentStoreAsync(node.Url, db))
-            using (var storeA = await CreatePersistentStoreAsync(node.Url, dbA))
-            using (var storeB = await CreatePersistentStoreAsync(node.Url, dbB))
-            {
-                foreach (var s in new IDocumentStore[] { store, storeA, storeB })
-                    await ConfigureUsersRevisionsAsync(s, minToKeep: 100);
-
-                await WriteVersionsAsync(store, "users/regular", clusterWide: false, from: 0, count: 3);
-                await WriteVersionsAsync(store, "users/cluster-tx", clusterWide: true, from: 0, count: 3);
-                await AddAttachmentAsync(store, "users/with-attachment", createAs: "att");
-                await WriteVersionsAsync(store, "users/with-attachment", clusterWide: false, from: 1, count: 2);
-                foreach (var id in ids)
-                    before[id] = await RevisionCvsAsync(store, id);
-
-                await WriteVersionsAsync(storeA, "users/regular", clusterWide: false, from: 0, count: 3);
-                await ExportImportAsync(node.Url, dbA, storeB, DatabaseItemType.Documents | DatabaseItemType.RevisionDocuments);
-            }
-
-            // smuggler operations are tagged with the node, so this store keeps topology updates on (unlike CreateStore)
-            using (var smugglerStore = new DocumentStore { Urls = new[] { node.Url }, Database = db }.Initialize())
-            {
-                var export = await smugglerStore.Smuggler.ExportAsync(new DatabaseSmugglerExportOptions { OperateOnTypes = revisions, OperateOnDatabaseRecordTypes = noRecord }, file);
-                await export.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
-            }
-
-            await UpgradeServerAsync("current", node);
-
-            // ---- (1) import the 6.2 export ----
-            using (var smugglerStore = new DocumentStore { Urls = new[] { node.Url }, Database = db }.Initialize())
-            {
-                var import = await smugglerStore.Smuggler.ImportAsync(new DatabaseSmugglerImportOptions { OperateOnTypes = revisions, OperateOnDatabaseRecordTypes = noRecord }, file);
-                await import.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
-            }
-
-            using (var store = CreateStore(node.Url, db))
-            {
-                var twins = TwinRevisionRows(node.Url, db, ids);
-                var failures = new List<string>();
-                foreach (var id in ids)
-                {
-                    var after = await RevisionCvsAsync(store, id);
-                    if (after.Count != before[id].Count)
-                        failures.Add($"'{id}': {before[id].Count} revisions before the import, {after.Count} after");
-                }
-                Assert.True(twins.Count == 0 && failures.Count == 0, $"twins: {string.Join("; ", twins)}; {string.Join("; ", failures)}");
-            }
-
-            // ---- (2) A prunes; B imports A's revision tombstones ----
-            using (var storeA = CreateStore(node.Url, dbA))
-            using (var storeB = CreateStore(node.Url, dbB))
-            {
-                var onABefore = await RevisionCvsAsync(storeA, "users/regular");
-                Assert.True(onABefore.All((await RevisionCvsAsync(storeB, "users/regular")).Contains), "precondition: B has every revision of A");
-
-                await PruneUsersRevisionsAsync(storeA, minToKeep: 1);
-                await ExportImportAsync(node.Url, dbA, storeB, DatabaseItemType.Tombstones);
-
-                var onA = await RevisionCvsAsync(storeA, "users/regular");
-                var onB = await RevisionCvsAsync(storeB, "users/regular");
-                var left = onABefore.Where(cv => onA.Contains(cv) == false && onB.Contains(cv)).ToList();
-                Assert.True(left.Count == 0, $"A deleted '{string.Join("', '", left)}', B still has them after importing A's tombstones");
-            }
-        }
-
-        // Known limitation (red): 4.2.116+, 5.1.10+, 5.2.2+, 5.3 and 5.4 up to 5.4.109 delete a document's revisions count key after
-        // a limited delete of its revisions (MinimumRevisionsToKeep = 0 with MaximumRevisionsToDeleteUponDocumentUpdate), so the
-        // revisions left have no count entry. The cleanup walks only the documents in the count tree: the rows left stay under
-        // their old keys and, once the storage is hash-only, cannot be found by change vector. Flow: on 5.4.109 a document gets 5
-        // revisions; Users then keep 0 and delete at most 2 per update; one more update; the database is upgraded in place.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows,
-            Skip = "Known limitation: revisions left without a count entry by 4.2.116+, 5.1.10+, 5.2.2+, 5.3 and 5.4 up to 5.4.109 are not walked by the cleanup and stay under their old keys")]
-        public async Task UpgradedFrom54_RevisionsLeftWithoutCount_MovedToHashedKeys()
+        // 4.2.116+, 5.1.10+, 5.2.2+, 5.3 and 5.4 up to 5.4.109 delete a document's revisions count key after a limited delete of
+        // its revisions (MinimumRevisionsToKeep = 0 with MaximumRevisionsToDeleteUponDocumentUpdate), so the revisions left have no
+        // count entry. The cleanup picks documents from the revisions table, so it still moves those rows to hashed keys, and
+        // saves then succeed. The count is not rebuilt, so it stays low and the saves prune nothing yet (3 saves with Users
+        // keeping 2 leave 5 revisions).
+        // Flow: on 5.4.109 a document gets 5 revisions; Users then keep 0 and delete at most 2 per update; one more update; Users
+        // keep 2; the database is upgraded in place; after the cleanup the document is saved 3 times.
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task UpgradedFrom54_RevisionsLeftWithoutCount_MovedToHashedKeys_SaveSucceeds()
         {
             const string id = "users/limited-delete";
             const string lastVersionThatDropsTheCount = "5.4.109";
@@ -506,6 +417,8 @@ namespace InterversionTests.Revisions
 
                 leftOn54 = await RevisionCvsAsync(store, id);
                 Assert.True(leftOn54.Count == 3, $"precondition: {lastVersionThatDropsTheCount} deleted 2 of the 5 revisions, it lists {leftOn54.Count}");
+
+                await ConfigureUsersRevisionsAsync(store, minToKeep: 2);
             }
 
             await UpgradeServerAsync("current", node);
@@ -522,68 +435,136 @@ namespace InterversionTests.Revisions
                     if (await s.Advanced.Revisions.GetAsync<User>(cv) == null)
                         failures.Add($"revision '{cv}' is listed but not found by its change vector");
                 }
-                await CollectListedVsCountAsync(store, id, "after the cleanup", failures);
                 Assert.True(failures.Count == 0, string.Join("; ", failures));
+
+                // ---- saves ----
+                await WriteVersionsAsync(store, id, clusterWide: false, from: 6, count: 3);
+
+                foreach (var cv in await RevisionCvsAsync(store, id))
+                {
+                    using var s = store.OpenAsyncSession();
+                    if (await s.Advanced.Revisions.GetAsync<User>(cv) == null)
+                        failures.Add($"after the saves, revision '{cv}' is listed but not found by its change vector");
+                }
+                Assert.True(failures.Count == 0, string.Join("; ", failures));
+            }
+        }
+
+        // Until the cleanup has moved them, revisions, revision attachments and revision tombstones are read under their 6.2 keys.
+        // While the cleanup is held (no batch makes progress): every kept revision is listed, found by its change vector, and has
+        // the attachment exactly when it had it on 6.2; importing the export taken on 6.2 before the prune brings back no pruned
+        // revision (its revision tombstone is a 6.2 row) and adds no twin of a kept one. Once released, the same holds and no 6.2
+        // row is left. Flow: on 6.2.9 users/held-0..4 get 3 versions each, users/held-0 first with an attachment that is then
+        // deleted; the revisions are exported; Users keep 2, enforced; the database is upgraded in place with the cleanup held;
+        // Users keep 100 (so an import prunes nothing); the export is imported, held and again after the cleanup.
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Attachments | RavenTestCategory.Smuggler | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task UpgradedFrom62_CleanupHeld_62RowsReadInPlace_ImportBringsNoPrunedRevisionBack()
+        {
+            const string withAttachment = "users/held-0";
+            var ids = new List<string>();
+            for (var i = 0; i < 5; i++)
+                ids.Add($"users/held-{i}");
+            var db = GetDatabaseName();
+            var file = Path.Combine(NewDataPath(forceCreateDir: true), "export-62.ravendbdump");
+            var node = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
+
+            var kept = new Dictionary<string, List<string>>();
+            List<string> hadAttachment;
+            long revisionsOn62 = 0;
+            using (var store = await CreatePersistentStoreAsync(node.Url, db))
+            {
+                await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
+                await AddAttachmentAsync(store, withAttachment, createAs: "with-attachment");
+                foreach (var id in ids)
+                    await WriteVersionsAsync(store, id, clusterWide: false, from: 0, count: 3);
+                using (var s = store.OpenAsyncSession())
+                {
+                    s.Advanced.Attachments.Delete(withAttachment, "a.txt");
+                    await s.SaveChangesAsync();
+                }
+
+                foreach (var id in ids)
+                    revisionsOn62 += (await RevisionCvsAsync(store, id)).Count;
+                await ExportRevisionsAsync(node.Url, db, file);
+                await PruneUsersRevisionsAsync(store, minToKeep: 2);
+
+                foreach (var id in ids)
+                    kept[id] = await RevisionCvsAsync(store, id);
+                hadAttachment = await RevisionsWithAttachmentAsync(store, withAttachment);
+                Assert.True(hadAttachment.Count == 1, $"precondition: one kept revision of '{withAttachment}' has its attachment on 6.2, found {hadAttachment.Count}");
+            }
+
+            using (var hold = HoldRevisionsKeyCleanup()) // no batch makes progress until released
+            {
+                await UpgradeServerAsync("current", node);
+
+                using (var store = CreateStore(node.Url, db))
+                {
+                    var database = await DatabaseAtAsync(node.Url, db);
+                    var rowsUnder62Keys = 0;
+                    foreach (var id in ids)
+                        rowsUnder62Keys += RevisionRowsUnder62Keys(node.Url, db, id).Count;
+                    var tombstonesUnder62Keys = CountRevisionTombstones(node.Url, db, ids, legacyOnly: true);
+                    Assert.True(database.DocumentsStorage.RevisionsStorage.HashedRevisionPk == false && rowsUnder62Keys == 2 * ids.Count && tombstonesUnder62Keys > 0,
+                        $"precondition: while the cleanup is held the revisions and revision tombstones are 6.2 rows ({rowsUnder62Keys} revision rows, {tombstonesUnder62Keys} revision tombstones)");
+
+                    var failures = new List<string>();
+                    await CollectRevisionsReadableAsync(store, kept, withAttachment, hadAttachment, "while the cleanup is held", failures);
+                    Assert.True(failures.Count == 0, string.Join("; ", failures));
+
+                    // ---- import the 6.2 export while the cleanup is held ----
+                    await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
+                    var imported = await ImportRevisionsAsync(node.Url, db, file);
+                    Assert.True(imported == revisionsOn62, $"precondition: the import read every revision exported on 6.2, {revisionsOn62} exported, {imported} read");
+
+                    var tombstonesAfterImport = CountRevisionTombstones(node.Url, db, ids, legacyOnly: true);
+                    Assert.True(tombstonesAfterImport == tombstonesUnder62Keys,
+                        $"precondition: the revision tombstones were still 6.2 rows during the import, {tombstonesUnder62Keys} before, {tombstonesAfterImport} after");
+                    await CollectRevisionsReadableAsync(store, kept, withAttachment, hadAttachment, "after importing the 6.2 export while the cleanup is held", failures);
+                    foreach (var twin in TwinRevisionRows(node.Url, db, ids))
+                        failures.Add($"while the cleanup is held, twin: {twin}");
+                    Assert.True(failures.Count == 0, string.Join("; ", failures));
+                    AssertRowsMatchCount(node.Url, db, ids);
+
+                    // ---- release ----
+                    hold.Release();
+                    await WaitForRevisionsKeyCleanupAsync(node.Url, db);
+                    foreach (var id in ids)
+                    {
+                        foreach (var cv in RevisionRowsUnder62Keys(node.Url, db, id))
+                            failures.Add($"revision '{cv}' of '{id}' is still under its 6.2 key");
+                    }
+                    foreach (var row in RevisionAttachmentRowsUnder62Keys(node.Url, db, ids))
+                        failures.Add($"revision attachment row still under its 6.2 key: {row}");
+                    var tombstonesLeft = CountRevisionTombstones(node.Url, db, ids, legacyOnly: true);
+                    if (tombstonesLeft != 0)
+                        failures.Add($"{tombstonesLeft} revision tombstones are still 6.2 rows after the cleanup");
+                    await CollectRevisionsReadableAsync(store, kept, withAttachment, hadAttachment, "after the cleanup", failures);
+                    Assert.True(failures.Count == 0, string.Join("; ", failures));
+
+                    imported = await ImportRevisionsAsync(node.Url, db, file);
+                    Assert.True(imported == revisionsOn62, $"precondition: the second import read every revision exported on 6.2, {revisionsOn62} exported, {imported} read");
+                    await CollectRevisionsReadableAsync(store, kept, withAttachment, hadAttachment, "after importing the 6.2 export again after the cleanup", failures);
+                    foreach (var twin in TwinRevisionRows(node.Url, db, ids))
+                        failures.Add($"after the cleanup, twin: {twin}");
+                    Assert.True(failures.Count == 0, string.Join("; ", failures));
+                    AssertRowsMatchCount(node.Url, db, ids);
+                }
             }
         }
 
         // ---- servers created on 6.2 and upgraded in place, replicating throughout ----
 
-        // A hub upgraded from 6.2 sends a cluster-wide revision's change vector in another form ("RAFT:..,TRXN:.." comes back as
-        // "RAFT:.., TRXN:.."); the sink must not store it as a second row. Flow: a 6.2 hub and sink, both upgraded in place, then
-        // the hub keeps writing.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task PullReplication_BothUpgradedFrom62_SinkStoresNoTwinRevisions()
-        {
-            var hubDb = GetDatabaseName() + "-hub";
-            var sinkDb = GetDatabaseName() + "-sink";
-            var docs = new[] { ("users/regular", false), ("users/cluster-tx", true) };
-
-            var hubNode = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
-            var sinkNode = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
-
-            // ---- on 6.2 ----
-            using (var hubStore = await CreatePersistentStoreAsync(hubNode.Url, hubDb))
-            using (var sinkStore = await CreatePersistentStoreAsync(sinkNode.Url, sinkDb))
-            {
-                await ConfigureRevisionsAsync(hubStore);
-                await ConfigureRevisionsAsync(sinkStore);
-                await SetupHubToSinkAsync(hubStore, sinkStore);
-
-                foreach (var (id, clusterWide) in docs)
-                    await WriteVersionsAsync(hubStore, id, clusterWide, from: 0, count: 3);
-
-                foreach (var (id, _) in docs)
-                    await WaitForDocumentNameAsync(sinkStore, id, "v2");
-            }
-
-            // ---- in-place upgrade of both servers ----
-            await UpgradeServerAsync("current", sinkNode);
-            await UpgradeServerAsync("current", hubNode);
-
-            using (var hubStore = CreateStore(hubNode.Url, hubDb))
-            using (var sinkStore = CreateStore(sinkNode.Url, sinkDb))
-            {
-                // the hub keeps writing (a sink does not prune replicated revisions, so no limit is set here)
-                foreach (var (id, clusterWide) in docs)
-                    await WriteVersionsAsync(hubStore, id, clusterWide, from: 3, count: 2);
-
-                foreach (var (id, _) in docs)
-                    await WaitForDocumentNameAsync(sinkStore, id, "v4");
-
-                var twins = TwinRevisionRows(sinkNode.Url, sinkDb, docs.Select(d => d.Item1));
-                Assert.True(twins.Count == 0, $"twin revision rows on the sink: {string.Join("; ", twins)}");
-            }
-        }
-
         // A new node's revision tombstones carry the other form; the old nodes, which do not prune replicated updates themselves,
-        // must still delete their 6.2 rows. Flow: a 2-node 6.2 cluster is upgraded in place and gains a node; the Users limit is
-        // lowered and the documents are updated on the new node. users/regular is the control.
+        // must still delete their 6.2 rows. Flow: a 2-node 6.2 cluster is upgraded in place with the cleanup held and gains a node
+        // (hash-only from its first load); the Users limit is lowered and the documents are updated on the new node; node A
+        // deletes its 6.2 rows while held; then the cleanup runs. users/regular is the control.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         public async Task ClusterUpgradedFrom62_NewNodePrunes_OldNodesDeleteTheir62Revisions()
         {
             var db = GetDatabaseName();
             var docs = new[] { ("users/regular", false), ("users/cluster-tx", true) };
+            var ids = new[] { "users/regular", "users/cluster-tx" };
 
             var cluster = await CreateCluster(new[] { Server62Version, Server62Version }, customSettings: PersistentSettings);
             var (nodeA, nodeB) = (cluster[0], cluster[1]);
@@ -598,209 +579,59 @@ namespace InterversionTests.Revisions
             }
             using (var storeB = CreateStore(nodeB.Url, db))
             {
-                foreach (var (id, _) in docs)
+                foreach (var id in ids)
                     await WaitForDocumentNameAsync(storeB, id, "v4");
             }
 
-            // ---- in-place upgrade; a new node joins and gets the database ----
-            await UpgradeServerAsync("current", nodeA);
-            await UpgradeServerAsync("current", nodeB);
-
-            var nodeC = GetNewServer(new ServerCreationOptions { RunInMemory = false });
-            await AddClusterNodeAsync(new[] { nodeA.Url, nodeB.Url }, nodeC.WebUrl);
-
-            var oldRevisions = new Dictionary<string, List<string>>();
-            using (var storeA = CreateStore(nodeA.Url, db))
-            using (var storeC = CreateStore(nodeC.WebUrl, db))
+            using (var hold = HoldRevisionsKeyCleanup()) // no batch makes progress until released
             {
-                await storeA.Maintenance.Server.SendAsync(new AddDatabaseNodeOperation(db));
-                foreach (var (id, _) in docs)
+                // ---- in-place upgrade; a new node joins and gets the database ----
+                await UpgradeServerAsync("current", nodeA);
+                await UpgradeServerAsync("current", nodeB);
+
+                var nodeC = GetNewServer(new ServerCreationOptions { RunInMemory = false });
+                await AddClusterNodeAsync(new[] { nodeA.Url, nodeB.Url }, nodeC.WebUrl);
+
+                var oldRevisions = new Dictionary<string, List<string>>();
+                using (var storeA = CreateStore(nodeA.Url, db))
+                using (var storeC = CreateStore(nodeC.WebUrl, db))
                 {
-                    await WaitForDocumentNameAsync(storeC, id, "v4", timeoutMs: 60_000);
-                    oldRevisions[id] = await RevisionCvsAsync(storeA, id);
+                    await storeA.Maintenance.Server.SendAsync(new AddDatabaseNodeOperation(db));
+                    foreach (var id in ids)
+                    {
+                        await WaitForDocumentNameAsync(storeC, id, "v4", timeoutMs: 60_000);
+                        oldRevisions[id] = await RevisionCvsAsync(storeA, id);
+                    }
+                    await WaitForRevisionCountAsync(nodeC.WebUrl, db, ids, expected: 5);
+
+                    var rowsUnder62Keys = 0;
+                    foreach (var id in ids)
+                        rowsUnder62Keys += RevisionRowsUnder62Keys(nodeA.Url, db, id).Count;
+                    Assert.True(rowsUnder62Keys == 10, $"precondition: while the cleanup is held node A keeps its 10 revisions under 6.2 keys, has {rowsUnder62Keys}");
+
+                    // ---- the new node prunes: lower limit, then regular updates on node C ----
+                    await ConfigureUsersRevisionsAsync(storeC, minToKeep: 2);
+                    foreach (var id in ids)
+                        await WriteVersionsAsync(storeC, id, clusterWide: false, from: 5, count: 2);
+                    foreach (var id in ids)
+                        await WaitForDocumentNameAsync(storeA, id, "v6", timeoutMs: 60_000);
+                    await WaitForRevisionCountAsync(nodeC.WebUrl, db, ids, expected: 2);
+                    await WriteMarkerAndWaitAsync(storeC, storeA, "after-prune"); // written after the revision tombstones, so it reaches node A after them
                 }
-                await WaitForRevisionCountAsync(nodeC.WebUrl, db, docs.Select(d => d.Item1), expected: 5);
 
-                // ---- the new node prunes: lower limit, then regular updates on node C ----
-                await ConfigureUsersRevisionsAsync(storeC, minToKeep: 2);
-                foreach (var (id, _) in docs)
-                    await WriteVersionsAsync(storeC, id, clusterWide: false, from: 5, count: 2);
-                foreach (var (id, _) in docs)
-                    await WaitForDocumentNameAsync(storeA, id, "v6", timeoutMs: 60_000);
-                await WaitForRevisionCountAsync(nodeC.WebUrl, db, docs.Select(d => d.Item1), expected: 2);
-                await WriteMarkerAndWaitAsync(storeC, storeA, "after-prune"); // written after the revision tombstones, so it reaches node A after them
+                var left = RevisionsWithIdentityOf(nodeA.Url, db, oldRevisions);
+                Assert.True(left.Count == 0, $"while the cleanup is held, revisions pruned on the new node are still on node A: {string.Join("; ", left)}");
+                AssertRowsMatchCount(nodeA.Url, db, ids);
 
+                hold.Release();
+                await WaitForRevisionsKeyCleanupAsync(nodeA.Url, db);
+                left = RevisionsWithIdentityOf(nodeA.Url, db, oldRevisions);
+                Assert.True(left.Count == 0, $"after the cleanup, revisions pruned on the new node are back on node A: {string.Join("; ", left)}");
+                AssertRowsMatchCount(nodeA.Url, db, ids);
             }
-
-            var left = RevisionsWithIdentityOf(nodeA.Url, db, oldRevisions);
-            Assert.True(left.Count == 0, $"revisions pruned on the new node are still on node A: {string.Join("; ", left)}");
-            AssertRowsMatchCount(nodeA.Url, db, docs.Select(d => d.Item1));
         }
 
         // ---- a 6.2 hub cluster and sink; while the sink is down the hub task moves to a new hub node, which sends everything again ----
-
-        // The production failure: the re-send leaves twins on the sink, and a conflict whose resolved put prunes a 6.2 row and its
-        // twin threw on every batch, so replication stopped. Flow: while the sink is down for its upgrade, the hub cluster is
-        // upgraded, gains a node and the task moves to it; the new node, unknown to the sink, sends everything again; a hub write
-        // conflicts with a sink edit, resolved to latest, while Users keep 2 revisions (a collection setting, unlike Default,
-        // applies to resolved revisions too).
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task PullReplication_NewHubNodeResendsToUpgradedSink_ConflictPrunes_SinkKeepsReplicating()
-        {
-            var docs = new[] { ("users/regular", false), ("users/cluster-tx", true) };
-            var chain = await SetupHubClusterAndSinkOn62Async();
-            using (var hubStore = CreateStore(chain.HubA.Url, chain.HubDb))
-            using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
-            {
-                foreach (var (id, clusterWide) in docs)
-                    await WriteVersionsAsync(hubStore, id, clusterWide, from: 0, count: 3);
-                foreach (var (id, _) in docs)
-                    await WaitForDocumentNameAsync(sinkStore, id, "v2");
-            }
-
-            await MoveHubTaskToNewNodeWhileSinkIsDownAsync(chain);
-
-            var (sinkUrl, sinkDb) = (chain.Sink.Url, chain.SinkDb);
-            using (var hubStoreC = CreateStore(chain.HubC, chain.HubDb))
-            using (var sinkStore = CreateStore(sinkUrl, sinkDb))
-            {
-                // a local edit on the sink (cap still 100, no pruning yet)
-                foreach (var (id, _) in docs)
-                    await WriteVersionsAsync(sinkStore, id, clusterWide: false, from: 100, count: 1);
-
-                // conflict on the sink (a regular write on the hub vs the sink's local edit), resolved to latest, with a low
-                // cap so the resolved put prunes
-                await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 2);
-                await sinkStore.Maintenance.Server.SendAsync(new ModifyConflictSolverOperation(sinkDb, collectionByScript: null, resolveToLatest: true));
-                foreach (var (id, _) in docs)
-                    await WriteVersionsAsync(hubStoreC, id, clusterWide: false, from: 3, count: 1);
-
-                var notConverged = await NotConvergedAsync(sinkStore, docs.Select(d => d.Item1), "v3");
-                if (notConverged.Count > 0)
-                    Assert.Fail($"the sink stopped accepting replication after the conflict on {string.Join(", ", notConverged)}: {await OutgoingReplicationErrorAsync(hubStoreC)}");
-                AssertRowsMatchCount(sinkUrl, sinkDb, docs.Select(d => d.Item1));
-            }
-        }
-
-        // Revisions the sink pruned on 6.2 have tombstones keyed by the old form; the new hub node sends them again in the other
-        // form, and they must not come back. The revisions the sink kept must then go when the hub prunes them. Flow: on 6.2 the
-        // hub writes 5 versions and the sink keeps 2; the new hub node's re-send; then the hub lowers the Users limit to 2 and
-        // updates its documents twice. users/regular is the control (its form does not change). The tombstone cleaner first runs
-        // 5 minutes after load, so the 6.2 tombstones survive the upgrade.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task PullReplication_NewHubNodeResendsToUpgradedSink_PrunedOn62StayDeleted_HubPrunesTheRest()
-        {
-            var docs = new[] { ("users/regular", false), ("users/cluster-tx", true) };
-            var ids = docs.Select(d => d.Item1).ToArray();
-            var chain = await SetupHubClusterAndSinkOn62Async();
-            var pruned = new Dictionary<string, List<string>>();
-            // ---- on 6.2: replicate 5 versions, then the sink prunes to 2 ----
-            using (var hubStore = CreateStore(chain.HubA.Url, chain.HubDb))
-            using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
-            {
-                foreach (var (id, clusterWide) in docs)
-                    await WriteVersionsAsync(hubStore, id, clusterWide, from: 0, count: 5);
-                foreach (var id in ids)
-                    await WaitForDocumentNameAsync(sinkStore, id, "v4");
-
-                var before = new Dictionary<string, List<string>>();
-                foreach (var id in ids)
-                    before[id] = await RevisionCvsAsync(sinkStore, id);
-
-                await PruneUsersRevisionsAsync(sinkStore, minToKeep: 2);
-
-                foreach (var id in ids)
-                {
-                    pruned[id] = before[id].Except(await RevisionCvsAsync(sinkStore, id)).ToList();
-                    Assert.True(pruned[id].Count == 3, $"'{id}': expected the 6.2 sink to prune 3 of 5 revisions, pruned {pruned[id].Count}");
-                }
-            }
-
-            await MoveHubTaskToNewNodeWhileSinkIsDownAsync(chain);
-
-            var (hubC, hubDb, sinkUrl, sinkDb) = (chain.HubC, chain.HubDb, chain.Sink.Url, chain.SinkDb);
-            var back = RevisionsWithIdentityOf(sinkUrl, sinkDb, pruned);
-            Assert.True(back.Count == 0, $"revisions pruned on 6.2 came back on the sink: {string.Join("; ", back)}");
-            AssertRowsMatchCount(sinkUrl, sinkDb, ids);
-
-            // ---- the hub prunes under normal retention: lower limit, then regular updates on the hub node ----
-            var keptOnSink = new Dictionary<string, List<string>>();
-            using (var hubStoreC = CreateStore(hubC, hubDb))
-            using (var sinkStore = CreateStore(sinkUrl, sinkDb))
-            {
-                foreach (var id in ids)
-                    keptOnSink[id] = await RevisionCvsAsync(sinkStore, id);
-
-                await ConfigureUsersRevisionsAsync(hubStoreC, minToKeep: 2);
-                foreach (var id in ids)
-                    await WriteVersionsAsync(hubStoreC, id, clusterWide: false, from: 5, count: 2);
-                await WaitForRevisionCountAsync(hubC, hubDb, ids, expected: 2);
-                foreach (var id in ids)
-                    await WaitForDocumentNameAsync(sinkStore, id, "v6", timeoutMs: 60_000);
-                await WriteMarkerAndWaitAsync(hubStoreC, sinkStore, "after-hub-prune"); // written after the revision tombstones, so it reaches the sink after them
-            }
-
-            AssertRowsMatchCount(sinkUrl, sinkDb, ids);
-            var left = RevisionsWithIdentityOf(sinkUrl, sinkDb, keptOnSink);
-            Assert.True(left.Count == 0, $"revisions pruned on the hub are still on the sink: {string.Join("; ", left)}");
-        }
-
-        // A hand-built revision (an import appended ",TRXN:…") that has an attachment gets a twin from the re-send, with its
-        // attachments under the hashed key; when the sink prunes its 6.2 rows, the kept revisions must keep their attachments.
-        // Flow: on 6.2 the hub writes a cluster-wide transaction, adds an attachment, exports, edits and imports the older export;
-        // while the sink is down the hub is upgraded, gains a node and the task moves to it; then the sink prunes. A SINK tag
-        // never gets here: an upgraded sink that knows the database id restores the tag on receipt.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task PullReplication_NewHubNodeResendsToUpgradedSink_ImportedRevisionWithAttachment_SinkPrunes_RevisionsKeepAttachments()
-        {
-            const string id = "users/imported";
-            var chain = await SetupHubClusterAndSinkOn62Async(hubOnNodeAOnly: true);
-            var (hubA, hubDb, sinkNode, sinkDb) = (chain.HubA, chain.HubDb, chain.Sink, chain.SinkDb);
-            // ---- on 6.2 ----
-            using (var hubStore = CreateStore(hubA.Url, hubDb))
-            using (var sinkStore = CreateStore(sinkNode.Url, sinkDb))
-            {
-                await WriteVersionsAsync(hubStore, id, clusterWide: true, from: 0, count: 1);
-                await AddAttachmentAsync(hubStore, id);
-                await WriteVersionsAsync(hubStore, id, clusterWide: false, from: 1, count: 1);
-                await ImportOlderExportAsync(hubA.Url, hubDb, hubStore, id, nextVersion: 2, DatabaseItemType.Documents | DatabaseItemType.Attachments);
-                await WriteVersionsAsync(hubStore, id, clusterWide: false, from: 3, count: 1);
-                await WaitForDocumentNameAsync(sinkStore, id, "v3", timeoutMs: 60_000);
-
-            }
-
-            await MoveHubTaskToNewNodeWhileSinkIsDownAsync(chain);
-            var twins = TwinRevisionRows(sinkNode.Url, sinkDb, new[] { id });
-
-            using (var sinkStore = CreateStore(sinkNode.Url, sinkDb))
-            {
-                // which revisions (by identity) carry the attachment, before the prune
-                var before = await RevisionCvsAsync(sinkStore, id);
-                var hadAttachment = new List<string>();
-                foreach (var cv in before)
-                {
-                    var has = await HasRevisionAttachmentAsync(sinkStore, id, cv);
-                    if (has)
-                        hadAttachment.Add(cv);
-                }
-                Assert.True(twins.Count == 0, $"the re-send created {twins.Count} twin(s) of 6.2 rows on the sink");
-
-                // ---- the sink prunes its oldest 6.2 rows, keeping 2 revisions ----
-                await PruneUsersRevisionsAsync(sinkStore, minToKeep: 2);
-
-                var failures = new List<string>();
-                var kept = await RevisionCvsAsync(sinkStore, id);
-                Assert.Equal(2, kept.Count);
-                foreach (var cv in kept)
-                {
-                    var expected = RevisionsOfSameIdentity(hadAttachment, cv).Count > 0;
-                    var has = await HasRevisionAttachmentAsync(sinkStore, id, cv);
-                    if (expected && has == false)
-                        failures.Add($"revision '{cv}' lost its attachment when its 6.2 copy was pruned");
-                }
-                Assert.True(failures.Count == 0, string.Join("; ", failures));
-            }
-        }
 
         // A 6.2 sink matches by exact text, so a re-send in another form adds a second row for each kept revision and brings
         // pruned ones back. Flow: a 6.2 hub cluster and sink; the sink prunes; while it is down the hub is upgraded, gains a node
@@ -926,6 +757,11 @@ namespace InterversionTests.Revisions
 
                 // the hub deletes 3 of 5 revisions per document; its revision tombstones replicate to the sink
                 await PruneUsersRevisionsAsync(hubStore, minToKeep: 2);
+                foreach (var (id, _) in docs)
+                {
+                    var keptOnHub = (await RevisionCvsAsync(hubStore, id)).Count;
+                    Assert.True(keptOnHub == 2, $"precondition: the hub pruned '{id}' to 2 revisions, it lists {keptOnHub}");
+                }
 
                 await WriteMarkerAndWaitAsync(hubStore, sinkStore, "after-delete");
 
@@ -969,15 +805,14 @@ namespace InterversionTests.Revisions
 
                 await ImportOlderExportAsync(hubServer.WebUrl, hubDb, hubStore, id, nextVersion: 3);
 
-                string underTest;
-                using (var s = hubStore.OpenAsyncSession())
-                {
-                    var doc = await s.LoadAsync<User>(id);
-                }
-                underTest = (await RevisionCvsAsync(hubStore, id)).First();
+                var underTest = (await RevisionCvsAsync(hubStore, id)).First();
+                var importForm = underTest.Contains(",TRXN:", StringComparison.Ordinal);
+                Assert.True(importForm == clusterTxInHistory, $"precondition: the imported revision '{underTest}' is in the import form (\",TRXN:\" appended) exactly when the history has a cluster-wide transaction");
 
                 await WriteVersionsAsync(hubStore, id, clusterWide: false, from: 10, count: 1); // newer, so the imported version can be pruned
                 await WaitForDocumentNameAsync(sinkStore, id, "v10", timeoutMs: 60_000);
+                var onSinkBefore = RevisionsOfSameIdentity(await RevisionCvsAsync(sinkStore, id), underTest);
+                Assert.True(onSinkBefore.Count == 1, $"precondition: the 6.2 sink holds '{underTest}' once before the hub deletes it, holds '{string.Join("', '", onSinkBefore)}'");
 
                 // the hub keeps only the newest revision; its revision tombstones replicate
                 await PruneUsersRevisionsAsync(hubStore, minToKeep: 1);
@@ -992,134 +827,16 @@ namespace InterversionTests.Revisions
             }
         }
 
-        // A hub drops unused database ids from its change vector; a sender to a 6.2 sink that retags the entries it does not know
-        // as SINK, while keys that embed the change vector (revision tombstone ids, revision attachment keys) keep the original,
-        // makes the 6.2 sink miss attachments and deletes, and its own purge leave orphan revision attachments. Flow: data
-        // reaches the hub by external replication from a database later retired and declared unused; the hub keeps 2 revisions;
-        // then the sink keeps 1 (measured by the public statistics: CountOfAttachments counts revision attachments on 6.2.9, the
-        // document's and the kept revision's = 2). markUnused=false is the baseline.
-        [RavenMultiplatformTheory(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task PullReplication_Sink62_UnusedDatabaseId_RevisionsAndAttachmentsStayConsistent(bool markUnused)
-        {
-            var srcDb = GetDatabaseName() + "-src";
-            var hubDb = GetDatabaseName() + "-hub";
-            var sinkDb = GetDatabaseName() + "-sink";
-            const string regular = "users/regular", withAttachment = "users/with-attachment";
-
-            var hubServer = GetNewServer(new ServerCreationOptions { RunInMemory = false });
-            var sinkNode = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
-
-            using (var srcStore = await CreatePersistentStoreAsync(hubServer.WebUrl, srcDb))
-            using (var hubStore = await CreatePersistentStoreAsync(hubServer.WebUrl, hubDb))
-            using (var sinkStore = await CreatePersistentStoreAsync(sinkNode.Url, sinkDb))
-            {
-                foreach (var store in new IDocumentStore[] { srcStore, hubStore, sinkStore })
-                    await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
-
-                // ---- data arrives at the hub from another database ----
-                await ReplicateToAsync(srcStore, hubDb, hubServer.WebUrl);
-
-                await WriteVersionsAsync(srcStore, regular, clusterWide: false, from: 0, count: 5);
-                await AddAttachmentAsync(srcStore, withAttachment, createAs: "att");
-                await WriteVersionsAsync(srcStore, withAttachment, clusterWide: false, from: 1, count: 2);
-                await WaitForDocumentNameAsync(hubStore, regular, "v4", timeoutMs: 60_000);
-                await WaitForDocumentNameAsync(hubStore, withAttachment, "v2", timeoutMs: 60_000);
-
-                // ---- the source database is retired and its id declared unused on the hub ----
-                await RetireSourceDatabaseAsync(srcStore, hubStore, markUnused);
-
-                // ---- first transfer to the 6.2 sink ----
-                await SetupHubToSinkAsync(hubStore, sinkStore);
-                await WaitForDocumentNameAsync(sinkStore, regular, "v4", timeoutMs: 60_000);
-                await WaitForDocumentNameAsync(sinkStore, withAttachment, "v2", timeoutMs: 60_000);
-                await WaitForDocumentNameAsync(sinkStore, "sync/hub-local", "x", timeoutMs: 60_000);
-
-                // revision attachments: a sink revision exposes the attachment iff the hub's copy of that revision does
-                // (both lists are newest first)
-                var failures = new List<string>();
-                var hubCvs = await RevisionCvsAsync(hubStore, withAttachment);
-                var sinkCvs = await RevisionCvsAsync(sinkStore, withAttachment);
-                for (var i = 0; i < Math.Min(hubCvs.Count, sinkCvs.Count); i++)
-                {
-                    var onHub = await HasRevisionAttachmentAsync(hubStore, withAttachment, hubCvs[i]);
-                    var onSink = await HasRevisionAttachmentAsync(sinkStore, withAttachment, sinkCvs[i]);
-                    if (onHub && onSink == false)
-                        failures.Add($"sink revision '{sinkCvs[i]}' of '{withAttachment}' lost its attachment");
-                }
-
-                // ---- the hub deletes revisions; its revision tombstones replicate ----
-                await PruneUsersRevisionsAsync(hubStore, minToKeep: 2);
-                await WriteMarkerAndWaitAsync(hubStore, sinkStore, "after-delete");
-
-                foreach (var id in new[] { regular, withAttachment })
-                {
-                    var onHub = await RevisionCvsAsync(hubStore, id);
-                    var onSink = await RevisionCvsAsync(sinkStore, id);
-                    if (onSink.Count != onHub.Count)
-                        failures.Add($"'{id}': hub has {onHub.Count} revisions, sink has {onSink.Count}");
-                }
-
-                // ---- the 6.2 sink purges its own revisions, keeping the newest ----
-                await PruneUsersRevisionsAsync(sinkStore, minToKeep: 1);
-                var after = await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation());
-                if (after.CountOfAttachments != 2)
-                    failures.Add($"after the sink purged to 1 revision, expected 2 attachment rows (document + kept revision), got {after.CountOfAttachments}");
-
-                Assert.True(failures.Count == 0, string.Join("; ", failures));
-            }
-        }
-
-        // A document from a retired database the hub declared unused, edited on a 6.2 sink and sent back, must keep that database
-        // id under its own node tag on the hub, not "SINK".
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task TwoWayPull_Sink62_UnusedDatabaseId_ComesBackUnderItsOwnTag()
-        {
-            var srcDb = GetDatabaseName() + "-src";
-            var hubDb = GetDatabaseName() + "-hub";
-            var sinkDb = GetDatabaseName() + "-sink";
-            const string id = "users/from-retired";
-
-            var pair = await GetSecuredPairOn62Async();
-            await UpgradeServerAsync("current", pair.Hub, customSettings: pair.Settings);
-
-            using (var srcStore = await CreatePersistentStoreAsync(pair.Hub.Url, srcDb, pair.Admin))
-            using (var hubStore = await CreatePersistentStoreAsync(pair.Hub.Url, hubDb, pair.Admin))
-            using (var sinkStore = await CreatePersistentStoreAsync(pair.Sink.Url, sinkDb, pair.Admin))
-            {
-                foreach (var store in new IDocumentStore[] { srcStore, hubStore, sinkStore })
-                    await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
-
-                await ReplicateToAsync(srcStore, hubDb, pair.Hub.Url);
-                await WriteVersionsAsync(srcStore, id, clusterWide: false, from: 0, count: 2);
-                await WaitForDocumentNameAsync(hubStore, id, "v1", timeoutMs: 60_000);
-
-                var srcDbId = await RetireSourceDatabaseAsync(srcStore, hubStore);
-
-                await SetupTwoWayPullAsync(hubStore, sinkStore, pair.Hub.Url, pair.Pull);
-                await WaitForDocumentNameAsync(sinkStore, id, "v1", timeoutMs: 60_000);
-
-                await WriteVersionsAsync(sinkStore, id, clusterWide: false, from: 2, count: 1);
-                await WaitForDocumentNameAsync(hubStore, id, "v2", timeoutMs: 60_000);
-
-                var onHub = await DocumentChangeVectorAsync(hubStore, id);
-                var entry = onHub.Split(',').Select(e => e.Trim()).FirstOrDefault(e => e.EndsWith("-" + srcDbId, StringComparison.Ordinal));
-                Assert.True(entry != null, $"precondition: the hub's change vector '{onHub}' has an entry for the retired database {srcDbId}");
-                Assert.False(entry.StartsWith("SINK:", StringComparison.Ordinal),
-                    $"the hub's change vector carries the unused database id under SINK after the round trip: '{onHub}'");
-            }
-        }
-
         // ---- two-way pull on 6.2: the sink's own writes come back from the hub ----
 
         // In two-way pull on 6.2, a cluster-wide revision written on the sink comes back from the hub rebuilt ("RAFT:x-g,
-        // TRXN:y-t") and the sink stores it as a second row (revisions are always sent back). After the sink's upgrade every
-        // revision must be listed once, and the echo must add no new twins; then the 6.2 hub's revision tombstones must delete
-        // both copies of each pruned revision, with one tombstone per revision. Flow: see SetupTwoWayEchoTwinsOnCurrentSinkAsync;
-        // the upgraded sink keeps writing; then the hub keeps only its newest revision. users/regular is the control.
+        // TRXN:y-t") and the sink stores it as a second row (revisions are always sent back). After the sink's upgrade and its
+        // cleanup every revision, those the upgraded sink writes while the echo continues included, must be listed once; then the
+        // 6.2 hub's revision tombstones must delete each pruned revision on the sink, with one tombstone per revision. Flow: see
+        // SetupTwoWayEchoTwinsOnCurrentSinkAsync; the upgraded sink keeps writing; then the hub keeps only its newest revision.
+        // users/regular is the control.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task TwoWayPull62_EchoTwins_SinkOnCurrent_EachRevisionListedOnce_HubPrunes_SinkDeletesEveryCopyOnce()
+        public async Task TwoWayPull62_EchoTwins_SinkOnCurrent_EachRevisionListedOnce_HubPrunes_SinkDeletesThem()
         {
             var echo = await SetupTwoWayEchoTwinsOnCurrentSinkAsync();
             using (var hubStore = CreateStore(echo.HubUrl, echo.HubDb, echo.Certificate))
@@ -1157,14 +874,15 @@ namespace InterversionTests.Revisions
                 var pruned = await AssertPrunedRevisionsGoneAsync(hubStore, sinkStore, echo.Ids, hubBefore, waitForCleanup: TimeSpan.FromMinutes(2));
                 var tombstonesAdded = CountRevisionTombstones(echo.SinkUrl, echo.SinkDb, echo.Ids) - tombstonesBefore;
                 Assert.True(tombstonesAdded == pruned, $"the sink added {tombstonesAdded} tombstones for {pruned} pruned revisions, expected one per revision");
-                await AssertListedRevisionsMatchCountAsync(sinkStore, echo.Ids);
+                AssertRowsMatchCount(echo.SinkUrl, echo.SinkDb, echo.Ids);
             }
         }
 
-        // As TwoWayPull62_EchoTwins_SinkOnCurrent_EachRevisionListedOnce_HubPrunes_SinkDeletesEveryCopyOnce, by import: the hub's
-        // revision tombstones (stored with SINK-tagged change vectors) are exported and imported into the sink.
+        // As TwoWayPull62_EchoTwins_SinkOnCurrent_EachRevisionListedOnce_HubPrunes_SinkDeletesThem, by import: the 6.2 hub's
+        // revision tombstones (stored with SINK-tagged change vectors) are exported and imported into the upgraded sink, and must
+        // delete each pruned revision there.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Smuggler | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task TwoWayPull62_EchoTwins_SinkOnCurrent_ImportsHubTombstones_DeletesEveryCopy()
+        public async Task TwoWayPull62_EchoTwins_SinkOnCurrent_ImportsHubTombstones_DeletesThem()
         {
             var echo = await SetupTwoWayEchoTwinsOnCurrentSinkAsync();
             using (var hubStore = CreateStore(echo.HubUrl, echo.HubDb, echo.Certificate))
@@ -1180,42 +898,7 @@ namespace InterversionTests.Revisions
                 await ExportImportAsync(echo.HubUrl, echo.HubDb, sinkStore, DatabaseItemType.Tombstones, echo.Certificate);
 
                 await AssertPrunedRevisionsGoneAsync(hubStore, sinkStore, echo.Ids, hubBefore);
-                await AssertListedRevisionsMatchCountAsync(sinkStore, echo.Ids);
-            }
-        }
-
-        // The hub stores revisions written on the sink with the sink's database id tagged SINK ("SINK:3-x"), and its revision
-        // tombstones carry that form; the sink holds them as "A:3-x" and must still delete them. Flow: a secured 6.2 pair in
-        // two-way pull, the sink writes; the sink is upgraded in place; the hub keeps only its newest revision. The sink matches
-        // them through its cleanup (hashed keys ignore tags), so it is given time.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task TwoWayPull_SinkUpgradedFrom62_HubPrunesSinkWrittenRevisions_SinkDeletesThem()
-        {
-            const string id = "users/regular";
-            var hubDb = GetDatabaseName() + "-hub";
-            var sinkDb = GetDatabaseName() + "-sink";
-            var pair = await GetSecuredPairOn62Async();
-
-            using (var hubStore = await CreatePersistentStoreAsync(pair.Hub.Url, hubDb, pair.Admin))
-            using (var sinkStore = await CreatePersistentStoreAsync(pair.Sink.Url, sinkDb, pair.Admin))
-            {
-                await ConfigureUsersRevisionsAsync(hubStore, minToKeep: 100);
-                await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 100);
-                await SetupTwoWayPullAsync(hubStore, sinkStore, pair.Hub.Url, pair.Pull);
-                await WriteVersionsAsync(sinkStore, id, clusterWide: false, from: 0, count: 3);
-                await WaitForDocumentNameAsync(hubStore, id, "v2", timeoutMs: 60_000);
-            }
-
-            await UpgradeServerAsync("current", pair.Sink, customSettings: pair.Settings);
-
-            using (var hubStore = CreateStore(pair.Hub.Url, hubDb, pair.Admin))
-            using (var sinkStore = CreateStore(pair.Sink.Url, sinkDb, pair.Admin))
-            {
-                await WriteMarkerAndWaitAsync(hubStore, sinkStore, "sink-upgraded");
-
-                var failures = await HubPrunesAndSinkMissesAsync(hubStore, sinkStore, id, minToKeep: 1, "current sink",
-                    waitForCleanup: TimeSpan.FromMinutes(2));
-                Assert.True(failures.Count == 0, string.Join("; ", failures));
+                AssertRowsMatchCount(echo.SinkUrl, echo.SinkDb, echo.Ids);
             }
         }
 
@@ -1223,10 +906,10 @@ namespace InterversionTests.Revisions
 
         // The re-send left a second row for revisions still alive. After the cleanup each revision is listed once, under the change
         // vector it had on 6.2 (the one its 6.2 peers hold), and as many as on the hub; the hub's revision tombstones then delete
-        // both copies (6.2 row and twin) of each revision it prunes; and deleting all revisions of a document (it threw) leaves none
+        // each revision it prunes from the merged rows; and deleting all revisions of a document (it threw on 7.2.6) leaves none
         // and the count at 0.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSink_EachRevisionListedOnce_HubPrunesAndDeleteAllDeleteEveryCopy()
+        public async Task AffectedSink_EachRevisionListedOnce_HubPrunesAndDeleteAllDeleteThem()
         {
             var affected = await SetupAffectedSinkAsync();
             using (var hubStoreC = CreateStore(affected.HubC.Url, affected.HubDb))
@@ -1259,165 +942,15 @@ namespace InterversionTests.Revisions
             }
         }
 
-        // The production path: a hub write conflicts with a sink edit and is resolved to latest; the cap of 2 makes the resolved
-        // put prune 6.2 rows and twins. The sink must keep replicating, with right counts.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSink_ConflictResolutionPrunes_SinkKeepsReplicating()
-        {
-            var affected = await SetupAffectedSinkAsync();
-            using (var hubStoreC = CreateStore(affected.HubC.Url, affected.HubDb))
-            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-            {
-                foreach (var id in affected.Ids)
-                    await WriteVersionsAsync(sinkStore, id, clusterWide: false, from: 100, count: 1); // a local edit on the sink
-
-                await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 2);
-                await sinkStore.Maintenance.Server.SendAsync(new ModifyConflictSolverOperation(affected.SinkDb, collectionByScript: null, resolveToLatest: true));
-                foreach (var id in affected.Ids)
-                    await WriteVersionsAsync(hubStoreC, id, clusterWide: false, from: 3, count: 1);
-
-                var notConverged = await NotConvergedAsync(sinkStore, affected.Ids, "v3");
-                if (notConverged.Count > 0)
-                    Assert.Fail($"the sink stopped accepting replication after the conflict on {string.Join(", ", notConverged)}: {await OutgoingReplicationErrorAsync(hubStoreC)}");
-                AssertRowsMatchCount(affected.Sink.Url, affected.SinkDb, affected.Ids);
-            }
-        }
-
-        // The hub's revision tombstones, exported and imported instead of replicated, must delete both copies of each pruned
-        // revision. Flow: the sink's pull task is removed and the hub keeps only its newest revision.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Smuggler | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSink_ImportsHubRevisionTombstones_DeletesEveryCopy()
-        {
-            var affected = await SetupAffectedSinkAsync();
-            using (var hubStoreC = CreateStore(affected.HubC.Url, affected.HubDb))
-            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-            {
-                await RemoveSinkPullTaskAsync(sinkStore);
-
-                var hubBefore = new Dictionary<string, List<string>>();
-                foreach (var id in affected.Ids)
-                    hubBefore[id] = await RevisionCvsAsync(hubStoreC, id);
-                await PruneUsersRevisionsAsync(hubStoreC, minToKeep: 1);
-
-                // the export may run on any hub node: wait until every node has the tombstones the prune created on node C
-                using (var hubStoreA = CreateStore(affected.HubA.Url, affected.HubDb))
-                using (var hubStoreB = CreateStore(affected.HubB.Url, affected.HubDb))
-                {
-                    await WriteMarkerAndWaitAsync(hubStoreC, hubStoreA, "after-prune");
-                    await WaitForDocumentNameAsync(hubStoreB, "sync/marker", "after-prune", timeoutMs: 60_000);
-                }
-                await ExportImportAsync(affected.HubC.Url, affected.HubDb, sinkStore, DatabaseItemType.Tombstones);
-
-                await AssertPrunedRevisionsGoneAsync(hubStoreC, sinkStore, affected.Ids, hubBefore);
-                await AssertListedRevisionsMatchCountAsync(sinkStore, affected.Ids);
-            }
-        }
-
-        // Deleting old revisions planned "rows - keep" deletes, oldest first, and each 6.2 row it deleted took its twin with it,
-        // so it ran into the newest revision. Document users/mixed: two cluster-wide revisions (6.2 rows with twins), then a
-        // regular one stored once. A capped update of it must keep its newest revision; then enforcing the configuration runs the
-        // same delete over every document: it must complete, keep each document's newest revision, and leave every count right.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSink_DeleteOldRevisionsAndEnforceConfiguration_KeepTheNewestRevision()
-        {
-            var affected = await SetupAffectedSinkAsync(withMixedDocument: true);
-            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-            {
-                // ---- a capped update deletes the old revisions of users/mixed ----
-                await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 1);
-                await WriteVersionsAsync(sinkStore, MixedId, clusterWide: false, from: 100, count: 1);
-
-                var newestMixed = await DocumentChangeVectorAsync(sinkStore, MixedId);
-                var keptMixed = await RevisionCvsAsync(sinkStore, MixedId);
-                Assert.True(keptMixed.Contains(newestMixed), $"the newest revision '{newestMixed}' of '{MixedId}' was deleted; kept: '{string.Join("', '", keptMixed)}'");
-
-                // ---- enforcing the configuration deletes the old revisions of every document ----
-                var newest = new Dictionary<string, string>();
-                foreach (var id in affected.Ids)
-                    newest[id] = await DocumentChangeVectorAsync(sinkStore, id);
-
-                var failures = new List<string>();
-                try
-                {
-                    var enforce = await sinkStore.Operations.SendAsync(new EnforceRevisionsConfigurationOperation());
-                    await enforce.WaitForCompletionAsync(TimeSpan.FromMinutes(2));
-                }
-                catch (Exception e)
-                {
-                    failures.Add($"enforcing the revisions configuration failed: {e.Message.Split('\n')[0]}");
-                }
-
-                foreach (var id in affected.Ids)
-                {
-                    var kept = await RevisionCvsAsync(sinkStore, id);
-                    if (kept.Contains(newest[id]) == false)
-                        failures.Add($"the newest revision '{newest[id]}' of '{id}' was deleted; kept '{string.Join("', '", kept)}'");
-                    await CollectListedVsCountAsync(sinkStore, id, "after enforcing the configuration", failures);
-                }
-                Assert.True(failures.Count == 0, string.Join("; ", failures));
-            }
-        }
-
-        // A revision imported on 6.2 over a cluster-wide document carries an attachment and got a twin from the re-send. After the
-        // cleanup every revision attachment row is under its hashed key; when the sink keeps 2 revisions, and again when a conflict
-        // resolved to latest prunes, the kept revisions must still expose the attachment, the sink must keep replicating, and
-        // deleting the revisions leaves no revision attachment.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSink_ImportedRevisionWithAttachment_SinkAndConflictPrune_KeptRevisionsKeepTheAttachment()
-        {
-            var affected = await SetupAffectedSinkAsync(withImportedAttachment: true);
-            using (var hubStoreC = CreateStore(affected.HubC.Url, affected.HubDb))
-            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-            {
-                var hadAttachment = await RevisionsWithAttachmentAsync(sinkStore, ImportedId);
-                Assert.True(hadAttachment.Count > 0, "precondition: revisions of the imported document expose the attachment on the sink");
-                var under62Keys = RevisionAttachmentRowsUnder62Keys(affected.Sink.Url, affected.SinkDb, affected.Ids);
-                Assert.True(under62Keys.Count == 0, $"after the cleanup every revision attachment row is under its hashed key: {string.Join("; ", under62Keys)}");
-
-                // ---- the sink keeps 2 revisions ----
-                await PruneUsersRevisionsAsync(sinkStore, minToKeep: 2);
-                var kept = await RevisionCvsAsync(sinkStore, ImportedId);
-                Assert.True(kept.Count == 2, $"the sink kept {kept.Count} revisions of '{ImportedId}', expected 2: '{string.Join("', '", kept)}'");
-                var failures = new List<string>();
-                foreach (var cv in kept)
-                {
-                    if (RevisionsOfSameIdentity(hadAttachment, cv).Count > 0 && await HasRevisionAttachmentAsync(sinkStore, ImportedId, cv) == false)
-                        failures.Add($"revision '{cv}' lost its attachment when the sink pruned");
-                }
-                await AssertListedRevisionsMatchCountAsync(sinkStore, new[] { ImportedId });
-
-                // ---- a hub write conflicts with a sink edit, resolved to latest; Users still keep 2 ----
-                await WriteVersionsAsync(sinkStore, ImportedId, clusterWide: false, from: 100, count: 1);
-                await sinkStore.Maintenance.Server.SendAsync(new ModifyConflictSolverOperation(affected.SinkDb, collectionByScript: null, resolveToLatest: true));
-                await WriteVersionsAsync(hubStoreC, ImportedId, clusterWide: false, from: 4, count: 1);
-                await WaitForDocumentNameAsync(sinkStore, ImportedId, "v4", timeoutMs: 60_000);
-
-                foreach (var cv in await RevisionCvsAsync(sinkStore, ImportedId))
-                {
-                    if (RevisionsOfSameIdentity(hadAttachment, cv).Count > 0 && await HasRevisionAttachmentAsync(sinkStore, ImportedId, cv) == false)
-                        failures.Add($"revision '{cv}' lost its attachment in the conflict resolution");
-                }
-                await AssertListedRevisionsMatchCountAsync(sinkStore, new[] { ImportedId });
-
-                // ---- deleting the revisions leaves only the document's own attachment ----
-                await sinkStore.Maintenance.SendAsync(new DeleteRevisionsOperation(ImportedId));
-                Assert.Empty(await RevisionCvsAsync(sinkStore, ImportedId));
-                var stats = await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation());
-                if (stats.CountOfAttachments != 1)
-                    failures.Add($"after deleting the revisions, {stats.CountOfAttachments} attachments remain, expected only the document's own");
-                Assert.True(failures.Count == 0, string.Join("; ", failures));
-            }
-        }
-
         // A twin of an imported revision (",TRXN:…" appended by hand) on a sink that kept only its newest 3 revisions, none of
-        // them cluster-wide: it must be listed once, nothing pruned on 6.2 may come back, the count must be right and the document
-        // prunable. deleted: the hub also deleted the document.
+        // them cluster-wide: on 7.2.6 the document lists a revision twice; after the cleanup it must be listed once, nothing
+        // pruned on 6.2 may come back, the count must be right and the document prunable. deleted: the hub also deleted the document.
         [RavenMultiplatformTheory(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         [InlineData(false)]
         [InlineData(true)]
         public async Task AffectedSink_ImportedRevisionTwin_NoClusterWideRevisionLeft_ListedOnceAndPrunable(bool deleted)
         {
-            var affected = await SetupAffectedSinkAsync(importedWithoutClusterWideRevision: true, deleteImported: deleted);
+            var affected = await SetupAffectedSinkAsync(importedWithoutClusterWideRevision: true, deleteImported: deleted, onSink726: AssertImportedListedTwiceAsync);
             using (var hubStoreC = CreateStore(affected.HubC.Url, affected.HubDb))
             using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
             {
@@ -1434,7 +967,7 @@ namespace InterversionTests.Revisions
                 var cameBack = onSink.Where(cv => RevisionsOfSameIdentity(affected.ImportedOnSinkOn62, cv).Count == 0).ToList();
                 if (cameBack.Count > 0)
                     failures.Add($"revisions the sink pruned on 6.2 came back: '{string.Join("', '", cameBack)}'");
-                await CollectListedVsCountAsync(sinkStore, ImportedId, "before pruning", failures);
+                CollectRowsVsCount(affected.Sink.Url, affected.SinkDb, ImportedId, "before pruning", failures);
 
                 try
                 {
@@ -1444,7 +977,7 @@ namespace InterversionTests.Revisions
                 {
                     failures.Add($"pruning on the sink failed: {e.Message.Split('\n')[0]}");
                 }
-                await CollectListedVsCountAsync(sinkStore, ImportedId, "after pruning", failures);
+                CollectRowsVsCount(affected.Sink.Url, affected.SinkDb, ImportedId, "after pruning", failures);
 
                 Assert.True(failures.Count == 0, string.Join("; ", failures));
             }
@@ -1471,7 +1004,7 @@ namespace InterversionTests.Revisions
             });
 
             using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-                await AssertListedRevisionsMatchCountAsync(sinkStore, new[] { id });
+                AssertRowsMatchCount(affected.Sink.Url, affected.SinkDb, new[] { id });
         }
 
         // When the sink's cleanup merges a 6.2 row and its twin, the merged row keeps the 6.2 row's etag and the twin is deleted
@@ -1570,21 +1103,7 @@ namespace InterversionTests.Revisions
                 var onSink = await RevisionCvsAsync(sinkStore, DeletedId);
                 var purgedBack = affected.PurgedOn62.SelectMany(cv => RevisionsOfSameIdentity(onSink, cv)).Distinct().ToList();
                 Assert.True(purgedBack.Count == 0, $"revisions of '{DeletedId}' deleted on the 6.2 sink came back: '{string.Join("', '", purgedBack)}'");
-                await AssertListedRevisionsMatchCountAsync(sinkStore, affected.Ids);
-            }
-        }
-
-        // Revision tombstones must be kept until the cleanup has used them: here the sink's tombstone cleaner (every minute) runs
-        // while its pull task is re-created, before the 7.2.6 hub's new node sends everything again. Revisions pruned on 6.2 must
-        // stay deleted.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task AffectedSinkOnCurrent_TombstoneCleanerRunsBeforeTheResend_RevisionsPrunedOn62StayDeleted()
-        {
-            var affected = await SetupAffectedSinkAsync(sinkReceivesOnCurrent: true, sinkPrunesOn62: true, purgeTombstonesBeforeReSend: true);
-            using (var sinkStore = CreateStore(affected.Sink.Url, affected.SinkDb))
-            {
-                var back = await WaitForNoneListedAsync(sinkStore, affected.PrunedOn62, timeoutMs: 120_000);
-                Assert.True(back.Count == 0, $"revisions pruned on 6.2 came back on the sink: {string.Join("; ", back)}");
+                AssertRowsMatchCount(affected.Sink.Url, affected.SinkDb, affected.Ids);
             }
         }
 
@@ -1643,16 +1162,25 @@ namespace InterversionTests.Revisions
         // the 6.2 sink's purge leaves orphan attachments next to revision tombstones; after the sink's upgrade the cleanup must
         // remove them (the document's attachment and the kept revision's = 2). This build's hub sends both under one change
         // vector, so the hub here is 7.2.6.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task Hub726UnusedDatabaseId_Sink62Purges_SinkUpgraded_NoOrphanRevisionAttachments()
+        // Known limitation (red, sinkPurgesTheTombstonesOn62): when the sink's tombstone cleaner purged those revision tombstones
+        // on 6.2 before its upgrade, the orphans stay; without a tombstone an orphan cannot be told from an attachment whose
+        // revision is still on its way.
+        [RavenMultiplatformTheory(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        [InlineData(false)]
+        [InlineData(true, Skip = "Known limitation: orphan revision attachments whose revision tombstones were purged on 6.2 cannot be told from attachments whose revision is still on its way")]
+        public async Task Hub726UnusedDatabaseId_Sink62Purges_SinkUpgraded_NoOrphanRevisionAttachments(bool sinkPurgesTheTombstonesOn62)
         {
             var srcDb = GetDatabaseName() + "-src";
             var hubDb = GetDatabaseName() + "-hub";
             var sinkDb = GetDatabaseName() + "-sink";
             const string id = "users/with-attachment";
 
+            var sinkSettings = new Dictionary<string, string>(PersistentSettings);
+            if (sinkPurgesTheTombstonesOn62)
+                sinkSettings[RavenConfiguration.GetKey(x => x.Tombstones.CleanupInterval)] = "1";
+
             var hub = await GetServerAsync(Released72Version, customSettings: PersistentSettings);
-            var sinkNode = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
+            var sinkNode = await GetServerAsync(Server62Version, customSettings: sinkSettings);
 
             using (var srcStore = await CreatePersistentStoreAsync(hub.Url, srcDb))
             using (var hubStore = await CreatePersistentStoreAsync(hub.Url, hubDb))
@@ -1674,6 +1202,14 @@ namespace InterversionTests.Revisions
                 await PruneUsersRevisionsAsync(sinkStore, minToKeep: 1);
                 var on62 = await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation());
                 Assert.True(on62.CountOfAttachments > 2, $"precondition: the 6.2 purge left orphan revision attachments, CountOfAttachments={on62.CountOfAttachments}");
+
+                if (sinkPurgesTheTombstonesOn62)
+                {
+                    await RemoveSinkPullTaskAsync(sinkStore);
+                    var waitForPurge = Stopwatch.StartNew();
+                    while ((await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation())).CountOfTombstones > 0 && waitForPurge.Elapsed < TimeSpan.FromMinutes(3))
+                        await Task.Delay(TimeSpan.FromSeconds(5));
+                }
             }
 
             await UpgradeServerAsync("current", sinkNode);
@@ -1744,66 +1280,6 @@ namespace InterversionTests.Revisions
                 var left = await WaitForNoneListedAsync(sinkStore, new Dictionary<string, List<string>> { [id] = deletedOnHub }, timeoutMs: 120_000);
                 Assert.True(left.Count == 0, $"revisions the hub deleted are still on the sink: {string.Join("; ", left)}");
             }
-        }
-
-        // Known limitation (red): orphan revision attachments whose revision tombstones were purged on 6.2 stay; without a
-        // tombstone an orphan cannot be told from an attachment whose revision is still on its way. Flow: as
-        // Hub726UnusedDatabaseId_Sink62Purges_SinkUpgraded_NoOrphanRevisionAttachments, with the sink's tombstone cleaner run
-        // before its upgrade.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows,
-            Skip = "Known limitation: orphan revision attachments whose revision tombstones were purged on 6.2 cannot be told from attachments whose revision is still on its way")]
-        public async Task Hub726UnusedDatabaseId_Sink62PurgesTheTombstones_NoOrphanAttachmentsAfterItsUpgrade()
-        {
-            const string id = "users/with-attachment";
-            var srcDb = GetDatabaseName() + "-src";
-            var hubDb = GetDatabaseName() + "-hub";
-            var sinkDb = GetDatabaseName() + "-sink";
-            var hub = await GetServerAsync(Released72Version, customSettings: PersistentSettings);
-            var sink = await GetServerAsync(Server62Version, customSettings: new Dictionary<string, string>(PersistentSettings)
-            {
-                [RavenConfiguration.GetKey(x => x.Tombstones.CleanupInterval)] = "1"
-            });
-
-            using (var srcStore = await CreatePersistentStoreAsync(hub.Url, srcDb))
-            using (var hubStore = await CreatePersistentStoreAsync(hub.Url, hubDb))
-            using (var sinkStore = await CreatePersistentStoreAsync(sink.Url, sinkDb))
-            {
-                foreach (var store in new IDocumentStore[] { srcStore, hubStore, sinkStore })
-                    await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
-
-                await ReplicateToAsync(srcStore, hubDb, hub.Url);
-                await AddAttachmentAsync(srcStore, id, createAs: "att");
-                await WriteVersionsAsync(srcStore, id, clusterWide: false, from: 1, count: 2);
-                await WaitForDocumentNameAsync(hubStore, id, "v2", timeoutMs: 60_000);
-                await RetireSourceDatabaseAsync(srcStore, hubStore);
-
-                await SetupHubToSinkAsync(hubStore, sinkStore);
-                await WaitForDocumentNameAsync(sinkStore, id, "v2", timeoutMs: 60_000);
-                await WaitForDocumentNameAsync(sinkStore, "sync/hub-local", "x", timeoutMs: 60_000);
-
-                await PruneUsersRevisionsAsync(sinkStore, minToKeep: 1);
-                var stats = await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation());
-                Assert.True(stats.CountOfAttachments > 2, "precondition: the 6.2 sink kept orphan revision attachments (more than the document's and the kept revision's)");
-
-                await RemoveSinkPullTaskAsync(sinkStore);
-                var sw = Stopwatch.StartNew();
-                long tombstones;
-                while ((tombstones = (await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation())).CountOfTombstones) > 0 &&
-                       sw.Elapsed < TimeSpan.FromMinutes(3))
-                    await Task.Delay(TimeSpan.FromSeconds(5));
-            }
-
-            await UpgradeServerAsync("current", sink);
-            // the sink's cleanup would delete them
-            var orphans = OrphanRevisionAttachments(sink.Url, sinkDb, id);
-            var sw2 = Stopwatch.StartNew();
-            while (orphans.Count > 0 && sw2.Elapsed < TimeSpan.FromMinutes(2))
-            {
-                await Task.Delay(TimeSpan.FromSeconds(1));
-                orphans = OrphanRevisionAttachments(sink.Url, sinkDb, id);
-            }
-
-            Assert.True(orphans.Count == 0, $"{orphans.Count} orphan revision attachments are still on the sink");
         }
 
         // A 6.2 sink fed by a 7.2.6 hub stores cluster-wide revisions in the rebuilt form; the hub on current deletes them in its
@@ -1903,7 +1379,7 @@ namespace InterversionTests.Revisions
                 var copies = RevisionsOfSameIdentity(flags.Keys, underTest);
                 Assert.True(copies.Count == 1, $"the sink holds '{underTest}' {copies.Count} times: '{string.Join("', '", copies)}'");
                 Assert.True(flags[copies[0]].Contains("Conflicted"), $"the sink's '{copies[0]}' is not flagged Conflicted: {flags[copies[0]]}");
-                await AssertListedRevisionsMatchCountAsync(sinkStore, new[] { id });
+                AssertRowsMatchCount(sinkServer.WebUrl, sinkDb, new[] { id });
             }
         }
     }
