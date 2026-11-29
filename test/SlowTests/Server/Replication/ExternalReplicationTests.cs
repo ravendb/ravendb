@@ -459,8 +459,10 @@ namespace SlowTests.Server.Replication
                 Assert.True(follower.ServerStore.CurrentRachisState == RachisState.Candidate,
                     $"the follower left the Candidate state before a reconnect attempt was due, state is {follower.ServerStore.CurrentRachisState}");
 
-                // 4. The due reconnect attempt found no responsible node, so the failed connection must still wait in the reconnect queue.
-                var keptForRetry = await WaitForValueAsync(() => loader.ReconnectQueue.OfType<ExternalReplication>().Any(), true, timeout: 3_000);
+                // 4. The due reconnect attempt found no responsible node, so the failed connection must still wait in the reconnect queue,
+                //    unless the deferred refresh already ran while the node was a Candidate and dropped the task, which is also correct.
+                var keptForRetry = await WaitForValueAsync(() => loader.ReconnectQueue.OfType<ExternalReplication>().Any() ||
+                                                                 loader.Destinations.OfType<ExternalReplication>().Any() == false, true, timeout: 3_000);
                 Assert.True(keptForRetry,
                     $"the failed external replication was dropped from the reconnect queue while the node was a Candidate, " +
                     $"{candidateSince.Elapsed} after the node became a Candidate ({DescribeExternalReplicationState(loader)})");
@@ -547,11 +549,18 @@ namespace SlowTests.Server.Replication
                 //    find the entry in the queue at that moment.
                 var droppedWhileTickHeldEntry = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var hookRan = 0;
+                var laterRequeues = 0;
 
                 loader.ForTestingPurposesOnly().BeforeRequeueingNotMyExternalReplication = node =>
                 {
-                    if (node is ExternalReplication == false || Interlocked.Exchange(ref hookRan, 1) == 1)
+                    if (node is ExternalReplication == false)
                         return;
+
+                    if (Interlocked.Exchange(ref hookRan, 1) == 1)
+                    {
+                        Interlocked.Increment(ref laterRequeues);
+                        return;
+                    }
 
                     try
                     {
@@ -568,11 +577,13 @@ namespace SlowTests.Server.Replication
                 Assert.True(hookFinished, $"no retry tick reached the 'not my task' branch ({DescribeExternalReplicationState(loader)})");
                 Assert.True(await droppedWhileTickHeldEntry.Task, "the refresh did not drop the external replication while the node was a Candidate");
 
-                // 3. The tick has put the entry back. A dropped task's retry must leave the queue on a later tick.
-                var leftQueue = await WaitForValueAsync(() => loader.ReconnectQueue.OfType<ExternalReplication>().Any() == false, true, timeout: 4_000);
-                Assert.True(leftQueue,
-                    $"the retry of a dropped external replication stayed in the reconnect queue, {candidateSince.Elapsed} after the node became a Candidate " +
-                    $"({DescribeExternalReplicationState(loader)})");
+                // 3. The tick puts the entry back. Let a few more ticks run (Replication.RetryReplicateAfterInSec = 1): a dropped task's retry
+                //    must be skipped on the next tick, so it never reaches the 'not my task' branch again and is gone from the queue.
+                await Task.Delay(TimeSpan.FromSeconds(3));
+
+                Assert.True(Volatile.Read(ref laterRequeues) == 0 && loader.ReconnectQueue.OfType<ExternalReplication>().Any() == false,
+                    $"the retry of a dropped external replication was put back {Volatile.Read(ref laterRequeues)} more time(s), " +
+                    $"{candidateSince.Elapsed} after the node became a Candidate ({DescribeExternalReplicationState(loader)})");
             }
         }
 
