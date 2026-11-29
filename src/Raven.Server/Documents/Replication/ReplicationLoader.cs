@@ -978,10 +978,8 @@ namespace Raven.Server.Documents.Replication
                         if (failure.Node is ExternalReplicationBase exNode &&
                             IsMyTask(ravenConnectionStrings, topology, exNode) == false)
                         {
-                            if (_server.Engine.CurrentState is RachisState.Candidate or RachisState.Passive)
-                                _reconnectQueue.Add(failure);
-
-                            // no longer my task
+                            ForTestingPurposes?.BeforeRequeueingNotMyExternalReplication?.Invoke(failure.Node);
+                            _reconnectQueue.Add(failure);
                             continue;
                         }
 
@@ -1373,6 +1371,9 @@ namespace Raven.Server.Documents.Replication
                     _reconnectQueue.TryRemove(replication);
                 }
             }
+
+            foreach (var node in toRemove)
+                _outgoingFailureInfo.TryRemove(node, out _);
 
             var outgoingChanged = _outgoing.Where(o => toRemove.Contains(o.Destination)).ToList();
             if (outgoingChanged.Count == 0)
