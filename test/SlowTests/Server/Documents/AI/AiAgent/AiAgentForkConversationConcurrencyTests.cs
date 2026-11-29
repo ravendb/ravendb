@@ -1,7 +1,10 @@
 using System;
 using System.Linq;
-using Raven.Client.Documents;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Session;
+using Raven.Client.Exceptions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -67,6 +70,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             {
                 return false;
             }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task G5_ATurnThatSnapshots_IsRefusedWhenAnotherTurnCommitsDuringTheModelCall()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
+
+            // the snapshot freezes the whole tree before the turn and anchors the turn's put to it,
+            // so a turn that commits while the model is answering is no longer silently overwritten
+            await Assert.ThrowsAsync<ConcurrencyException>(() =>
+                RunTurnWhileAnotherTurnCommitsAsync(database, "chats/1", "turn 2",
+                    duringTheCall: () =>
+                    {
+                        using var session = store.OpenSession();
+                        var sub = session.Load<JObject>("chats/1/Search/abc");
+                        sub["Agent"] = "changed-by-the-other-turn";
+                        session.SaveChanges();
+                    }));
+
+            Assert.Contains("concurrent turn", GetDocumentAsJObject(store, "chats/1").ToString());
+            Assert.Equal("changed-by-the-other-turn", GetDocumentAsJObject(store, "chats/1/Search/abc")["Agent"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]

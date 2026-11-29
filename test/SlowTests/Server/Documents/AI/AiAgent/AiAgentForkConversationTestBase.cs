@@ -246,6 +246,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        /// <summary>
+        /// Runs a turn while a second, complete turn commits during the model call.
+        /// </summary>
+        protected async Task<AiInternalConversationResult> RunTurnWhileAnotherTurnCommitsAsync(
+            DocumentDatabase database, string conversationId, string prompt, Action duringTheCall = null)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        duringTheCall?.Invoke();
+                        RunTurnAsync(database, conversationId, "concurrent turn", snapshotBeforeRunning: false)
+                            .GetAwaiter().GetResult();
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
         protected async Task<AiInternalConversationResult> RunFailingTurnAsync(
             DocumentDatabase database, string conversationId, string prompt)
         {

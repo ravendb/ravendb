@@ -37,7 +37,7 @@ internal class GenAiConversationHandler(ServerStore server, DocumentDatabase dat
     // Without tools a GenAI task makes one call per document, so no later call reuses the prompt.
     protected internal override bool MayRepeatPrompt(List<BlittableJsonReaderObject> tools) => tools is { Count: > 0 };
 
-    protected override Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs, bool withSnapshot = false)
+    protected override Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         if (configuration.EnableTracing == false || configuration.TestMode)
             return Task.FromResult(_document.Id);

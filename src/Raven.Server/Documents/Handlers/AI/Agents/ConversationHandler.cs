@@ -61,7 +61,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private string _snapshotToken;
     private bool _isNewConversation;
     private bool _requireSnapshot;
-    private Dictionary<string, string> _frozenSubRevisions;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -610,7 +609,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             }
 
             _elapsed = sw.Elapsed;
-            _conversationId = await TryPersistAsync(context, historyDocs, withSnapshot: true);
+            _conversationId = await TryPersistAsync(context, historyDocs);
         }
         finally
         {
@@ -1057,31 +1056,29 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                _request.ArtificialActions is { Length: > 0 };
     }
 
-    private async Task FreezeSubConversationsIfRequiredAsync()
+    private async Task CreateSnapshotIfRequiredAsync()
     {
         if (_requireSnapshot == false)
             return;
 
-        var cmd = new FreezeSubConversationsCommand(database, _document.Id);
+        var cmd = new CreateConversationSnapshotCommand(database, _document.Id, _document.ChangeVector);
         await database.TxMerger.Enqueue(cmd);
-        _frozenSubRevisions = cmd.SubRevisions;
+
+        _snapshotToken = cmd.SnapshotToken;
+
+        // taking a snapshot sometimes has to write the document itself
+        if (cmd.RootChangeVector != null)
+            _document.ChangeVector = cmd.RootChangeVector;
     }
 
-    protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs, bool withSnapshot = false)
+    protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
-            Attachments = _request.AttachmentCommands,
-            Snapshot = withSnapshot && _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id, _frozenSubRevisions) : null
+            Attachments = _request.AttachmentCommands
         };
         await database.TxMerger.Enqueue(cmd);
-
-        if (cmd.Snapshot != null)
-        {
-            _snapshotToken = cmd.Snapshot.SnapshotToken;
-            _requireSnapshot = false;
-        }
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
         return cmd.PutResult.Id;
@@ -1487,7 +1484,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
 
-        await FreezeSubConversationsIfRequiredAsync();
+        await CreateSnapshotIfRequiredAsync();
 
         return await TalkAsync(context, token: token);
     }
@@ -1503,7 +1500,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
 
-        await FreezeSubConversationsIfRequiredAsync();
+        await CreateSnapshotIfRequiredAsync();
 
         await using var writer = new AsyncBlittableJsonTextWriter(context, outputStream);
         return await StreamingTalkAsync(context, streamPropertyPath, async (data) =>

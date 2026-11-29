@@ -352,7 +352,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K16_ATurnThatFails_LeavesNoSnapshot()
+        public async Task K16_ATurnThatFails_LeavesASnapshotOfTheStateBeforeIt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -365,8 +365,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await Assert.ThrowsAnyAsync<Exception>(() =>
                 RunFailingTurnAsync(database, "chats/1", "turn 3"));
 
+            // the whole tree is frozen before the turn, so the snapshot is already there when the
+            // turn fails. It names the state the turn started from, which is a real fork point.
             var after = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Equal(before.Count, after.Count);
+            Assert.Equal(before.Count + 1, after.Count);
+
+            var forked = await store.AI.ForkConversationAsync(after[0].Token, "forked/1");
+            var messages = await GetDetailedMessagesAsync(store, forked.ConversationId);
+            AssertExactMessageCount(messages, 2, "the failing turn left nothing behind");
         }
     }
 }
