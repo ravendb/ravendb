@@ -13,10 +13,10 @@ export default {
     testFailure: "Connection failed",
     authenticationMethod: "Configuration source",
     staticCredentials: "Manual entry",
-    staticCredentialsHelp: "Enter the destination settings here.",
+    staticCredentialsHelp: "Enter the destination settings manually. They're included in the backup configuration.",
     externalScript: "External script",
     externalScriptHelp:
-        "Run an external script that returns the destination settings in JSON format. Use it to keep the credentials out of the task configuration.",
+        "Run an external script that returns the destination settings in JSON format. Use it to keep the credentials out of the backup configuration.",
     overrideViaScript: "Override configuration via external script",
     scriptNotAllowed: "Your server requires Cluster Admin access to configure a destination with an external script.",
     remoteFolderName: "Remote folder name",
