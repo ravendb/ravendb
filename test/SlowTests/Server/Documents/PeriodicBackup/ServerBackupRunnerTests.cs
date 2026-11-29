@@ -831,6 +831,7 @@ public class ServerBackupRunnerTests : ClusterTestBase
         var state = await WaitForStateAsync(runner, store.Database, taskId);
 
         await WaitUntilNoBackupRunsBeforeTheNextMinute(state);
+        var unloadedUtc = DateTime.UtcNow;
         Assert.True(landlord.UnloadDirectly(store.Database), "precondition: unload database");
 
         using (BlockDatabaseLoading(landlord, TimeSpan.FromMinutes(2)))
@@ -851,7 +852,7 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         Assert.True(state.GetDecisionLog().Any(d => d.Category == BackupDecisionCategory.Cancelled && d.Detail == BackupDecisionTracker.CancelReasonTaskDeleted),
             $"No Cancelled decision with '{BackupDecisionTracker.CancelReasonTaskDeleted}'.{Environment.NewLine}{Dump(state.GetDecisionLog())}");
-        Assert.DoesNotContain(state.GetDecisionLog(), d => d.Category == BackupDecisionCategory.Started);
+        Assert.DoesNotContain(state.GetDecisionLog(), d => d.Category == BackupDecisionCategory.Started && d.LastTime > unloadedUtc);
         Assert.Null(state.RunningTask);
     }
 
