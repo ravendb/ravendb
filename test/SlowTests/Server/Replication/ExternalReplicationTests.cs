@@ -432,8 +432,8 @@ namespace SlowTests.Server.Replication
 
                 // 1. Take the leader down: the follower cannot win an election in a 2-node cluster and stays a Candidate.
                 var leaderInfo = await DisposeServerAndWaitForFinishOfDisposalAsync(leader);
-                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.Engine.CurrentState == RachisState.Candidate, true, timeout: 10_000);
-                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.Engine.CurrentState}");
+                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.CurrentRachisState == RachisState.Candidate, true, timeout: 10_000);
+                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.CurrentRachisState}");
                 var candidateSince = Stopwatch.StartNew();
 
                 // 2. Break the external replication connection while the follower is a Candidate.
@@ -456,8 +456,8 @@ namespace SlowTests.Server.Replication
                 if (delay > TimeSpan.Zero)
                     await Task.Delay(delay);
 
-                Assert.True(follower.ServerStore.Engine.CurrentState == RachisState.Candidate,
-                    $"the follower left the Candidate state before a reconnect attempt was due, state is {follower.ServerStore.Engine.CurrentState}");
+                Assert.True(follower.ServerStore.CurrentRachisState == RachisState.Candidate,
+                    $"the follower left the Candidate state before a reconnect attempt was due, state is {follower.ServerStore.CurrentRachisState}");
 
                 // 4. The due reconnect attempt found no responsible node, so the failed connection must still wait in the reconnect queue.
                 var keptForRetry = await WaitForValueAsync(() => loader.ReconnectQueue.OfType<ExternalReplication>().Any(), true, timeout: 3_000);
@@ -475,9 +475,9 @@ namespace SlowTests.Server.Replication
                     CustomSettings = new Dictionary<string, string>(settings)
                 });
 
-                var backFromCandidate = await WaitForValueAsync(() => follower.ServerStore.Engine.CurrentState is RachisState.Follower or RachisState.Leader,
+                var backFromCandidate = await WaitForValueAsync(() => follower.ServerStore.CurrentRachisState is RachisState.Follower or RachisState.Leader,
                     true, timeout: 15_000);
-                Assert.True(backFromCandidate, $"follower did not leave the Candidate state, state is {follower.ServerStore.Engine.CurrentState}");
+                Assert.True(backFromCandidate, $"follower did not leave the Candidate state, state is {follower.ServerStore.CurrentRachisState}");
 
                 // 6. New writes must reach the destination. Wait past the deferred refresh (15 s) and several reconnect ticks.
                 using (var session = source.OpenAsyncSession())
@@ -527,8 +527,8 @@ namespace SlowTests.Server.Replication
 
                 // 1. Make the follower a Candidate, so the task is nobody's, and break the connection, so the task waits in the reconnect queue.
                 await DisposeServerAndWaitForFinishOfDisposalAsync(leader);
-                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.Engine.CurrentState == RachisState.Candidate, true, timeout: 10_000);
-                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.Engine.CurrentState}");
+                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.CurrentRachisState == RachisState.Candidate, true, timeout: 10_000);
+                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.CurrentRachisState}");
                 var candidateSince = Stopwatch.StartNew();
 
                 await destination.Maintenance.Server.SendAsync(new ToggleDatabasesStateOperation(destination.Database, disable: true));
