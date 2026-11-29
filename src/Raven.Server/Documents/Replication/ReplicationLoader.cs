@@ -977,8 +977,13 @@ namespace Raven.Server.Documents.Replication
 
                         if (failure.Node is ExternalReplicationBase exNode &&
                             IsMyTask(ravenConnectionStrings, topology, exNode) == false)
+                        {
+                            if (_server.Engine.CurrentState is RachisState.Candidate or RachisState.Passive)
+                                _reconnectQueue.Add(failure);
+
                             // no longer my task
                             continue;
+                        }
 
                         if (failure.Node is BucketMigrationReplication migration)
                         {
