@@ -1,13 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.ConnectionStrings;
 using Raven.Client.Documents.Operations.ETL;
 using Raven.Client.Documents.Operations.Replication;
+using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Server;
+using Raven.Server.Config;
+using Raven.Server.Documents.Replication;
 using Raven.Server.Documents.Replication.Stats;
 using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
@@ -389,6 +393,110 @@ namespace SlowTests.Server.Replication
                 var externalTask = new ExternalReplication(store1.Database + "test", $"Connection to {store1.Database} test");
                 await AddWatcherToReplicationTopology(store1, externalTask, new[] { "http://1.2.3.4:8080" });
             }
+        }
+
+        [RavenFact(RavenTestCategory.Replication | RavenTestCategory.Cluster)]
+        public async Task RavenDB_28171_ExternalReplicationMustReconnectAfterFailingWhileNodeIsCandidate()
+        {
+            var settings = new Dictionary<string, string>(DefaultClusterSettings)
+            {
+                [RavenConfiguration.GetKey(x => x.Replication.RetryReplicateAfter)] = "1",
+                [RavenConfiguration.GetKey(x => x.Replication.ReplicationMinimalHeartbeat)] = "1"
+            };
+
+            var (nodes, leader) = await CreateRaftCluster(numberOfNodes: 2, shouldRunInMemory: false, leaderIndex: 0, customSettings: settings);
+            var follower = nodes.Single(n => n != leader);
+
+            var destinationServer = GetNewServer();
+
+            using (var source = GetDocumentStore(new Options
+            {
+                Server = follower,
+                ReplicationFactor = 1,
+                ModifyDatabaseRecord = r => r.Topology = new DatabaseTopology { Members = new List<string> { follower.ServerStore.NodeTag } }
+            }))
+            using (var destination = GetDocumentStore(new Options { Server = destinationServer }))
+            {
+                await SetupReplicationAsync(source, destination);
+
+                using (var session = source.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "before" }, "users/1");
+                    await session.SaveChangesAsync();
+                }
+                Assert.True(WaitForDocument(destination, "users/1"), "external replication did not work before the test started");
+
+                var database = await Databases.GetDocumentDatabaseInstanceFor(follower, source);
+                var loader = database.ReplicationLoader;
+
+                // 1. Take the leader down: the follower cannot win an election in a 2-node cluster and stays a Candidate.
+                var leaderInfo = await DisposeServerAndWaitForFinishOfDisposalAsync(leader);
+                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.Engine.CurrentState == RachisState.Candidate, true, timeout: 10_000);
+                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.Engine.CurrentState}");
+                var candidateSince = Stopwatch.StartNew();
+
+                // 2. Break the external replication connection while the follower is a Candidate.
+                await destination.Maintenance.Server.SendAsync(new ToggleDatabasesStateOperation(destination.Database, disable: true));
+                using (var session = source.OpenAsyncSession())
+                {
+                    // makes the outgoing handler send a batch now, so it notices the broken connection without waiting for a heartbeat
+                    await session.StoreAsync(new User { Name = "during" }, "users/during");
+                    await session.SaveChangesAsync();
+                }
+
+                // 3. Wait until the connection has failed, then until a reconnect attempt is due and at least one more
+                //    ForceTryReconnectAll tick (Replication.RetryReplicateAfterInSec = 1) has run, all while the node is still a Candidate.
+                var failed = await WaitForValueAsync(() => loader.OutgoingHandlers.Any(h => h.Destination is ExternalReplication) == false &&
+                                                           GetExternalReplicationFailureInfo(loader)?.RetriesCount > 0, true, timeout: 10_000);
+                Assert.True(failed, $"the external replication connection did not fail after disabling the destination ({DescribeExternalReplicationState(loader)})");
+
+                var retryOn = GetExternalReplicationFailureInfo(loader).RetryOn;
+                var delay = retryOn + TimeSpan.FromSeconds(2.5) - DateTime.UtcNow;
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay);
+
+                Assert.True(follower.ServerStore.Engine.CurrentState == RachisState.Candidate,
+                    $"the follower left the Candidate state before a reconnect attempt was due, state is {follower.ServerStore.Engine.CurrentState}");
+
+                // 4. Restore the destination and the leader. Keep the Candidate period well below the 15 seconds after which
+                //    ServerStore.RefreshOutgoingTasksAsync would run while the node is still a Candidate.
+                await destination.Maintenance.Server.SendAsync(new ToggleDatabasesStateOperation(destination.Database, disable: false));
+                await ReviveNodeAsync(leaderInfo, new ServerCreationOptions
+                {
+                    RunInMemory = false,
+                    DeletePrevious = false,
+                    RegisterForDisposal = true,
+                    CustomSettings = new Dictionary<string, string>(settings)
+                });
+
+                var backFromCandidate = await WaitForValueAsync(() => follower.ServerStore.Engine.CurrentState is RachisState.Follower or RachisState.Leader,
+                    true, timeout: 15_000);
+                Assert.True(backFromCandidate, $"follower did not leave the Candidate state, state is {follower.ServerStore.Engine.CurrentState}");
+                Assert.True(candidateSince.Elapsed < TimeSpan.FromSeconds(12),
+                    $"the Candidate period lasted {candidateSince.Elapsed}, too long for this scenario (the 15 s refresh would run while still a Candidate)");
+
+                // 5. New writes must reach the destination. Wait past the deferred refresh (15 s) and several reconnect ticks.
+                using (var session = source.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "after" }, "users/2");
+                    await session.SaveChangesAsync();
+                }
+
+                Assert.True(WaitForDocument(destination, "users/2", timeout: 40_000),
+                    $"external replication did not reconnect after the node returned from the Candidate state ({DescribeExternalReplicationState(loader)})");
+            }
+        }
+
+        private static ConnectionShutdownInfo GetExternalReplicationFailureInfo(ReplicationLoader loader)
+        {
+            return loader.OutgoingFailureInfo.Where(x => x.Key is ExternalReplication).Select(x => x.Value).FirstOrDefault();
+        }
+
+        private static string DescribeExternalReplicationState(ReplicationLoader loader)
+        {
+            return $"external handlers: {loader.OutgoingHandlers.Count(h => h.Destination is ExternalReplication)}, " +
+                   $"in reconnect queue: {loader.ReconnectQueue.OfType<ExternalReplication>().Count()}, " +
+                   $"failure info entries: {loader.OutgoingFailureInfo.Keys.OfType<ExternalReplication>().Count()}";
         }
     }
 }
