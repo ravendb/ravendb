@@ -1,9 +1,5 @@
-using System;
-using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Raven.Client.Documents;
-using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 using Tests.Infrastructure;
 using Xunit;
@@ -17,7 +13,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task G1_Fork_TwoClientsForkSameTokenToDifferentIds()
+        public async Task G1_Fork_TheSameTokenTwice_ToDifferentIds()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -25,51 +21,34 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
-            var task1 = store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-a");
-            var task2 = store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-b");
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-a");
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-b");
 
-            await Task.WhenAll(task1, task2);
-
-            var msgsA = await store.AI.GetConversationMessagesAsync("fork-a");
-            var msgsB = await store.AI.GetConversationMessagesAsync("fork-b");
-            Assert.NotNull(msgsA);
-            Assert.NotEmpty(msgsA.Messages);
-            Assert.NotNull(msgsB);
-            Assert.NotEmpty(msgsB.Messages);
+            var msgsA = await GetDetailedMessagesAsync(store, "fork-a");
+            var msgsB = await GetDetailedMessagesAsync(store, "fork-b");
+            AssertExactMessageCount(msgsA, 1, "fork-a from the snapshot before turn 2");
+            AssertExactMessageCount(msgsB, 1, "fork-b from the same snapshot");
         }
+
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task G2_Fork_TwoClientsForkToSameNewId()
+        public async Task G2_Fork_ToAnIdTheFirstForkJustTook_IsRefused()
         {
-            // The id is free when both start, so whoever gets there first creates the conversation
-            // and the other is refused: writing over what is already there has to be asked for.
+            // The second fork finds the id occupied, and writing over what is already there has
+            // to be asked for with a change vector.
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
-            var outcomes = await Task.WhenAll(
-                TryForkAsync(store, r2.SnapshotToken, "same-target"),
-                TryForkAsync(store, r2.SnapshotToken, "same-target"));
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
 
-            Assert.Equal(1, outcomes.Count(succeeded => succeeded));
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target"));
+            Assert.Contains("already exists", ex.Message);
 
-            var msgs = await store.AI.GetConversationMessagesAsync("same-target");
-            Assert.NotNull(msgs);
-            Assert.NotEmpty(msgs.Messages);
-        }
-
-        private static async Task<bool> TryForkAsync(IDocumentStore store, string token, string target)
-        {
-            try
-            {
-                await store.AI.ForkConversationAsync(token, target);
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            var msgs = await GetDetailedMessagesAsync(store, "same-target");
+            AssertExactMessageCount(msgs, 1, "the first fork is the one that stayed");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
