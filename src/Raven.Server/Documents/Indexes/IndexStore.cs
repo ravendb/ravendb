@@ -145,7 +145,7 @@ namespace Raven.Server.Documents.Indexes
                 HandleSorters(record, raftIndex);
                 HandleAnalyzers(record, raftIndex);
 
-                var renamesInProgress = HandleRenames(record);
+                HashSet<string> renamesInProgress = HandleRenames(record);
 
                 HandleDeletes(record, raftIndex, renamesInProgress);
 
@@ -1752,12 +1752,12 @@ namespace Raven.Server.Documents.Indexes
         private void OpenOldIndexIfRenamed(DatabaseRecord record, IndexDefinition definition, string prefix, PathSetting path, List<Exception> exceptions,
             bool startIndex, Action<LogLevel, string> addToInitLog)
         {
-            var oldName = definition.ClusterState?.RenamedFrom;
+            string oldName = definition.ClusterState?.RenamedFrom;
             if (oldName == null || record.Indexes.ContainsKey(oldName))
                 return;
 
-            var oldPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(prefix + oldName)).FullPath;
-            var newPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(prefix + definition.Name)).FullPath;
+            string oldPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(prefix + oldName)).FullPath;
+            string newPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(prefix + definition.Name)).FullPath;
 
             if (Directory.Exists(newPath) || Directory.Exists(oldPath) == false)
                 return;
@@ -2291,9 +2291,9 @@ namespace Raven.Server.Documents.Indexes
         {
             HashSet<string> renamesInProgress = null;
 
-            foreach (var definition in record.Indexes.Values)
+            foreach (IndexDefinition definition in record.Indexes.Values)
             {
-                var oldName = definition.ClusterState?.RenamedFrom;
+                string oldName = definition.ClusterState?.RenamedFrom;
                 if (oldName == null)
                     continue;
 
@@ -2302,8 +2302,8 @@ namespace Raven.Server.Documents.Indexes
                 if (record.Indexes.ContainsKey(oldName))
                     continue;
 
-                var newName = definition.Name;
-                var hasOldName = _indexes.TryGetByName(oldName, out _) || HasReplacement(oldName);
+                string newName = definition.Name;
+                bool hasOldName = _indexes.TryGetByName(oldName, out _) || HasReplacement(oldName);
 
                 if (hasOldName)
                 {
@@ -2312,7 +2312,7 @@ namespace Raven.Server.Documents.Indexes
                     renamesInProgress.Add(newName);
                 }
 
-                var state = GetRenameState(record.RollingIndexes, oldName, newName, out _);
+                RollingIndexState? state = GetRenameState(record.RollingIndexes, oldName, newName, out _);
                 if (state == RollingIndexState.Pending)
                     continue; // not my turn
 
@@ -2330,13 +2330,13 @@ namespace Raven.Server.Documents.Indexes
         {
             raftCommandIndex = 0;
 
-            if (rollingIndexes == null || rollingIndexes.TryGetValue(newName, out var rollingIndex) == false)
+            if (rollingIndexes == null || rollingIndexes.TryGetValue(newName, out RollingIndex rollingIndex) == false)
                 return null;
 
             if (string.Equals(rollingIndex.RenamedFrom, oldName, StringComparison.Ordinal) == false)
                 return null;
 
-            if (rollingIndex.ActiveDeployments.TryGetValue(_serverStore.NodeTag, out var deployment) == false)
+            if (rollingIndex.ActiveDeployments.TryGetValue(_serverStore.NodeTag, out RollingIndexDeployment deployment) == false)
                 return null;
 
             raftCommandIndex = rollingIndex.RaftCommandIndex;
@@ -2347,7 +2347,7 @@ namespace Raven.Server.Documents.Indexes
 
         private void StartRenameTask(string oldName, string newName)
         {
-            if (_renameTasks.TryGetValue(newName, out var task) && task.IsCompleted == false)
+            if (_renameTasks.TryGetValue(newName, out Task task) && task.IsCompleted == false)
                 return;
 
             _renameTasks[newName] = Task.Run(() => RenameIndexAsync(oldName, newName));
@@ -2365,8 +2365,8 @@ namespace Raven.Server.Documents.Indexes
                 return; // the load failed, and the database is disposed
             }
 
-            var alertKey = $"{oldName}->{newName}";
-            var delay = TimeSpan.FromMilliseconds(500);
+            string alertKey = $"{oldName}->{newName}";
+            TimeSpan delay = TimeSpan.FromMilliseconds(500);
 
             while (_documentDatabase.DatabaseShutdown.IsCancellationRequested == false)
             {
@@ -2374,7 +2374,7 @@ namespace Raven.Server.Documents.Indexes
 
                 try
                 {
-                    var raftCommandIndexToReport = RenameIndexLocally(oldName, newName, out var changed);
+                    long? raftCommandIndexToReport = RenameIndexLocally(oldName, newName, out bool changed);
 
                     // process the record again, now with the new local names
                     if (changed)
@@ -2389,7 +2389,7 @@ namespace Raven.Server.Documents.Indexes
                         if (PutRollingIndexCommand.CanSendDeploymentRaftCommandIndex(_serverStore))
                             command.DeploymentRaftCommandIndex = raftCommandIndexToReport;
 
-                        var (index, _) = await _serverStore.SendToLeaderAsync(command);
+                        (long index, _) = await _serverStore.SendToLeaderAsync(command);
                         await _documentDatabase.RachisLogIndexNotifications.WaitForIndexNotification(index, _serverStore.Engine.OperationTimeout);
                     }
 
@@ -2431,7 +2431,7 @@ namespace Raven.Server.Documents.Indexes
             changed = false;
 
             // Fixed order for taking locks, ensure we cannot have a deadlock
-            var (first, second) = StringComparer.OrdinalIgnoreCase.Compare(oldName, newName) < 0 ? (oldName, newName) : (newName, oldName);
+            (string first, string second) = StringComparer.OrdinalIgnoreCase.Compare(oldName, newName) < 0 ? (oldName, newName) : (newName, oldName);
 
             using (IndexLock(first))
             using (IndexLock(second))
@@ -2442,7 +2442,7 @@ namespace Raven.Server.Documents.Indexes
 
                 using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
                 using (context.OpenReadTransaction())
-                using (var record = _serverStore.Cluster.ReadRawDatabaseRecord(context, _documentDatabase.Name))
+                using (RawDatabaseRecord record = _serverStore.Cluster.ReadRawDatabaseRecord(context, _documentDatabase.Name))
                 {
                     // the record can change after this task started
                     if (record?.Indexes == null ||
@@ -2457,16 +2457,16 @@ namespace Raven.Server.Documents.Indexes
                 if (state == RollingIndexState.Pending)
                     return null;
 
-                if (_indexes.TryGetByName(newName, out _) == false && _indexes.TryGetByName(oldName, out var index))
+                if (_indexes.TryGetByName(newName, out _) == false && _indexes.TryGetByName(oldName, out Index index))
                 {
                     RenameIndexInstance(index, oldName, newName, definition);
                     changed = true;
                 }
 
                 // a side-by-side index - we rename *both* the index & its replacement at the same time
-                var oldReplacementName = Constants.Documents.Indexing.SideBySideIndexNamePrefix + oldName;
-                var newReplacementName = Constants.Documents.Indexing.SideBySideIndexNamePrefix + newName;
-                if (_indexes.TryGetByName(newReplacementName, out _) == false && _indexes.TryGetByName(oldReplacementName, out var replacement))
+                string oldReplacementName = Constants.Documents.Indexing.SideBySideIndexNamePrefix + oldName;
+                string newReplacementName = Constants.Documents.Indexing.SideBySideIndexNamePrefix + newName;
+                if (_indexes.TryGetByName(newReplacementName, out _) == false && _indexes.TryGetByName(oldReplacementName, out Index replacement))
                 {
                     RenameIndexInstance(replacement, oldReplacementName, newReplacementName, definition);
                     changed = true;

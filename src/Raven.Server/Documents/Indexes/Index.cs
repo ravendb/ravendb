@@ -3045,7 +3045,7 @@ namespace Raven.Server.Documents.Indexes
                 return;
 
             // Stop outside the drain: the indexing thread can need the drain before it exits (RavenDB-10909).
-            var needToStop = Status == IndexRunningStatus.Running;
+            bool needToStop = Status == IndexRunningStatus.Running;
             if (needToStop)
                 Stop(disableIndex: false);
 
@@ -3094,9 +3094,9 @@ namespace Raven.Server.Documents.Indexes
                 return;
             }
 
-            var oldPath = _environment.Options.BasePath.FullPath;
-            var oldTempPath = _environment.Options.TempPath.FullPath;
-            var newDirectoryName = IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName);
+            string oldPath = _environment.Options.BasePath.FullPath;
+            string oldTempPath = _environment.Options.TempPath.FullPath;
+            string newDirectoryName = IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName);
 
             using (RestartEnvironment())
             {

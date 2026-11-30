@@ -40,12 +40,12 @@ namespace Raven.Server.Documents.Handlers
             var name = GetQueryStringValueAndAssertIfSingleAndNotEmpty("name");
             var node = GetStringQueryString("node", required: false);
 
-            var rollingIndexName = name;
+            string rollingIndexName = name;
 
             // A rename runs as a rolling deployment of the new name, for an index in any deployment mode.
             if (Database.IndexStore.GetRollingProgress(name)?.RenamedFrom == null)
             {
-                var index = Database.IndexStore.GetIndex(name);
+                Index index = Database.IndexStore.GetIndex(name);
 
                 if (index == null)
                     throw new IndexDoesNotExistException($"Could not find '{name}' index.");

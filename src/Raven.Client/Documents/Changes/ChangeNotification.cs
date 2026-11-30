@@ -344,7 +344,7 @@ namespace Raven.Client.Documents.Changes
 
         public DynamicJsonValue ToJson()
         {
-            var json = new DynamicJsonValue
+            DynamicJsonValue json = new DynamicJsonValue
             {
                 [nameof(Name)] = Name,
                 [nameof(Type)] = Type.ToString()
@@ -361,7 +361,7 @@ namespace Raven.Client.Documents.Changes
             value.TryGet(nameof(Name), out string name);
             value.TryGet(nameof(Type), out string type);
 
-            var changeType = (IndexChangeTypes)Enum.Parse(typeof(IndexChangeTypes), type, ignoreCase: true);
+            IndexChangeTypes changeType = (IndexChangeTypes)Enum.Parse(typeof(IndexChangeTypes), type, ignoreCase: true);
 
             if (changeType == IndexChangeTypes.Renamed)
             {

@@ -30,7 +30,7 @@ public abstract class AbstractIndexDeleteController
 
     public async ValueTask<bool> TryDeleteIndexIfExistsAsync(string name, string raftRequestId)
     {
-        var indexDefinition = FindIndexDefinition(name, out var nameToDelete);
+        IndexDefinitionBaseServerSide indexDefinition = FindIndexDefinition(name, out string nameToDelete);
         if (indexDefinition == null)
             return false;
 
@@ -42,7 +42,7 @@ public abstract class AbstractIndexDeleteController
 
         try
         {
-            var (index, _) = await ServerStore.SendToLeaderAsync(new DeleteIndexCommand(nameToDelete, GetDatabaseName(), raftRequestId));
+            (long index, _) = await ServerStore.SendToLeaderAsync(new DeleteIndexCommand(nameToDelete, GetDatabaseName(), raftRequestId));
 
             await WaitForIndexNotificationAsync(index);
         }
@@ -57,13 +57,13 @@ public abstract class AbstractIndexDeleteController
 
     public async ValueTask DeleteIndexAsync(string name, string raftRequestId)
     {
-        var indexDefinition = FindIndexDefinition(name, out var nameToDelete);
+        IndexDefinitionBaseServerSide indexDefinition = FindIndexDefinition(name, out string nameToDelete);
         if (indexDefinition == null)
             IndexDoesNotExistException.ThrowFor(name);
 
         try
         {
-            var (index, _) = await ServerStore.SendToLeaderAsync(new DeleteIndexCommand(nameToDelete, GetDatabaseName(), raftRequestId));
+            (long index, _) = await ServerStore.SendToLeaderAsync(new DeleteIndexCommand(nameToDelete, GetDatabaseName(), raftRequestId));
             
             await WaitForIndexNotificationAsync(index);
         }
@@ -76,7 +76,7 @@ public abstract class AbstractIndexDeleteController
 
     private IndexDefinitionBaseServerSide FindIndexDefinition(string name, out string nameToDelete)
     {
-        var indexDefinition = GetIndexDefinition(name);
+        IndexDefinitionBaseServerSide indexDefinition = GetIndexDefinition(name);
         if (indexDefinition != null)
         {
             nameToDelete = indexDefinition.Name;
@@ -88,9 +88,9 @@ public abstract class AbstractIndexDeleteController
         // During a rename, this node can have the index under the other name, figure out what the right name is
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         using (context.OpenReadTransaction())
-        using (var record = ServerStore.Cluster.ReadRawDatabaseRecord(context, GetDatabaseName()))
+        using (RawDatabaseRecord record = ServerStore.Cluster.ReadRawDatabaseRecord(context, GetDatabaseName()))
         {
-            if (record == null || RenameIndexCommand.TryGetRenameInProgress(record.RollingIndexes, name, out var oldName, out var newName) == false)
+            if (record == null || RenameIndexCommand.TryGetRenameInProgress(record.RollingIndexes, name, out string oldName, out string newName) == false)
                 return null;
 
             return GetIndexDefinition(name == newName ? oldName : newName);

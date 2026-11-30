@@ -4,11 +4,13 @@ using System.Threading.Tasks;
 using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Exceptions.Documents.Indexes;
+using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Server.Documents.Handlers.Admin.Processors.Indexes;
 using Raven.Server.Documents.Operations;
 using Raven.Server.Json;
 using Raven.Server.Routing;
+using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands.Indexes;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -72,8 +74,8 @@ namespace Raven.Server.Documents.Handlers.Admin
         [RavenAction("/databases/*/admin/indexes/rename", "POST", AuthorizationStatus.DatabaseAdmin)]
         public async Task Rename()
         {
-            var name = GetQueryStringValueAndAssertIfSingleAndNotEmpty("name");
-            var newName = GetQueryStringValueAndAssertIfSingleAndNotEmpty("newName");
+            string name = GetQueryStringValueAndAssertIfSingleAndNotEmpty("name");
+            string newName = GetQueryStringValueAndAssertIfSingleAndNotEmpty("newName");
 
             if (RavenLogManager.Instance.IsAuditEnabled)
                 LogAuditForDatabase("CHANGE", $"Rename index '{name}' to '{newName}'");
@@ -85,17 +87,17 @@ namespace Raven.Server.Documents.Handlers.Admin
             using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
             using (context.OpenReadTransaction())
             {
-                var record = ServerStore.Cluster.ReadDatabase(context, Database.Name);
+                DatabaseRecord record = ServerStore.Cluster.ReadDatabase(context, Database.Name);
                 RenameIndexCommand.Validate(record, name, newName);
             }
 
-            var command = new RenameIndexCommand(Database.Name, name, newName, Database.Time.GetUtcNow(), Database.Configuration.Indexing.HistoryRevisionsNumber,
+            RenameIndexCommand command = new RenameIndexCommand(Database.Name, name, newName, Database.Time.GetUtcNow(), Database.Configuration.Indexing.HistoryRevisionsNumber,
                 GetRaftRequestIdFromQuery());
 
-            var (index, _) = await ServerStore.SendToLeaderAsync(command);
+            (long index, _) = await ServerStore.SendToLeaderAsync(command);
 
             // The rename itself finishes later, one node at a time.
-            using (var token = CreateHttpRequestBoundOperationToken())
+            using (OperationCancelToken token = CreateHttpRequestBoundOperationToken())
                 await Database.RachisLogIndexNotifications.WaitForIndexNotification(index, token.Token);
 
             NoContentStatus();
