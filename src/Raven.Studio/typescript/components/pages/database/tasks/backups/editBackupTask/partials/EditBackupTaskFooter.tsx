@@ -7,7 +7,13 @@ import { ConditionalPopover } from "components/common/ConditionalPopover";
 import { getAccessRequiredMessage } from "components/utils/accessUtils";
 import { useStudioTranslation } from "hooks/useStudioTranslation";
 import { WizardStepsListItem } from "components/common/wizard/WizardStepsList";
-import { EditBackupTaskFormData } from "../utils/editBackupTaskValidation";
+import { useAppSelector } from "components/store";
+import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
+import {
+    EditBackupTaskFormData,
+    hasNewEncryptionKey,
+    isUnencryptedBackupOfEncryptedDatabase,
+} from "../utils/editBackupTaskValidation";
 import { EditBackupTaskContext, EditBackupTaskStepId, getEditBackupTaskStepFields } from "../utils/editBackupTaskSteps";
 import { useEditBackupTaskRestrictions } from "../hooks/useEditBackupTaskRestrictions";
 
@@ -20,7 +26,27 @@ interface EditBackupTaskFooterProps {
 
 export default function EditBackupTaskFooter({ steps, currentStepId, context, onCancel }: EditBackupTaskFooterProps) {
     const { control, trigger, formState } = useFormContext<EditBackupTaskFormData>();
-    const backupType = useWatch({ control, name: "backupType" });
+    const [
+        backupType,
+        isEncrypted,
+        isUnencryptedBackupAllowed,
+        encryptionMode,
+        encryptionKey,
+        originalEncryptionKey,
+        isEncryptionKeySaved,
+    ] = useWatch({
+        control,
+        name: [
+            "backupType",
+            "isEncrypted",
+            "isUnencryptedBackupAllowed",
+            "encryptionMode",
+            "encryptionKey",
+            "originalEncryptionKey",
+            "isEncryptionKeySaved",
+        ],
+    });
+    const isDatabaseEncrypted = useAppSelector(databaseSelectors.activeDatabase).isEncrypted;
     const { restrictionReason, hasDatabaseAdminAccess, isPeriodicRestricted, isCreationBlocked } =
         useEditBackupTaskRestrictions(context);
     const t = useStudioTranslation("editBackupTask");
@@ -31,7 +57,23 @@ export default function EditBackupTaskFooter({ steps, currentStepId, context, on
     const previousStep = steps[currentStepIdx - 1];
     const nextStep = steps[currentStepIdx + 1];
 
-    const isNextDisabled = isCreationBlocked || (currentStepId === "type" && !backupType);
+    const isSettingsStep = currentStepId === "settings";
+
+    const isEncryptionKeyNotConfirmed =
+        isSettingsStep &&
+        hasNewEncryptionKey(isEncrypted, encryptionMode, encryptionKey, originalEncryptionKey) &&
+        !isEncryptionKeySaved;
+
+    const isUnencryptedBackupNotConfirmed =
+        isSettingsStep &&
+        isUnencryptedBackupOfEncryptedDatabase(isDatabaseEncrypted, isEncrypted) &&
+        !isUnencryptedBackupAllowed;
+
+    const isNextDisabled =
+        isCreationBlocked ||
+        (currentStepId === "type" && !backupType) ||
+        isEncryptionKeyNotConfirmed ||
+        isUnencryptedBackupNotConfirmed;
 
     const handleNext = async () => {
         const isValid = await trigger(getEditBackupTaskStepFields(currentStepId));
@@ -66,6 +108,14 @@ export default function EditBackupTaskFooter({ steps, currentStepId, context, on
                             {
                                 isActive: isCreationBlocked && isPeriodicRestricted,
                                 message: restrictionReason,
+                            },
+                            {
+                                isActive: isEncryptionKeyNotConfirmed,
+                                message: t("validation.confirmKeySaved"),
+                            },
+                            {
+                                isActive: isUnencryptedBackupNotConfirmed,
+                                message: t("validation.confirmUnencrypted"),
                             },
                         ]}
                         popoverPlacement="top"

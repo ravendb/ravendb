@@ -36,7 +36,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
 
     return (
         <div>
-            <h3>{t("settings.basicHeading")}</h3>
+            <h3 className="mb-2">{t("settings.basicHeading")}</h3>
             <div className="panel-bg-1 border border-color-light rounded-2 p-3 vstack gap-2 mb-4">
                 {isPeriodic && (
                     <FormGroup marginClass="m-0">
@@ -60,6 +60,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                             control={control}
                             name="state"
                             options={editBackupTaskUtils.getTaskStateOptions(t)}
+                            isSearchable={false}
                             isDisabled={isReadOnly}
                         />
                     </FormGroup>
@@ -70,6 +71,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                         control={control}
                         name="backupUploadMode"
                         options={editBackupTaskUtils.getBackupUploadModeOptions(t)}
+                        isSearchable={false}
                         isDisabled={isReadOnly}
                     />
                 </FormGroup>
@@ -81,6 +83,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                                 control={control}
                                 name="snapshotCompressionAlgorithm"
                                 options={editBackupTaskUtils.getCompressionAlgorithmOptions(t)}
+                                isSearchable={false}
                                 isDisabled={isReadOnly}
                             />
                         </FormGroup>
@@ -90,6 +93,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                                 control={control}
                                 name="snapshotCompressionLevel"
                                 options={editBackupTaskUtils.getCompressionLevelOptions(t)}
+                                isSearchable={false}
                                 isDisabled={isReadOnly}
                             />
                         </FormGroup>
@@ -97,7 +101,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                 )}
             </div>
 
-            <h3>{t("settings.additionalHeading")}</h3>
+            <h3 className="mb-2">{t("settings.additionalHeading")}</h3>
             <div className="panel-bg-1 border border-color-light rounded-2 p-3 mb-4 edit-backup-task-settings-list">
                 {isPeriodic && (
                     <SettingRow>
@@ -178,7 +182,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                 )}
             </div>
 
-            <h3>{t("settings.encryptionHeading")}</h3>
+            <h3 className="mb-2">{t("settings.encryptionHeading")}</h3>
             <EditBackupTaskEncryption isDisabled={isReadOnly} />
         </div>
     );
@@ -191,7 +195,7 @@ function SettingRow({ children }: { children: ReactNode }) {
 function InfoPopover({ message }: { message: string }) {
     return (
         <PopoverWithHoverWrapper message={message}>
-            <Icon icon="info" color="info" margin="ms-1" />
+            <Icon icon="info-new" color="info" margin="ms-1" />
         </PopoverWithHoverWrapper>
     );
 }

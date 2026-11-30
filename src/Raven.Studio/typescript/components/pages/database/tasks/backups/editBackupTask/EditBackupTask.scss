@@ -45,6 +45,7 @@ $content-max-width: 926px;
 
         .distribution-item {
             min-width: 154px;
+            max-width: 260px;
 
             .top {
                 font-size: sizes.$font-size-sm;

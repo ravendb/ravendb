@@ -89,7 +89,7 @@ function ScheduleSection({
                 <div className="hstack gap-2">
                     <h3 className="mb-0">{title}</h3>
                     <PopoverWithHoverWrapper message={helpMessage}>
-                        <Icon icon="help" margin="m-0" className="text-muted" />
+                        <Icon icon="info-new" margin="m-0" className="text-muted" />
                     </PopoverWithHoverWrapper>
                     <FormSwitch
                         control={control}

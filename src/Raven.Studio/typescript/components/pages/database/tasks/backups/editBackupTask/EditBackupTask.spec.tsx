@@ -16,6 +16,7 @@ const {
     LicenseRestrictedExistingTask,
     DestinationEditorLicenseRestricted,
     LoadError,
+    InvalidTaskId,
     DestinationsEmpty,
     DestinationsNoneLicensed,
     DestinationsDisabledByAdministrator,
@@ -326,6 +327,12 @@ describe("EditBackupTask", () => {
 
         expect(await screen.findByText(commonSelectors.loadingError)).toBeInTheDocument();
     });
+
+    it("shows an error when the task id in the URL is not valid", async () => {
+        const { screen } = rtlRender(<InvalidTaskId />);
+
+        expect(await screen.findByText(commonSelectors.loadingError)).toBeInTheDocument();
+    });
 });
 
 type PeriodicBackupConfiguration = Raven.Client.Documents.Operations.Backups.PeriodicBackupConfiguration;
@@ -335,6 +342,7 @@ type BackupType = Raven.Client.Documents.Operations.Backups.BackupType;
 const generatedEncryptionKey = "MXEv4ntxod7qM4mOeF9YZlKIuar1RKU8yQcQSESCzys=";
 const originalEncryptionKey = "b3JpZ2luYWwtYmFja3VwLWVuY3J5cHRpb24ta2V5ISE=";
 const googleCredentialsJson = '{ "type": "service_account", "private_key": "key", "client_email": "a@b.com" }';
+const SERVER_TIME_FOR_NO_FUTURE_RUNS = "9999-12-31T23:59:59.9999999";
 const backupScript = { Exec: "/opt/scripts/get-credentials.sh", Arguments: "--env production", TimeoutInMs: 5000 };
 
 describe("EditBackupTask saved configuration", () => {
@@ -476,6 +484,35 @@ describe("EditBackupTask saved configuration", () => {
             expect(wizard.screen.getByRole("heading", { level: 2 })).toHaveTextContent("Schedule backups");
         });
 
+        it("does not leave the schedule step when the cron expression has no future runs", async () => {
+            const wizard = await renderBackupTask({ mode: "newPeriodic", hasCronNoFutureRuns: true });
+
+            await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
+            await wizard.fireClick(await wizard.screen.findByRole("button", { name: "Next" }));
+            await wizard.toggle("Enable full backup");
+            await wizard.fireClick(wizard.screen.getAllByRole("radio", { name: "Advanced" })[0]);
+
+            expect(await wizard.screen.findAllByText(/This schedule has no future runs/)).not.toHaveLength(0);
+            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
+
+            expect(wizard.screen.getByRole("heading", { level: 2 })).toHaveTextContent("Schedule backups");
+        });
+
+        it("shows the error of an invalid cron expression only once", async () => {
+            const wizard = await renderBackupTask({ mode: "newPeriodic" });
+
+            await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
+            await wizard.fireClick(await wizard.screen.findByRole("button", { name: "Next" }));
+            await wizard.toggle("Enable full backup");
+            await wizard.fireClick(wizard.screen.getAllByRole("radio", { name: "Advanced" })[0]);
+            await wizard.fill("fullBackupFrequency", "0 3 * *");
+
+            await waitFor(() => expect(wizard.screen.getByName("fullBackupFrequency")).toHaveClass("is-invalid"));
+            expect(wizard.screen.getAllByText(/A cron expression must have exactly 5 fields/)).toHaveLength(1);
+        });
+
         it("sends the retention policy", async () => {
             const wizard = await renderBackupTask({ mode: "newPeriodic" });
 
@@ -588,6 +625,22 @@ describe("EditBackupTask saved configuration", () => {
     });
 
     describe("encryption", () => {
+        it("does not open the next step until the user confirms that the new encryption key is saved", async () => {
+            const wizard = await renderBackupTask({ mode: "newPeriodic" });
+
+            await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
+            await wizard.screen.findByRole("heading", { level: 2, name: /Configure settings/ });
+            await wizard.toggle("Encrypt your backup");
+            await wizard.screen.findByRole("checkbox", { name: "I have saved the encryption key" });
+
+            expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+            await wizard.confirmEncryptionKeySaved();
+
+            expect(wizard.screen.getByRole("button", { name: "Next" })).toBeEnabled();
+        });
+
         it("sends a provided key when the user encrypts a backup of a database that is not encrypted", async () => {
             const wizard = await renderBackupTask({ mode: "newPeriodic" });
 
@@ -659,12 +712,7 @@ describe("EditBackupTask saved configuration", () => {
             await wizard.completeAllSteps({
                 settings: async () => {
                     await wizard.toggle("Encrypt your backup");
-                    await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
-                    expect(
-                        await wizard.screen.findByText(
-                            "Confirm that you want an unencrypted backup of an encrypted database"
-                        )
-                    ).toBeInTheDocument();
+                    expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
 
                     await wizard.toggle("Allow an unencrypted backup");
                 },
@@ -1720,6 +1768,17 @@ describe("EditBackupTask saved configuration", () => {
             expect(destinationsSection.getAllByText("Enabled")).toHaveLength(5);
         });
 
+        it("shows the backup mode and the location of each destination in the summary", async () => {
+            const wizard = await renderBackupTask({ mode: "editPeriodic", dto: existingTaskDto() });
+
+            expect(wizard.screen.getByText("Periodic backup task")).toBeInTheDocument();
+
+            const destinationsSection = within(wizard.screen.getByRole("region", { name: "Destinations" }));
+
+            expect(destinationsSection.getByText("/var/backups")).toBeInTheDocument();
+            expect(destinationsSection.getByText("ftps://ftp.example.com/backups")).toBeInTheDocument();
+        });
+
         it("does not send a destination after the user removes it", async () => {
             const wizard = await renderBackupTask({ mode: "editPeriodic", dto: existingTaskDto() });
 
@@ -1743,6 +1802,7 @@ interface BackupTaskSetup {
     localRootPath?: string;
     allowedDestinations?: backupOptions[];
     cronServerError?: string;
+    hasCronNoFutureRuns?: boolean;
 }
 
 function BackupTaskWithMocks({
@@ -1754,6 +1814,7 @@ function BackupTaskWithMocks({
     localRootPath = null,
     allowedDestinations = null,
     cronServerError = null,
+    hasCronNoFutureRuns = false,
 }: BackupTaskSetup) {
     useState(() => {
         const { databases, license, cluster, accessManager } = mockStore;
@@ -1791,6 +1852,10 @@ function BackupTaskWithMocks({
             if (cronServerError) {
                 occurrence.IsValid = false;
                 occurrence.ErrorMessage = cronServerError;
+            }
+            if (hasCronNoFutureRuns) {
+                occurrence.Utc = SERVER_TIME_FOR_NO_FUTURE_RUNS;
+                occurrence.ServerTime = SERVER_TIME_FOR_NO_FUTURE_RUNS;
             }
         });
         tasksService.withBackupLocation();
