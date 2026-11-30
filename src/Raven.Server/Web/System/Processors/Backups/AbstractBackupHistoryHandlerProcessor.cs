@@ -40,6 +40,8 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private List<string> _databaseNames;
 
+    private bool _oneDatabaseInRequest;
+
     protected AbstractBackupHistoryHandlerProcessor([NotNull] RequestHandler requestHandler, [CanBeNull] BackupHistoryRequest request = null) : base(requestHandler)
     {
         _request = request;
@@ -86,18 +88,25 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         if (SingleDatabaseRequired && requestedNames.Count > 1)
             throw new BadRequestException($"Only one '{DatabaseParameter}' can be specified");
 
-        if (requestedNames.Count > 0)
+        var databasesParameterName = DatabaseNamesInBody ? DatabasesProperty : DatabaseParameter;
+        var distinctRequestedNames = requestedNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _oneDatabaseInRequest = distinctRequestedNames.Count == 1;
+
+        if (TryGetShardNumber(out _) && _oneDatabaseInRequest == false)
+            throw new BadRequestException($"'shardNumber' can be specified only with a single database in '{databasesParameterName}'");
+
+        if (distinctRequestedNames.Count > 0)
         {
-            foreach (var databaseName in requestedNames)
+            foreach (var databaseName in distinctRequestedNames)
             {
                 if (string.IsNullOrWhiteSpace(databaseName))
-                    throw new BadRequestException($"'{(DatabaseNamesInBody ? DatabasesProperty : DatabaseParameter)}' must not contain an empty database name");
+                    throw new BadRequestException($"'{databasesParameterName}' must not contain an empty database name");
 
                 if (await RequestHandler.CanAccessDatabaseAsync(databaseName, requireAdmin: false, requireWrite: false) == false)
                     return false;
             }
 
-            _databaseNames = requestedNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _databaseNames = distinctRequestedNames;
             return true;
         }
 
@@ -137,9 +146,6 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected DatabaseRecords ReadDatabaseRecords(TransactionOperationContext context, int? shardNumber)
     {
-        if (shardNumber.HasValue && _databaseNames is not { Count: 1 })
-            throw new BadRequestException($"'shardNumber' can be specified only with a single '{DatabaseParameter}'");
-
         var databaseRecords = new DatabaseRecords();
         try
         {
@@ -148,7 +154,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
                 var databaseRecord = ServerStore.Cluster.ReadRawDatabaseRecord(context, databaseName);
                 if (databaseRecord == null)
                 {
-                    if (_databaseNames is { Count: 1 })
+                    if (_oneDatabaseInRequest)
                         DatabaseDoesNotExistException.Throw(databaseName);
 
                     continue;
