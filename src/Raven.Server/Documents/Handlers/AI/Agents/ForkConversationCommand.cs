@@ -123,9 +123,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             revisionDocs.Add((revisionId, revision.Data.Clone(context)));
         }
 
+        var restoredFromTheToken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (originalId, _) in revisionDocs)
+        {
+            restoredFromTheToken.Add(AdjustId(originalId, _sourceConversationId, targetId));
+        }
+
         // Step 3: If the target already has a document, clean up all sub-conversation documents
         // by reading SubConversationIds from the existing document and recursively deleting them.
-        CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
         // Step 4: Write the forked documents with adjusted IDs
         for (int i = 0; i < revisionDocs.Count; i++)
@@ -267,7 +273,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     /// sub-conversation before deleting it, ensuring nested sub-conversations are also cleaned up.
     /// Documents not tracked in SubConversationIds are left untouched.
     /// </summary>
-    private void CleanupExistingSubConversations(DocumentsOperationContext context, string documentId, HashSet<string> visited)
+    private void CleanupExistingSubConversations(DocumentsOperationContext context, string documentId, HashSet<string> visited,
+        HashSet<string> restoredFromTheToken)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
 
@@ -294,8 +301,18 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         {
             foreach (var subId in subConversationIds)
             {
-                CleanupExistingSubConversations(context, subId, visited);
-                _database.DocumentsStorage.Delete(context, subId, null);
+                CleanupExistingSubConversations(context, subId, visited, restoredFromTheToken);
+
+                // the fork rewrites this one in a moment, so it is replaced rather than deleted:
+                // a delete under PurgeOnDelete would take the revisions the token points at with it
+                var nonPersistentFlags = restoredFromTheToken.Contains(subId)
+                    ? NonPersistentDocumentFlags.SkipRevisionCreation
+                    : NonPersistentDocumentFlags.None;
+
+                using (DocumentIdWorker.GetLoweredIdSliceFromId(context, subId, out var lowerSubId))
+                {
+                    _database.DocumentsStorage.Delete(context, lowerSubId, subId, expectedChangeVector: null, nonPersistentFlags: nonPersistentFlags);
+                }
             }
         }
     }

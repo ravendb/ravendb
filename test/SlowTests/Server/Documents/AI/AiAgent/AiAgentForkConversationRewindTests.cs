@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Operations.Revisions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -57,6 +59,103 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(DocumentExists(store, "chats/1/sub1"));
             Assert.False(DocumentExists(store, "chats/1/sub2"));
+        }
+
+        // Rewind deletes the current sub-conversations before it writes them again from the token.
+        // With PurgeOnDelete, that delete also purges the revisions the token points at.
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task B7_RewindInPlace_KeepsSubConversationAttachmentsAndTheToken(bool purgeOnDelete)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        PurgeOnDelete = purgeOnDelete
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("chats/1/sub1", "result.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"answer\":42}")));
+                session.SaveChanges();
+            }
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Load<JObject>("chats/1/sub1")["Agent"] = "changed after the snapshot";
+                session.SaveChanges();
+            }
+
+            await store.AI.ForkConversationAsync(snapshot.Token, "chats/1", GetChangeVector(store, "chats/1"));
+
+            using (var session = store.OpenSession())
+            {
+                Assert.Equal("sub-agent", session.Load<JObject>("chats/1/sub1")["Agent"]?.ToString());
+
+                using var attachment = session.Advanced.Attachments.Get("chats/1/sub1", "result.json");
+                Assert.NotNull(attachment);
+                Assert.Equal("{\"answer\":42}", new StreamReader(attachment.Stream).ReadToEnd());
+            }
+
+            // the token still points at revisions that exist
+            var fork = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            Assert.Equal("forked/1", fork.ConversationId);
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+        }
+
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task B8_RewindInPlace_RemovingASubConversation_ObeysPurgeOnDelete(bool purgeOnDelete)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        PurgeOnDelete = purgeOnDelete
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var withoutTheSub = await store.AI.CreateSnapshotAsync("chats/1");
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            var withTheSub = await store.AI.CreateSnapshotAsync("chats/1");
+
+            await store.AI.ForkConversationAsync(withoutTheSub.Token, "chats/1", GetChangeVector(store, "chats/1"));
+            Assert.False(DocumentExists(store, "chats/1/sub1"));
+
+            if (purgeOnDelete)
+            {
+                var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
+                    await store.AI.ForkConversationAsync(withTheSub.Token, "forked/1"));
+
+                Assert.Contains("no longer exists", ex.Message);
+            }
+            else
+            {
+                await store.AI.ForkConversationAsync(withTheSub.Token, "forked/1");
+                Assert.True(DocumentExists(store, "forked/1/sub1"));
+            }
         }
 
         [RavenFact(RavenTestCategory.Ai)]
