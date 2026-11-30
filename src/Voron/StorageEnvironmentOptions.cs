@@ -76,10 +76,16 @@ namespace Voron
             set
             {
                 _forceUsing32BitsPager = value;
-                MaxLogFileSize = (value ? 32 : 256) * Constants.Size.Megabyte;
-                MaxScratchBufferSize = (value ? 32 : 256) * Constants.Size.Megabyte;
-                MaxNumberOfPagesInJournalBeforeFlush = (value ? 4 : 32) * Constants.Size.Megabyte / Constants.Storage.PageSize;
+                SetSizeDefaults();
             }
+        }
+
+        private void SetSizeDefaults()
+        {
+            bool limitedMemory = RunningOn32Bits;
+            MaxLogFileSize = limitedMemory ? MaxLogFileSizeDefaults.X86 : MaxLogFileSizeDefaults.X64;
+            MaxScratchBufferSize = limitedMemory ? MaxScratchBufferSizeDefaults.X86 : MaxScratchBufferSizeDefaults.X64;
+            MaxNumberOfPagesInJournalBeforeFlush = (limitedMemory ? 4 : 32) * Constants.Size.Megabyte / Constants.Storage.PageSize;
         }
 
         public bool EnablePrefetching = true;
@@ -139,11 +145,19 @@ namespace Voron
 
         public long? InitialFileSize { get; set; }
 
+        internal static class MaxLogFileSizeDefaults
+        {
+            public const long X86 = 32 * Constants.Size.Megabyte;
+            public const long X64 = 256 * Constants.Size.Megabyte;
+        }
+
         public long MaxLogFileSize
         {
             get { return _maxLogFileSize; }
             set
             {
+                if (RunningOn32Bits)
+                    value = Math.Min(value, MaxLogFileSizeDefaults.X86);
                 if (value < _initialLogFileSize)
                     InitialLogFileSize = value;
                 _maxLogFileSize = value;
@@ -156,7 +170,10 @@ namespace Voron
             set
             {
                 if (value > MaxLogFileSize)
+                {
                     MaxLogFileSize = value;
+                    value = MaxLogFileSize; // capped in 32-bit mode
+                }
                 if (value <= 0)
                     ThrowInitialLogFileSizeOutOfRange();
                 _initialLogFileSize = value;
@@ -188,6 +205,12 @@ namespace Voron
 
         public TimeSpan LongRunningFlushingWarning = TimeSpan.FromMinutes(5);
 
+        internal static class MaxScratchBufferSizeDefaults
+        {
+            public const long X86 = 32 * Constants.Size.Megabyte;
+            public const long X64 = 256 * Constants.Size.Megabyte;
+        }
+
         public long MaxScratchBufferSize
         {
             get => _maxScratchBufferSize;
@@ -201,11 +224,8 @@ namespace Voron
                     throw new InvalidOperationException(
                         $"Cannot set {nameof(MaxScratchBufferSize)} to {value:#,#} bytes: a position inside a scratch buffer must fit in 32 bits (as pages), so the maximum supported value is {maxSupportedScratchBufferSize:#,#} bytes");
 
-                if (_forceUsing32BitsPager && _maxScratchBufferSize > 0)
-                {
-                    _maxScratchBufferSize = Math.Min(value, _maxScratchBufferSize);
-                    return;
-                }
+                if (RunningOn32Bits)
+                    value = Math.Min(value, MaxScratchBufferSizeDefaults.X86);
 
                 _maxScratchBufferSize = value;
             }
@@ -284,17 +304,11 @@ namespace Voron
             var shouldForceEnvVar = Environment.GetEnvironmentVariable("VORON_INTERNAL_ForceUsing32BitsPager");
 
             if (bool.TryParse(shouldForceEnvVar, out bool result))
-                ForceUsing32BitsPager = result;
+                _forceUsing32BitsPager = result;
 
-            bool shouldConfigPagersRunInLimitedMemoryEnvironment = PlatformDetails.Is32Bits || ForceUsing32BitsPager;
-            MaxLogFileSize = ((shouldConfigPagersRunInLimitedMemoryEnvironment ? 4 : 256) * Constants.Size.Megabyte);            
+            SetSizeDefaults();
 
             InitialLogFileSize = 64 * Constants.Size.Kilobyte;
-
-            MaxScratchBufferSize = ((shouldConfigPagersRunInLimitedMemoryEnvironment ? 32 : 256) * Constants.Size.Megabyte);
-
-            MaxNumberOfPagesInJournalBeforeFlush =
-                ((shouldConfigPagersRunInLimitedMemoryEnvironment ? 4 : 32) * Constants.Size.Megabyte) / Constants.Storage.PageSize;
 
             IdleFlushTimeout = 5000; // 5 seconds
 

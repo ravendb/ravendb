@@ -2609,6 +2609,7 @@ namespace Voron.Impl.Journal
 
             _forTestingPurposes?.OnWriteBuffersToJournal?.Invoke(SharedJournalState.MergedCommitsQueue);
 
+            long maxLogFileSizeIn4Kbs = _env.Options.MaxLogFileSize / Constants.Storage.JournalPageSize;
             long requiredSizeIn4Kbs = 0;
             if (rootEntry != null)
             {
@@ -2636,7 +2637,7 @@ namespace Voron.Impl.Journal
                 }
                 // there is no file available, so we want to buffer as much as possible, but not cross
                 // the maximum log file size by batching entries
-                else if (requiredSizeIn4Kbs + cur.Entry.NumberOf4Kbs >= _env.Options.MaxLogFileSize)
+                else if (requiredSizeIn4Kbs + cur.Entry.NumberOf4Kbs >= maxLogFileSizeIn4Kbs)
                 {
                     FlushMergedJournalEntries(tx, requiredSizeIn4Kbs);
                     requiredSizeIn4Kbs = 0;
