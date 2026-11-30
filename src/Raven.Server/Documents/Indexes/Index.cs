@@ -3041,9 +3041,7 @@ namespace Raven.Server.Documents.Indexes
 
         internal void RenameTo(string newName)
         {
-            Debug.Assert(DocumentDatabase.IndexStore.IsIndexLockHeld(NormalizedName) &&
-                        // a side-by-side index is under the lock of its original index
-                         DocumentDatabase.IndexStore.IsIndexLockHeld(newName.Replace(Constants.Documents.Indexing.SideBySideIndexNamePrefix, string.Empty)),
+            Debug.Assert(DocumentDatabase.IndexStore.IsIndexLockHeld(Name) && DocumentDatabase.IndexStore.IsIndexLockHeld(newName),
                 $"Renaming the index '{Name}' to '{newName}' requires the index locks of both names");
 
             if (string.Equals(Name, newName, StringComparison.Ordinal))

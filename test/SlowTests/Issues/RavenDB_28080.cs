@@ -785,6 +785,52 @@ namespace SlowTests.Issues
             Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
         }
 
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task DeleteWhileTheNodeRenamesTheIndexRemovesIt()
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = false });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            var index = database.IndexStore.GetIndex(nameof(UsersByName));
+            var storagePath = database.Configuration.Indexing.StoragePath;
+
+            using var inRename = new ManualResetEventSlim();
+            using var proceed = new ManualResetEventSlim();
+            database.IndexStore.ForTestingPurposesOnly().DuringIndexRename_AfterDirectoryMove = _ =>
+            {
+                inRename.Set();
+                proceed.Wait(database.DatabaseShutdown);
+            };
+
+            Task delete;
+            try
+            {
+                await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+                Assert.True(inRename.Wait(TimeSpan.FromSeconds(30)));
+
+                // the delete arrives while this node is in the middle of the rename
+                delete = store.Maintenance.SendAsync(new DeleteIndexOperation("Users/ByName"));
+                Assert.False(await WaitForValueAsync(async () => (await GetRecordAsync(store)).Indexes.ContainsKey("Users/ByName"), false));
+                await Task.Delay(1000); // the node handles the record change
+            }
+            finally
+            {
+                proceed.Set();
+            }
+
+            await delete;
+
+            Assert.False(await WaitForValueAsync(() => database.IndexStore.GetIndexes().Any(), false),
+                $"Indexes on the node after the delete: {string.Join(", ", database.IndexStore.GetIndexes().Select(x => x.Name))}");
+            Assert.True(await WaitForValueAsync(() => index._environment.Disposed, true), "The environment of the deleted index is open");
+
+            Assert.False(Directory.Exists(storagePath.Combine("Users_ByName").FullPath), "The directory of the deleted index is still on disk");
+            Assert.False(Directory.Exists(storagePath.Combine(nameof(UsersByName)).FullPath), "The old directory of the deleted index is still on disk");
+        }
+
         private static void WaitForShutdown(ManualResetEventSlim hit, DocumentDatabase database)
         {
             hit.Set();

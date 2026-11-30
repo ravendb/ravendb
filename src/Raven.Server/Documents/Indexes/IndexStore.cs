@@ -234,7 +234,10 @@ namespace Raven.Server.Documents.Indexes
                         return 0;
 
                     foreach (var index in indexesToDelete)
-                        DeleteIndexInternal(index, raiseNotification: false);
+                    {
+                        using (IndexLock(index.Name))
+                            DeleteIndexInternal(index, raiseNotification: false);
+                    }
 
                     return indexesToDelete.Count;
                 }
@@ -844,7 +847,8 @@ namespace Raven.Server.Documents.Indexes
 
                 try
                 {
-                    DeleteIndexInternal(index);
+                    using (IndexLock(index.Name))
+                        DeleteIndexInternal(index);
                 }
                 catch (Exception e)
                 {
@@ -962,7 +966,7 @@ namespace Raven.Server.Documents.Indexes
         {
             Debug.Assert(index != null);
             Debug.Assert(string.IsNullOrEmpty(index.Name) == false);
-            Debug.Assert(_indexLocks.ContainsKey(index.Name));
+            Debug.Assert(_indexLocks.ContainsKey(GetIndexLockName(index.Name)));
 
             ForTestingPurposes?.BeforeIndexStart?.Invoke(index);
 
@@ -1205,6 +1209,7 @@ namespace Raven.Server.Documents.Indexes
 
         internal void DeleteIndexInternal(Index index, bool raiseNotification = true)
         {
+            Debug.Assert(IsIndexLockHeld(index.Name), $"Deleting the index '{index.Name}' requires its index lock");
             _indexes.TryRemoveByName(index.Name, index);
 
             try
@@ -2115,13 +2120,7 @@ namespace Raven.Server.Documents.Indexes
                             {
                                 // stop the indexing to allow renaming the index
                                 // the write tx required to rename it might be hold by indexing thread
-                                ExecuteIndexAction(() =>
-                                {
-                                    using (IndexLock(newIndex.Name))
-                                    {
-                                        newIndex.Stop(disableIndex: false);
-                                    }
-                                });
+                                ExecuteIndexAction(() => newIndex.Stop(disableIndex: false));
                             }
 
                             try
@@ -2467,15 +2466,23 @@ namespace Raven.Server.Documents.Indexes
                 Logger.Info($"Renamed index '{oldName}' to '{newName}'");
         }
 
+        // An index and its side-by-side index (ReplacementOf/) share one lock. The lock is not reentrant.
         private SemaphoreSlim GetIndexLock(string name)
         {
-            return _indexLocks.GetOrAdd(name, n => new SemaphoreSlim(1, 1));
+            return _indexLocks.GetOrAdd(GetIndexLockName(name), n => new SemaphoreSlim(1, 1));
+        }
+
+        private static string GetIndexLockName(string name)
+        {
+            return name.StartsWith(Constants.Documents.Indexing.SideBySideIndexNamePrefix, StringComparison.OrdinalIgnoreCase)
+                ? name.Substring(Constants.Documents.Indexing.SideBySideIndexNamePrefix.Length)
+                : name;
         }
 
         internal bool IsIndexLockHeld(string name)
         {
             // The lock has no owner, so this tells only that someone holds it.
-            return _indexLocks.TryGetValue(name, out var indexLock) && indexLock.CurrentCount == 0;
+            return _indexLocks.TryGetValue(GetIndexLockName(name), out SemaphoreSlim indexLock) && indexLock.CurrentCount == 0;
         }
 
         private void ExecuteIndexAction(Action action)
