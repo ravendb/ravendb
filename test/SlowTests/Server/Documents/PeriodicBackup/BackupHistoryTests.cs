@@ -837,8 +837,53 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.All(overlapTasks, task => Assert.Equal("Daily backup", GetString(task, "TaskName")));
 
             var oneDatabase = await GetTimelineJsonAsync(context, firstStore, [firstStore.Database], query);
-            Assert.Single(GetObjects(oneDatabase, "Rows"));
-            Assert.Empty(GetObjects(oneDatabase, "Overlaps"));
+            Assert.Equal(firstStore.Database, GetString(Assert.Single(GetObjects(oneDatabase, "Rows")), "DatabaseName"));
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                GetObjects(Assert.Single(GetObjects(oneDatabase, "Overlaps")), "Tasks").Select(task => GetString(task, "DatabaseName")));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldKeepTheOverlapsWithTheOtherTasksWhenFilteringByTaskId()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup", durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(start)}&taskId=1");
+
+            Assert.Equal(1, GetLong(Assert.Single(GetObjects(timeline, "Rows")), "TaskId"));
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistoryTimeline_ShouldKeepTheOverlapsWithTheOtherShardsWhenFilteringByShardNumber()
+    {
+        using var store = Sharding.GetDocumentStore();
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).ToList();
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumbers[0]), taskId: 1, start, lastFullBackup: start, taskName: "Daily backup",
+            durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumbers[1]), taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5),
+            taskName: "Hourly backup", durationInMs: 60_000);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(start)}&shardNumber={shardNumbers[0]}");
+
+            Assert.Equal(shardNumbers[0], GetLong(Assert.Single(GetObjects(timeline, "Rows")), "ShardNumber"));
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
         }
     }
 
@@ -870,6 +915,10 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(allowedDatabase, GetString(Assert.Single(GetObjects(timeline, "Rows")), "DatabaseName"));
             Assert.Empty(GetObjects(timeline, "Overlaps"));
 
+            var allowedDatabaseTimeline = await GetTimelineJsonAsync(context, userStore, [allowedDatabase], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(GetObjects(allowedDatabaseTimeline, "Rows")), "DatabaseName"));
+            Assert.Empty(GetObjects(allowedDatabaseTimeline, "Overlaps"));
+
             var adminDatabaseNames = (await GetHistoryGroupsAsync(context, otherStore, [], "")).Select(group => GetString(group, "DatabaseName")).ToList();
             Assert.Contains(allowedDatabase, adminDatabaseNames);
             Assert.Contains(otherDatabase, adminDatabaseNames);
@@ -877,6 +926,10 @@ public class BackupHistoryTests : ClusterTestBase
 
         using var forbidden = await PostToEndpointAsync(userStore, "history", [allowedDatabase, otherDatabase], "");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        using var forbiddenOverlaps = await PostToEndpointAsync(userStore, "history/timeline", [allowedDatabase],
+            $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}", overlapDatabases: [allowedDatabase, otherDatabase]);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenOverlaps.StatusCode);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Cluster)]
@@ -931,7 +984,27 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.All(GetObjects(timeline, "Rows"), row => Assert.Equal(allowedDatabases[0], GetString(row, "DatabaseName")));
             Assert.Equal(2, GetObjects(timeline, "Rows").Count);
             Assert.Empty(GetObjects(timeline, "Overlaps"));
+
+            await StoreHistoryEntryAsync(follower, allowedDatabases[1], taskId: 1, start.AddMinutes(2), lastFullBackup: start.AddMinutes(2), durationInMs: 60_000);
+
+            var oneDatabaseTimeline = await GetTimelineJsonAsync(context, userStore, [allowedDatabases[0]], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.All(GetObjects(oneDatabaseTimeline, "Rows"), row => Assert.Equal(allowedDatabases[0], GetString(row, "DatabaseName")));
+            var overlap = Assert.Single(GetObjects(oneDatabaseTimeline, "Overlaps"));
+            Assert.Equal(new[] { allowedDatabases[0], allowedDatabases[1] }.Order(StringComparer.OrdinalIgnoreCase),
+                GetObjects(overlap, "Tasks").Select(task => GetString(task, "DatabaseName")));
         }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldFailForARequestedDatabaseThatDoesNotExist()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var missingDatabase = $"{store.Database}-missing";
+
+        using var response = await PostToEndpointAsync(store, "history/timeline", [missingDatabase], GetTimelineQuery(DateTime.UtcNow.AddHours(-1)));
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains($"'{missingDatabase}' does not exist", await response.Content.ReadAsStringAsync());
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
@@ -2540,8 +2613,9 @@ public class BackupHistoryTests : ClusterTestBase
         return store.GetRequestExecutor().HttpClient.GetAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}");
     }
 
-    private static Task<HttpResponseMessage> PostToEndpointAsync(DocumentStore store, string endpoint, string[] databases, string query) =>
-        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}", CreateJsonBody(new { Databases = databases }));
+    private static Task<HttpResponseMessage> PostToEndpointAsync(DocumentStore store, string endpoint, string[] databases, string query, string[] overlapDatabases = null) =>
+        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}",
+            CreateJsonBody(new BackupHistoryRequest { Databases = databases?.ToList(), OverlapDatabases = overlapDatabases?.ToList() }));
 
     private static StringContent CreateJsonBody(object body) =>
         new(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
