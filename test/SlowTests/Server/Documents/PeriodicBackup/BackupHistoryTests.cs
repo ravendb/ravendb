@@ -1620,6 +1620,27 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldShowTheOneTimeBackupsOfADatabaseInOneRow()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(1).ToString("O"))}&bucketSizeInMs={15 * 60_000}";
+            var row = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+
+            Assert.Equal("One-time backups", GetString(row, "TaskName"));
+            Assert.Equal(2, GetObjects(row, "Buckets").Count);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldNotCountABackupThatFailedToStartAsAnOverlap()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });

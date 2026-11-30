@@ -13,5 +13,7 @@ internal readonly record struct BackupHistoryTask(string DatabaseName, long Task
             IsDeleted: configuration == null && taskId != OneTimeBackupTaskId,
             ServerWideTaskName: PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(configuration?.Name));
 
+    internal bool IsOneTimeBackup => TaskId == OneTimeBackupTaskId;
+
     internal string GetTaskName(BackupHistoryEntry entry) => CurrentName ?? entry.TaskName;
 }

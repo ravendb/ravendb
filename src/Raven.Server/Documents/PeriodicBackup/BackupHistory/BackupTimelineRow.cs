@@ -8,6 +8,8 @@ namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
 public sealed class BackupTimelineRow : IDynamicJson
 {
+    internal const string OneTimeBackupsTaskName = "One-time backups";
+
     public string NodeTag { get; set; }
     public string DatabaseName { get; set; }
     public long TaskId { get; set; }
