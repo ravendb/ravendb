@@ -1,6 +1,12 @@
 ﻿import React from "react";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
-import { withStorybookContexts, withBootstrap5, databaseAccessArgType, licenseArgType } from "test/storybookTestUtils";
+import {
+    withStorybookContexts,
+    withBootstrap5,
+    withForceRerender,
+    databaseAccessArgType,
+    licenseArgType,
+} from "test/storybookTestUtils";
 import ConnectionStrings from "./ConnectionStrings";
 import { DatabasesStubs } from "test/stubs/DatabasesStubs";
 import { mockStore } from "test/mocks/store/MockStore";
@@ -12,7 +18,7 @@ type AiConnectionStringDto = Raven.Client.Documents.Operations.AI.AiConnectionSt
 
 export default {
     title: "Pages/Settings/Connection Strings",
-    decorators: [withStorybookContexts, withBootstrap5],
+    decorators: [withStorybookContexts, withBootstrap5, withForceRerender],
     parameters: {
         design: {
             type: "figma",

@@ -8,6 +8,7 @@ const { DefaultConnectionStrings, AiChatConnectionString } = composeStories(stor
 
 const selectors = {
     testConnection: /test connection/i,
+    reasoningEffort: /^Reasoning effort/,
     edit: /edit connection string/i,
     delete: /delete connection string/i,
     addNew: /add new/i,
@@ -99,6 +100,31 @@ describe("ConnectionStrings", () => {
                 "Chat",
                 expect.objectContaining({ ApiKey: "api-key", ChatApi: "ChatCompletions", ReasoningEffort: "high" })
             );
+        }
+    );
+
+    it.each([
+        { connectorType: "AzureOpenAi", isDisabled: true },
+        { connectorType: "OpenAi", isDisabled: false },
+    ] satisfies { connectorType: Raven.Client.Documents.Operations.AI.AiConnectorType; isDisabled: boolean }[])(
+        "disables the reasoning effort for Chat Completions only on $connectorType: $isDisabled",
+        async ({ connectorType, isDisabled }) => {
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(
+                <AiChatConnectionString connectorType={connectorType} />
+            );
+
+            await fireClick(screen.getByRole("button", { name: selectors.edit }));
+
+            const reasoningEffortField = (await screen.findByText(selectors.reasoningEffort)).closest<HTMLElement>(
+                ".mb-2"
+            );
+            const reasoningEffortInput = within(reasoningEffortField).getByRole("combobox", { hidden: true });
+
+            if (isDisabled) {
+                expect(reasoningEffortInput).toBeDisabled();
+            } else {
+                expect(reasoningEffortInput).toBeEnabled();
+            }
         }
     );
 });

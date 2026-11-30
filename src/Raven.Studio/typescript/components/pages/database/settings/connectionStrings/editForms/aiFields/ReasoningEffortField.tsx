@@ -3,28 +3,32 @@ import { Icon } from "components/common/Icon";
 import OptionalLabel from "components/common/OptionalLabel";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import { SelectOption } from "components/common/select/Select";
+import { ConditionalPopover } from "components/common/ConditionalPopover";
 import {
     ConnectionFormData,
     AiConnection,
+    OpenAiChatApiConnectorSettings,
 } from "components/pages/database/settings/connectionStrings/connectionStringsTypes";
 import { FieldPath, useFormContext, useWatch } from "react-hook-form";
 
 type FormData = ConnectionFormData<AiConnection>;
 
 interface ReasoningEffortFieldProps {
-    baseName: Extract<FormData["connectorType"], "openAiSettings" | "azureOpenAiSettings" | "ollamaSettings">;
+    baseName: OpenAiChatApiConnectorSettings;
 }
 
 export default function ReasoningEffortField({ baseName }: ReasoningEffortFieldProps) {
     const { control } = useFormContext<FormData>();
 
     const modelType = useWatch({ control, name: "modelType" });
+    const chatApi = useWatch({ control, name: `${baseName}.chatApi` });
 
     if (modelType !== "Chat") {
         return null;
     }
 
     const fieldName = `${baseName}.reasoningEffort` satisfies FieldPath<FormData>;
+    const isIgnoredByAzureChatCompletions = baseName === "azureOpenAiSettings" && chatApi === "ChatCompletions";
 
     return (
         <div className="mb-2">
@@ -58,13 +62,22 @@ export default function ReasoningEffortField({ baseName }: ReasoningEffortFieldP
                     <Icon icon="info" color="info" margin="ms-1" />
                 </PopoverWithHoverWrapper>
             </FormLabel>
-            <FormSelectAutocomplete
-                control={control}
-                name={fieldName}
-                placeholder="Select a reasoning effort or enter a new one (leave empty for model default)"
-                options={REASONING_EFFORT_OPTIONS}
-                isClearable
-            />
+            <ConditionalPopover
+                className="w-100"
+                conditions={{
+                    isActive: isIgnoredByAzureChatCompletions,
+                    message: "Azure OpenAI receives the reasoning effort only through the Responses API.",
+                }}
+            >
+                <FormSelectAutocomplete
+                    control={control}
+                    name={fieldName}
+                    placeholder="Select a reasoning effort or enter a new one (leave empty for model default)"
+                    options={REASONING_EFFORT_OPTIONS}
+                    isClearable
+                    isDisabled={isIgnoredByAzureChatCompletions}
+                />
+            </ConditionalPopover>
         </div>
     );
 }

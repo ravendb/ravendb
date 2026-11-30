@@ -145,6 +145,11 @@ export interface AzureServiceBusConnection extends ConnectionBase {
     };
 }
 
+export type OpenAiChatApiConnectorSettings = Extract<
+    AiConnection["connectorType"],
+    "openAiSettings" | "azureOpenAiSettings" | "ollamaSettings"
+>;
+
 export interface AiConnection extends ConnectionBase {
     type: Extract<StudioConnectionType, "Ai">;
     identifier?: string;

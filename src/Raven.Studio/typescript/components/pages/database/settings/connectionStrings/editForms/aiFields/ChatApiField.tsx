@@ -5,6 +5,7 @@ import { SelectOption } from "components/common/select/Select";
 import {
     ConnectionFormData,
     AiConnection,
+    OpenAiChatApiConnectorSettings,
 } from "components/pages/database/settings/connectionStrings/connectionStringsTypes";
 import { ReactNode } from "react";
 import { FieldPath, useFormContext, useWatch } from "react-hook-form";
@@ -13,7 +14,7 @@ type FormData = ConnectionFormData<AiConnection>;
 type OpenAiChatApiType = Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
 
 interface ChatApiFieldProps {
-    baseName: Extract<FormData["connectorType"], "openAiSettings" | "azureOpenAiSettings" | "ollamaSettings">;
+    baseName: OpenAiChatApiConnectorSettings;
     defaultDescription: ReactNode;
 }
 
