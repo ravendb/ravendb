@@ -48,7 +48,7 @@ public sealed class PrefetchRing : IDisposable
         }
     }
 
-    private const int WaitSlots = 1024;
+    internal const int WaitSlots = 1024;
 
     private unsafe void* _handle;
     private GCHandle _self;
