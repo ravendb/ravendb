@@ -192,13 +192,14 @@ describe("BackupHistoryPage", () => {
         expect(screen.queryByText(/^\d+ incremental backups \(/)).not.toBeInTheDocument();
     });
 
-    it("shows the log of a backup", async () => {
+    it("opens the details of a backup in a dialog", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
         await fireClick(screen.getAllByRole("button", { name: "Show details" })[0]);
 
-        expect(await screen.findByText(LOG_LINE, { exact: false })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Hide details" })).toBeInTheDocument();
+        const dialog = await screen.findByRole("dialog");
+        expect(await within(dialog).findByRole("row", { name: /^Documents Processed/ })).toBeInTheDocument();
+        expect(within(dialog).getByText(LOG_LINE, { exact: false })).toBeInTheDocument();
     });
 
     it("hides and shows the timeline", async () => {

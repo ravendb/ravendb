@@ -118,35 +118,6 @@
         padding: sizes.$gutter-xxs sizes.$gutter-sm;
         font-size: bs5variables.$font-size-sm;
     }
-
-    .backup-history-details {
-        padding: 0 sizes.$gutter-sm sizes.$gutter-sm;
-    }
-}
-
-.backup-status-badge.bg-orange {
-    background-color: var(--bs-orange);
-}
-
-.backup-run-code pre {
-    max-height: 320px;
-    overflow: auto;
-}
-
-.backup-run-summary {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: sizes.$gutter-xxs sizes.$gutter-sm;
-    margin-bottom: sizes.$gutter-sm;
-
-    dt {
-        color: colors.$text-muted-var;
-        font-weight: bs5variables.$font-weight-normal;
-    }
-
-    dd {
-        margin: 0;
-    }
 }
 
 .backup-run-tooltip {

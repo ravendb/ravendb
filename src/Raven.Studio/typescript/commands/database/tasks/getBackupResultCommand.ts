@@ -2,8 +2,6 @@ import commandBase = require("commands/commandBase");
 import endpoints = require("endpoints");
 import BackupResult = Raven.Client.Documents.Operations.Backups.BackupResult;
 
-export type BackupResultLog = Pick<BackupResult, "Messages">;
-
 export interface BackupResultQuery {
     taskId: number;
     createdAt: string;
@@ -19,7 +17,7 @@ class getBackupResultCommand extends commandBase {
         super();
     }
 
-    execute(): JQueryPromise<BackupResultLog | null> {
+    execute(): JQueryPromise<BackupResult | null> {
         const { taskId, createdAt, nodeTag, shardNumber } = this.resultQuery;
 
         const args = {
@@ -31,9 +29,9 @@ class getBackupResultCommand extends commandBase {
         };
 
         const url = endpoints.global.backupDatabase.periodicBackupResult + this.urlEncodeArgs(args);
-        const task = $.Deferred<BackupResultLog | null>();
+        const task = $.Deferred<BackupResult | null>();
 
-        this.query<BackupResultLog>(url, null, null, (x) => x.BackupResult)
+        this.query<BackupResult>(url, null, null, (x) => x.BackupResult)
             .done((result) => task.resolve(result))
             .fail((response: JQueryXHR) => {
                 if (response.status === 404) {

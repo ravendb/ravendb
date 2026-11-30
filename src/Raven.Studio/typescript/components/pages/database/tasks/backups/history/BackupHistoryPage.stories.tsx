@@ -11,7 +11,7 @@ import {
 } from "test/storybookTestUtils";
 import { mockServices } from "test/mocks/services/MockServices";
 import { mockStore } from "test/mocks/store/MockStore";
-import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
+import { BackupHistoryStubs, LONG_DATABASE_NAME } from "test/stubs/BackupHistoryStubs";
 import { DatabasesStubs } from "test/stubs/DatabasesStubs";
 import BackupHistoryPage, { ServerWideBackupHistoryPage } from "./BackupHistoryPage";
 import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.SecurityClearance;
@@ -151,8 +151,6 @@ export const ServerWideDatabaseFilter: Story = {
 };
 
 const SERVER_WIDE_DATABASE_NAMES = ["Orders", "Invoices", "Customers"];
-
-const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-production-2026";
 
 function commonInit({
     isServerWide,
