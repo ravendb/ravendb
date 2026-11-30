@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
+using Raven.Server.ServerWide.Context;
+using Sparrow.Json.Parsing;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -65,6 +68,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the empty token never reaches the server - the operation refuses it on the client
             await Assert.ThrowsAsync<ArgumentException>(() => store.AI.ForkConversationAsync("", "forked/1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F10_Fork_WithATokenNamingADocumentTheRevisionIsNotOf_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // a document with no @collection at all, so the collection check has nothing to compare
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            using (var tx = context.OpenWriteTransaction())
+            {
+                using var data = context.ReadObject(new DynamicJsonValue { ["Secret"] = "not a conversation at all" }, "doc");
+                database.DocumentsStorage.Put(context, "misc/1", null, data);
+                database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, "misc/1", out _);
+                tx.Commit();
+            }
+
+            string foreignCv;
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            using (context.OpenReadTransaction())
+            {
+                foreignCv = database.DocumentsStorage.RevisionsStorage.GetRevisions(context, "misc/1", 0, 10).Revisions[0].ChangeVector;
+            }
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            var forged = BuildFakeSnapshotToken(database, "chats/1", new Dictionary<string, string>
+            {
+                ["chats/1"] = ParseToken(r2.SnapshotToken).Revisions[0].ChangeVector,
+                ["chats/1/Search/abc"] = foreignCv
+            });
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync(forged, "forked/1"));
+            Assert.Contains("but the revision it points at is of 'misc/1'", ex.Message);
+
+            Assert.False(DocumentExists(store, "forked/1/Search/abc"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

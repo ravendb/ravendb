@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using Raven.Client;
 using Raven.Client.Documents.Attachments;
@@ -73,12 +72,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         // Note: we trust the token to an extent — there is no trust boundary between generating
         // and consuming it. The scope validation below is a defense against accidental misuse
         // or corruption, not a security boundary.
-        if (_revisions.Any(r => string.Equals(r.Id, _sourceConversationId, StringComparison.OrdinalIgnoreCase)) == false)
-        {
-            throw new BadRequestException(
-                $"The snapshot token does not contain a revision for the root conversation '{_sourceConversationId}'.");
-        }
-
         var revisionDocs = new List<(string OriginalId, BlittableJsonReaderObject Data)>(_revisions.Count);
         foreach (var rev in _revisions)
         {
@@ -90,12 +83,25 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                     "The revision may have been purged by the revisions retention policy or by an explicit purge operation.");
             }
 
-            // Verify the revision ID is within the source conversation's scope
-            if (rev.Id.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
-                (rev.Id.Length > _sourceConversationId.Length && rev.Id[_sourceConversationId.Length] != '/'))
+            var revisionId = revision.Id.ToString();
+            if (string.Equals(revisionId, rev.Id, StringComparison.OrdinalIgnoreCase) == false)
             {
                 throw new BadRequestException(
-                    $"The snapshot token contains a revision for document '{rev.Id}' which is outside " +
+                    $"The snapshot token names document '{rev.Id}', but the revision it points at is of '{revisionId}'.");
+            }
+
+            if (revisionDocs.Count == 0 && string.Equals(revisionId, _sourceConversationId, StringComparison.OrdinalIgnoreCase) == false)
+            {
+                throw new BadRequestException(
+                    $"The snapshot token does not start with a revision of the root conversation '{_sourceConversationId}', it starts with '{revisionId}'.");
+            }
+
+            // Verify the revision ID is within the source conversation's scope
+            if (revisionId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
+                (revisionId.Length > _sourceConversationId.Length && revisionId[_sourceConversationId.Length] != '/'))
+            {
+                throw new BadRequestException(
+                    $"The snapshot token contains a revision for document '{revisionId}' which is outside " +
                     $"the scope of conversation '{_sourceConversationId}'. Only the root conversation " +
                     "and its sub-conversations (prefixed with the root ID) are allowed.");
             }
@@ -108,13 +114,13 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                     string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
                 {
                     throw new BadRequestException(
-                        $"The snapshot token references a revision for document '{rev.Id}' which belongs to collection '{collection}', " +
+                        $"The snapshot token references a revision for document '{revisionId}' which belongs to collection '{collection}', " +
                         $"not the expected '{Constants.Documents.Collections.AiAgentConversationCollection}' collection.");
                 }
             }
 
             // The cleanup below releases the memory a revision read here points at
-            revisionDocs.Add((rev.Id, revision.Data.Clone(context)));
+            revisionDocs.Add((revisionId, revision.Data.Clone(context)));
         }
 
         // Step 3: If the target already has a document, clean up all sub-conversation documents
