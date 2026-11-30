@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Raven.Server.ServerWide.Commands;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -20,7 +21,7 @@ public class BackupGroup
         ShardNumber = task.ShardNumber;
         TaskName = taskName;
         IsTaskDeleted = task.IsDeleted;
-        ServerWideTaskName = task.ServerWideTaskName;
+        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
 
         if (entry.BackupKind == BackupKind.Incremental)
         {

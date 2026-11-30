@@ -18,6 +18,7 @@ using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Client.ServerWide.Operations.Certificates;
 using Raven.Client.ServerWide.Operations.Configuration;
+using Raven.Client.ServerWide.Operations.OngoingTasks;
 using Raven.Client.Util;
 using Raven.Server;
 using Raven.Server.Config;
@@ -1899,12 +1900,14 @@ public class BackupHistoryTests : ClusterTestBase
         await server.ServerStore.Cluster.WaitForIndexNotification(deleteResult.RaftCommandIndex);
 
         var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
-        var serverWideTaskId = record.PeriodicBackups.Single(backup => backup.TaskId != activeTask.TaskId).TaskId;
+        var serverWideTask = record.PeriodicBackups.Single(backup => backup.TaskId != activeTask.TaskId);
+        var serverWideTaskId = serverWideTask.TaskId;
         const long oneTimeTaskId = 0;
 
         var createdAt = DateTime.UtcNow.AddHours(-1);
-        foreach (var taskId in new[] { activeTask.TaskId, serverWideTaskId, deletedTask.TaskId, oneTimeTaskId })
+        foreach (var taskId in new[] { activeTask.TaskId, deletedTask.TaskId, oneTimeTaskId })
             await StoreHistoryEntryAsync(server, store.Database, taskId, createdAt, lastFullBackup: createdAt);
+        await StoreHistoryEntryAsync(server, store.Database, serverWideTaskId, createdAt, lastFullBackup: createdAt, taskName: serverWideTask.Name);
 
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
@@ -1917,6 +1920,19 @@ public class BackupHistoryTests : ClusterTestBase
 
             var deletedTaskGroup = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"taskId={deletedTask.TaskId}"));
             Assert.Equal<(bool, string)>((true, null), GetTaskState(deletedTaskGroup));
+
+            var rows = GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(createdAt.AddMinutes(-1))), "Rows");
+            Assert.Equal(serverWideTaskName, GetString(rows.Single(row => GetLong(row, "TaskId") == serverWideTaskId), "ServerWideTaskName"));
+        }
+
+        await store.Maintenance.Server.SendAsync(new DeleteServerWideTaskOperation(serverWideTaskName, OngoingTaskType.Backup));
+        await AssertWaitForValueAsync(async () => (await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database))).PeriodicBackups.Count, 1);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None"), "Runs").ToDictionary(run => GetLong(run, "TaskId"));
+
+            Assert.Equal<(bool, string)>((true, serverWideTaskName), GetTaskState(runs[serverWideTaskId]));
         }
 
         static (bool IsTaskDeleted, string ServerWideTaskName) GetTaskState(BlittableJsonReaderObject json) =>
