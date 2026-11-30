@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -146,14 +147,20 @@ public unsafe partial class Pager : IDisposable
                 "databases we lock some memory in order to avoid leaking secrets to disk. Treating this as a catastrophic error " +
                 "and aborting the current operation.");
 
+        ThrowLastError(rc, errorCode, $"{caller} failed on {rc} for '{filename}'", filename, initialFileSize);
+    }
+
+    [DoesNotReturn]
+    private static void ThrowLastError(PalFlags.FailCodes rc, int errorCode, string message, string filename, long requestedSize)
+    {
         try
         {
-            PalHelper.ThrowLastError(rc, errorCode, $"{caller} failed on {rc} for '{filename}'");
+            PalHelper.ThrowLastError(rc, errorCode, message);
         }
-        catch (DiskFullException dfEx)
+        catch (DiskFullException e)
         {
-            var diskSpaceResult = DiskUtils.GetDiskSpaceInfoForFile(filename);
-            throw new DiskFullException(filename, initialFileSize, diskSpaceResult?.TotalFreeSpace.GetValue(SizeUnit.Bytes), dfEx.Message);
+            var diskSpaceInfo = DiskUtils.GetDiskSpaceInfoForFile(filename);
+            throw new DiskFullException(filename, requestedSize, diskSpaceInfo?.TotalFreeSpace.GetValue(SizeUnit.Bytes), e.Message);
         }
     }
 
@@ -411,9 +418,8 @@ public unsafe partial class Pager : IDisposable
             out var totalAllocatedSize, out var errorCode);
 
         if (rc != PalFlags.FailCodes.Success)
-        {
-            PalHelper.ThrowLastError(rc, errorCode, $"Failed to increase file '{state.Pager.FileName}' to {new Size(allocationSize, SizeUnit.Bytes)}");
-        }
+            ThrowLastError(rc, errorCode, $"Failed to increase file '{state.Pager.FileName}' to {new Size(allocationSize, SizeUnit.Bytes)}", state.Pager.FileName, allocationSize);
+
         Debug.Assert(totalAllocatedSize >= state.TotalAllocatedSize, "totalAllocatedSize >= state.TotalAllocatedSize");
         state = new State(this, readAddress, writeAddress, totalAllocatedSize, handle, pageSize: Options.PageSize);
         InstallState(state);
