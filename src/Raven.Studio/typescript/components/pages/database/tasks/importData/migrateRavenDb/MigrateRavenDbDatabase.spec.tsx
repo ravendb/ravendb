@@ -40,23 +40,23 @@ async function detectVersion(rendered: Rendered, url = SERVER_URL) {
 }
 
 describe("MigrateRavenDbDatabase", () => {
-    let openDetails: jest.SpyInstance;
+    let monitorOperation: jest.SpyInstance;
 
     beforeEach(() => {
         jest.useFakeTimers();
-        openDetails = jest
-            .spyOn(notificationCenter.instance, "openDetailsForOperationById")
-            .mockImplementation(() => {});
+        monitorOperation = jest
+            .spyOn(notificationCenter.instance, "monitorOperation")
+            .mockImplementation(() => $.Deferred());
         tasksMocks().getRemoteServerBuildInfo.mockClear();
         tasksMocks().migrateRavenDbDatabase.mockClear();
     });
 
     afterEach(() => {
-        openDetails.mockRestore();
+        monitorOperation.mockRestore();
         jest.useRealTimers();
     });
 
-    it("detects the source version and migrates the chosen database", async () => {
+    it("detects the source version, migrates the chosen database and shows the migration progress", async () => {
         const rendered = rtlRender(<Default />);
         const { screen, fillInput, fireClick } = rendered;
 
@@ -78,7 +78,8 @@ describe("MigrateRavenDbDatabase", () => {
         expect(dto.ServerUrl).toBe(SERVER_URL);
         expect(dto.MigrationSettings.DatabaseName).toBe("Northwind");
         expect(dto.BuildMajorVersion).toBe("V7");
-        await waitFor(() => expect(openDetails).toHaveBeenCalledWith(databaseName, 1234));
+        await waitFor(() => expect(monitorOperation).toHaveBeenCalledWith(databaseName, 1234, expect.any(Function)));
+        expect(await screen.findByRole("heading", { name: /Database migration/ })).toBeInTheDocument();
     });
 
     it("disables the toggles the source version does not support", async () => {
@@ -188,6 +189,23 @@ describe("MigrateRavenDbDatabase", () => {
 
         expect(await rendered.screen.findByText(/Unauthorized access to the server/)).toBeInTheDocument();
         expect(rendered.screen.getByRole("button", { name: /Migrate database/ })).toBeDisabled();
+    });
+
+    it("blocks Migrate until changed credentials are verified", async () => {
+        const rendered = rtlRender(<LegacyServer />);
+        const { screen, fillInput, fireClick } = rendered;
+        await detectVersion(rendered);
+        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
+        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        await waitFor(() => expect(migrateButton).toBeEnabled());
+
+        await fireClick(screen.getByRole("tab", { name: "API Key" }));
+        await fillInput(screen.getByLabelText("API Key"), "migration/s3cr3t-k3y");
+
+        expect(migrateButton).toBeDisabled();
+        await act(() => jest.advanceTimersByTimeAsync(700));
+        await waitFor(() => expect(migrateButton).toBeEnabled());
     });
 
     it("drops legacy credentials when the url switches to a 4.x+ server", async () => {
