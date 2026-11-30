@@ -30,7 +30,7 @@ public sealed class BackupHistoryCounts
             AddCount(ByNode, entry.NodeTag);
 
         if (matchesTrigger && matchesRunType && matchesNode)
-            AddCount(ByStatus, entry.GetStatus().ToString());
+            AddCount(ByStatus, entry.Status.Value.ToString());
     }
 
     internal void Add(BackupHistoryCounts other)

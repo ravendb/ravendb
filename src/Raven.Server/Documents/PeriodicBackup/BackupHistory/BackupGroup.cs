@@ -51,7 +51,7 @@ public class BackupGroup
     {
         IncrementalBackupsCount++;
 
-        BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.GetStatus().ToString());
+        BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.Status.Value.ToString());
     }
 
     internal (string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks) Key => (DatabaseName, TaskId, ShardNumber, FullBackup.CreatedAt.Ticks);
