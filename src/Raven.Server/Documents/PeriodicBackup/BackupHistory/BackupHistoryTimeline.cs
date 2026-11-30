@@ -35,7 +35,7 @@ public sealed class BackupHistoryTimeline
             Rows.Add(row);
         }
 
-        row.Add(entry, taskName, buckets);
+        row.Add(entry, task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : taskName, buckets);
     }
 
     internal void AddRun(BackupHistoryEntry entry, string databaseName, string taskName, bool isMatching, BackupTimelineBuckets buckets)
