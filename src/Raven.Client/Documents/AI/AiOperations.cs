@@ -298,7 +298,7 @@ public class AiOperations
     /// <summary>
     /// Returns available snapshots for a conversation, ordered by creation time (newest first).
     /// Each entry contains a snapshot token and the date it was captured.
-    /// Supports cursor-based paging via <paramref name="before"/>.
+    /// Pages with <paramref name="start"/> and <paramref name="pageSize"/>.
     ///
     /// <para>
     /// Only snapshots whose revisions still exist are returned. Snapshots whose revisions
@@ -306,11 +306,9 @@ public class AiOperations
     /// </para>
     /// </summary>
     /// <param name="conversationId">The conversation document ID.</param>
-    /// <param name="before">
-    /// When specified, only returns snapshots created before this date (exclusive).
-    /// Use the <see cref="AiConversationSnapshot.CreatedAt"/> of the last item in a previous
-    /// page to fetch the next page of older snapshots.
-    /// When <c>null</c>, returns the most recent snapshots.
+    /// <param name="start">
+    /// How many snapshots to skip. Add the size of the page just read to reach the next one.
+    /// Snapshots taken while paging appear at the top and shift the pages below them.
     /// </param>
     /// <param name="pageSize">Maximum number of snapshots to return. Default is 25.</param>
     /// <param name="token">A cancellation token.</param>
@@ -320,20 +318,20 @@ public class AiOperations
     /// </returns>
     public Task<List<AiConversationSnapshot>> GetConversationSnapshotsAsync(
         string conversationId,
-        DateTime? before = null,
+        int start = 0,
         int pageSize = 25,
         CancellationToken token = default)
     {
-        return _executor.SendAsync(new GetConversationSnapshotsOperation(conversationId, before, pageSize), token);
+        return _executor.SendAsync(new GetConversationSnapshotsOperation(conversationId, start, pageSize), token);
     }
 
     /// <inheritdoc cref="GetConversationSnapshotsAsync"/>
     public List<AiConversationSnapshot> GetConversationSnapshots(
         string conversationId,
-        DateTime? before = null,
+        int start = 0,
         int pageSize = 25)
     {
-        return AsyncHelpers.RunSync(() => GetConversationSnapshotsAsync(conversationId, before, pageSize));
+        return AsyncHelpers.RunSync(() => GetConversationSnapshotsAsync(conversationId, start, pageSize));
     }
 
     /// <summary>

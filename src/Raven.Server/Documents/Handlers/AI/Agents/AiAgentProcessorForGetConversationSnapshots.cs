@@ -25,8 +25,8 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
         using var operationToken = RequestHandler.CreateHttpRequestBoundOperationToken();
 
         var conversationId = RequestHandler.GetStringQueryString("conversationId");
+        var start = RequestHandler.GetStart();
         var pageSize = RequestHandler.GetPageSize(25);
-        var before = RequestHandler.GetDateTimeQueryString("before", required: false);
 
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         using (context.OpenReadTransaction())
@@ -48,8 +48,11 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
             // We return all revisions, not just force-created snapshots. Users may also
             // have collection-level revisions configured, and those are equally valid fork points.
-            // the page is counted after the skipping below, so a skipped revision does not shorten it
-            foreach (var revision in revisionsStorage.GetRevisionsByDate(context, conversationId, before: before))
+            var skipped = 0;
+
+            // start and the page are counted after the skipping below, so a skipped revision
+            // neither shortens a page nor shifts the ones after it
+            foreach (var revision in revisionsStorage.GetRevisionsByDate(context, conversationId))
             {
                 using (revision)
                 {
@@ -57,6 +60,12 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                     // name; forking it would restore an empty conversation
                     if (revision.Flags.Contain(DocumentFlags.DeleteRevision))
                         continue;
+
+                    if (skipped < start)
+                    {
+                        skipped++;
+                        continue;
+                    }
 
                     var revisionEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                     {

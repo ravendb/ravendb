@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using FastTests.Utils;
 using Newtonsoft.Json.Linq;
@@ -197,6 +198,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var page = await store.AI.GetConversationSnapshotsAsync("chats/1", pageSize: 2);
             Assert.Equal(2, page.Count);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K15_GetConversationSnapshots_PagingDoesNotSkipSnapshotsWithTheSameTime()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // every revision gets the same LastModified, as when one transaction writes a document twice
+            var now = DateTime.UtcNow;
+            database.Time.UtcDateTime = () => now;
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.True(all.Count >= 2, $"expected at least 2 snapshots, got {all.Count}");
+
+            var paged = new List<string>();
+            for (int i = 0; i <= all.Count; i++)
+            {
+                var page = await store.AI.GetConversationSnapshotsAsync("chats/1", paged.Count, pageSize: 1);
+                if (page.Count == 0)
+                    break;
+
+                paged.AddRange(page.Select(s => s.Token));
+            }
+
+            Assert.Equal(all.Select(s => s.Token), paged);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
