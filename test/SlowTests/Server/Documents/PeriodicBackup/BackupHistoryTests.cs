@@ -1608,6 +1608,38 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistoryTimeline_ShouldReturnTheLongestRetentionPeriodOfTheNodesInTheFilter()
+    {
+        var retentionPeriodKey = RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod);
+        var (nodes, leader) = await CreateRaftCluster(2, customSettingsList:
+        [
+            new Dictionary<string, string> { [retentionPeriodKey] = "30" },
+            new Dictionary<string, string> { [retentionPeriodKey] = "60" }
+        ]);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+        using var ownRetentionStore = GetDocumentStore(new Options
+        {
+            Server = leader,
+            ReplicationFactor = 2,
+            ModifyDatabaseRecord = record => record.Settings[retentionPeriodKey] = "10"
+        });
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = GetTimelineQuery(DateTime.UtcNow.AddHours(-1));
+
+            Assert.Equal(60, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], query), "RetentionPeriodInDays"));
+            Assert.Equal(30, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={nodes[0].ServerStore.NodeTag}"), "RetentionPeriodInDays"));
+            Assert.Equal(60, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={nodes[1].ServerStore.NodeTag}"), "RetentionPeriodInDays"));
+            Assert.Equal(10, GetLong(await GetTimelineJsonAsync(context, store, [ownRetentionStore.Database], query), "RetentionPeriodInDays"));
+
+            var askedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+            var askedNodeRetentionPeriod = askedNode == nodes[0] ? 30 : 60;
+            Assert.Equal(askedNodeRetentionPeriod, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node=Z"), "RetentionPeriodInDays"));
+        }
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldPageTheIncrementalBackupsOfAGroupAndFilterByRunType()
     {

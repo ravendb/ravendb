@@ -17,7 +17,7 @@ public sealed class BackupHistoryCounts
 
         var matchesTrigger = query.MatchesTrigger(entry);
         var matchesRunType = query.MatchesRunType(entry);
-        var matchesNode = query.MatchesNode(entry);
+        var matchesNode = query.MatchesNode(entry.NodeTag);
         var matchesStatus = query.MatchesStatus(entry);
 
         if (entry.Trigger.HasValue && matchesRunType && matchesNode && matchesStatus)
