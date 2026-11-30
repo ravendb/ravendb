@@ -71,6 +71,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var subDoc = new JObject
                 {
                     ["Agent"] = "sub-agent",
+                    ["Parameters"] = new JObject(),
                     ["Messages"] = new JArray(),
                     ["LinkedConversations"] = new JArray(),
                     ["TotalUsage"] = new JObject { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },

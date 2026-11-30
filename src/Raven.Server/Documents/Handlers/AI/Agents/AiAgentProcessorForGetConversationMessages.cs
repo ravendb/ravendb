@@ -6,6 +6,7 @@ using JetBrains.Annotations;
 using Raven.Client;
 using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Processors;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -92,12 +93,46 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
         {
             var revision = RequestHandler.Database.DocumentsStorage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
             if (revision != null && string.Equals(revision.Id, conversationId, StringComparison.OrdinalIgnoreCase))
+            {
+                AssertWithinConversation(snapshot.ConversationId, conversationId, revision);
+                AssertIsAConversation(revision);
                 return revision;
+            }
 
             revision?.Dispose();
         }
 
         return null;
+    }
+
+    private static void AssertWithinConversation(string snapshotConversationId, string conversationId, Document revision)
+    {
+        if (string.Equals(conversationId, snapshotConversationId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (conversationId.Length > snapshotConversationId.Length &&
+            conversationId.StartsWith(snapshotConversationId, StringComparison.OrdinalIgnoreCase) &&
+            conversationId[snapshotConversationId.Length] == '/')
+            return;
+
+        revision.Dispose();
+
+        throw new BadRequestException(
+            $"The snapshot token references a revision of '{conversationId}', which is outside the scope of " +
+            $"the snapshot of '{snapshotConversationId}'. Only the conversation itself and its sub-conversations are allowed.");
+    }
+
+    private static void AssertIsAConversation(Document revision)
+    {
+        if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) &&
+            metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection) &&
+            string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var id = revision.Id.ToString();
+        revision.Dispose();
+
+        throw new BadRequestException($"The snapshot token references a revision of '{id}', which is not a conversation.");
     }
 
     // a revision keeps the attachment names it had in its metadata

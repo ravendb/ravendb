@@ -103,7 +103,8 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
 
         public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
         {
-            var sb = new StringBuilder($"{node.Url}/databases/{node.Database}/ai/agent/conversation/messages?");
+            var sb = new StringBuilder($"{node.Url}/databases/{node.Database}/ai/agent/conversation/messages")
+                .Append($"?pageSize={_params.PageSize}");
 
             if (string.IsNullOrEmpty(_params.ConversationId) == false)
                 sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
@@ -115,7 +116,6 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
             if (_params.After.HasValue)
                 sb.Append("&after=").Append(Uri.EscapeDataString(_params.After.Value.EnsureUtc().GetDefaultRavenFormat()));
 
-            sb.Append($"&pageSize={_params.PageSize}");
             sb.Append($"&detailLevel={_params.DetailLevel}");
 
             url = sb.ToString();

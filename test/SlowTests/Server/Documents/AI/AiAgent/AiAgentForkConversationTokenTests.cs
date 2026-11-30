@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
@@ -130,6 +132,67 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // a conversation that is not in the snapshot is not found
             Assert.Null(await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions { ConversationId = "chats/2", SnapshotToken = r2.SnapshotToken }));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F11_GetConversationMessages_WithSnapshotToken_ReadsASubConversationAsItWas()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("chats/1/sub1", "result.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"answer\":42}")));
+                session.SaveChanges();
+            }
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Delete("chats/1/sub1", "result.json");
+                session.SaveChanges();
+            }
+
+            var live = await store.AI.GetConversationMessagesAsync("chats/1/sub1");
+            Assert.Empty(live.Attachments);
+
+            var inSnapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1/sub1",
+                SnapshotToken = snapshot.Token
+            });
+
+            Assert.Equal("chats/1/sub1", inSnapshot.ConversationId);
+            Assert.Equal(new[] { "result.json" }, inSnapshot.Attachments);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F12_GetConversationMessages_WithSnapshotToken_OutsideItsConversation_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var mine = await store.AI.CreateSnapshotAsync("chats/1");
+
+            await RunTurnAsync(database, "chats/2", "turn 1", snapshotBeforeRunning: true);
+            var other = await store.AI.CreateSnapshotAsync("chats/2");
+
+            // the key of another conversation's revision, spliced onto this conversation's token
+            var forged = mine.Token + other.Token[^SnapshotToken.RevisionKeyLength..];
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+                {
+                    ConversationId = "chats/2",
+                    SnapshotToken = forged
+                }));
+
+            Assert.Contains("outside the scope of the snapshot", ex.Message);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
