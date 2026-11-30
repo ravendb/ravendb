@@ -65,6 +65,7 @@ export interface BackupRunReference {
 }
 
 export interface BackupTimelineCell extends TimelineCell {
+    bucketRange: TimeRange;
     taskLabel: string;
     row: BackupTimelineRow;
     bucket: BackupTimelineBucket;
@@ -285,7 +286,7 @@ export function mapToTimelineGroups(
             icon: "node",
             iconColor: "node",
             rows: rows
-                .map((row) => mapToTimelineRow(row, getBucketRange, isServerWide))
+                .map((row) => mapToTimelineRow(row, getBucketRange, range, isServerWide))
                 .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
             overlaps: (overlapsByNode[nodeTag] ?? []).map((overlap) =>
                 mapToTimelineOverlap(overlap, getBucketRange, isServerWide)
@@ -356,6 +357,7 @@ type GetBucketRange = (bucketStart: string) => TimeRange;
 function mapToTimelineRow(
     row: BackupTimelineRow,
     getBucketRange: GetBucketRange,
+    range: TimeRange,
     isServerWide: boolean
 ): TimelineRow<BackupTimelineCell> {
     const taskName = getTaskName(row);
@@ -365,19 +367,23 @@ function mapToTimelineRow(
         ...getTaskNotes(row.ShardNumber, row.IsTaskDeleted),
     ];
     const taskLabel = getTaskLabel(taskName, isServerWide ? row.DatabaseName : null);
+    const bucketRanges = row.Buckets.map((bucket) => getBucketRange(bucket.Start));
 
     return {
         id: `${row.DatabaseName}/${row.TaskId}/${row.ShardNumber ?? ""}`,
         title: isServerWide ? row.DatabaseName : taskName,
         subtitle: subtitleParts.join(", "),
-        cells: row.Buckets.map((bucket) => mapToTimelineCell(row, bucket, getBucketRange(bucket.Start), taskLabel)),
+        cells: row.Buckets.map((bucket, index) =>
+            mapToTimelineCell(row, bucket, bucketRanges[index], bucketRanges[index + 1]?.start ?? range.end, taskLabel)
+        ),
     };
 }
 
 function mapToTimelineCell(
     row: BackupTimelineRow,
     bucket: BackupTimelineBucket,
-    { start, end }: TimeRange,
+    bucketRange: TimeRange,
+    nextCellStart: Date,
     taskLabel: string
 ): BackupTimelineCell {
     const statusCounts = getStatusCounts(bucket.ByStatus);
@@ -386,17 +392,25 @@ function mapToTimelineCell(
 
     return {
         id: bucket.Start,
-        start,
-        end,
+        start: bucketRange.start,
+        end: getCellEnd(bucket, bucketRange, nextCellStart),
+        bucketRange,
         color: STATUS_INFO[worstStatus].color,
         isHatched: bucket.SnapshotsCount === count,
         isGrouped: count > 1,
-        label: `${taskLabel}, ${getCellSummary({ start, end }, bucket.FirstRunAt, statusCounts, count)}`,
+        label: `${taskLabel}, ${getCellSummary(bucketRange, bucket.FirstRunAt, statusCounts, count)}`,
         taskLabel,
         row,
         bucket,
         count,
     };
+}
+
+function getCellEnd(bucket: BackupTimelineBucket, bucketRange: TimeRange, nextCellStart: Date) {
+    const longestRunEndInMs = moment.utc(bucket.FirstRunAt).valueOf() + (bucket.MaxDurationInMs ?? 0);
+    const endInMs = Math.max(bucketRange.end.getTime(), longestRunEndInMs);
+
+    return new Date(Math.min(endInMs, nextCellStart.getTime()));
 }
 
 type StatusCounts = ReturnType<typeof getStatusCounts>;
