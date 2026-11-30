@@ -4,7 +4,7 @@ import OngoingTasksResult = Raven.Server.Web.System.OngoingTasksResult;
 import { TasksStubs } from "test/stubs/TasksStubs";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
-import { BackupResultLog } from "commands/database/tasks/getBackupResultCommand";
+import BackupResult = Raven.Client.Documents.Operations.Backups.BackupResult;
 import EtlTaskProgress = Raven.Server.Documents.ETL.Stats.EtlTaskProgress;
 import GetPeriodicBackupStatusOperationResult = Raven.Client.Documents.Operations.Backups.GetPeriodicBackupStatusOperationResult;
 import collectionsStats = require("models/database/documents/collectionsStats");
@@ -327,8 +327,16 @@ export default class MockTasksService extends AutoMockService<TasksService> {
         return this.mocks.getBackupHistory.mockRejectedValue(new Error("Failed to load the backup history"));
     }
 
-    withBackupResult(dto?: MockedValue<BackupResultLog>) {
+    withBackupResult(dto?: MockedValue<BackupResult>) {
         return this.mockResolvedValue(this.mocks.getBackupResult, dto, BackupHistoryStubs.backupResult());
+    }
+
+    withoutBackupResult() {
+        return this.mocks.getBackupResult.mockResolvedValue(null);
+    }
+
+    withBackupResultError() {
+        return this.mocks.getBackupResult.mockRejectedValue(new Error("Failed to load the backup details"));
     }
 
     withEtlStats(dto?: MockedValue<EtlTaskStats[]>) {

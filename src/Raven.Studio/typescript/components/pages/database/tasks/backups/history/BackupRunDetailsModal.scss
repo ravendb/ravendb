@@ -1,0 +1,30 @@
+@use "Content/scss/colors";
+@use "Content/scss/sizes";
+@use "Content/scss/bs5variables";
+
+.backup-run-code pre {
+    max-height: 320px;
+    overflow: auto;
+}
+
+.backup-run-title {
+    padding-right: sizes.$gutter-sm;
+    overflow-wrap: anywhere;
+}
+
+.backup-run-summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: sizes.$gutter-xxs sizes.$gutter-sm;
+    margin-bottom: 0;
+
+    dt {
+        color: colors.$text-muted-var;
+        font-weight: bs5variables.$font-weight-normal;
+    }
+
+    dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+}

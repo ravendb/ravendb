@@ -18,7 +18,7 @@ import useBoolean from "components/hooks/useBoolean";
 import { useResettableState } from "components/hooks/useResettableState";
 import { useServices } from "components/hooks/useServices";
 import { useAppSelector } from "components/store";
-import { BackupRunDetails } from "./BackupRunDetails";
+import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
 import { BackupStatusBadge } from "./BackupStatusBadge";
 import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
@@ -335,7 +335,7 @@ function useTaskEditUrl(run: BackupRunReference): string | null {
 
 function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, expandButton }: BackupEntryRowProps) {
     const editUrl = useTaskEditUrl(run);
-    const { value: isDetailsOpen, toggle: toggleIsDetailsOpen } = useBoolean(false);
+    const { value: isDetailsOpen, setTrue: openDetails, setFalse: closeDetails } = useBoolean(false);
     const { entry, taskName } = run;
     const taskNotes = getTaskNotes(run.shardNumber, run.isTaskDeleted);
 
@@ -389,24 +389,14 @@ function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, 
                 <div>{isEntryInHistory && <BackupStatusBadge entry={entry} />}</div>
                 <div className="text-end">
                     {isEntryInHistory && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className="text-nowrap"
-                            aria-expanded={isDetailsOpen}
-                            onClick={toggleIsDetailsOpen}
-                        >
+                        <Button variant="secondary" size="sm" className="text-nowrap" onClick={openDetails}>
                             <Icon icon="preview" />
-                            {isDetailsOpen ? "Hide details" : "Show details"}
+                            Show details
                         </Button>
                     )}
                 </div>
             </div>
-            {isDetailsOpen && (
-                <div className="backup-history-details">
-                    <BackupRunDetails run={run} />
-                </div>
-            )}
+            {isDetailsOpen && <BackupRunDetailsModal run={run} isServerWide={isServerWide} onClose={closeDetails} />}
         </>
     );
 }
