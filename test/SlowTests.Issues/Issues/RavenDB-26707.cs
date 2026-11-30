@@ -31,12 +31,13 @@ public class RavenDB_26707(ITestOutputHelper output) : RavenTestBase(output)
     {
         var disableKey = RavenConfiguration.GetKey(x => x.Indexing.DisableSharedJournals);
         var maxJournalKey = RavenConfiguration.GetKey(x => x.Storage.MaxJournalFileSize);
+        var maxSharedJournalKey = RavenConfiguration.GetKey(x => x.Indexing.MaxSharedJournalFileSize);
         const string dbName = nameof(Standalone_era_journals_must_be_cleaned_after_returning_to_shared_mode);
         string dataDirectory;
         string indexDataPath = null;
 
-        var sharedOn = new Dictionary<string, string> { [disableKey] = "false", [maxJournalKey] = "4" };
-        var sharedOff = new Dictionary<string, string> { [disableKey] = "true", [maxJournalKey] = "4" };
+        var sharedOn = new Dictionary<string, string> { [disableKey] = "false", [maxJournalKey] = "4", [maxSharedJournalKey] = "4" };
+        var sharedOff = new Dictionary<string, string> { [disableKey] = "true", [maxJournalKey] = "4", [maxSharedJournalKey] = "4" };
 
         // Phase 1 (ON): seed + index a Lucene index, then force the index env's sync.
         using (var server = GetNewServer(new ServerCreationOptions { RunInMemory = false, DeletePrevious = false, CustomSettings = sharedOn }))

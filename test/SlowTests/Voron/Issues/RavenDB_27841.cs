@@ -29,6 +29,16 @@ public class RavenDB_27841(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(32 * 1024 * 1024, database.DocumentsStorage.Environment.Options.MaxLogFileSize);
     }
 
+    [RavenMultiplatformFact(RavenTestCategory.Voron | RavenTestCategory.Configuration, RavenArchitecture.AllX64)]
+    public async Task OnlySharedJournalsGetTheLargeMaxJournalSizeByDefault()
+    {
+        using var store = GetDocumentStore();
+        var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+        Assert.Equal(256L * 1024 * 1024, database.DocumentsStorage.Environment.Options.MaxLogFileSize);
+        Assert.Equal(2048L * 1024 * 1024, database.IndexStore.SharedJournals.Env.Options.MaxLogFileSize);
+    }
+
     [RavenFact(RavenTestCategory.Voron)]
     public void MergedBranchCommitsMustNotCreateJournalAboveMaxLogFileSize()
     {

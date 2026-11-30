@@ -40,7 +40,7 @@ public class RavenDB_27156_e2e(ITestOutputHelper output) : RavenTestBase(output)
             RunInMemory = false,
             ModifyDatabaseRecord = r =>
             {
-                r.Settings[RavenConfiguration.GetKey(x => x.Storage.MaxJournalFileSize)] = "16";
+                r.Settings[RavenConfiguration.GetKey(x => x.Indexing.MaxSharedJournalFileSize)] = "16";
             }
         });
 
