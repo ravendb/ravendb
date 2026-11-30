@@ -5,5 +5,6 @@ public enum BackupHistorySortBy
     Date,
     TaskName,
     Node,
-    Duration
+    Duration,
+    Database
 }

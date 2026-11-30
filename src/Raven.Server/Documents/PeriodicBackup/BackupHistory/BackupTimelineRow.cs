@@ -9,6 +9,7 @@ namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 public sealed class BackupTimelineRow : IDynamicJson
 {
     public string NodeTag { get; set; }
+    public string DatabaseName { get; set; }
     public long TaskId { get; set; }
     public int? ShardNumber { get; set; }
     public string TaskName { get; set; }
@@ -37,6 +38,7 @@ public sealed class BackupTimelineRow : IDynamicJson
         var json = new DynamicJsonValue
         {
             [nameof(NodeTag)] = NodeTag,
+            [nameof(DatabaseName)] = DatabaseName,
             [nameof(TaskId)] = TaskId,
             [nameof(TaskName)] = TaskName,
             [nameof(BackupType)] = BackupType,

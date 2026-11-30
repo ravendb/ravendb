@@ -9,26 +9,17 @@ namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
 public class BackupHistory
 {
-    // ReSharper disable once UnusedMember.Global
-    public BackupHistory() { } // For deserialization
-
-    public BackupHistory(string databaseName)
-    {
-        DatabaseName = databaseName;
-    }
-    
-    public string DatabaseName { get; init; }
     public List<BackupGroup> Groups { get; init; } = [];
     public List<BackupHistoryRun> Runs { get; init; } = [];
     public long TotalResults { get; set; }
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
     
-    private readonly Dictionary<(long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
+    private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
     private long _runsOfOtherNodesNotReturned;
 
     internal void Add(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
-        var key = (task.TaskId, task.ShardNumber, entry.GetFullBackupTicks());
+        var key = (task.DatabaseName, task.TaskId, task.ShardNumber, entry.GetFullBackupTicks());
         if (_groupsByKey.TryGetValue(key, out var group) == false)
         {
             group = new BackupGroup(entry, task, taskName);
@@ -67,14 +58,14 @@ public class BackupHistory
     {
         TotalResults = Groups.Count + Runs.Count + _runsOfOtherNodesNotReturned;
 
-        SortAndPage(Groups, query, group => group.FullBackup, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
-        SortAndPage(Runs, query, run => run, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
+        SortAndPage(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
+        SortAndPage(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
     }
 
-    private static void SortAndPage<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getTaskName,
-        Func<T, long> getTaskId, Func<T, int?> getShardNumber)
+    private static void SortAndPage<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
+        Func<T, string> getTaskName, Func<T, long> getTaskId, Func<T, int?> getShardNumber)
     {
-        var page = Sort(items, query, getEntry, getTaskName, getTaskId, getShardNumber)
+        var page = Sort(items, query, getEntry, getDatabaseName, getTaskName, getTaskId, getShardNumber)
             .Skip(query.Start)
             .Take(query.PageSize)
             .ToList();
@@ -83,12 +74,13 @@ public class BackupHistory
         items.AddRange(page);
     }
 
-    private static IEnumerable<T> Sort<T>(IEnumerable<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getTaskName,
-        Func<T, long> getTaskId, Func<T, int?> getShardNumber)
+    private static IEnumerable<T> Sort<T>(IEnumerable<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
+        Func<T, string> getTaskName, Func<T, long> getTaskId, Func<T, int?> getShardNumber)
     {
         var ordered = query.SortBy switch
         {
             BackupHistorySortBy.TaskName => OrderBy(items, getTaskName, StringComparer.OrdinalIgnoreCase, query.Descending),
+            BackupHistorySortBy.Database => OrderBy(items, getDatabaseName, StringComparer.OrdinalIgnoreCase, query.Descending),
             BackupHistorySortBy.Node => OrderBy(items, item => getEntry(item).NodeTag, StringComparer.Ordinal, query.Descending),
             BackupHistorySortBy.Duration => OrderBy(items, item => getEntry(item).DurationInMs, Comparer<long?>.Default, query.Descending),
             _ => OrderBy(items, item => getEntry(item).CreatedAt, Comparer<DateTime>.Default, query.Descending)
@@ -96,6 +88,7 @@ public class BackupHistory
 
         return ordered
             .ThenByDescending(item => getEntry(item).CreatedAt)
+            .ThenBy(getDatabaseName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(getTaskId)
             .ThenBy(getShardNumber);
     }
@@ -106,7 +99,6 @@ public class BackupHistory
     public DynamicJsonValue ToJson() =>
         new()
         {
-            [nameof(DatabaseName)] = DatabaseName,
             [nameof(Groups)] = new DynamicJsonArray(Groups.Select(group => group.ToJson())),
             [nameof(Runs)] = new DynamicJsonArray(Runs.Select(run => run.ToJson())),
             [nameof(TotalResults)] = TotalResults,

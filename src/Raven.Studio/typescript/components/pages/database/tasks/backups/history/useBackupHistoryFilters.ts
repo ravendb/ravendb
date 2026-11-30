@@ -7,6 +7,7 @@ import {
 } from "components/common/filterMenu/FilterMenu";
 import { useAppSelector } from "components/store";
 import { clusterSelectors } from "components/common/shell/clusterSlice";
+import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import {
     BackupHistoryFilterCounts,
     BackupHistoryFilters,
@@ -21,6 +22,7 @@ import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.Bac
 import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 
 const INITIAL_FILTERS: BackupHistoryFilters = {
+    databaseNames: [],
     taskName: "",
     runTypes: [],
     triggers: [],
@@ -29,8 +31,13 @@ const INITIAL_FILTERS: BackupHistoryFilters = {
     timespanInDays: null,
 };
 
-export function useBackupHistoryFilters(onFilterChange: () => void, retentionPeriodInDays: number | null) {
+export function useBackupHistoryFilters(
+    onFilterChange: () => void,
+    retentionPeriodInDays: number | null,
+    isServerWide: boolean
+) {
     const allNodeTags = useAppSelector(clusterSelectors.allNodeTags);
+    const allDatabaseNames = useAppSelector(databaseSelectors.allDatabaseNames);
     const [filters, setFilters] = useState(INITIAL_FILTERS);
 
     const setFilter =
@@ -41,10 +48,24 @@ export function useBackupHistoryFilters(onFilterChange: () => void, retentionPer
         };
 
     const nodeOptions = allNodeTags.map((nodeTag) => ({ value: nodeTag, label: `Node ${nodeTag}` }));
+    const databaseOptions = [...allDatabaseNames]
+        .sort((a, b) => a.localeCompare(b))
+        .map((databaseName) => ({ value: databaseName, label: databaseName }));
+
+    const databaseCategory: CheckboxListFilterCategory<string> = {
+        key: "database",
+        label: "Database",
+        icon: "database",
+        type: "checkboxList",
+        options: databaseOptions,
+        selectedValues: filters.databaseNames,
+        onChange: setFilter("databaseNames"),
+    };
 
     const defaultTimespanInDays = getDefaultTimespanInDays(retentionPeriodInDays);
 
     const getFilterCategories = (counts: BackupHistoryFilterCounts | null): FilterCategory[] => [
+        ...(isServerWide ? [databaseCategory] : []),
         {
             key: "runType",
             label: "Backup type",
@@ -94,6 +115,7 @@ export function useBackupHistoryFilters(onFilterChange: () => void, retentionPer
     ];
 
     const hasActiveFilters =
+        filters.databaseNames.length > 0 ||
         filters.taskName !== "" ||
         filters.runTypes.length > 0 ||
         filters.triggers.length > 0 ||

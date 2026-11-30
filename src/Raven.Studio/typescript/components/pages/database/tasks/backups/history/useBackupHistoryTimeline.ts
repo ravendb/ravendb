@@ -9,7 +9,7 @@ import { BackupHistoryFilters, getServerTriggers, getTimespanStart } from "./bac
 import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
 
 interface UseBackupHistoryTimelineProps {
-    databaseName: string;
+    databaseName: string | null;
     filters: BackupHistoryFilters;
     now: Date;
     timespanInDays: number;
@@ -40,6 +40,7 @@ export function useBackupHistoryTimeline({
 
     const serverQuery = useMemo<BackupHistoryFilterQuery>(
         () => ({
+            databaseNames: databaseName == null ? filters.databaseNames : [databaseName],
             from: zoom.range.start,
             to: zoom.range.end,
             taskName: filters.taskName,
@@ -48,7 +49,7 @@ export function useBackupHistoryTimeline({
             nodeTags: filters.nodeTags,
             statuses: filters.statuses,
         }),
-        [zoom.range, filters]
+        [databaseName, zoom.range, filters]
     );
 
     const asyncTimeline = useAsync(
@@ -58,7 +59,7 @@ export function useBackupHistoryTimeline({
             }
 
             const range = zoom.range;
-            const timeline = await tasksService.getBackupHistoryTimeline(databaseName, {
+            const timeline = await tasksService.getBackupHistoryTimeline({
                 ...serverQuery,
                 from: range.start,
                 bucketsStart: alignToStep(range.start, stepInMs),
@@ -67,7 +68,7 @@ export function useBackupHistoryTimeline({
 
             return { timeline, range, stepInMs };
         },
-        [databaseName, serverQuery, stepInMs, refreshKey],
+        [serverQuery, stepInMs, refreshKey],
         {
             setLoading: (state) => ({ ...state, loading: true }),
             onSuccess: (result) => result && onTimelineLoaded(result.timeline),
