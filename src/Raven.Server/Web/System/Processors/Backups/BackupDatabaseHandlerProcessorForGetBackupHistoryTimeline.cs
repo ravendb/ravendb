@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
@@ -16,7 +17,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
 
     private const long MaxBucketSizeInMs = 366L * 24 * 60 * 60 * 1000;
 
-    public BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline([NotNull] RequestHandler requestHandler) : base(requestHandler)
+    public BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline([NotNull] RequestHandler requestHandler, [NotNull] BackupHistoryRequest request) : base(requestHandler, request ?? throw new ArgumentNullException(nameof(request)))
     {
     }
 
@@ -112,7 +113,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         if (otherNodeTags.Count == 0)
             return;
 
-        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), createBody: null, nameof(BackupHistoryTimeline),
+        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), GetRequestBody(), nameof(BackupHistoryTimeline),
                      JsonDeserializationServer.BackupHistoryTimeline))
         {
             if (otherNodeTimeline == null)

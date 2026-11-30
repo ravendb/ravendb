@@ -11,7 +11,7 @@ internal sealed class GetBackupHistoryFromNodeCommand : RavenCommand<BlittableJs
     private readonly string _pathAndQuery;
     private readonly BlittableJsonReaderObject _body;
 
-    public GetBackupHistoryFromNodeCommand(string nodeTag, string pathAndQuery, BlittableJsonReaderObject body = null)
+    public GetBackupHistoryFromNodeCommand(string nodeTag, string pathAndQuery, BlittableJsonReaderObject body)
     {
         SelectedNodeTag = nodeTag;
         _pathAndQuery = pathAndQuery;
