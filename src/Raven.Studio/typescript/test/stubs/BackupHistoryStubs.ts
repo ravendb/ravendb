@@ -326,6 +326,7 @@ function createTimelineRow(runs: BackupHistoryRun[], getBucketStart: GetBucketSt
         TaskName: latestRun.TaskName,
         BackupType: latestRun.BackupType,
         IsTaskDeleted: latestRun.IsTaskDeleted,
+        ServerWideTaskName: latestRun.ServerWideTaskName,
         Buckets: orderBy(Object.entries(groupBy(runs, (run) => getBucketStart(run.CreatedAt))), ([start]) => start).map(
             ([start, bucketRuns]) => ({
                 Start: start,

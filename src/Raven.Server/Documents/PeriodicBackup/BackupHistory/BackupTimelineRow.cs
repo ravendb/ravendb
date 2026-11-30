@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Raven.Client.Documents.Operations.Backups;
+using Raven.Server.ServerWide.Commands;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -17,11 +18,13 @@ public sealed class BackupTimelineRow : IDynamicJson
     public string TaskName { get; set; }
     public BackupType BackupType { get; set; }
     public bool IsTaskDeleted { get; set; }
+    public string ServerWideTaskName { get; set; }
     public List<BackupTimelineBucket> Buckets { get; set; } = [];
 
     internal void Add(BackupHistoryEntry entry, string taskName, BackupTimelineBuckets buckets)
     {
         TaskName = taskName;
+        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
         BackupType = entry.BackupType;
 
         var start = buckets.GetStart(buckets.GetIndex(entry.CreatedAt.Ticks));
@@ -45,6 +48,7 @@ public sealed class BackupTimelineRow : IDynamicJson
             [nameof(TaskName)] = TaskName,
             [nameof(BackupType)] = BackupType,
             [nameof(IsTaskDeleted)] = IsTaskDeleted,
+            [nameof(ServerWideTaskName)] = ServerWideTaskName,
             [nameof(Buckets)] = new DynamicJsonArray(Buckets.Select(bucket => bucket.ToJson()))
         };
 

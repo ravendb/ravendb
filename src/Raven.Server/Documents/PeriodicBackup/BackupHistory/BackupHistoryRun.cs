@@ -1,3 +1,4 @@
+using Raven.Server.ServerWide.Commands;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -13,7 +14,7 @@ public sealed class BackupHistoryRun : BackupHistoryEntry
         ShardNumber = task.ShardNumber;
         TaskName = taskName;
         IsTaskDeleted = task.IsDeleted;
-        ServerWideTaskName = task.ServerWideTaskName;
+        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
     }
 
     public string DatabaseName { get; set; }
