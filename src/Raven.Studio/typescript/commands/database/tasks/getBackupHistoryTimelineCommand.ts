@@ -10,10 +10,7 @@ export interface BackupHistoryTimelineQuery extends BackupHistoryFilterQuery {
 }
 
 class getBackupHistoryTimelineCommand extends commandBase {
-    constructor(
-        private databaseName: string,
-        private timelineQuery: BackupHistoryTimelineQuery
-    ) {
+    constructor(private timelineQuery: BackupHistoryTimelineQuery) {
         super();
     }
 
@@ -21,7 +18,6 @@ class getBackupHistoryTimelineCommand extends commandBase {
         const { bucketsStart, bucketSizeInMs } = this.timelineQuery;
 
         const args = {
-            database: this.databaseName,
             ...getBackupHistoryFilterArgs(this.timelineQuery),
             bucketsStart: bucketsStart.toISOString(),
             bucketSizeInMs,

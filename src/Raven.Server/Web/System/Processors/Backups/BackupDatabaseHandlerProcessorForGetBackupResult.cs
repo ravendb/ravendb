@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
@@ -17,6 +18,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupResult : Abstrac
 
     protected override bool ShardNumberRequired => true;
 
+    protected override bool SingleDatabaseRequired => true;
+
     protected override async ValueTask HandleCurrentNodeAsync()
     {
         var shardNumber = GetOptionalShardNumber();
@@ -25,8 +28,9 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupResult : Abstrac
 
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         using (context.OpenReadTransaction())
-        using (var databaseRecord = ReadDatabaseRecord(context, shardNumber))
+        using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
         {
+            var databaseRecord = databaseRecords.Single();
             var databaseName = shardNumber.HasValue ? ShardHelper.ToShardName(databaseRecord.DatabaseName, shardNumber.Value) : databaseRecord.DatabaseName;
             if (BackupHistoryStorage.TryFindBackupTicks(context, databaseName, taskId, createdAt.Ticks, out var createdAtTicks) == false)
             {

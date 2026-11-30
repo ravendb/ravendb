@@ -315,8 +315,8 @@ export default class MockTasksService extends AutoMockService<TasksService> {
 
     withBackupHistory(dto?: MockedValue<BackupHistory>, retentionPeriodInDays?: number) {
         const history = this.createValue(dto, BackupHistoryStubs.history());
-        this.mocks.getBackupHistory.mockImplementation(async (_, query) => BackupHistoryStubs.query(history, query));
-        this.mocks.getBackupHistoryTimeline.mockImplementation(async (_, query) =>
+        this.mocks.getBackupHistory.mockImplementation(async (query) => BackupHistoryStubs.query(history, query));
+        this.mocks.getBackupHistoryTimeline.mockImplementation(async (query) =>
             BackupHistoryStubs.timeline(history, query, retentionPeriodInDays)
         );
         return history;

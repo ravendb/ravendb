@@ -8,6 +8,7 @@ public sealed class BackupHistoryRun : BackupHistoryEntry
 
     internal BackupHistoryRun(BackupHistoryEntry entry, BackupHistoryTask task, string taskName) : base(entry)
     {
+        DatabaseName = task.DatabaseName;
         TaskId = task.TaskId;
         ShardNumber = task.ShardNumber;
         TaskName = taskName;
@@ -15,6 +16,7 @@ public sealed class BackupHistoryRun : BackupHistoryEntry
         ServerWideTaskName = task.ServerWideTaskName;
     }
 
+    public string DatabaseName { get; set; }
     public long TaskId { get; set; }
     public int? ShardNumber { get; set; }
     public bool IsTaskDeleted { get; set; }
@@ -23,6 +25,7 @@ public sealed class BackupHistoryRun : BackupHistoryEntry
     public override DynamicJsonValue ToJson()
     {
         var json = base.ToJson();
+        json[nameof(DatabaseName)] = DatabaseName;
         json[nameof(TaskId)] = TaskId;
         json[nameof(IsTaskDeleted)] = IsTaskDeleted;
         json[nameof(ServerWideTaskName)] = ServerWideTaskName;

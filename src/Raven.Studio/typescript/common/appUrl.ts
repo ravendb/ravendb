@@ -255,6 +255,10 @@ class appUrl {
         return "#admin/settings/serverWideTasks/add";
     }
 
+    static forServerWideBackupHistory(): string {
+        return "#admin/settings/backupHistory";
+    }
+
     static forEditServerWideBackup(serverWideBackupTaskName? : string): string {
         const backupNamePart = serverWideBackupTaskName ? "?&taskName=" + encodeURIComponent(serverWideBackupTaskName) : "";
         return "#admin/settings/editServerWideBackup" + backupNamePart;

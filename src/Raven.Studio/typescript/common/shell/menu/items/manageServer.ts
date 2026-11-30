@@ -16,6 +16,7 @@ import Certificates = require("components/pages/resources/manageServer/certifica
 import ServerWideConnectionStrings = require("components/pages/resources/manageServer/serverWideConnectionStrings/ServerWideConnectionStrings");
 import ServerWideTasks = require("components/pages/resources/manageServer/serverWideTasks/ServerWideTasks");
 import AddServerWideTask = require("components/pages/resources/manageServer/serverWideTasks/AddServerWideTask");
+import BackupHistoryPage = require("components/pages/database/tasks/backups/history/BackupHistoryPage");
 
 export = getManageServerMenuItem;
 
@@ -171,6 +172,17 @@ function getManageServerMenuItem() {
                 overrideTitle: "Add New Server-Wide External Replication Task",
                 alternativeTitles: ["Create Server-Wide External Replication Task"],
             }
+        }),
+        new leafMenuItem({
+            route: 'admin/settings/backupHistory',
+            moduleId: reactUtils.bridgeToReact(BackupHistoryPage.ServerWideBackupHistoryPage, "nonShardedView"),
+            title: "Backup History",
+            nav: true,
+            css: 'icon-backup-history',
+            dynamicHash: appUrl.forServerWideBackupHistory,
+            search: {
+                alternativeTitles: ["Server-Wide Backup History", "Backup History of All Databases"],
+            },
         }),
         new leafMenuItem({
             route: 'admin/settings/serverWideCustomAnalyzers',

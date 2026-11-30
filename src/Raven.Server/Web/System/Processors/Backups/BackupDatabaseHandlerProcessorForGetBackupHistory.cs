@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
-using Microsoft.AspNetCore.WebUtilities;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
@@ -27,8 +26,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
         {
             BackupHistory backupHistory;
             using (context.OpenReadTransaction())
-            using (var databaseRecord = ReadDatabaseRecord(context, shardNumber))
-                backupHistory = BackupHistoryStorage.GetBackupHistory(context, databaseRecord, query);
+            using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
+                backupHistory = BackupHistoryStorage.GetBackupHistory(context, databaseRecords, query);
 
             var answeredNodeTags = IsNodeRequest() ? [] : await JoinOtherNodesHistoryAsync(backupHistory, query);
             var sortNeedsFullBackups = query.SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration;
@@ -36,7 +35,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             if (answeredNodeTags.Count > 0)
             {
                 using (context.OpenReadTransaction())
-                    BackupHistoryStorage.CompleteGroups(context, DatabaseName, backupHistory.Groups.Where(group => group.FullBackupInHistory == false));
+                    BackupHistoryStorage.CompleteGroups(context, backupHistory.Groups.Where(group => group.FullBackupInHistory == false));
 
                 if (sortNeedsFullBackups)
                     await CompleteFullBackupsFromOtherNodesAsync(backupHistory, answeredNodeTags);
@@ -88,11 +87,13 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             return;
 
         var groupsByKey = groupsWithoutFullBackup.ToDictionary(group => group.Key);
-        var request = new BackupHistory(DatabaseName)
+        var request = new BackupHistory
         {
-            Groups = groupsWithoutFullBackup.Select(group => new BackupGroup { TaskId = group.TaskId, ShardNumber = group.ShardNumber, FullBackup = group.FullBackup }).ToList()
+            Groups = groupsWithoutFullBackup
+                .Select(group => new BackupGroup { DatabaseName = group.DatabaseName, TaskId = group.TaskId, ShardNumber = group.ShardNumber, FullBackup = group.FullBackup })
+                .ToList()
         };
-        var pathAndQuery = QueryHelpers.AddQueryString($"{RequestHandler.HttpContext.Request.Path}/full-backups", "database", DatabaseName);
+        var pathAndQuery = GetDatabasesOnlyPathAndQuery($"{RequestHandler.HttpContext.Request.Path}/full-backups");
 
         foreach (var (nodeTag, fullBackups, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, request.ToJson, nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))

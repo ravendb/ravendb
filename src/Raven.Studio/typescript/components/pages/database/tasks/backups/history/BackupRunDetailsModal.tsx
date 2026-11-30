@@ -5,9 +5,7 @@ import { EmptySet } from "components/common/EmptySet";
 import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
 import { Modal, ModalHeader } from "components/common/Modal";
-import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { useServices } from "components/hooks/useServices";
-import { useAppSelector } from "components/store";
 import { BackupRunDetails } from "./BackupRunDetails";
 import { BackupStatusBadge } from "./BackupStatusBadge";
 import {
@@ -22,17 +20,18 @@ import {
 
 interface BackupRunDetailsModalProps {
     location: BackupRunLocation;
+    isServerWide: boolean;
     onClose: () => void;
 }
 
-export function BackupRunDetailsModal({ location, onClose }: BackupRunDetailsModalProps) {
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+export function BackupRunDetailsModal({ location, isServerWide, onClose }: BackupRunDetailsModalProps) {
     const { tasksService } = useServices();
-    const { taskId, shardNumber, nodeTag, taskName, createdAt } = location;
+    const { databaseName, taskId, shardNumber, nodeTag, taskName, createdAt } = location;
 
     const asyncRun = useAsync(async () => {
         const from = new Date(createdAt);
-        const history = await tasksService.getBackupHistory(databaseName, {
+        const history = await tasksService.getBackupHistory({
+            databaseNames: [databaseName],
             taskId,
             shardNumber,
             nodeTag,
@@ -57,7 +56,7 @@ export function BackupRunDetailsModal({ location, onClose }: BackupRunDetailsMod
                 {asyncRun.status === "error" && <LoadError refresh={asyncRun.execute} />}
                 {asyncRun.status === "success" &&
                     (run ? (
-                        <BackupRunSummary run={getRunReference(run)} />
+                        <BackupRunSummary run={getRunReference(run)} isServerWide={isServerWide} />
                     ) : (
                         <EmptySet>This backup is no longer in the history</EmptySet>
                     ))}
@@ -71,12 +70,18 @@ export function BackupRunDetailsModal({ location, onClose }: BackupRunDetailsMod
     );
 }
 
-function BackupRunSummary({ run }: { run: BackupRunReference }) {
+function BackupRunSummary({ run, isServerWide }: { run: BackupRunReference; isServerWide: boolean }) {
     const { entry } = run;
 
     return (
         <>
             <dl className="backup-run-summary">
+                {isServerWide && (
+                    <>
+                        <dt>Database</dt>
+                        <dd>{run.databaseName}</dd>
+                    </>
+                )}
                 <dt>Node</dt>
                 <dd>{entry.NodeTag}</dd>
                 {run.shardNumber != null && (

@@ -15,6 +15,7 @@ public class BackupGroup
     
     internal BackupGroup(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
+        DatabaseName = task.DatabaseName;
         TaskId = task.TaskId;
         ShardNumber = task.ShardNumber;
         TaskName = taskName;
@@ -34,6 +35,7 @@ public class BackupGroup
         }
     }
     
+    public string DatabaseName { get; init; }
     public long TaskId { get; init; }
     public int? ShardNumber { get; init; }
     public string TaskName { get; set; }
@@ -51,7 +53,7 @@ public class BackupGroup
         BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.GetStatus().ToString());
     }
 
-    internal (long TaskId, int? ShardNumber, long FullBackupTicks) Key => (TaskId, ShardNumber, FullBackup.CreatedAt.Ticks);
+    internal (string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks) Key => (DatabaseName, TaskId, ShardNumber, FullBackup.CreatedAt.Ticks);
 
     internal void SetFullBackup(BackupHistoryEntry fullBackup)
     {
@@ -74,6 +76,7 @@ public class BackupGroup
     {
         var json = new DynamicJsonValue
         {
+            [nameof(DatabaseName)] = DatabaseName,
             [nameof(TaskId)] = TaskId,
             [nameof(TaskName)] = TaskName,
             [nameof(IsTaskDeleted)] = IsTaskDeleted,

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Exceptions;
@@ -31,10 +32,10 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         {
             BackupHistoryTimeline timeline;
             using (context.OpenReadTransaction())
-            using (var databaseRecord = ReadDatabaseRecord(context, shardNumber))
+            using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
-                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecord, query, buckets);
-                timeline.RetentionPeriodInDays = GetRetentionPeriodInDays(databaseRecord);
+                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, query, buckets);
+                timeline.RetentionPeriodInDays = GetRetentionPeriodInDays(databaseRecords);
             }
 
             if (IsNodeRequest() == false)
@@ -81,22 +82,28 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         return new BackupTimelineBuckets(bucketsStart, bucketSizeInTicks, query.From.Value, end);
     }
 
-    private int GetRetentionPeriodInDays(RawDatabaseRecord databaseRecord)
+    private int GetRetentionPeriodInDays(DatabaseRecords databaseRecords)
     {
-        TimeSpan retentionPeriod;
+        var retentionPeriod = databaseRecords.Count == 0
+            ? ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan
+            : databaseRecords.Max(GetRetentionPeriod);
+
+        return (int)Math.Ceiling(retentionPeriod.TotalDays);
+    }
+
+    private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord)
+    {
         try
         {
-            retentionPeriod = BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
+            return BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
         }
         catch (Exception e)
         {
             if (Logger.IsWarnEnabled)
-                Logger.Warn($"Failed to read the backup history retention period of '{DatabaseName}', using the server setting instead.", e);
+                Logger.Warn($"Failed to read the backup history retention period of '{databaseRecord.DatabaseName}', using the server setting instead.", e);
 
-            retentionPeriod = ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
+            return ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
         }
-
-        return (int)Math.Ceiling(retentionPeriod.TotalDays);
     }
 
     private async Task JoinOtherNodesTimelineAsync(BackupHistoryTimeline timeline)

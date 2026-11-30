@@ -4,15 +4,12 @@ import Code from "components/common/Code";
 import { EmptySet } from "components/common/EmptySet";
 import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
-import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { useServices } from "components/hooks/useServices";
-import { useAppSelector } from "components/store";
 import { BackupRunReference } from "./backupHistoryUtils";
 
 export function BackupRunDetails({ run }: { run: BackupRunReference }) {
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const { tasksService } = useServices();
-    const { taskId, shardNumber, entry } = run;
+    const { databaseName, taskId, shardNumber, entry } = run;
 
     const asyncResult = useAsync(
         () =>

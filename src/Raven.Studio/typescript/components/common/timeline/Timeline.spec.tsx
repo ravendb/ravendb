@@ -12,7 +12,7 @@ describe("Timeline", () => {
     it("moves between the cells of a row with the arrow keys and leaves one tab stop in the row", async () => {
         const { screen, user } = rtlRender(<Default />);
 
-        const row = within(screen.getAllByRole("toolbar", { name: "Daily backup" })[0]);
+        const row = within(screen.getAllByRole("toolbar", { name: "Daily backup, Backup" })[0]);
         const cells = row.getAllByRole("button");
 
         expect(cells.filter((cell) => cell.tabIndex === 0)).toEqual([cells[0]]);
@@ -34,7 +34,7 @@ describe("Timeline", () => {
         const { screen, user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);
         mockPlotRect();
 
-        const row = screen.getAllByRole("toolbar", { name: "Daily backup" })[0];
+        const row = screen.getAllByRole("toolbar", { name: "Daily backup, Backup" })[0];
         await user.pointer([
             { keys: "[MouseLeft>]", target: row, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
             { target: row, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 2 } },

@@ -22,12 +22,12 @@ internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : Abstract
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         {
             var request = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "backup-history/full-backups");
-            var groups = JsonDeserializationServer.BackupHistory(request).Groups;
+            var groups = JsonDeserializationServer.BackupHistory(request).Groups.Where(group => IsRequestedDatabase(group.DatabaseName)).ToList();
 
             using (context.OpenReadTransaction())
-                BackupHistoryStorage.CompleteGroups(context, DatabaseName, groups);
+                BackupHistoryStorage.CompleteGroups(context, groups);
 
-            var fullBackups = new BackupHistory(DatabaseName) { Groups = groups.Where(group => group.FullBackupInHistory).ToList() };
+            var fullBackups = new BackupHistory { Groups = groups.Where(group => group.FullBackupInHistory).ToList() };
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
             {
@@ -41,9 +41,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : Abstract
 
     protected override async ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context)
     {
-        var request = RequestHandler.HttpContext.Request;
         var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "backup-history/full-backups");
 
-        return new GetBackupHistoryFromNodeCommand(nodeTag, $"{request.Path}{request.QueryString}", body);
+        return new GetBackupHistoryFromNodeCommand(nodeTag, GetPathAndQueryForNode(), body);
     }
 }

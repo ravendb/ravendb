@@ -21,8 +21,8 @@ import {
     DEFAULT_SORT,
     getFilterCounts,
     getRangeTexts,
+    getSortByOptions,
     GROUP_BY_OPTIONS,
-    SORT_BY_OPTIONS,
     SORT_DIRECTION_OPTIONS,
 } from "./backupHistoryUtils";
 import { useBackupHistoryFilters } from "./useBackupHistoryFilters";
@@ -33,6 +33,20 @@ type PageStyle = CSSProperties & Record<"--backup-history-visible-height", strin
 
 export default function BackupHistoryPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+
+    return <BackupHistoryView databaseName={databaseName} />;
+}
+
+export function ServerWideBackupHistoryPage() {
+    return <BackupHistoryView databaseName={null} />;
+}
+
+interface BackupHistoryViewProps {
+    databaseName: string | null;
+}
+
+function BackupHistoryView({ databaseName }: BackupHistoryViewProps) {
+    const isServerWide = databaseName == null;
     const pageRef = useRef<HTMLDivElement>(null);
     const { height: visibleHeight } = useResizeObserver({ ref: pageRef });
     const pageStyle: PageStyle = {
@@ -50,7 +64,8 @@ export default function BackupHistoryPage() {
     const [retentionPeriodInDays, setRetentionPeriodInDays] = useState<number>(null);
     const { filters, hasActiveFilters, timespanInDays, setTaskName, getFilterCategories } = useBackupHistoryFilters(
         refreshNow,
-        retentionPeriodInDays
+        retentionPeriodInDays,
+        isServerWide
     );
     const taskNameInput = useDebouncedInput({ value: filters.taskName, onDebouncedUpdate: setTaskName });
 
@@ -71,7 +86,8 @@ export default function BackupHistoryPage() {
     const timelineUnreachableNodes = timeline?.UnreachableNodes ?? [];
     const rangeTexts = getRangeTexts({ range: zoom.range, isZoomed: zoom.isZoomed, timespanInDays, hasActiveFilters });
 
-    const sortByLabel = SORT_BY_OPTIONS.find((x) => x.value === sort.sortBy).label;
+    const sortByOptions = getSortByOptions(isServerWide);
+    const sortByLabel = sortByOptions.find((x) => x.value === sort.sortBy).label;
     const groupByLabel = GROUP_BY_OPTIONS.find((x) => x.value === groupBy).label;
 
     return (
@@ -79,7 +95,7 @@ export default function BackupHistoryPage() {
             <AboutViewHeading
                 title="Backup History"
                 icon="backup-history"
-                backUrl={appUrl.forBackups(databaseName)}
+                backUrl={isServerWide ? undefined : appUrl.forBackups(databaseName)}
                 marginBottom={3}
             />
             <div
@@ -143,7 +159,7 @@ export default function BackupHistoryPage() {
                     >
                         <SortDropdownRadioList
                             label="Sort by"
-                            radioOptions={SORT_BY_OPTIONS}
+                            radioOptions={sortByOptions}
                             selected={sort.sortBy}
                             setSelected={(sortBy) => setSort({ ...sort, sortBy })}
                         />
@@ -171,12 +187,14 @@ export default function BackupHistoryPage() {
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 <BackupHistoryTimeline
                     state={timelineState}
+                    isServerWide={isServerWide}
                     now={now}
                     rangeTexts={rangeTexts}
                     onBackToNow={refreshNow}
                 />
                 <BackupHistoryTable
                     serverQuery={serverQuery}
+                    isServerWide={isServerWide}
                     sort={sort}
                     groupBy={groupBy}
                     refreshKey={refreshKey}

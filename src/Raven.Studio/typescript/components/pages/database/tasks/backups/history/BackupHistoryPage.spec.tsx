@@ -14,12 +14,14 @@ const {
     LongRetentionPeriod,
     UnreachableNode,
     LoadError,
+    ServerWide,
 } = composeStories(stories);
 
 const OVERLAP_LABEL = /^Overlap,/;
 const MANY_BACKUPS_LABEL = /^Daily backup, .*: [\d,]+ backups,/;
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 const TABLE_CELL = ".backup-history-row > div";
+const DATABASE_CELL = ".backup-history-row > div:first-child";
 
 describe("BackupHistoryPage", () => {
     it("groups the backups by node and marks the overlapping ones", async () => {
@@ -270,6 +272,43 @@ describe("BackupHistoryPage", () => {
             screen.getByText("The history of node C could not be loaded: No answer within 15 seconds")
         ).toBeInTheDocument();
         expect(screen.getByRole("group", { name: "Node A" })).toBeInTheDocument();
+    });
+
+    it("shows the database of each backup on the server-wide view and links the tasks to their database", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<ServerWide />);
+
+        const nodeA = screen.getByRole("group", { name: "Node A" });
+        expect(within(nodeA).getAllByText("Invoices").length).toBeGreaterThan(0);
+        expect(within(nodeA).getAllByRole("button", { name: /^Invoices \/ Daily backup, / }).length).toBeGreaterThan(0);
+
+        const databaseCells = screen.getAllByText(/^(Orders|Invoices|Customers)$/, { selector: DATABASE_CELL });
+        expect(new Set(databaseCells.map((x) => x.textContent))).toEqual(new Set(["Orders", "Invoices", "Customers"]));
+
+        const taskLinks = screen.getAllByRole("link", { name: "Daily backup" });
+        expect(taskLinks.some((x) => x.getAttribute("href").includes("database=Invoices"))).toBe(true);
+    });
+
+    it("shows only the backups of the selected databases", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
+        const filterBar = getFilterBar(screen);
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Database" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: "Invoices" }));
+
+        const databaseCells = await screen.findAllByText(/^(Orders|Invoices|Customers)$/, { selector: DATABASE_CELL });
+        expect(databaseCells.every((x) => x.textContent === "Invoices")).toBe(true);
+        expect(screen.getByRole("group", { name: "Node A" })).not.toHaveTextContent("Orders");
+    });
+
+    it("offers the database filter only on the server-wide view", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+
+        expect(filterBar.queryByRole("button", { name: "Database" })).not.toBeInTheDocument();
+        expect(screen.queryByText("Database", { selector: TABLE_CELL })).not.toBeInTheDocument();
     });
 
     it("shows an error when the history cannot be loaded", async () => {

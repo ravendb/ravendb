@@ -12,10 +12,12 @@ import {
 import { mockServices } from "test/mocks/services/MockServices";
 import { mockStore } from "test/mocks/store/MockStore";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
-import BackupHistoryPage from "./BackupHistoryPage";
+import { DatabasesStubs } from "test/stubs/DatabasesStubs";
+import BackupHistoryPage, { ServerWideBackupHistoryPage } from "./BackupHistoryPage";
 import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.SecurityClearance;
 
 interface BackupHistoryStoryArgs {
+    isServerWide: boolean;
     databaseType: DatabaseType;
     securityClearance: SecurityClearance;
     databaseAccess: databaseAccessLevel;
@@ -38,7 +40,7 @@ export default {
     },
     render: (args) => {
         commonInit(args);
-        return <BackupHistoryPage />;
+        return args.isServerWide ? <ServerWideBackupHistoryPage /> : <BackupHistoryPage />;
     },
     argTypes: {
         databaseType: databaseArgType,
@@ -46,6 +48,7 @@ export default {
         databaseAccess: databaseAccessArgType,
     },
     args: {
+        isServerWide: false,
         databaseType: "cluster",
         securityClearance: "ValidUser",
         databaseAccess: "DatabaseAdmin",
@@ -131,7 +134,28 @@ export const LoadError: Story = {
     args: { hasLoadError: true },
 };
 
+export const ServerWide: Story = {
+    args: { isServerWide: true },
+};
+
+export const ServerWideLongValues: Story = {
+    args: { isServerWide: true, hasLongValues: true },
+};
+
+export const ServerWideDatabaseFilter: Story = {
+    args: { isServerWide: true },
+    play: async ({ canvas }) => {
+        await userEvent.click(await canvas.findByRole("button", { name: "Filter backups" }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Database" }));
+    },
+};
+
+const SERVER_WIDE_DATABASE_NAMES = ["Orders", "Invoices", "Customers"];
+
+const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-production-2026";
+
 function commonInit({
+    isServerWide,
     databaseType,
     securityClearance,
     databaseAccess,
@@ -150,9 +174,13 @@ function commonInit({
     const nodeTags = databaseType === "singleNode" ? ["A"] : ["A", "B", "C"];
     cluster.with_Cluster(nodeTags);
 
-    const db = getActiveDatabase(databaseType);
+    const databaseNames = isServerWide
+        ? initServerWideDatabases(hasLongValues)
+        : [getActiveDatabase(databaseType).name];
     accessManager.with_securityClearance(securityClearance);
-    accessManager.with_databaseAccess({ [db.name]: databaseAccess });
+    accessManager.with_databaseAccess(
+        Object.fromEntries(databaseNames.map((databaseName) => [databaseName, databaseAccess]))
+    );
 
     if (hasLoadError) {
         tasksService.withBackupHistoryError();
@@ -163,6 +191,7 @@ function commonInit({
     } else {
         tasksService.withBackupHistory(
             BackupHistoryStubs.history({
+                databaseNames,
                 nodeTags,
                 hasLongValues,
                 isSharded: databaseType === "sharded",
@@ -172,6 +201,18 @@ function commonInit({
             retentionPeriodInDays
         );
     }
+}
+
+function initServerWideDatabases(hasLongValues: boolean) {
+    const databaseNames = hasLongValues
+        ? [LONG_DATABASE_NAME, ...SERVER_WIDE_DATABASE_NAMES]
+        : SERVER_WIDE_DATABASE_NAMES;
+
+    mockStore.databases.withDatabases(
+        databaseNames.map((name) => ({ ...DatabasesStubs.nonShardedClusterDatabase().toDto(), name }))
+    );
+
+    return databaseNames;
 }
 
 function getActiveDatabase(databaseType: DatabaseType) {
