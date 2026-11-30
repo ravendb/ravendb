@@ -805,8 +805,8 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(expectedOrder, sortedByDatabase.Select(group => GetString(group, "DatabaseName")).ToList());
 
             var runs = GetObjects(await GetHistoryJsonAsync(context, firstStore, [], "groupBy=None"), "Runs");
-            Assert.Equal(2, runs.Count);
-            Assert.All(runs, run => Assert.NotNull(GetString(run, "DatabaseName")));
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                runs.Select(run => GetString(run, "DatabaseName")).Order(StringComparer.OrdinalIgnoreCase));
         }
     }
 
