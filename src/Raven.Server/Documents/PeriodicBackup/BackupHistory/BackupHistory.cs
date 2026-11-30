@@ -15,7 +15,7 @@ public class BackupHistory
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
     
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
-    private long _runsOfOtherNodesNotReturned;
+    private long _resultsOfOtherNodesNotReturned;
 
     internal void Add(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
@@ -39,7 +39,7 @@ public class BackupHistory
     internal void Join(BackupHistory other)
     {
         Runs.AddRange(other.Runs);
-        _runsOfOtherNodesNotReturned += other.TotalResults - other.Groups.Count - other.Runs.Count;
+        _resultsOfOtherNodesNotReturned += other.TotalResults - other.Groups.Count - other.Runs.Count;
 
         foreach (var group in other.Groups)
         {
@@ -54,12 +54,40 @@ public class BackupHistory
         }
     }
 
-    public void SortAndPage(BackupHistoryQuery query)
+    internal void JoinGroupsNotReturned(BackupHistory other)
     {
-        TotalResults = Groups.Count + Runs.Count + _runsOfOtherNodesNotReturned;
+        foreach (var group in other.Groups)
+        {
+            if (group.FullBackupInHistory == false || _groupsByKey.TryGetValue(group.Key, out var existingGroup) == false || existingGroup.FullBackupInHistory)
+                continue;
+
+            existingGroup.Join(group);
+            _resultsOfOtherNodesNotReturned--;
+        }
+    }
+
+    internal void AddUnreachableNode(string nodeTag, string error)
+    {
+        var unreachableNode = UnreachableNodes.Find(node => node.NodeTag == nodeTag);
+        if (unreachableNode == null)
+        {
+            UnreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
+            return;
+        }
+
+        unreachableNode.Error = $"{unreachableNode.Error}{Environment.NewLine}{error}";
+    }
+
+    public void SortAndPage(BackupHistoryQuery query, bool keepGroupsWithoutFullBackup)
+    {
+        TotalResults = Groups.Count + Runs.Count + _resultsOfOtherNodesNotReturned;
+
+        var groupsWithoutFullBackup = keepGroupsWithoutFullBackup ? Groups.Where(group => group.FullBackupInHistory == false).ToList() : [];
 
         SortAndPage(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
         SortAndPage(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
+
+        Groups.AddRange(groupsWithoutFullBackup.Except(Groups).ToList());
     }
 
     private static void SortAndPage<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,

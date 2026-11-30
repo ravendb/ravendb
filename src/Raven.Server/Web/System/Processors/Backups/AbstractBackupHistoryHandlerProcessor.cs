@@ -66,7 +66,11 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         using (requestHandler.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
             var json = await context.ReadForMemoryAsync(requestHandler.RequestBodyStream(), "backup-history/request");
-            return JsonDeserializationServer.BackupHistoryRequest(json);
+            var request = JsonDeserializationServer.BackupHistoryRequest(json);
+            if (request.Groups.Any(group => group.DatabaseName == null || group.FullBackup == null))
+                throw new BadRequestException($"Every group in '{nameof(BackupHistoryRequest.Groups)}' must have a '{nameof(BackupGroup.DatabaseName)}' and a '{nameof(BackupGroup.FullBackup)}'");
+
+            return request;
         }
     }
 
@@ -165,20 +169,23 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         IsAllDatabases || _databaseNames.Contains(databaseName);
 
     protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context) =>
-        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(), GetRequestBody(), context));
+        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(), GetRequestBody(RequestedGroups, databaseNames: null), context));
 
     private static GetBackupHistoryFromNodeCommand CreateNodeCommand(string nodeTag, string pathAndQuery, Func<DynamicJsonValue> createBody, JsonOperationContext context) =>
         new(nodeTag, pathAndQuery, createBody == null ? null : context.ReadObject(createBody(), "backup-history/node-request"));
 
-    protected Func<DynamicJsonValue> GetRequestBody()
+    protected List<BackupGroup> RequestedGroups => _request?.Groups is { Count: > 0 } groups ? groups : null;
+
+    protected Func<DynamicJsonValue> GetRequestBody(List<BackupGroup> groups, List<string> databaseNames)
     {
         if (DatabaseNamesInBody == false)
             return null;
 
         return () => new BackupHistoryRequest
         {
-            Databases = _databaseNames?.ToList() ?? [],
-            OverlapDatabases = ReadsOverlapDatabases ? _overlapDatabaseNames?.ToList() : null
+            Databases = databaseNames ?? _databaseNames?.ToList() ?? [],
+            OverlapDatabases = ReadsOverlapDatabases ? _overlapDatabaseNames?.ToList() : null,
+            Groups = groups
         }.ToJson();
     }
 
