@@ -102,8 +102,9 @@ const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
 ];
 
 const SERVER_WIDE_SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
+    SORT_BY_OPTIONS[0],
     { value: "Database", label: "Database" },
-    ...SORT_BY_OPTIONS,
+    ...SORT_BY_OPTIONS.slice(1),
 ];
 
 export function getSortByOptions(isServerWide: boolean) {
@@ -282,6 +283,7 @@ export function mapToTimelineGroups(
             id: nodeTag,
             title: `Node ${nodeTag}`,
             icon: "node",
+            iconColor: "node",
             rows: rows
                 .map((row) => mapToTimelineRow(row, getBucketRange, isServerWide))
                 .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),

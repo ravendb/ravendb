@@ -117,6 +117,20 @@ function getManageServerMenuItem() {
             },
         }),
         new leafMenuItem({
+            route: 'admin/settings/editServerWideBackup',
+            moduleId: require("viewmodels/manage/editServerWideBackup"),
+            title: "Edit Server-Wide Backup Task",
+            nav: false,
+            css: "icon-plus",
+            dynamicHash: appUrl.forEditServerWideBackup,
+            itemRouteToHighlight: 'admin/settings/serverWideTasks',
+            requiredAccess: "ClusterAdmin",
+            search: {
+                overrideTitle: "Add New Server-Wide Backup Task",
+                alternativeTitles: ["Create Server-Wide Backup Task"],
+            }
+        }),
+        new leafMenuItem({
             route: 'admin/settings/serverWideTasks',
             moduleId: reactUtils.bridgeToReact(ServerWideTasks.default, "nonShardedView"),
             title: "Server-Wide Tasks",
@@ -143,20 +157,6 @@ function getManageServerMenuItem() {
             search: {
                 overrideTitle: "Add New Server-Wide Task",
                 alternativeTitles: ["Create Server-Wide Task"],
-            }
-        }),
-        new leafMenuItem({
-            route: 'admin/settings/editServerWideBackup',
-            moduleId: require("viewmodels/manage/editServerWideBackup"),
-            title: "Edit Server-Wide Backup Task",
-            nav: false,
-            css: "icon-plus",
-            dynamicHash: appUrl.forEditServerWideBackup,
-            itemRouteToHighlight: 'admin/settings/serverWideTasks',
-            requiredAccess: "ClusterAdmin",
-            search: {
-                overrideTitle: "Add New Server-Wide Backup Task",
-                alternativeTitles: ["Create Server-Wide Backup Task"],
             }
         }),
         new leafMenuItem({

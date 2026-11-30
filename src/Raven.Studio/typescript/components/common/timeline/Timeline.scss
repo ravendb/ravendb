@@ -31,37 +31,24 @@ $bar-colors: (
         margin-right: var(--timeline-end-padding);
     }
 
-    .timeline-tick,
-    .timeline-now-label {
+    .timeline-tick {
         position: absolute;
         top: 50%;
+        color: colors.$text-muted-var;
         transform: translate(-50%, -50%);
         white-space: nowrap;
     }
 
-    .timeline-tick {
-        color: colors.$text-muted-var;
-    }
-
     .timeline-tick,
-    .timeline-now-label,
     .timeline-legend {
         font-size: bs5variables.$font-size-sm;
-    }
-
-    .timeline-now-label {
-        z-index: 1;
-        padding: 0 sizes.$gutter-xxs;
-        border-radius: sizes.$border-radius-pill;
-        background: colors.$primary-var;
-        color: colors.$white;
     }
 
     .timeline-body {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: sizes.$gutter-xs;
+        gap: sizes.$gutter-sm;
         isolation: isolate;
     }
 
@@ -79,6 +66,22 @@ $bar-colors: (
         .timeline-cell {
             cursor: crosshair;
         }
+    }
+
+    .timeline-group {
+        display: flex;
+        flex-direction: column;
+        gap: sizes.$gutter-xxxs;
+    }
+
+    .timeline-plot {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--timeline-label-width);
+        right: var(--timeline-end-padding);
+        z-index: 1;
+        pointer-events: none;
     }
 
     .timeline-selection-layer {
@@ -106,35 +109,11 @@ $bar-colors: (
         transform: translateX(-50%);
     }
 
-    .timeline-group {
-        display: flex;
-        flex-direction: column;
-        gap: sizes.$gutter-xxxs;
-    }
-
-    .timeline-plot {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: var(--timeline-label-width);
-        right: var(--timeline-end-padding);
-        z-index: 1;
-        pointer-events: none;
-    }
-
     .timeline-grid-line {
         position: absolute;
         top: 0;
         bottom: 0;
         border-left: 1px dashed colors.$border-color-light-var;
-    }
-
-    .timeline-now-line {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        margin-left: -1px;
-        border-left: 2px dashed colors.$primary-var;
     }
 
     .timeline-label {
@@ -171,16 +150,28 @@ $bar-colors: (
     }
 
     .timeline-group-row {
+        --timeline-group-row-padding: #{sizes.$gutter-xxs};
+
+        padding-block: var(--timeline-group-row-padding);
+        background: colors.$panel-header-bg-var;
+        border-radius: sizes.$border-radius;
+
         .timeline-label {
+            padding-left: sizes.$gutter-xs;
             font-weight: bs5variables.$font-weight-semibold;
         }
 
         .timeline-lane {
             height: 20px;
+            margin-right: var(--timeline-group-row-padding);
+        }
+
+        .timeline-lane-track {
+            right: calc(var(--timeline-end-padding) - var(--timeline-group-row-padding));
         }
 
         .timeline-cell {
-            height: 10px;
+            height: 12px;
         }
     }
 

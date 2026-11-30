@@ -34,7 +34,6 @@ export default {
             <Timeline
                 groups={getGroups(args)}
                 range={{ start: RANGE_START.toDate(), end: RANGE_START.clone().add(24, "hours").toDate() }}
-                now={NOW}
                 legend={LEGEND}
                 renderCellDetails={(cell) => <div className="fw-semibold">{cell.label}</div>}
                 onRangeSelect={args.onRangeSelect}
@@ -86,6 +85,7 @@ function getGroups({ hasOverlaps, hasLongValues }: TimelineStoryArgs): TimelineG
         id: nodeTag,
         title: hasLongValues ? `Node ${nodeTag} with a very long name` : `Node ${nodeTag}`,
         icon: "node",
+        iconColor: "node",
         rows: [
             {
                 id: "daily",
