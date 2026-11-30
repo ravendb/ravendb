@@ -30,12 +30,27 @@ namespace SlowTests.Issues
             var createdAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
             var record = CreateRecordWithRollingIndex(createdAt);
-            new PutRollingIndexCommand(record.DatabaseName, "Users/ByName", "A", createdAt.AddMinutes(5), "finish").UpdateDatabaseRecord(record, 10);
+            new PutRollingIndexCommand(record.DatabaseName, "Users/ByName", "A", createdAt.AddMinutes(5), "finish") { DeploymentRaftCommandIndex = 5 }.UpdateDatabaseRecord(record, 10);
             Assert.Equal(["A", "B"], record.RollingIndexes["Users/ByName"].ActiveDeployments.Keys.Order());
+        }
+
+        [RavenFact(RavenTestCategory.Cluster | RavenTestCategory.Indexes)]
+        public void WithoutTheDeploymentRaftCommandIndexTheRulesOfOlderVersionsApply()
+        {
+            // a cluster that has nodes older than DeploymentRaftCommandIndexVersion, or a node removal: the same result as on an older node
+            var createdAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            var record = CreateRecordWithRollingIndex(createdAt);
+            new PutRollingIndexCommand(record.DatabaseName, "Users/ByName", "A", createdAt.AddMinutes(5), "finish").UpdateDatabaseRecord(record, 10);
+            var deployments = record.RollingIndexes["Users/ByName"].ActiveDeployments;
+            Assert.Equal(["A", "B", "C"], deployments.Keys.Order());
+            Assert.Equal(createdAt.AddMinutes(5), deployments["C"].CreatedAt);
 
             record = CreateRecordWithRollingIndex(createdAt);
             new PutRollingIndexCommand(record.DatabaseName, "Users/ByName", "A", finishedAt: null, "dummy update").UpdateDatabaseRecord(record, 10);
-            Assert.Equal(["A", "B"], record.RollingIndexes["Users/ByName"].ActiveDeployments.Keys.Order());
+            deployments = record.RollingIndexes["Users/ByName"].ActiveDeployments;
+            Assert.Equal(["A", "B", "C"], deployments.Keys.Order());
+            Assert.Equal(createdAt, deployments["C"].CreatedAt);
         }
 
         [RavenFact(RavenTestCategory.Cluster | RavenTestCategory.Indexes)]

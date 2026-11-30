@@ -13,7 +13,15 @@ namespace Raven.Server.ServerWide.Commands.Indexes
         public string FinishedNodeTag { get; set; }
         public DateTime? FinishedAt { get; set; }
         public bool CompleteAll { get; set; }
+
         public long? DeploymentRaftCommandIndex { get; set; }
+
+        public const int DeploymentRaftCommandIndexVersion = 72_002;
+
+        public static bool CanSendDeploymentRaftCommandIndex(ServerStore serverStore)
+        {
+            return serverStore.Engine.CommandsVersionManager.CurrentClusterMinimalVersion >= DeploymentRaftCommandIndexVersion;
+        }
 
         public PutRollingIndexCommand()
         {
@@ -48,8 +56,14 @@ namespace Raven.Server.ServerWide.Commands.Indexes
                 return; // was already removed
             }
 
-            if (DeploymentRaftCommandIndex != null && DeploymentRaftCommandIndex != rollingIndex.RaftCommandIndex)
+            if (DeploymentRaftCommandIndex == null)
+            {
+                MaybeAddNewNodesToRollingDeployment(record, rollingIndex);
+            }
+            else if (DeploymentRaftCommandIndex != rollingIndex.RaftCommandIndex)
+            {
                 return; // finish of an older deployment of this index
+            }
 
             if (CompleteAll)
             {
@@ -102,6 +116,21 @@ namespace Raven.Server.ServerWide.Commands.Indexes
 
             rollingIndex.ActiveDeployments[chosenNode].State = RollingIndexState.Running;
             rollingIndex.ActiveDeployments[chosenNode].StartedAt = FinishedAt;
+        }
+
+        private void MaybeAddNewNodesToRollingDeployment(DatabaseRecord record, RollingIndex rollingIndex)
+        {
+            // apply must not read the clock (RavenDB-28078): the time of the command, or of the deployment
+            DateTime createdAt = FinishedAt ?? rollingIndex.ActiveDeployments.Values.Select(x => x.CreatedAt).DefaultIfEmpty().Min();
+
+            foreach (string node in record.Topology.AllNodes)
+            {
+                rollingIndex.ActiveDeployments.TryAdd(node, new RollingIndexDeployment
+                {
+                    State = RollingIndexState.Pending,
+                    CreatedAt = createdAt
+                });
+            }
         }
 
         private string ChooseNextNode(DatabaseRecord record, Dictionary<string, RollingIndexDeployment> rollingIndex)
