@@ -1,28 +1,44 @@
 import React, { ReactNode } from "react";
-import { Control, FieldPath } from "react-hook-form";
+import { Control } from "react-hook-form";
 import classNames from "classnames";
 import LicenseRestrictedBadge from "components/common/LicenseRestrictedBadge";
 import { ConditionalPopover } from "components/common/ConditionalPopover";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import { Icon } from "components/common/Icon";
 import { FormSwitch } from "components/common/Form";
-import { ImportFromFileFormData } from "../importFromFileValidation";
-import { ImportRestriction } from "../importRestrictions";
+import { ImportOptionsFormData, ImportOptionsFormPath } from "./importOptionsValidation";
+import { ImportRestriction } from "./importRestrictions";
 
 interface RestrictedSwitchProps {
-    control: Control<ImportFromFileFormData>;
-    name: FieldPath<ImportFromFileFormData>;
+    control: Control<ImportOptionsFormData>;
+    name: ImportOptionsFormPath;
     restriction?: ImportRestriction;
     warning?: ReactNode;
+    afterChange?: (value: boolean) => void;
+    className?: string;
     children: ReactNode;
 }
 
-export default function RestrictedSwitch({ control, name, restriction, warning, children }: RestrictedSwitchProps) {
+export default function RestrictedSwitch({
+    control,
+    name,
+    restriction,
+    warning,
+    afterChange,
+    className,
+    children,
+}: RestrictedSwitchProps) {
     return (
         <div className="d-flex align-items-center gap-2">
             <ConditionalPopover conditions={{ isActive: !!restriction, message: restriction?.tooltip }}>
                 <div className={classNames({ "item-disabled": !!restriction })}>
-                    <FormSwitch control={control} name={name} disabled={!!restriction}>
+                    <FormSwitch
+                        control={control}
+                        name={name}
+                        disabled={!!restriction}
+                        className={className}
+                        afterChange={afterChange}
+                    >
                         {children}
                     </FormSwitch>
                 </div>
