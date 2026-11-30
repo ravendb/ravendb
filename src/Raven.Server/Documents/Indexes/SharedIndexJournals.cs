@@ -39,6 +39,7 @@ public class SharedIndexJournals : IJournalMerger, IDisposable
         options.Encryption.MasterKey = documentDatabase.MasterKey?.ToArray();
         options.Encryption.RegisterForJournalCompressionHandler();
         VoronOptionsFromConfiguration.Apply(options, documentDatabase.Configuration);
+        options.MaxLogFileSize = documentDatabase.Configuration.Indexing.MaxSharedJournalFileSize.GetValue(SizeUnit.Bytes);
 
         options.OnNonDurableFileSystemError += documentDatabase.HandleNonDurableFileSystemError;
         options.OnRecoveryError += (s, e) => documentDatabase.HandleOnIndexRecoveryError(IndexingConfiguration.SharedJournalsStorageName, s, e);
