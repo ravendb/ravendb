@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
@@ -49,6 +51,40 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("new/id/chats/42/Search/abc",
                 ForkConversationCommand.AdjustId("chats/42/chats/42/Search/abc", "chats/42", "new/id"));
             Assert.Equal("other/1/sub", ForkConversationCommand.AdjustId("other/1/sub", "chats/42", "new/id"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task C2_Fork_AdjustsTheSubConversationIdsOfMessages()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            // the message a sub-agent's action call leaves in its parent (ConversationHandler, "sub-agent-action-call")
+            using (var session = store.OpenSession())
+            {
+                var root = session.Load<JObject>("chats/1");
+                ((JArray)root["Messages"]).Add(new JObject
+                {
+                    ["role"] = "internal",
+                    ["type"] = "sub-agent-action-call",
+                    ["content"] = "[sub-agent called action-tool 'lookup']",
+                    ["toolName"] = "lookup",
+                    ["subConversationId"] = "chats/1/sub1"
+                });
+                session.SaveChanges();
+            }
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+
+            var forked = GetDocumentAsJObject(store, "forked/1");
+            Assert.Contains("forked/1/sub1", forked["SubConversationIds"].Values<string>());
+
+            var message = forked["Messages"].Single(m => m["type"]?.ToString() == "sub-agent-action-call");
+            Assert.Equal("forked/1/sub1", message["subConversationId"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]

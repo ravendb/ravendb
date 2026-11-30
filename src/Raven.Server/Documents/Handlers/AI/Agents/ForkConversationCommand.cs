@@ -6,6 +6,7 @@ using Raven.Client;
 using Raven.Client.Documents.Attachments;
 using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Exceptions;
+using Raven.Server.Documents.AI;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -356,6 +357,39 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             data.Modifications[nameof(ConversationDocument.SubConversationIds)] = adjustedSubIds;
             modified = true;
+        }
+
+        // A sub-agent's tool response carries the sub-conversation it came from
+        if (data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) && messages != null)
+        {
+            bool messagesModified = false;
+            var adjustedMessages = new DynamicJsonArray();
+
+            foreach (var item in messages)
+            {
+                if (item is BlittableJsonReaderObject message &&
+                    message.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out string messageSubId) &&
+                    string.IsNullOrEmpty(messageSubId) == false)
+                {
+                    var adjustedMessageSubId = AdjustId(messageSubId, sourcePrefix, targetPrefix);
+                    if (adjustedMessageSubId != messageSubId)
+                    {
+                        message.Modifications = new DynamicJsonValue(message)
+                        {
+                            [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = adjustedMessageSubId
+                        };
+                        messagesModified = true;
+                    }
+                }
+
+                adjustedMessages.Add(item);
+            }
+
+            if (messagesModified)
+            {
+                data.Modifications[nameof(ConversationDocument.Messages)] = adjustedMessages;
+                modified = true;
+            }
         }
 
         // Adjust OpenActionCalls — entries with SubConversationId need their IDs updated
