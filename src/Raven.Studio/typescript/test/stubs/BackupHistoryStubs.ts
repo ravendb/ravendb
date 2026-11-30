@@ -54,6 +54,11 @@ interface BackupHistoryStubOptions {
     hasBackupsEveryMinute?: boolean;
 }
 
+type DailyBackupHistoryStubOptions = Pick<
+    BackupHistoryStubOptions,
+    "databaseNames" | "nodeTags" | "days" | "isSharded"
+>;
+
 type GetBucketStart = (date: string) => string;
 
 const DEFAULT_RETENTION_PERIOD_IN_DAYS = 30;
@@ -64,6 +69,11 @@ export const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-prod
 
 const MINUTE_IN_MS = 60_000;
 const HOUR_IN_MS = 60 * MINUTE_IN_MS;
+
+const DAILY_BACKUP_HOUR = 2;
+const DAILY_BACKUP_FAILED_DAY = 4;
+
+const CONNECTION_ERROR = "Unable to connect to the remote server";
 
 const SERVER_WIDE_BACKUP_NAME = "Nightly backup";
 
@@ -110,6 +120,32 @@ export class BackupHistoryStubs {
             ),
             ...getOtherRuns(databaseName, nodeTags[0], nowInMs, isSharded ? 0 : undefined),
         ]);
+
+        return createHistory(runs);
+    }
+
+    static dailyBackupHistory({
+        databaseNames = [DEFAULT_DATABASE_NAME],
+        nodeTags = ["A", "B", "C"],
+        days = 30,
+        isSharded = false,
+    }: DailyBackupHistoryStubOptions = {}): BackupHistory {
+        const now = new Date();
+
+        const runs = databaseNames.flatMap((databaseName, databaseIndex) =>
+            isSharded
+                ? nodeTags.flatMap((nodeTag, shardNumber) =>
+                      getDailyBackupRuns(databaseName, nodeTag, shardNumber, databaseIndex + shardNumber, days, now)
+                  )
+                : getDailyBackupRuns(
+                      databaseName,
+                      nodeTags[databaseIndex % nodeTags.length],
+                      undefined,
+                      databaseIndex,
+                      days,
+                      now
+                  )
+        );
 
         return createHistory(runs);
     }
@@ -271,7 +307,7 @@ export class BackupHistoryStubs {
                     runs.filter((run) => run.Status !== "Skipped"),
                     (run) => run.NodeTag
                 )
-            ).flatMap(([nodeTag, nodeRuns]) => getTimelineOverlaps(nodeTag, nodeRuns, getBucketStart)),
+            ).flatMap(([nodeTag, nodeRuns]) => getTimelineOverlaps(nodeTag, nodeRuns, query)),
             Counts: getCounts(scopedRuns, query),
             RetentionPeriodInDays: retentionPeriodInDays,
             UnreachableNodes: history.UnreachableNodes,
@@ -305,7 +341,7 @@ function createTimelineRow(runs: BackupHistoryRun[], getBucketStart: GetBucketSt
 function getTimelineOverlaps(
     nodeTag: string,
     runs: BackupHistoryRun[],
-    getBucketStart: GetBucketStart
+    query: BackupHistoryTimelineQuery
 ): BackupTimelineOverlap[] {
     const ranges = orderBy(
         runs.map((run) => ({
@@ -316,7 +352,7 @@ function getTimelineOverlaps(
         (range) => range.start
     );
 
-    const overlaps: { start: string; durationInMs: number; tasks: BackupTimelineOverlapTask[] }[] = [];
+    const overlaps: { start: number; end: number; tasks: BackupTimelineOverlapTask[] }[] = [];
     ranges.forEach((range, index) => {
         for (let otherIndex = index + 1; ranges[otherIndex]?.start < range.end; otherIndex++) {
             const other = ranges[otherIndex];
@@ -324,27 +360,50 @@ function getTimelineOverlaps(
                 continue;
             }
             overlaps.push({
-                start: new Date(other.start).toISOString(),
-                durationInMs: Math.min(range.end, other.end) - other.start,
+                start: other.start,
+                end: Math.min(range.end, other.end),
                 tasks: [range.task, other.task],
             });
         }
     });
 
-    return Object.entries(groupBy(overlaps, (overlap) => getBucketStart(overlap.start))).map(
-        ([start, bucketOverlaps]) => ({
-            NodeTag: nodeTag,
-            Start: start,
-            DurationInMs: sumBy(bucketOverlaps, (overlap) => overlap.durationInMs),
-            Tasks: orderBy(
-                uniqBy(
-                    bucketOverlaps.flatMap((overlap) => overlap.tasks),
-                    getOverlapTaskKey
-                ),
-                [(task) => task.DatabaseName, (task) => task.TaskName]
+    const overlapsInBuckets = overlaps.flatMap((overlap) => splitIntoBuckets(overlap, query));
+
+    return Object.entries(groupBy(overlapsInBuckets, (overlap) => overlap.start)).map(([start, bucketOverlaps]) => ({
+        NodeTag: nodeTag,
+        Start: start,
+        DurationInMs: sumBy(bucketOverlaps, (overlap) => overlap.durationInMs),
+        Tasks: orderBy(
+            uniqBy(
+                bucketOverlaps.flatMap((overlap) => overlap.tasks),
+                getOverlapTaskKey
             ),
-        })
-    );
+            [(task) => task.DatabaseName, (task) => task.TaskName]
+        ),
+    }));
+}
+
+function splitIntoBuckets<T extends { start: number; end: number }>(item: T, query: BackupHistoryTimelineQuery) {
+    const bucketsStart = query.bucketsStart.getTime();
+    const bucketSize = query.bucketSizeInMs;
+    const start = Math.max(item.start, query.from.getTime());
+    const end = Math.min(item.end, query.to?.getTime() ?? Infinity);
+    if (start >= end) {
+        return [];
+    }
+
+    const firstIndex = Math.floor((start - bucketsStart) / bucketSize);
+    const lastIndex = Math.floor((end - 1 - bucketsStart) / bucketSize);
+
+    return Array.from({ length: lastIndex - firstIndex + 1 }, (_, i) => {
+        const bucketStart = bucketsStart + (firstIndex + i) * bucketSize;
+
+        return {
+            ...item,
+            start: new Date(bucketStart).toISOString(),
+            durationInMs: Math.min(end, bucketStart + bucketSize) - Math.max(start, bucketStart),
+        };
+    });
 }
 
 function getOverlapTaskKey(task: BackupTimelineOverlapTask) {
@@ -607,8 +666,45 @@ function createRun(
         LastFullBackup: run.isFull ? createdAt : run.lastFullBackup,
         Trigger: run.index % 31 === 0 ? "BackupNow" : "Scheduled",
         Status: status,
-        Error: status === "Failed" ? "Unable to connect to the remote server" : null,
+        Error: status === "Failed" ? CONNECTION_ERROR : null,
     };
+}
+
+function getDailyBackupRuns(
+    databaseName: string,
+    nodeTag: string,
+    shardNumber: number,
+    variant: number,
+    days: number,
+    now: Date
+): BackupHistoryRun[] {
+    const runs = Array.from({ length: days }, (_, day): BackupHistoryRun => {
+        const startedAt = new Date(now);
+        startedAt.setDate(now.getDate() - day);
+        startedAt.setHours(DAILY_BACKUP_HOUR, 0, (day * 13 + variant * 7) % 60, 0);
+        const createdAt = startedAt.toISOString();
+        const isFailed = day === DAILY_BACKUP_FAILED_DAY + variant * 9;
+
+        return {
+            DatabaseName: databaseName,
+            TaskId: 1,
+            TaskName: "Daily backup",
+            ShardNumber: shardNumber,
+            IsTaskDeleted: false,
+            ServerWideTaskName: null,
+            NodeTag: nodeTag,
+            CreatedAt: createdAt,
+            DurationInMs: (115 + ((day * 7 + variant * 4) % 11)) * MINUTE_IN_MS,
+            BackupType: "Backup",
+            BackupKind: "Full",
+            LastFullBackup: createdAt,
+            Trigger: "Scheduled",
+            Status: isFailed ? "Failed" : "Completed",
+            Error: isFailed ? CONNECTION_ERROR : null,
+        };
+    });
+
+    return runs.filter((run) => Date.parse(run.CreatedAt) + run.DurationInMs <= now.getTime());
 }
 
 function getTimeAgo(nowInMs: number, agoInMs: number) {

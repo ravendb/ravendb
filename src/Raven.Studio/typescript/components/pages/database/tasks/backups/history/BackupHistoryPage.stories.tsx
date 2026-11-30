@@ -24,6 +24,7 @@ interface BackupHistoryStoryArgs {
     isEmpty: boolean;
     hasLongValues: boolean;
     hasBackupsEveryMinute: boolean;
+    hasOnlyDailyBackup: boolean;
     hasUnreachableNode: boolean;
     hasLoadError: boolean;
     retentionPeriodInDays: number;
@@ -55,6 +56,7 @@ export default {
         isEmpty: false,
         hasLongValues: false,
         hasBackupsEveryMinute: false,
+        hasOnlyDailyBackup: false,
         hasUnreachableNode: false,
         hasLoadError: false,
         retentionPeriodInDays: 30,
@@ -97,6 +99,10 @@ export const LongValues: Story = {
 
 export const BackupsEveryMinute: Story = {
     args: { hasBackupsEveryMinute: true },
+};
+
+export const DailyTwoHourBackup: Story = {
+    args: { hasOnlyDailyBackup: true },
 };
 
 export const ZoomedIn: Story = {
@@ -160,6 +166,7 @@ function commonInit({
     isEmpty,
     hasLongValues,
     hasBackupsEveryMinute,
+    hasOnlyDailyBackup,
     hasUnreachableNode,
     hasLoadError,
     retentionPeriodInDays,
@@ -184,6 +191,16 @@ function commonInit({
         tasksService.withBackupHistoryError();
     } else if (isEmpty) {
         tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory(), retentionPeriodInDays);
+    } else if (hasOnlyDailyBackup) {
+        tasksService.withBackupHistory(
+            BackupHistoryStubs.dailyBackupHistory({
+                databaseNames,
+                nodeTags,
+                days: retentionPeriodInDays,
+                isSharded: databaseType === "sharded",
+            }),
+            retentionPeriodInDays
+        );
     } else if (hasUnreachableNode) {
         tasksService.withBackupHistory(BackupHistoryStubs.historyWithUnreachableNode(), retentionPeriodInDays);
     } else {
