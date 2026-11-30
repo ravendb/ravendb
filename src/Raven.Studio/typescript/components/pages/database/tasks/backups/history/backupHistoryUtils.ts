@@ -133,6 +133,7 @@ export const STATUS_OPTIONS = STATUSES.map((status) => ({ value: status, label: 
 export const TIMELINE_LEGEND: TimelineLegendItem[] = [
     ...STATUSES.map((status) => ({ label: STATUS_INFO[status].label, color: STATUS_INFO[status].color })),
     { label: "Snapshot", isHatched: true },
+    { label: "Multiple backups", isGrouped: true },
 ];
 
 export function getStatus(entry: BackupHistoryEntry): BackupRunStatus {
@@ -356,6 +357,7 @@ function mapToTimelineCell(
         end,
         color: STATUS_INFO[worstStatus].color,
         isHatched: bucket.SnapshotsCount === count,
+        isGrouped: count > 1,
         label: `${getTaskName(row)}, ${getCellSummary({ start, end }, bucket.FirstRunAt, statusCounts, count)}`,
         row,
         bucket,

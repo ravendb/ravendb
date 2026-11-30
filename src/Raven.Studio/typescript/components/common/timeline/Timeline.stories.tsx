@@ -74,6 +74,7 @@ const LEGEND: TimelineLegendItem[] = [
     { label: "Skipped", color: "secondary" },
     { label: "Canceled", color: "orange" },
     { label: "Snapshot", isHatched: true },
+    { label: "Multiple runs", isGrouped: true },
 ];
 
 const HOURLY_COLORS: TimelineItemColor[] = ["success", "success", "success", "danger", "success", "secondary"];
@@ -91,7 +92,9 @@ function getGroups({ hasOverlaps, hasLongValues }: TimelineStoryArgs): TimelineG
                 title: taskName,
                 subtitle: "Backup",
                 cells: Array.from({ length: 24 }, (_, hour) =>
-                    cell(`${nodeTag}-daily-${hour}`, hour, HOURLY_COLORS[hour % HOURLY_COLORS.length], taskName)
+                    cell(`${nodeTag}-daily-${hour}`, hour, HOURLY_COLORS[hour % HOURLY_COLORS.length], taskName, {
+                        isGrouped: hour % 5 === 0,
+                    })
                 ),
             },
             {
@@ -99,9 +102,9 @@ function getGroups({ hasOverlaps, hasLongValues }: TimelineStoryArgs): TimelineG
                 title: "Weekly snapshot",
                 subtitle: "Snapshot",
                 cells: [
-                    cell(`${nodeTag}-weekly-1`, 2, "success", "Weekly snapshot", true),
-                    cell(`${nodeTag}-weekly-2`, 3, "danger", "Weekly snapshot", true),
-                    cell(`${nodeTag}-weekly-3`, 14, "orange", "Weekly snapshot", true),
+                    cell(`${nodeTag}-weekly-1`, 2, "success", "Weekly snapshot", { isHatched: true }),
+                    cell(`${nodeTag}-weekly-2`, 3, "danger", "Weekly snapshot", { isHatched: true, isGrouped: true }),
+                    cell(`${nodeTag}-weekly-3`, 14, "orange", "Weekly snapshot", { isHatched: true }),
                 ],
             },
         ],
@@ -114,10 +117,16 @@ function getHourRange(hour: number) {
     return { start: start.toDate(), end: start.clone().add(STEP_IN_HOURS, "hours").toDate() };
 }
 
-function cell(id: string, hour: number, color: TimelineItemColor, label: string, isHatched = false): TimelineCell {
+function cell(
+    id: string,
+    hour: number,
+    color: TimelineItemColor,
+    label: string,
+    marks: Pick<TimelineCell, "isHatched" | "isGrouped"> = {}
+): TimelineCell {
     const range = getHourRange(hour);
 
-    return { id, ...range, color, isHatched, label: `${label}, ${formatTimelineRange(range)}` };
+    return { id, ...range, color, ...marks, label: `${label}, ${formatTimelineRange(range)}` };
 }
 
 function overlap(id: string, hour: number, names: string[]): TimelineOverlap {

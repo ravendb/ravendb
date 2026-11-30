@@ -248,6 +248,10 @@ $bar-colors: (
         background-image: repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.35) 0 2px, transparent 2px 6px);
     }
 
+    .timeline-cell-grouped {
+        border: 1px solid colors.$text-emphasis-var;
+    }
+
     .timeline-overlap {
         background-color: colors.$warning-var;
     }
