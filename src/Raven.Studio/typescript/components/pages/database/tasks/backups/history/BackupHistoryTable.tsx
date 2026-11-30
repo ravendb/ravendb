@@ -129,8 +129,8 @@ export function BackupHistoryTable({
                 className="mb-2"
             />
             <div className="backup-history-row backup-history-table-header">
-                {isServerWide && <div>Database</div>}
                 <div>Task name</div>
+                {isServerWide && <div>Database</div>}
                 <div>Node</div>
                 <div>Backup type</div>
                 <div>Trigger</div>
@@ -342,11 +342,6 @@ function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, 
     return (
         <>
             <div className={classNames("backup-history-row", { "backup-history-row-nested": isNested })}>
-                {isServerWide && (
-                    <div className="text-truncate" title={run.databaseName}>
-                        {run.databaseName}
-                    </div>
-                )}
                 <div className="backup-history-task-name">
                     {expandButton}
                     {isNested && <Icon icon="arrow-corner-down-right" className="text-muted" />}
@@ -365,6 +360,11 @@ function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, 
                         )}
                     </div>
                 </div>
+                {isServerWide && (
+                    <div className="text-truncate" title={run.databaseName}>
+                        {run.databaseName}
+                    </div>
+                )}
                 <div>
                     {entry.NodeTag && (
                         <>
