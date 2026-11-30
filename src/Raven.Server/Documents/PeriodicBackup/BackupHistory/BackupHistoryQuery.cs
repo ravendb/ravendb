@@ -31,7 +31,7 @@ public sealed class BackupHistoryQuery
     internal bool Matches(BackupHistoryEntry entry, string taskName) => MatchesTaskName(taskName) && MatchesValues(entry);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
-        MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry) && MatchesStatus(entry);
+        MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry.NodeTag) && MatchesStatus(entry);
 
     internal bool MatchesTrigger(BackupHistoryEntry entry) =>
         Triggers.Count == 0 || (entry.Trigger.HasValue && Triggers.Contains(entry.Trigger.Value));
@@ -39,8 +39,8 @@ public sealed class BackupHistoryQuery
     internal bool MatchesRunType(BackupHistoryEntry entry) =>
         RunTypes.Count == 0 || RunTypes.Contains(entry.GetRunType());
 
-    internal bool MatchesNode(BackupHistoryEntry entry) =>
-        NodeTags.Count == 0 || (entry.NodeTag != null && NodeTags.Contains(entry.NodeTag));
+    internal bool MatchesNode(string nodeTag) =>
+        NodeTags.Count == 0 || (nodeTag != null && NodeTags.Contains(nodeTag));
 
     internal bool MatchesStatus(BackupHistoryEntry entry) =>
         Statuses.Count == 0 || Statuses.Contains(entry.GetStatus());

@@ -422,7 +422,12 @@ namespace Raven.Server.Config
                 return null;
 
             if (timeUnit != null)
-                return new TimeSetting(Convert.ToInt64(value), timeUnit.Unit);
+            {
+                var minValue = property.GetCustomAttribute<MinValueAttribute>();
+                var time = Convert.ToInt64(value);
+
+                return new TimeSetting(minValue == null ? time : Math.Max(time, minValue.Int32Value), timeUnit.Unit);
+            }
 
             throw new NotSupportedException("Cannot get value of a property of type: " + property.PropertyType.Name);
         }
