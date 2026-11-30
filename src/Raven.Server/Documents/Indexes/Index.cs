@@ -203,19 +203,16 @@ namespace Raven.Server.Documents.Indexes
         private bool _didWork;
         private bool _isReplacing;
         public bool IsRolling => Definition.DeploymentMode == IndexDeploymentMode.Rolling;
-        public bool DeployedOnAllNodes
+        public bool IsDeployedOnAllNodes(Dictionary<string, RollingIndex> rollingIndexes)
         {
-            get
-            {
-                if (IsRolling == false)
-                    return DocumentDatabase.IndexStore.GetRollingProgress(NormalizedName)?.RenamedFrom == null; // a rename is a rolling deployment of any index
+            if (rollingIndexes.TryGetValue(NormalizedName, out RollingIndex rollingIndex) == false)
+                return true; // no deployment in progress
 
-                // if we have no replacement - we are deploying, otherwise the replacement is deploying
-                if (DocumentDatabase.IndexStore.HasReplacement(Name))
-                    return true;
+            if (rollingIndex.RenamedFrom != null)
+                return false; // a rename, of an index in any deployment mode
 
-                return GetNumberOfDeployedNodes() == -1;
-            }
+            // a rolling deployment: while this node has a side-by-side index, the side-by-side index shows it
+            return IsRolling == false || DocumentDatabase.IndexStore.HasReplacement(Name);
         }
 
         public string NormalizedName => Name.Replace(Constants.Documents.Indexing.SideBySideIndexNamePrefix, string.Empty);
@@ -3114,7 +3111,7 @@ namespace Raven.Server.Documents.Indexes
             }
         }
 
-        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, bool? isStale = null)
+        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes, bool? isStale = null)
         {
             using (CurrentlyInUse(out var valid))
             {
@@ -3135,7 +3132,7 @@ namespace Raven.Server.Documents.Indexes
                     if (disposed)
                         return progress;
 
-                    UpdateIndexProgress(queryContext, progress, null, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, null, overallDuration, rollingIndexes);
                     return progress;
                 }
 
@@ -3157,18 +3154,18 @@ namespace Raven.Server.Documents.Indexes
 
                     var stats = _indexStorage.ReadStats(tx);
 
-                    UpdateIndexProgress(queryContext, progress, stats, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, stats, overallDuration, rollingIndexes);
 
                     return progress;
                 }
             }
         }
 
-        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration)
+        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes)
         {
-            if (DeployedOnAllNodes == false)
+            if (IsDeployedOnAllNodes(rollingIndexes) == false)
             {
-                progress.IndexRollingStatus = DocumentDatabase.IndexStore.GetRollingProgress(NormalizedName);
+                progress.IndexRollingStatus = rollingIndexes.GetValueOrDefault(NormalizedName);
             }
 
             if (progress.IndexRunningStatus == IndexRunningStatus.Running)

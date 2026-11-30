@@ -927,6 +927,16 @@ namespace Raven.Server.Documents.Indexes
             return true;
         }
 
+        public Dictionary<string, RollingIndex> GetRollingIndexes()
+        {
+            using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            using (context.OpenReadTransaction())
+            using (RawDatabaseRecord record = _serverStore.Cluster.ReadRawDatabaseRecord(context, _documentDatabase.Name, out _))
+            {
+                return record?.RollingIndexes ?? [];
+            }
+        }
+
         public RollingIndex GetRollingProgress(string name)
         {
             using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))

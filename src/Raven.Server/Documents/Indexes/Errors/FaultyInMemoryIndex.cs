@@ -108,7 +108,7 @@ namespace Raven.Server.Documents.Indexes.Errors
             };
         }
 
-        internal override IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, bool? isStale = null)
+        internal override IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes, bool? isStale = null)
         {
             return new IndexProgress
             {
