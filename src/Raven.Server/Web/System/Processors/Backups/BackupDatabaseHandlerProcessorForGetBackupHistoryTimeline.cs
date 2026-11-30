@@ -126,7 +126,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         if (otherNodeTags.Count == 0)
             return;
 
-        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), GetRequestBody(), nameof(BackupHistoryTimeline),
+        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), GetRequestBody(groups: null, databaseNames: null), nameof(BackupHistoryTimeline),
                      JsonDeserializationServer.BackupHistoryTimeline))
         {
             if (otherNodeTimeline == null)

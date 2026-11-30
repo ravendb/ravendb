@@ -941,6 +941,15 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(HttpStatusCode.Forbidden, forbiddenOverlaps.StatusCode);
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldRejectAGroupWithoutAFullBackup()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using var groupWithoutFullBackup = await PostJsonAsync(store, "history", new { Databases = new[] { store.Database }, Groups = new[] { new { DatabaseName = store.Database, TaskId = 1 } } }, "");
+        Assert.Equal(HttpStatusCode.BadRequest, groupWithoutFullBackup.StatusCode);
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Cluster)]
     public async Task BackupHistory_ShouldReachEveryNodeWhenTheUsersDatabasesExceedTheRequestLineLimit()
     {
@@ -1361,6 +1370,87 @@ public class BackupHistoryTests : ClusterTestBase
             var group = Assert.Single(GetObjects(history, "Groups"));
             Assert.Equal(2, GetLong(group, "TaskId"));
             Assert.Equal(2, GetLong(history, "TotalResults"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldPageTheGroupsOfEveryNodeAndCountAGroupSplitBetweenNodesOnce()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var fullBackupNode = nodes.Single(node => node != queriedNode);
+        var fullBackupNodeTag = fullBackupNode.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Beta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 4, start.AddMinutes(40), lastFullBackup: start.AddMinutes(40), taskName: "Delta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 4, start.AddMinutes(45), lastFullBackup: start.AddMinutes(40), isFull: false, taskName: "Delta");
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var newest = await GetHistoryJsonAsync(context, store, [store.Database], "pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(newest, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(newest, "TotalResults"));
+
+            var oldest = await GetHistoryJsonAsync(context, store, [store.Database], "start=3&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(oldest, "Groups")), taskId: 1);
+            Assert.Equal(4, GetLong(oldest, "TotalResults"));
+
+            var firstByName = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=TaskName&descending=false&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(firstByName, "Groups")), taskId: 1);
+            Assert.Equal(4, GetLong(firstByName, "TotalResults"));
+
+            var firstByDatabase = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=Database&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(firstByDatabase, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(firstByDatabase, "TotalResults"));
+
+            var from = Uri.EscapeDataString(start.AddMinutes(5).ToString("O"));
+            var withoutTheFirstFullBackup = await GetHistoryJsonAsync(context, store, [store.Database], $"from={from}&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(withoutTheFirstFullBackup, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(withoutTheFirstFullBackup, "TotalResults"));
+        }
+
+        void AssertSplitGroup(BlittableJsonReaderObject group, long taskId)
+        {
+            Assert.Equal(taskId, GetLong(group, "TaskId"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(fullBackupNodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
+            Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldCountOnceAGroupWhoseIncrementalsAreBeyondThePageOfTheOtherNode()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var otherNode = nodes.Single(node => node != queriedNode);
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Beta");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var newest = await GetHistoryJsonAsync(context, store, [store.Database], "pageSize=1");
+            Assert.Equal(3, GetLong(Assert.Single(GetObjects(newest, "Groups")), "TaskId"));
+            Assert.Equal(3, GetLong(newest, "TotalResults"));
+
+            var oldest = await GetHistoryJsonAsync(context, store, [store.Database], "start=2&pageSize=1");
+            var splitGroup = Assert.Single(GetObjects(oldest, "Groups"));
+            Assert.Equal(1, GetLong(splitGroup, "TaskId"));
+            Assert.True(GetBool(splitGroup, "FullBackupInHistory"));
+            Assert.Equal(1, GetLong(splitGroup, "IncrementalBackupsCount"));
+            Assert.Equal(3, GetLong(oldest, "TotalResults"));
         }
     }
 
@@ -2682,8 +2772,10 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     private static Task<HttpResponseMessage> PostToEndpointAsync(DocumentStore store, string endpoint, string[] databases, string query, string[] overlapDatabases = null) =>
-        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}",
-            CreateJsonBody(new BackupHistoryRequest { Databases = databases?.ToList(), OverlapDatabases = overlapDatabases?.ToList() }));
+        PostJsonAsync(store, endpoint, new BackupHistoryRequest { Databases = databases?.ToList(), OverlapDatabases = overlapDatabases?.ToList() }, query);
+
+    private static Task<HttpResponseMessage> PostJsonAsync(DocumentStore store, string endpoint, object body, string query) =>
+        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}", CreateJsonBody(body));
 
     private static StringContent CreateJsonBody(object body) =>
         new(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
