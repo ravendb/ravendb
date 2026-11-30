@@ -7,9 +7,14 @@ public sealed class BackupHistoryRequest
 {
     public List<string> Databases { get; set; }
 
-    public DynamicJsonValue ToJson() =>
-        new()
-        {
-            [nameof(Databases)] = new DynamicJsonArray(Databases)
-        };
+    public List<string> OverlapDatabases { get; set; }
+
+    public DynamicJsonValue ToJson()
+    {
+        var json = new DynamicJsonValue { [nameof(Databases)] = new DynamicJsonArray(Databases) };
+        if (OverlapDatabases != null)
+            json[nameof(OverlapDatabases)] = new DynamicJsonArray(OverlapDatabases);
+
+        return json;
+    }
 }

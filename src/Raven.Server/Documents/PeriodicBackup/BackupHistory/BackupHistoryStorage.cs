@@ -289,7 +289,7 @@ public class BackupHistoryStorage
 
         foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
-            foreach (var task in GetTasks(context, table, databaseRecord, source, query))
+            foreach (var task in GetTasks(context, table, databaseRecord, source, query.TaskId))
             {
                 if (task.CurrentName != null && query.MatchesTaskName(task.CurrentName) == false)
                     continue;
@@ -318,29 +318,31 @@ public class BackupHistoryStorage
     }
 
     internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
-        BackupHistoryQuery query, BackupTimelineBuckets buckets)
+        Func<string, bool> isRequestedDatabase, BackupHistoryQuery query, BackupTimelineBuckets buckets)
     {
         var timeline = new BackupHistoryTimeline();
         var table = OpenHistoryTable(context);
 
-        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
+        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, shardNumber: null))
         {
-            foreach (var task in GetTasks(context, table, databaseRecord, source, query))
+            foreach (var task in GetTasks(context, table, databaseRecord, source, taskId: null))
             {
+                var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
+
                 var runBeforeRange = ReadLastEntryBefore(context, table, source.DatabaseName, task.TaskId, buckets.From);
                 if (runBeforeRange != null)
                 {
                     var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
-                    timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
+                    timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
                 }
 
                 foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To))
                 {
                     var taskName = task.GetTaskName(entry);
-                    if (query.MatchesTaskName(taskName))
+                    if (isRequestedTask && query.MatchesTaskName(taskName))
                         timeline.Counts.Add(entry, query);
 
-                    var isMatching = query.Matches(entry, taskName);
+                    var isMatching = isRequestedTask && query.Matches(entry, taskName);
                     if (isMatching)
                         timeline.AddCell(entry, task, taskName, buckets);
 
@@ -358,10 +360,10 @@ public class BackupHistoryStorage
         context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
 
     private static IEnumerable<BackupHistoryTask> GetTasks(TransactionOperationContext context, Table table, RawDatabaseRecord databaseRecord, HistorySource source,
-        BackupHistoryQuery query)
+        long? taskId)
     {
-        var taskIds = query.TaskId.HasValue
-            ? [query.TaskId.Value]
+        var taskIds = taskId.HasValue
+            ? [taskId.Value]
             : GetTaskIds(context.Allocator, table, source.DatabaseName);
 
         return taskIds.Select(taskId => BackupHistoryTask.Create(databaseRecord.DatabaseName, taskId, source.ShardNumber,
