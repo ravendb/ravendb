@@ -97,7 +97,7 @@ function mapS3FromDto(dto: Raven.Client.Documents.Operations.Backups.S3Settings)
     return {
         ...mapFormBaseFromDto(dto),
         ...mapAmazonFromDto(dto),
-        isUseCustomHost: dto.CustomServerUrl != null,
+        isUseCustomHost: !!dto.CustomServerUrl,
         customServerUrl: dto.CustomServerUrl,
         forcePathStyle: dto.ForcePathStyle,
         disableChecksumValidation: dto.DisableChecksumValidation,

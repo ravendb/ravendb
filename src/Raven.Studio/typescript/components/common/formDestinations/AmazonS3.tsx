@@ -43,6 +43,7 @@ export function AmazonS3Fields({ allowedRegions, isSessionTokenVisible, isStorag
                         { value: false, label: t("s3.providerAws") },
                         { value: true, label: t("s3.providerCustom") },
                     ]}
+                    isSearchable={false}
                 />
             </FormGroup>
             {isUseCustomHost && (

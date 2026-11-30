@@ -27,7 +27,11 @@ import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { licenseSelectors } from "components/common/shell/licenseSlice";
 import { useStudioTranslation } from "hooks/useStudioTranslation";
-import { EditBackupTaskFormData } from "../utils/editBackupTaskValidation";
+import {
+    EditBackupTaskFormData,
+    isNewEncryptionKey,
+    isUnencryptedBackupOfEncryptedDatabase,
+} from "../utils/editBackupTaskValidation";
 import { editBackupTaskUtils } from "../utils/editBackupTaskUtils";
 import EditBackupTaskEncryptionKeyQrCodeModal from "./EditBackupTaskEncryptionKeyQrCodeModal";
 
@@ -69,7 +73,7 @@ export default function EditBackupTaskEncryption({ isDisabled }: EditBackupTaskE
                 {!hasEncryptedBackups && <LicenseRestrictedBadge licenseRequired="Professional +" />}
             </div>
 
-            {!isEncrypted && db.isEncrypted && backupType === "Backup" && (
+            {isUnencryptedBackupOfEncryptedDatabase(db.isEncrypted, isEncrypted) && backupType === "Backup" && (
                 <>
                     <RichAlert variant="warning">{t("encryption.unencryptedWarning")}</RichAlert>
                     <div>
@@ -95,6 +99,7 @@ export default function EditBackupTaskEncryption({ isDisabled }: EditBackupTaskE
                             control={control}
                             name="encryptionMode"
                             options={editBackupTaskUtils.getEncryptionModeOptions(t)}
+                            isSearchable={false}
                             isDisabled={isDisabled || rules.isModeLocked}
                             aria-label={t("encryption.keyMode")}
                         />
@@ -108,7 +113,8 @@ export default function EditBackupTaskEncryption({ isDisabled }: EditBackupTaskE
 }
 
 function BackupEncryptionKeyField({ isDisabled }: EditBackupTaskEncryptionProps) {
-    const { control, setValue } = useFormContext<EditBackupTaskFormData>();
+    const { control, setValue, formState } = useFormContext<EditBackupTaskFormData>();
+    const keySavedError = formState.errors.isEncryptionKeySaved?.message;
     const originalEncryptionKey = useWatch({ control, name: "originalEncryptionKey" });
     const {
         field: { value: encryptionKey, onChange, onBlur, ref },
@@ -127,7 +133,7 @@ function BackupEncryptionKeyField({ isDisabled }: EditBackupTaskEncryptionProps)
 
     const isKeyValid = !!encryptionKey && !invalid;
     const isOriginalKey = !!originalEncryptionKey && encryptionKey === originalEncryptionKey;
-    const isNewKey = !!encryptionKey && !isOriginalKey;
+    const isNewKey = isNewEncryptionKey(encryptionKey, originalEncryptionKey);
     const keyText = editBackupTaskUtils.getEncryptionKeyText(databaseName, encryptionKey, t);
     const fileName = editBackupTaskUtils.getEncryptionKeyFileName(databaseName);
 
@@ -213,9 +219,12 @@ function BackupEncryptionKeyField({ isDisabled }: EditBackupTaskEncryptionProps)
                 {isOriginalKey && <div className="small text-muted">{t("encryption.existingKeyInfo")}</div>}
             </div>
             {isNewKey && (
-                <FormCheckbox control={control} name="isEncryptionKeySaved" disabled={isDisabled}>
-                    {t("encryption.keySavedCheckbox")}
-                </FormCheckbox>
+                <div>
+                    <FormCheckbox control={control} name="isEncryptionKeySaved" disabled={isDisabled}>
+                        {t("encryption.keySavedCheckbox")}
+                    </FormCheckbox>
+                    {keySavedError && <FormValidationMessage>{keySavedError}</FormValidationMessage>}
+                </div>
             )}
             {isQrCodeVisible && (
                 <EditBackupTaskEncryptionKeyQrCodeModal encryptionKey={encryptionKey} onClose={hideQrCode} />

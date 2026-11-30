@@ -1,8 +1,13 @@
 import cronstrue from "cronstrue";
+import moment from "moment";
 import { createTranslator, i18n } from "common/i18n/i18n";
 import { SelectOption } from "components/common/select/Select";
 
+type NextCronExpressionOccurrence = Raven.Server.Web.Studio.StudioTasksHandler.NextCronExpressionOccurrence;
+
 const t = createTranslator("cronEditor");
+
+const YEAR_RETURNED_FOR_NO_FUTURE_RUNS = 9999;
 
 export type CronPeriod = "minute" | "hour" | "day" | "week" | "month" | "year";
 
@@ -195,6 +200,21 @@ function getDescription(expression: string): string | null {
     return cronstrue.toString(normalized.toUpperCase(), { verbose: true, locale: i18n.language });
 }
 
+function hasNoFutureRuns(occurrence: NextCronExpressionOccurrence): boolean {
+    return occurrence.IsValid && moment.utc(occurrence.ServerTime).year() === YEAR_RETURNED_FOR_NO_FUTURE_RUNS;
+}
+
+function getOccurrenceError(occurrence: NextCronExpressionOccurrence | null | undefined): string | null {
+    if (!occurrence) {
+        return null;
+    }
+    if (!occurrence.IsValid) {
+        return occurrence.ErrorMessage;
+    }
+
+    return hasNoFutureRuns(occurrence) ? t("noFutureRuns") : null;
+}
+
 export const cronEditorUtils = {
     getMinutePastHourOptions,
     getMinuteOptions,
@@ -208,5 +228,6 @@ export const cronEditorUtils = {
     getDefaultBasicSchedule,
     buildCronExpression,
     getValidationError,
+    getOccurrenceError,
     getDescription,
 };

@@ -45,7 +45,7 @@ export default function RadioButtons<T extends string>({
                     <span>{item.label}</span>
                     {item.helpMessage && (
                         <PopoverWithHoverWrapper message={item.helpMessage}>
-                            <Icon icon="help" margin="m-0" />
+                            <Icon icon="info-new" margin="m-0" />
                         </PopoverWithHoverWrapper>
                     )}
                 </label>

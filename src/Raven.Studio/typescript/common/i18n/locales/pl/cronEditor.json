@@ -67,5 +67,6 @@
     "partsCount_many": "Wyrażenie cron musi mieć dokładnie 5 pól. To wyrażenie ma {{count}}.",
     "partsCount_other": "Wyrażenie cron musi mieć dokładnie 5 pól. To wyrażenie ma {{count}}.",
     "invalidExpression": "Nieprawidłowe wyrażenie cron",
-    "invalidExpressionDetails":"Nieprawidłowe wyrażenie cron: {{details}}"
+    "invalidExpressionDetails":"Nieprawidłowe wyrażenie cron: {{details}}",
+    "noFutureRuns": "Ten harmonogram nie ma przyszłych uruchomień. Sprawdź daty i zakresy w wyrażeniu, np. użyj FRI,SAT,SUN,MON zamiast FRI-MON."
 }

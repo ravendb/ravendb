@@ -25,6 +25,7 @@ type EditBackupTaskMode = "newPeriodic" | "editPeriodic" | "manual";
 
 interface EditBackupTaskStoryArgs {
     mode: EditBackupTaskMode;
+    taskId: string;
     databaseType: DatabaseType;
     databaseAccess: databaseAccessLevel;
     isDatabaseEncrypted: boolean;
@@ -59,6 +60,7 @@ export default {
     },
     args: {
         mode: "editPeriodic",
+        taskId: "1",
         databaseType: "cluster",
         databaseAccess: "DatabaseAdmin",
         isDatabaseEncrypted: false,
@@ -127,7 +129,7 @@ export default {
 
         return (
             <div style={{ height: "90vh" }}>
-                <EditBackupTask queryParams={getQueryParams(args.mode)} />
+                <EditBackupTask queryParams={getQueryParams(args.mode, args.taskId)} />
             </div>
         );
     },
@@ -157,6 +159,25 @@ export const SettingsSnapshot: Story = {
 export const SettingsEncryptedDatabase: Story = {
     args: { isDatabaseEncrypted: true },
     play: async ({ canvasElement }) => goToStep(canvasElement, "settings"),
+};
+
+export const SettingsNewEncryptionKey: Story = {
+    play: async ({ canvasElement }) => {
+        await goToStep(canvasElement, "settings");
+        await userEvent.click(
+            await within(canvasElement).findByRole("checkbox", { name: t("encryption.encryptSwitch") })
+        );
+    },
+};
+
+export const SettingsUnencryptedBackupNotConfirmed: Story = {
+    args: { isDatabaseEncrypted: true },
+    play: async ({ canvasElement }) => {
+        await goToStep(canvasElement, "settings");
+        await userEvent.click(
+            await within(canvasElement).findByRole("checkbox", { name: t("encryption.encryptSwitch") })
+        );
+    },
 };
 
 export const Schedule: Story = {
@@ -273,6 +294,10 @@ export const LoadError: Story = {
     args: { isLoadError: true },
 };
 
+export const InvalidTaskId: Story = {
+    args: { taskId: "abc" },
+};
+
 export const WithoutDatabaseAdminAccess: Story = {
     args: { databaseAccess: "DatabaseReadWrite" },
 };
@@ -286,12 +311,12 @@ async function goToStep(canvasElement: HTMLElement, stepId: EditBackupTaskStepId
     await userEvent.click(await canvas.findByRole("button", { name: t(`steps.${stepId}`) }));
 }
 
-function getQueryParams(mode: EditBackupTaskMode) {
+function getQueryParams(mode: EditBackupTaskMode, taskId: string) {
     switch (mode) {
         case "newPeriodic":
             return { sourceView: "Backups" as const };
         case "editPeriodic":
-            return { sourceView: "Backups" as const, taskId: "1" };
+            return { sourceView: "Backups" as const, taskId };
         case "manual":
             return { sourceView: "Backups" as const, manual: "true" };
     }

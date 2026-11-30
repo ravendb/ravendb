@@ -66,4 +66,6 @@ export default {
     partsCount_other: "A cron expression must have exactly 5 fields. This one has {{count}}.",
     invalidExpression: "Invalid cron expression",
     invalidExpressionDetails: "Invalid cron expression: {{details}}",
+    noFutureRuns:
+        "This schedule has no future runs. Check the dates and ranges in the expression, e.g. use FRI,SAT,SUN,MON instead of FRI-MON.",
 } as const;
