@@ -1642,6 +1642,29 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldFindTheOverlapsWithAOneTimeBackupThatStartedBeforeTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-3);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 120 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
+            durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(75), lastFullBackup: start.AddMinutes(75), taskName: "Daily backup",
+            durationInMs: 10 * 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.AddMinutes(60).ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(2).ToString("O"))}&bucketSizeInMs={60 * 60_000}";
+            var overlap = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps"));
+
+            Assert.Equal(10 * 60_000, GetLong(overlap, "DurationInMs"));
+            Assert.Equal(new[] { "Daily backup", "One Time Backup #1" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldNotCountABackupThatFailedToStartAsAnOverlap()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });

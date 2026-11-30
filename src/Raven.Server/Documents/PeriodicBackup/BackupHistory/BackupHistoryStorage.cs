@@ -329,8 +329,7 @@ public class BackupHistoryStorage
             {
                 var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
 
-                var runBeforeRange = ReadLastEntryBefore(context, table, source.DatabaseName, task.TaskId, buckets.From);
-                if (runBeforeRange != null)
+                foreach (var runBeforeRange in ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From))
                 {
                     var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
                     timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
@@ -436,6 +435,15 @@ public class BackupHistoryStorage
                 ? GetBackupEntry(context, reader)
                 : null;
         }
+    }
+
+    private static IEnumerable<BackupHistoryEntry> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
+    {
+        if (task.IsOneTimeBackup)
+            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1));
+
+        var lastRun = ReadLastEntryBefore(context, table, databaseName, task.TaskId, before);
+        return lastRun == null ? [] : [lastRun];
     }
 
     private static IEnumerable<BackupHistoryEntry> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)

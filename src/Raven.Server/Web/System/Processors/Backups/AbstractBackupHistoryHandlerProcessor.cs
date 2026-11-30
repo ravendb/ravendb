@@ -155,7 +155,10 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         if (allowedDbs.AuthorizedDatabases == null)
             return (true, null);
 
-        return (true, new HashSet<string>(allowedDbs.AuthorizedDatabases.Keys.Where(ServerStore.Cluster.DatabaseExists), StringComparer.OrdinalIgnoreCase));
+        using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+            return (true, new HashSet<string>(allowedDbs.AuthorizedDatabases.Keys.Where(databaseName => ClusterStateMachine.DatabaseExists(context, databaseName)),
+                StringComparer.OrdinalIgnoreCase));
     }
 
     protected bool IsRequestedDatabase(string databaseName) =>
@@ -299,7 +302,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         catch (Exception e) when (ServerStore.ServerShutdown.IsCancellationRequested == false && RequestHandler.HttpContext.RequestAborted.IsCancellationRequested == false)
         {
             if (Logger.IsWarnEnabled)
-                Logger.Warn($"Failed to get the backup history from node '{nodeTag}'.", e);
+                Logger.Warn($"Failed to get '{resultName}' of {(IsAllDatabases ? "all databases" : $"{_databaseNames.Count} databases")} from node '{nodeTag}' ({pathAndQuery}).", e);
 
             var error = token.IsCancellationRequested
                 ? $"No answer within {ServerStore.Configuration.Cluster.OperationTimeout.AsTimeSpan.TotalSeconds} seconds"

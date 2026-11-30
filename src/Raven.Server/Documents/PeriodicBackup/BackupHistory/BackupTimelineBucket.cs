@@ -21,9 +21,6 @@ public sealed class BackupTimelineBucket : IDynamicJson
 
         if (entry.DurationInMs.HasValue)
             MaxDurationInMs = Math.Max(MaxDurationInMs ?? 0, entry.DurationInMs.Value);
-
-        if (entry.CreatedAt < FirstRunAt)
-            FirstRunAt = entry.CreatedAt;
     }
 
     public DynamicJsonValue ToJson() =>
