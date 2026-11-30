@@ -48,7 +48,8 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
             // We return all revisions, not just force-created snapshots. Users may also
             // have collection-level revisions configured, and those are equally valid fork points.
-            foreach (var revision in revisionsStorage.GetRevisionsByDate(context, conversationId, take: pageSize, before: before))
+            // the page is counted after the skipping below, so a skipped revision does not shorten it
+            foreach (var revision in revisionsStorage.GetRevisionsByDate(context, conversationId, before: before))
             {
                 using (revision)
                 {
@@ -68,6 +69,9 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
                     var token = SnapshotTokenDto.Build(context, conversationId, revision.LastModified, revisionEntries);
                     snapshots.Add((token, revision.LastModified));
+
+                    if (snapshots.Count == pageSize)
+                        break;
                 }
             }
 

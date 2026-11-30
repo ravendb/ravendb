@@ -172,6 +172,34 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K14_GetConversationSnapshots_DeleteRevisionDoesNotShortenThePage()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration()
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            // the delete leaves a delete revision, the newest one, which the list skips
+            DeleteDocument(store, "chats/1");
+
+            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.True(all.Count >= 2, $"expected at least 2 snapshots, got {all.Count}");
+
+            var page = await store.AI.GetConversationSnapshotsAsync("chats/1", pageSize: 2);
+            Assert.Equal(2, page.Count);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K9_RevisionsRetention_LimitsSnapshotCount()
         {
             // Test: With revisions retention set to max 3, running 5 turns with snapshots
