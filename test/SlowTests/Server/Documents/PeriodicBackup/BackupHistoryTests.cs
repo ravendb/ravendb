@@ -949,6 +949,28 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(HttpStatusCode.BadRequest, resultWithTwoDatabases.StatusCode);
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldRejectAShardNumberWithoutADatabaseForAUserWithOneDatabase()
+    {
+        var certificates = Certificates.SetupServerAuthentication();
+        var allowedDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            new Dictionary<string, DatabaseAccess> { [allowedDatabase] = DatabaseAccess.Read });
+
+        using var userStore = Sharding.GetDocumentStore(new Options
+        {
+            AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase
+        });
+
+        using var withoutDatabase = await PostToEndpointAsync(userStore, "history", [], "shardNumber=0");
+        using var withTheDatabase = await PostToEndpointAsync(userStore, "history", [allowedDatabase], "shardNumber=0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, withTheDatabase.StatusCode);
+    }
+
     // #3: the details of a sharded database's backup without a shard number return nothing instead of an error
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
     public async Task BackupResult_ShouldRequireAShardNumberForAShardedDatabase()
