@@ -17,6 +17,7 @@ import Tooltip from "react-bootstrap/Tooltip";
 import genUtils from "common/generalUtils";
 import { Icon } from "components/common/Icon";
 import IconName from "typings/server/icons";
+import { ThemeColor } from "components/models/common";
 import {
     createTimelineScale,
     formatTimelineRange,
@@ -53,6 +54,7 @@ export interface TimelineGroup<T extends TimelineCell = TimelineCell> {
     id: string;
     title: string;
     icon?: IconName;
+    iconColor?: ThemeColor;
     rows: TimelineRow<T>[];
     overlaps: TimelineOverlap[];
 }
@@ -67,7 +69,6 @@ export interface TimelineLegendItem {
 interface TimelineProps<T extends TimelineCell> {
     groups: TimelineGroup<T>[];
     range: TimeRange;
-    now?: Date;
     legend: TimelineLegendItem[];
     renderCellDetails: (cell: T) => ReactNode;
     onCellClick?: (cell: T) => void;
@@ -77,8 +78,6 @@ interface TimelineProps<T extends TimelineCell> {
 const MAX_OVERLAP_NAMES_IN_TOOLTIP = 5;
 
 const MIN_SELECTION_WIDTH_IN_PX = 4;
-
-const NOW_LABEL_CLEARANCE_IN_PERCENT = 6;
 
 const TIMELINE_STYLE: CSSProperties & Record<"--timeline-label-width", string> = {
     "--timeline-label-width": `${TIMELINE_LABEL_WIDTH_IN_PX}px`,
@@ -90,10 +89,13 @@ type TooltipHandlers = Pick<HTMLAttributes<HTMLElement>, "onMouseEnter" | "onFoc
 
 type GetTooltipHandlers = (renderContent: () => ReactNode) => TooltipHandlers;
 
-interface RangeSelection {
+interface SelectionStart {
     pointerId: number;
     startClientX: number;
     startPosition: number;
+}
+
+interface RangeSelection extends SelectionStart {
     currentPosition: number;
 }
 
@@ -107,7 +109,6 @@ interface ActiveTooltip {
 export function Timeline<T extends TimelineCell>({
     groups,
     range,
-    now,
     legend,
     renderCellDetails,
     onCellClick,
@@ -116,15 +117,12 @@ export function Timeline<T extends TimelineCell>({
     const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip>(null);
     const shownTooltipsCount = useRef(0);
     const plotRef = useRef<HTMLDivElement>(null);
+    const pendingSelection = useRef<SelectionStart>(null);
     const [selection, setSelection] = useState<RangeSelection>(null);
     const isClickAfterSelection = useRef(false);
 
     const scale = useMemo(() => createTimelineScale(range), [range]);
     const ticks = useMemo(() => getTimelineTicks(range), [range]);
-    const nowPosition = now && isInRange({ start: now, end: now }, range) ? scale(now) : null;
-    const tickLabels = ticks.filter(
-        (tick) => nowPosition == null || Math.abs(tick.position - nowPosition) > NOW_LABEL_CLEARANCE_IN_PERCENT
-    );
 
     // Each target gets a new Overlay: moving an open Popper to another target clears its position
     // for a frame, so the tooltip drops to the end of the page and makes it scroll.
@@ -152,6 +150,7 @@ export function Timeline<T extends TimelineCell>({
 
     const startSelection = (e: PointerEvent<HTMLDivElement>) => {
         isClickAfterSelection.current = false;
+        pendingSelection.current = null;
         if (!onRangeSelect || e.button !== 0 || e.pointerType === "touch") {
             return;
         }
@@ -161,24 +160,38 @@ export function Timeline<T extends TimelineCell>({
             return;
         }
 
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        const position = getPlotPosition(e.clientX);
-        setActiveTooltip(null);
-        setSelection({
+        pendingSelection.current = {
             pointerId: e.pointerId,
             startClientX: e.clientX,
-            startPosition: position,
-            currentPosition: position,
-        });
+            startPosition: getPlotPosition(e.clientX),
+        };
     };
 
+    // The pointer is captured only once the drag starts. Capturing it on pointer down
+    // would send the click to the timeline body instead of the clicked cell.
     const moveSelection = (e: PointerEvent<HTMLDivElement>) => {
         if (selection?.pointerId === e.pointerId) {
             setSelection({ ...selection, currentPosition: getPlotPosition(e.clientX) });
+            return;
         }
+
+        const pending = pendingSelection.current;
+        const isDragStarted =
+            pending?.pointerId === e.pointerId &&
+            isPrimaryButtonPressed(e) &&
+            Math.abs(e.clientX - pending.startClientX) >= MIN_SELECTION_WIDTH_IN_PX;
+        if (!isDragStarted) {
+            return;
+        }
+
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        pendingSelection.current = null;
+        setActiveTooltip(null);
+        setSelection({ ...pending, currentPosition: getPlotPosition(e.clientX) });
     };
 
     const endSelection = (e: PointerEvent<HTMLDivElement>) => {
+        pendingSelection.current = null;
         if (selection?.pointerId !== e.pointerId) {
             return;
         }
@@ -204,16 +217,11 @@ export function Timeline<T extends TimelineCell>({
             <div className="timeline-row timeline-axis-row">
                 <div />
                 <div className="timeline-axis">
-                    {tickLabels.map((tick) => (
+                    {ticks.map((tick) => (
                         <span key={tick.date.getTime()} className="timeline-tick" style={{ left: `${tick.position}%` }}>
                             {tick.label}
                         </span>
                     ))}
-                    {nowPosition != null && (
-                        <span className="timeline-now-label" style={{ left: `${nowPosition}%` }}>
-                            Now
-                        </span>
-                    )}
                 </div>
             </div>
             <div
@@ -245,13 +253,9 @@ export function Timeline<T extends TimelineCell>({
                         getTooltipHandlers={getTooltipHandlers}
                         renderCellDetails={renderCellDetails}
                         onCellClick={onCellClick}
+                        onOverlapClick={onRangeSelect ? ({ start, end }) => onRangeSelect({ start, end }) : undefined}
                     />
                 ))}
-                {nowPosition != null && (
-                    <div className="timeline-plot timeline-now" aria-hidden>
-                        <span className="timeline-now-line" style={{ left: `${nowPosition}%` }} />
-                    </div>
-                )}
                 {selection && <SelectionOverlay selection={selection} scale={scale} />}
             </div>
             <TimelineLegend items={legend} hint={onRangeSelect ? "Drag across the timeline to zoom in" : null} />
@@ -275,6 +279,7 @@ interface TimelineGroupRowsProps<T extends TimelineCell> {
     getTooltipHandlers: GetTooltipHandlers;
     renderCellDetails: (cell: T) => ReactNode;
     onCellClick?: (cell: T) => void;
+    onOverlapClick?: (overlap: TimelineOverlap) => void;
 }
 
 function TimelineGroupRows<T extends TimelineCell>({
@@ -284,12 +289,13 @@ function TimelineGroupRows<T extends TimelineCell>({
     getTooltipHandlers,
     renderCellDetails,
     onCellClick,
+    onOverlapClick,
 }: TimelineGroupRowsProps<T>) {
     return (
         <div role="group" aria-label={group.title} className="timeline-group">
             <div className="timeline-row timeline-group-row">
                 <div className="timeline-label" title={group.title}>
-                    {group.icon && <Icon icon={group.icon} />}
+                    {group.icon && <Icon icon={group.icon} color={group.iconColor} />}
                     {group.title}
                 </div>
                 <div className="timeline-lane">
@@ -298,9 +304,14 @@ function TimelineGroupRows<T extends TimelineCell>({
                         items={group.overlaps.filter((overlap) => isInRange(overlap, range))}
                         scale={scale}
                         getButtonProps={(overlap) => ({
-                            className: "timeline-cell timeline-overlap",
+                            className: classNames("timeline-cell timeline-overlap", {
+                                "timeline-cell-clickable": onOverlapClick,
+                            }),
                             "aria-label": getOverlapLabel(overlap),
-                            ...getTooltipHandlers(() => <OverlapDetails overlap={overlap} />),
+                            onClick: onOverlapClick ? () => onOverlapClick(overlap) : undefined,
+                            ...getTooltipHandlers(() => (
+                                <OverlapDetails overlap={overlap} isClickable={onOverlapClick != null} />
+                            )),
                         })}
                     />
                 </div>
@@ -411,6 +422,10 @@ function getCellStyle({ start, end }: TimeRange, scale: TimelineScale): CSSPrope
     };
 }
 
+function isPrimaryButtonPressed(e: PointerEvent) {
+    return (e.buttons & 1) === 1;
+}
+
 function getSelectedRange(startPosition: number, endPosition: number, scale: TimelineScale): TimeRange {
     return {
         start: scale.invert(Math.min(startPosition, endPosition)),
@@ -441,7 +456,7 @@ function getOverlapLabel(overlap: TimelineOverlap) {
     return `Overlap, ${formatTimelineRange(overlap)}: ${overlap.names.join(", ")}`;
 }
 
-function OverlapDetails({ overlap }: { overlap: TimelineOverlap }) {
+function OverlapDetails({ overlap, isClickable }: { overlap: TimelineOverlap; isClickable: boolean }) {
     const hiddenNamesCount = overlap.names.length - MAX_OVERLAP_NAMES_IN_TOOLTIP;
 
     return (
@@ -455,6 +470,7 @@ function OverlapDetails({ overlap }: { overlap: TimelineOverlap }) {
                 ))}
                 {hiddenNamesCount > 0 && <li>and {hiddenNamesCount.toLocaleString()} more</li>}
             </ul>
+            {isClickable && <div className="text-muted mt-1">Click to zoom in</div>}
         </div>
     );
 }

@@ -21,7 +21,7 @@ const OVERLAP_LABEL = /^Overlap,/;
 const MANY_BACKUPS_LABEL = /^Daily backup, .*: [\d,]+ backups,/;
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 const TABLE_CELL = ".backup-history-row > div";
-const DATABASE_CELL = ".backup-history-row > div:first-child";
+const DATABASE_CELL = ".backup-history-row > div:nth-child(2)";
 
 describe("BackupHistoryPage", () => {
     it("groups the backups by node and marks the overlapping ones", async () => {
@@ -94,6 +94,19 @@ describe("BackupHistoryPage", () => {
 
         expect(await screen.findByText("Last 7 days")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Zoom out" })).not.toBeInTheDocument();
+    });
+
+    it("zooms into the time slot of an overlap clicked on the timeline", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+
+        const overlap = within(screen.getByRole("group", { name: "Node A" })).getAllByRole("button", {
+            name: OVERLAP_LABEL,
+        })[0];
+        const overlapRange = overlap.getAttribute("aria-label").match(/^Overlap, (.+?): /)[1];
+        await fireClick(overlap);
+
+        expect(await screen.findByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+        expect(screen.getByText(overlapRange)).toBeInTheDocument();
     });
 
     it("loads the timeline once", async () => {

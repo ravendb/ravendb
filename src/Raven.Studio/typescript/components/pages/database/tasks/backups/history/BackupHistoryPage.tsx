@@ -188,7 +188,6 @@ function BackupHistoryView({ databaseName }: BackupHistoryViewProps) {
                 <BackupHistoryTimeline
                     state={timelineState}
                     isServerWide={isServerWide}
-                    now={now}
                     rangeTexts={rangeTexts}
                     onBackToNow={refreshNow}
                 />

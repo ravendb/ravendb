@@ -42,18 +42,11 @@ import { BackupHistoryTimelineState } from "./useBackupHistoryTimeline";
 interface BackupHistoryTimelineProps {
     state: BackupHistoryTimelineState;
     isServerWide: boolean;
-    now: Date;
     rangeTexts: RangeTexts;
     onBackToNow: () => void;
 }
 
-export function BackupHistoryTimeline({
-    state,
-    isServerWide,
-    now,
-    rangeTexts,
-    onBackToNow,
-}: BackupHistoryTimelineProps) {
+export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
     const { containerRef, zoom, asyncTimeline } = state;
     const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
     const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(true);
@@ -158,7 +151,6 @@ export function BackupHistoryTimeline({
                                     <Timeline
                                         groups={groups}
                                         range={loaded.range}
-                                        now={now}
                                         legend={TIMELINE_LEGEND}
                                         renderCellDetails={(cell) => (
                                             <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />
