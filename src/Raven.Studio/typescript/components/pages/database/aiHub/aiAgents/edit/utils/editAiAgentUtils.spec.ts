@@ -69,4 +69,24 @@ describe("editAiAgentUtils", () => {
             ResultPrefix: null,
         });
     });
+
+    it("sends whitespace-only summarization prompts as empty, but keeps the spaces around a real value", () => {
+        const formData = editAiAgentUtils.mapFromDto(getAgentWithCustomAdvancedSettings());
+
+        const savedAgent = editAiAgentUtils.mapToDto({
+            ...formData,
+            trimming: {
+                ...formData.trimming,
+                summarizationTaskBeginningPrompt: "   ",
+                summarizationTaskEndPrompt: "\n",
+                summarizationResultPrefix: "Summary of previous conversation: ",
+            },
+        });
+
+        expect(savedAgent.ChatTrimming.Tokens).toMatchObject({
+            SummarizationTaskBeginningPrompt: null,
+            SummarizationTaskEndPrompt: null,
+            ResultPrefix: "Summary of previous conversation: ",
+        });
+    });
 });

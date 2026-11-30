@@ -166,10 +166,13 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                               ? {
                                     MaxTokensBeforeSummarization: formData.trimming.maxTokensBeforeSummarization,
                                     MaxTokensAfterSummarization: formData.trimming.maxTokensAfterSummarization,
-                                    ResultPrefix: formData.trimming.summarizationResultPrefix || null,
-                                    SummarizationTaskBeginningPrompt:
-                                        formData.trimming.summarizationTaskBeginningPrompt || null,
-                                    SummarizationTaskEndPrompt: formData.trimming.summarizationTaskEndPrompt || null,
+                                    ResultPrefix: getNullWhenBlank(formData.trimming.summarizationResultPrefix),
+                                    SummarizationTaskBeginningPrompt: getNullWhenBlank(
+                                        formData.trimming.summarizationTaskBeginningPrompt
+                                    ),
+                                    SummarizationTaskEndPrompt: getNullWhenBlank(
+                                        formData.trimming.summarizationTaskEndPrompt
+                                    ),
                                 }
                               : null,
                       //   Truncate:
@@ -187,6 +190,10 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Description: x.description,
             })) ?? [],
     };
+}
+
+function getNullWhenBlank(text: string | null | undefined): string | null {
+    return text?.trim() ? text : null;
 }
 
 export const editAiAgentUtils = {

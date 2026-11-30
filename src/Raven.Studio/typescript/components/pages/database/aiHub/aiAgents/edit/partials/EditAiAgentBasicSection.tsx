@@ -119,20 +119,29 @@ export default function EditAiAgentBasicSection({ isEditAiAgent }: EditAiAgentBa
                         />
                         <FormGroup>
                             <FormLabel>
-                                Max model iterations per call
+                                Max model iterations per user prompt
                                 <PopoverWithHoverWrapper
+                                    placement="right"
                                     message={
                                         <>
-                                            The maximum number of times the LLM can request tools (query tools, action
-                                            tools and sub-agents) for a single user prompt.
+                                            A single user prompt can lead to several exchanges between the agent and the
+                                            LLM. When the LLM requests tools (query tools, action tools, or sub-agents),
+                                            the agent sends the tool results to the LLM once they are available and asks
+                                            for another response. Each LLM response that contains one or more tool calls
+                                            counts as one iteration. This setting limits the number of those iterations.
                                             <br />
                                             <br />
-                                            When the limit is reached, the LLM must reply without using tools. Set{" "}
-                                            <code>0</code> to turn off tools entirely.
+                                            When the limit is reached, the LLM must reply without requesting tools. Set
+                                            this to <code>0</code> to prevent the LLM from requesting tools. Queries
+                                            configured to populate the initial context still run when the conversation
+                                            starts. A limit set in the conversation creation options takes priority over
+                                            this value.
                                             <br />
-                                            <br />A limit set in the conversation creation options takes priority over
-                                            this value. When this agent runs as a sub-agent, it gets the iterations that
-                                            its parent agent has left.
+                                            <br />
+                                            When this agent runs as a sub-agent, it uses its parent agent&apos;s
+                                            remaining iterations as its limit. Every LLM response the sub-agent
+                                            receives, including the final reply, counts toward the parent agent&apos;s
+                                            limit.
                                         </>
                                     }
                                 >
