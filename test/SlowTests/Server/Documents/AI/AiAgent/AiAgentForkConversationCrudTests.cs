@@ -178,14 +178,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
-            {
-                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
-                {
-                    [Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration()
-                }
-            }));
-
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
@@ -231,40 +223,39 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K9_RevisionsRetention_LimitsSnapshotCount()
+        public async Task K9_WithARevisionsPolicy_NothingIsListed_AndTheTurnsTokenStillForks()
         {
-            // Test: With revisions retention set to max 3, running 5 turns with snapshots
-            //        should result in only 3 snapshots being available (oldest are purged).
-            // Reasoning: The standard revisions retention policy on @conversations controls
-            //            how many snapshots are kept.
+            // The policy makes the revision for the root's change vector first, so the snapshot's
+            // force-created revision is deduped away and the record never reaches the history.
+            // Without the record the list has nothing to recognise, and a conversation under a
+            // policy offers no fork points - only the token the turn itself returned.
 
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // Configure revisions: keep at most 3 for the @conversations collection
-            await store.Maintenance.SendAsync(new Raven.Client.Documents.Operations.Revisions.ConfigureRevisionsOperation(
-                new Raven.Client.Documents.Operations.Revisions.RevisionsConfiguration
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
                 {
-                    Collections = new System.Collections.Generic.Dictionary<string, Raven.Client.Documents.Operations.Revisions.RevisionsCollectionConfiguration>
+                    [Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
                     {
-                        [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new()
-                        {
-                            Disabled = false,
-                            MinimumRevisionsToKeep = 3
-                        }
+                        MinimumRevisionsToKeep = 3
                     }
-                }));
+                }
+            }));
 
-            // Run 5 turns with snapshots
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 5", snapshotBeforeRunning: true);
 
-            // Only 3 snapshots should be available (retention purged the oldest)
             var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Equal(3, snapshots.Count);
+            Assert.Empty(snapshots);
+
+            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+            Assert.Equal("forked/1", forkResult.ConversationId);
+
+            var messages = await GetDetailedMessagesAsync(store, "forked/1");
+            AssertExactMessageCount(messages, 1, "forked from the snapshot taken before turn 2");
         }
 
         [RavenFact(RavenTestCategory.Ai)]

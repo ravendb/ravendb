@@ -46,19 +46,16 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
             var snapshots = new List<(string Token, DateTime CreatedAt)>();
 
-            // We return all revisions, not just force-created snapshots. Users may also
-            // have collection-level revisions configured, and those are equally valid fork points.
             var skipped = 0;
 
-            // start and the page are counted after the skipping below, so a skipped revision
-            // neither shortens a page nor shifts the ones after it
-            foreach (var revision in revisionsStorage.GetRevisionsByDate(context, conversationId))
+            // start and the page are counted over the snapshots, not over the revisions read,
+            // so a revision that is not one neither shortens a page nor shifts the ones after it
+            foreach (var revision in revisionsStorage.GetRevisionsInReverseEtagOrder(context, conversationId))
             {
                 using (revision)
                 {
-                    // Deleting a conversation leaves a revision holding nothing but the collection
-                    // name; forking it would restore an empty conversation
-                    if (revision.Flags.Contain(DocumentFlags.DeleteRevision))
+                    var revisionEntries = ReadSnapshotRecord(revision, conversationId);
+                    if (revisionEntries == null)
                         continue;
 
                     if (skipped < start)
@@ -66,15 +63,6 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                         skipped++;
                         continue;
                     }
-
-                    var revisionEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        [conversationId] = revision.ChangeVector
-                    };
-
-                    // Revisions the collection's revisions policy made carry no record
-                    if (TryReadRecordedSubConversationRevisions(revision, revisionEntries) == false)
-                        CollectSubConversationRevisions(context, revisionsStorage, revision, revisionEntries);
 
                     var token = SnapshotTokenDto.Build(context, conversationId, revision.LastModified, revisionEntries);
                     snapshots.Add((token, revision.LastModified));
@@ -113,12 +101,19 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
     }
 
     /// <summary>
-    /// Returns false when the revision carries no such record - it was not taken as a snapshot.
+    /// Returns the revisions a snapshot froze, the root's own first, or null when the revision
+    /// carries no record - it was not taken as a snapshot. A revision the collection's revisions
+    /// policy made carries none, and neither does the one a delete leaves behind.
     /// </summary>
-    private static bool TryReadRecordedSubConversationRevisions(Document revision, Dictionary<string, string> revisionEntries)
+    private static Dictionary<string, string> ReadSnapshotRecord(Document revision, string conversationId)
     {
         if (revision.Data.TryGet(CreateConversationSnapshotCommand.SubConversationRevisionsField, out BlittableJsonReaderObject recorded) == false || recorded == null)
-            return false;
+            return null;
+
+        var revisionEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [conversationId] = revision.ChangeVector
+        };
 
         foreach (var subId in recorded.GetPropertyNames())
         {
@@ -126,38 +121,6 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                 revisionEntries[subId] = cv;
         }
 
-        return true;
-    }
-
-    /// <summary>
-    /// Recursively collects sub-conversation revisions from a revision's SubConversationIds.
-    /// Sub-conversations whose revision is not found are skipped — the resulting token will
-    /// be partial but still usable for forking the sub-conversations that are available.
-    /// </summary>
-    private static void CollectSubConversationRevisions(
-        DocumentsOperationContext context,
-        Raven.Server.Documents.Revisions.RevisionsStorage revisionsStorage,
-        Document revision,
-        Dictionary<string, string> revisionEntries)
-    {
-        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
-
-        if (revision.Data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray subIds) == false || subIds == null)
-            return;
-
-        foreach (var subIdValue in subIds)
-        {
-            var subId = subIdValue.ToString();
-            if (revisionEntries.ContainsKey(subId))
-                continue;
-
-            using var subRevision = revisionsStorage.GetRevisionBefore(context, subId, revision.LastModified.AddTicks(1));
-            if (subRevision == null)
-                continue; // skip this sub-conversation, collect the rest
-
-            revisionEntries[subId] = subRevision.ChangeVector;
-
-            CollectSubConversationRevisions(context, revisionsStorage, subRevision, revisionEntries);
-        }
+        return revisionEntries;
     }
 }

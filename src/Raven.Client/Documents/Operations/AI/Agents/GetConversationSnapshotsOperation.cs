@@ -10,8 +10,9 @@ using Sparrow.Json;
 namespace Raven.Client.Documents.Operations.AI.Agents;
 
 /// <summary>
-/// Returns available snapshots for a conversation, ordered by creation time (newest first).
-/// Pages with <c>start</c> and <c>pageSize</c>.
+/// Returns the snapshots taken for a conversation, newest first, paging with <c>start</c>
+/// and <c>pageSize</c>. Revisions the collection's revisions policy made are not snapshots
+/// and are not listed.
 /// A conversation that was never there and left no revisions behind yields <c>null</c>,
 /// as opposed to the empty list a conversation without snapshots yields.
 /// </summary>

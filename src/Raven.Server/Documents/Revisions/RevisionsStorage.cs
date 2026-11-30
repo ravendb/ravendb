@@ -2766,6 +2766,21 @@ namespace Raven.Server.Documents.Revisions
             return count;
         }
 
+        /// <summary>
+        /// Lazily returns every revision of a document, newest etag first. Paging is left to the caller,
+        /// which needs to count what it keeps rather than what it reads.
+        /// </summary>
+        public IEnumerable<Document> GetRevisionsInReverseEtagOrder(DocumentsOperationContext context, string id)
+        {
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
+            using (GetKeyPrefix(context, lowerId, out Slice prefixSlice))
+            using (GetLastKey(context, lowerId, out Slice lastKey))
+            {
+                foreach (var revision in GetRevisions(context, prefixSlice, lastKey, start: 0, take: long.MaxValue))
+                    yield return revision;
+            }
+        }
+
         public (Document[] Revisions, long Count) GetRevisions(DocumentsOperationContext context, string id, long start, long take)
         {
             using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))

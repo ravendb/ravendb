@@ -296,13 +296,22 @@ public class AiOperations
     }
 
     /// <summary>
-    /// Returns available snapshots for a conversation, ordered by creation time (newest first).
-    /// Each entry contains a snapshot token and the date it was captured.
-    /// Pages with <paramref name="start"/> and <paramref name="pageSize"/>.
+    /// Returns the snapshots taken for a conversation, newest first, paging with
+    /// <paramref name="start"/> and <paramref name="pageSize"/>. Each entry contains a snapshot
+    /// token and the date it was captured.
     ///
     /// <para>
-    /// Only snapshots whose revisions still exist are returned. Snapshots whose revisions
-    /// have been purged by the retention policy are excluded.
+    /// Only the revisions a snapshot created are listed, and only while they are still there -
+    /// a snapshot whose revisions were purged is gone from the list. A revision the collection's
+    /// revisions policy made is not a snapshot, so a conversation whose collection has a policy
+    /// lists no fork points at all; the token a turn returned still forks.
+    /// </para>
+    ///
+    /// <para>
+    /// The order is the one the revisions are stored in, which is the order they were taken in
+    /// locally. Revisions replicated in from another node can carry an older
+    /// <see cref="AiConversationSnapshot.CreatedAt"/> than the entry above them; sort by it
+    /// if the dates themselves have to be in order.
     /// </para>
     /// </summary>
     /// <param name="conversationId">The conversation document ID.</param>
