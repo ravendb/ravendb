@@ -660,6 +660,85 @@ public class ServerBackupRunnerTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupNowAtTheConcurrentBackupsLimitMustBeRefusedAndMustRunWhenTheLimitIsIgnored()
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Backup.MaxNumberOfConcurrentBackups)] = "1"
+            }
+        });
+        using var store = GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+        var taskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store);
+
+        var counter = server.ServerStore.ServerBackupRunner.ConcurrentBackups;
+        var logger = RavenLogManager.Instance.CreateNullLogger();
+        counter.TakePlace("OtherDatabase", "OtherBackup", logger);
+
+        try
+        {
+            var refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId)));
+            Assert.Contains("maximum number of concurrent backup tasks", refused.Message);
+            Assert.Contains($"on node '{server.ServerStore.NodeTag}'", refused.Message);
+            Assert.Contains(BackupTestBase.GetDecisionLog(server.ServerStore.ServerBackupRunner, store.Database, taskId),
+                d => d.Category == BackupDecisionCategory.Waiting && d.Detail == "ConcurrentBackup");
+            Assert.Equal(1, counter.CurrentNumberOfRunningBackups);
+
+            var operation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId, ignoreConcurrencyLimit: true));
+            await operation.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
+
+            Assert.Equal(1, WaitForValue(() => counter.CurrentNumberOfRunningBackups, 1));
+        }
+        finally
+        {
+            counter.FinishBackup("OtherDatabase", "OtherBackup", backupStatus: null, elapsed: null, logger);
+        }
+
+        Assert.Equal(0, counter.CurrentNumberOfRunningBackups);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task ShardedBackupNowAtTheConcurrentBackupsLimitMustFailWithTheLimitErrorAndMustRunWhenTheLimitIsIgnored()
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Backup.MaxNumberOfConcurrentBackups)] = "1"
+            }
+        });
+        using var store = Sharding.GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+        var taskId = await Sharding.Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store);
+
+        var counter = server.ServerStore.ServerBackupRunner.ConcurrentBackups;
+        var logger = RavenLogManager.Instance.CreateNullLogger();
+        counter.TakePlace("OtherDatabase", "OtherBackup", logger);
+
+        try
+        {
+            var refusedOperation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId));
+            var refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => refusedOperation.WaitForCompletionAsync(TimeSpan.FromMinutes(1)));
+            Assert.Contains("maximum number of concurrent backup tasks", refused.Message);
+            Assert.Contains($"on node '{server.ServerStore.NodeTag}'", refused.Message);
+            Assert.Equal(1, WaitForValue(() => counter.CurrentNumberOfRunningBackups, 1));
+
+            var operation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId, ignoreConcurrencyLimit: true));
+            await operation.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
+
+            Assert.Equal(1, WaitForValue(() => counter.CurrentNumberOfRunningBackups, 1));
+        }
+        finally
+        {
+            counter.FinishBackup("OtherDatabase", "OtherBackup", backupStatus: null, elapsed: null, logger);
+        }
+
+        Assert.Equal(0, counter.CurrentNumberOfRunningBackups);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task IdleDatabaseChangedWhileUnloadingMustNotSkipItsNextIncrementalBackup()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = false, CustomSettings = IdleSettings() });

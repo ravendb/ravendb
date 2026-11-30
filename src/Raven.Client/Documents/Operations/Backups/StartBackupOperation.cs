@@ -15,19 +15,26 @@ namespace Raven.Client.Documents.Operations.Backups
     {
         private readonly bool _isFullBackup;
         private readonly long _taskId;
+        private readonly bool _ignoreConcurrencyLimit;
 
         /// <inheritdoc cref="StartBackupOperation"/>
         /// <param name="isFullBackup">Determines whether the backup is a full backup (<c>true</c>) or an incremental backup (<c>false</c>).</param>
         /// <param name="taskId">The identifier of the backup task to start.</param>
         public StartBackupOperation(bool isFullBackup, long taskId)
+            : this(isFullBackup, taskId, ignoreConcurrencyLimit: false)
+        {
+        }
+
+        public StartBackupOperation(bool isFullBackup, long taskId, bool ignoreConcurrencyLimit)
         {
             _isFullBackup = isFullBackup;
             _taskId = taskId;
+            _ignoreConcurrencyLimit = ignoreConcurrencyLimit;
         }
 
         public RavenCommand<OperationIdResult<StartBackupOperationResult>> GetCommand(DocumentConventions conventions, JsonOperationContext context)
         {
-            return new StartBackupCommand(_isFullBackup, _taskId);
+            return new StartBackupCommand(_isFullBackup, _taskId, _ignoreConcurrencyLimit);
         }
 
         internal sealed class StartBackupCommand : RavenCommand<OperationIdResult<StartBackupOperationResult>>
@@ -36,16 +43,18 @@ namespace Raven.Client.Documents.Operations.Backups
 
             private readonly bool? _isFullBackup;
             private readonly long _taskId;
+            private readonly bool _ignoreConcurrencyLimit;
             private readonly long? _operationId;
             private readonly DateTime? _startTime;
 
-            public StartBackupCommand(bool? isFullBackup, long taskId)
+            public StartBackupCommand(bool? isFullBackup, long taskId, bool ignoreConcurrencyLimit)
             {
                 _isFullBackup = isFullBackup;
                 _taskId = taskId;
+                _ignoreConcurrencyLimit = ignoreConcurrencyLimit;
             }
 
-            internal StartBackupCommand(bool? isFullBackup, long taskId, long operationId, DateTime? startTime = null) : this(isFullBackup, taskId)
+            internal StartBackupCommand(bool? isFullBackup, long taskId, long operationId, DateTime? startTime, bool ignoreConcurrencyLimit) : this(isFullBackup, taskId, ignoreConcurrencyLimit)
             {
                 _operationId = operationId;
                 _startTime = startTime;
@@ -61,6 +70,8 @@ namespace Raven.Client.Documents.Operations.Backups
                     url += $"&operationId={_operationId}";
                 if (_startTime.HasValue)
                     url += $"&startTime={_startTime.Value.GetDefaultRavenFormat()}";
+                if (_ignoreConcurrencyLimit)
+                    url += "&ignoreConcurrencyLimit=true";
 
                 var request = new HttpRequestMessage
                 {
