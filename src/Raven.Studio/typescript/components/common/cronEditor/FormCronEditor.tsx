@@ -205,6 +205,7 @@ export default function FormCronEditor<TFieldValues extends FieldValues, TName e
                     taskId={taskId}
                     isFullBackup={isFullBackup}
                     onServerValidation={onServerValidation}
+                    isErrorHidden={scheduleType === "advanced" && !!error}
                 />
             )}
         </div>
@@ -260,6 +261,7 @@ interface CronEditorSummaryProps {
     taskId?: number;
     isFullBackup?: boolean;
     onServerValidation?: CronServerValidationHandler;
+    isErrorHidden: boolean;
 }
 
 function CronEditorSummary({
@@ -268,6 +270,7 @@ function CronEditorSummary({
     taskId,
     isFullBackup,
     onServerValidation,
+    isErrorHidden,
 }: CronEditorSummaryProps) {
     const { tasksService } = useServices();
     const t = useStudioTranslation("cronEditor");
@@ -285,12 +288,16 @@ function CronEditorSummary({
             taskId,
             isFullBackup
         );
-        onServerValidation?.(expression, occurrence.IsValid ? null : occurrence.ErrorMessage);
+        onServerValidation?.(expression, cronEditorUtils.getOccurrenceError(occurrence));
         return occurrence;
     }, [expression, databaseName, taskId, isFullBackup]);
 
     const nextOccurrence = asyncNextOccurrence.result;
-    const errorMessage = validationError ?? (nextOccurrence?.IsValid === false ? nextOccurrence.ErrorMessage : null);
+    const errorMessage = validationError ?? cronEditorUtils.getOccurrenceError(nextOccurrence);
+
+    if (errorMessage && isErrorHidden) {
+        return null;
+    }
 
     if (errorMessage) {
         return (

@@ -54,10 +54,15 @@ export default function EditBackupTask({ queryParams }: ReactQueryParamsProps<Qu
     const { tasksService } = useServices();
     const t = useStudioTranslation("editBackupTask");
 
-    const taskId = queryParams?.taskId ? parseInt(queryParams.taskId, 10) : null;
-    const isManual = !taskId && queryParams?.manual === "true";
+    const taskId = queryParams?.taskId != null ? Number(queryParams.taskId) : null;
+    const isTaskIdValid = taskId == null || (Number.isInteger(taskId) && taskId > 0);
+    const isManual = taskId == null && queryParams?.manual === "true";
 
     const asyncLoad = useAsync(async () => {
+        if (!isTaskIdValid) {
+            throw new Error(`Invalid backup task ID: ${queryParams.taskId}`);
+        }
+
         const [serverLimits, dto] = await Promise.all([
             hasDatabaseAdminAccess
                 ? tasksService.getPeriodicBackupServerLimits(databaseName)

@@ -117,6 +117,34 @@ function getIdentifyingSetting(type: DestinationType, destinations: FormDestinat
     }
 }
 
+function getRemoteFolderName(type: DestinationType, destinations: FormDestinations["destinations"]): string | null {
+    switch (type) {
+        case "s3":
+            return destinations.s3.remoteFolderName;
+        case "azure":
+            return destinations.azure.remoteFolderName;
+        case "googleCloud":
+            return destinations.googleCloud.remoteFolderName;
+        case "glacier":
+            return destinations.glacier.remoteFolderName;
+        case "local":
+        case "ftp":
+            return null;
+    }
+}
+
+function getLocation(type: DestinationType, destinations: FormDestinations["destinations"]): string | null {
+    if (destinations[type].config?.isOverrideConfig) {
+        return null;
+    }
+
+    const locationParts = [getIdentifyingSetting(type, destinations), getRemoteFolderName(type, destinations)]
+        .map((x) => x?.trim())
+        .filter(Boolean);
+
+    return locationParts.length > 0 ? locationParts.join("/") : null;
+}
+
 function hasDestinationSettings(type: DestinationType, destinations: FormDestinations["destinations"]): boolean {
     const { config } = destinations[type];
     const hasScript = !!config?.isOverrideConfig && !!config.exec?.trim();
@@ -269,5 +297,6 @@ export const formDestinationsUtils = {
     isDestinationLicensed,
     isCredentialsTestAvailable,
     getAuthenticationMethodLabel,
+    getLocation,
     getDestinationDetails,
 };

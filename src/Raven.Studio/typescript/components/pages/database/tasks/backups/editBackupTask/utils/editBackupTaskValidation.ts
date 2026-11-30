@@ -29,6 +29,25 @@ function getCronError(expression: string, serverErrors: CronServerErrors | undef
     return cronEditorUtils.getValidationError(expression) ?? serverErrors?.get(expression) ?? null;
 }
 
+export function isNewEncryptionKey(encryptionKey: string, originalEncryptionKey: string): boolean {
+    return !!encryptionKey && encryptionKey !== originalEncryptionKey;
+}
+
+export function hasNewEncryptionKey(
+    isEncrypted: boolean,
+    encryptionMode: EncryptionMode,
+    encryptionKey: string,
+    originalEncryptionKey: string
+): boolean {
+    return (
+        isEncrypted && encryptionMode === "UseProvidedKey" && isNewEncryptionKey(encryptionKey, originalEncryptionKey)
+    );
+}
+
+export function isUnencryptedBackupOfEncryptedDatabase(isDatabaseEncrypted: boolean, isEncrypted: boolean): boolean {
+    return isDatabaseEncrypted && !isEncrypted;
+}
+
 function cronSchema(isEnabledField: string) {
     return yup
         .string()
@@ -94,7 +113,11 @@ const editBackupTaskSchema = yup
         isUnencryptedBackupAllowed: yup.boolean().test(
             "unencrypted-backup-consent",
             () => t("validation.confirmUnencrypted"),
-            (value, ctx) => !ctx.options.context?.isDatabaseEncrypted || ctx.parent.isEncrypted || value
+            (value, ctx) =>
+                !isUnencryptedBackupOfEncryptedDatabase(
+                    ctx.options.context?.isDatabaseEncrypted,
+                    ctx.parent.isEncrypted
+                ) || value
         ),
         encryptionMode: yup.string<EncryptionMode>(),
         encryptionKey: yup
@@ -109,8 +132,7 @@ const editBackupTaskSchema = yup
         isEncryptionKeySaved: yup
             .boolean()
             .when(["isEncrypted", "encryptionMode", "encryptionKey", "originalEncryptionKey"], {
-                is: (isEncrypted: boolean, encryptionMode: EncryptionMode, key: string, originalKey: string) =>
-                    isEncrypted && encryptionMode === "UseProvidedKey" && key !== originalKey,
+                is: hasNewEncryptionKey,
                 then: (schema) => schema.oneOf([true], () => t("validation.confirmKeySaved")),
             }),
 

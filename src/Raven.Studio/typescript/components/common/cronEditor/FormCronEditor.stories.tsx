@@ -8,6 +8,7 @@ import FormCronEditor from "./FormCronEditor";
 interface FormCronEditorStoryArgs {
     expression: string;
     isRejectedByServer: boolean;
+    hasNoFutureRuns: boolean;
     containerWidth: number;
 }
 
@@ -15,11 +16,22 @@ interface FormCronEditorStoryFormData {
     frequency: string;
 }
 
-function FormCronEditorStory({ expression, isRejectedByServer, containerWidth }: FormCronEditorStoryArgs) {
+const SERVER_TIME_FOR_NO_FUTURE_RUNS = "9999-12-31T23:59:59.9999999";
+
+function FormCronEditorStory({
+    expression,
+    isRejectedByServer,
+    hasNoFutureRuns,
+    containerWidth,
+}: FormCronEditorStoryArgs) {
     mockServices.tasksService.withCronExpressionOccurrence((occurrence) => {
         if (isRejectedByServer) {
             occurrence.IsValid = false;
             occurrence.ErrorMessage = "The server does not support this cron expression";
+        }
+        if (hasNoFutureRuns) {
+            occurrence.Utc = SERVER_TIME_FOR_NO_FUTURE_RUNS;
+            occurrence.ServerTime = SERVER_TIME_FOR_NO_FUTURE_RUNS;
         }
     });
 
@@ -38,6 +50,7 @@ export default {
     args: {
         expression: "0 2 * * 0",
         isRejectedByServer: false,
+        hasNoFutureRuns: false,
         containerWidth: 926,
     },
     render: (args) => <FormCronEditorStory {...args} />,
@@ -76,6 +89,10 @@ export const InvalidExpression: Story = {
 
 export const RejectedByServer: Story = {
     args: { expression: "0 */6 * * 1-5", isRejectedByServer: true },
+};
+
+export const NoFutureRuns: Story = {
+    args: { expression: "0 2 * * FRI-MON", hasNoFutureRuns: true },
 };
 
 export const Narrow: Story = {

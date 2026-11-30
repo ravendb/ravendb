@@ -176,7 +176,7 @@ export const azureSchema = yupObjectSchema<WithoutBase<AzureDestination>>({
     sasToken: yupRequiredStringForAzureAuthType("sasToken"),
 }).concat(destinationBaseSchema);
 
-const googleCloudSchema = yupObjectSchema<WithoutBase<GoogleCloudDestination>>({
+export const googleCloudSchema = yupObjectSchema<WithoutBase<GoogleCloudDestination>>({
     bucketName: yup
         .string()
         .trim()
@@ -186,8 +186,13 @@ const googleCloudSchema = yupObjectSchema<WithoutBase<GoogleCloudDestination>>({
             then: (schema) =>
                 schema
                     .required()
-                    .min(3)
+                    .min(3, () => t("validation.googleBucketLength"))
                     .max(222, () => t("validation.googleBucketLength"))
+                    .test(
+                        "dot-separated-part-length",
+                        () => t("validation.googleBucketLength"),
+                        (value) => !value || value.split(".").every((part) => part.length <= 63)
+                    )
                     .matches(/^[a-z0-9._-]+$/, () => t("validation.googleBucketAllowedCharacters"))
                     .matches(/^[a-z0-9]/, () => t("validation.googleBucketStart"))
                     .matches(/[a-z0-9]$/, () => t("validation.googleBucketEnd"))

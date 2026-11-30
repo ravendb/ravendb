@@ -36,6 +36,10 @@ export default function EditBackupTaskStepSummary({ context }: EditBackupTaskSte
         <div className="vstack gap-3">
             <SummarySection title={t("summary.backupSelection")}>
                 <SummaryRow
+                    label={t("summary.backupMode")}
+                    value={t("summary.backupModeValue", { context: isPeriodic ? "periodic" : "manual" })}
+                />
+                <SummaryRow
                     label={t("summary.backupType")}
                     value={editBackupTaskUtils.getBackupTypeLabel(formValues.backupType, t)}
                 />
@@ -151,11 +155,17 @@ export default function EditBackupTaskStepSummary({ context }: EditBackupTaskSte
                         <DistributionLegend>
                             <div className="top"></div>
                             {isPeriodic && <div>{t("summary.destinationState")}</div>}
+                            <div>{t("summary.destinationLocation")}</div>
                             <div>{destinationsT("authenticationMethod")}</div>
                             <div>{t("summary.testCredentials")}</div>
                         </DistributionLegend>
                         {addedDestinationTypes.map((type) => (
-                            <SummaryDestination key={type} type={type} isStateVisible={isPeriodic} />
+                            <SummaryDestination
+                                key={type}
+                                type={type}
+                                location={formDestinationsUtils.getLocation(type, formValues.destinations)}
+                                isStateVisible={isPeriodic}
+                            />
                         ))}
                     </LocationDistribution>
                 </div>
@@ -181,7 +191,7 @@ function SummarySection({ title, children, stepId, context }: SummarySectionProp
                 {stepId && (
                     <Button
                         variant="link"
-                        className="edit-backup-task-link md-label text-decoration-none p-0"
+                        className="edit-backup-task-link md-label text-decoration-none p-0 mb-0"
                         onClick={() => context.goToStep(stepId)}
                     >
                         <Icon icon="edit" />
@@ -215,10 +225,11 @@ function SummaryRow({ label, value, valueClassName = "text-emphasis" }: SummaryR
 
 interface SummaryDestinationProps {
     type: DestinationType;
+    location: string | null;
     isStateVisible: boolean;
 }
 
-function SummaryDestination({ type, isStateVisible }: SummaryDestinationProps) {
+function SummaryDestination({ type, location, isStateVisible }: SummaryDestinationProps) {
     const { control } = useFormContext<EditBackupTaskFormData>();
     const destination = useWatch({ control, name: `destinations.${type}` });
     const asyncTest = useDestinationTest(type);
@@ -240,6 +251,9 @@ function SummaryDestination({ type, isStateVisible }: SummaryDestinationProps) {
                     {destination.isEnabled ? t("summary.enabledValue") : t("summary.disabledValue")}
                 </div>
             )}
+            <div title={location ?? undefined}>
+                {location ? <span className="text-truncate">{location}</span> : <span className="text-muted">—</span>}
+            </div>
             <div>{formDestinationsUtils.getAuthenticationMethodLabel(destination, destinationsT)}</div>
             <div className="p-1">
                 {isTestAvailable ? (

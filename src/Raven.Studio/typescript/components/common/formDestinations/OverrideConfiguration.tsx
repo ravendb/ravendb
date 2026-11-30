@@ -17,8 +17,8 @@ const OverrideConfiguration = ({ fieldBase }: OverrideConfigurationProps) => {
     const t = useStudioTranslation("formDestinations");
 
     return (
-        <div className="vstack gap-3 mt-2">
-            <FormGroup marginClass="mb-2">
+        <div className="vstack gap-3">
+            <FormGroup marginClass="m-0">
                 <FormLabel>{t("script.exec")}</FormLabel>
                 <FormInput
                     name={getName(fieldBase, "exec")}
@@ -28,7 +28,7 @@ const OverrideConfiguration = ({ fieldBase }: OverrideConfigurationProps) => {
                     autoComplete="off"
                 />
             </FormGroup>
-            <FormGroup marginClass="mb-2">
+            <FormGroup marginClass="m-0">
                 <FormLabel>
                     {t("script.arguments")} <OptionalLabel />
                 </FormLabel>
