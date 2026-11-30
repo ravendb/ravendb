@@ -285,10 +285,12 @@ public class BackupHistoryStorage
         }
     }
 
-    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, BackupHistoryQuery query)
+    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, BackupHistoryQuery query,
+        List<BackupGroup> groups)
     {
         var backupHistory = new BackupHistory();
         var table = OpenHistoryTable(context);
+        var fullBackupTicksOfGroups = groups?.ToLookup(group => (group.DatabaseName, group.TaskId, group.ShardNumber), group => group.FullBackup.CreatedAt.Ticks);
 
         foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
@@ -297,11 +299,10 @@ public class BackupHistoryStorage
                 if (task.CurrentName != null && query.MatchesTaskName(task.CurrentName) == false)
                     continue;
 
-                var entries = query.FullBackupTicks.HasValue
-                    ? ReadGroupEntries(context, table, source.DatabaseName, task.TaskId, FindFullBackupTicks(context, table, source.DatabaseName, task.TaskId, query.FullBackupTicks.Value))
-                    : ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, query.From, query.To);
+                if (fullBackupTicksOfGroups != null && fullBackupTicksOfGroups.Contains((task.DatabaseName, task.TaskId, task.ShardNumber)) == false)
+                    continue;
 
-                foreach (var entry in entries)
+                foreach (var entry in ReadEntries(context, table, source.DatabaseName, task, query, fullBackupTicksOfGroups))
                 {
                     var taskName = task.GetTaskName(entry);
                     if (query.IsInTimeRange(entry) == false || query.Matches(entry, taskName) == false)
@@ -318,6 +319,21 @@ public class BackupHistoryStorage
         CompleteGroups(context, backupHistory.Groups);
 
         return backupHistory;
+    }
+
+    private static IEnumerable<BackupHistoryEntry> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query,
+        ILookup<(string DatabaseName, long TaskId, int? ShardNumber), long> fullBackupTicksOfGroups)
+    {
+        if (query.FullBackupTicks.HasValue)
+            return ReadGroupEntries(context, table, databaseName, task.TaskId, FindFullBackupTicks(context, table, databaseName, task.TaskId, query.FullBackupTicks.Value));
+
+        if (fullBackupTicksOfGroups != null)
+        {
+            return fullBackupTicksOfGroups[(task.DatabaseName, task.TaskId, task.ShardNumber)].Distinct()
+                .SelectMany(fullBackupTicks => ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks));
+        }
+
+        return ReadTaskEntries(context, table, databaseName, task.TaskId, query.From, query.To);
     }
 
     internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
