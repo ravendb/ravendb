@@ -501,6 +501,26 @@ namespace Sparrow.Json
             _continuationState.PushByRef() = currentState;
         }
 
+        internal unsafe void WriteLazyNumber(ReadOnlySpan<byte> number)
+        {
+            var currentState = _continuationState.Pop();
+            int valuePos;
+            fixed (byte* ptr = number)
+                valuePos = _writer.WriteValue(ptr, number.Length);
+
+            _writeToken = new WriteToken
+            {
+                ValuePos = valuePos,
+                WrittenToken = BlittableJsonToken.LazyNumber
+            };
+
+            if (currentState.FirstWrite == -1)
+                currentState.FirstWrite = valuePos;
+
+            FinishWritingScalarValue(ref currentState);
+            _continuationState.PushByRef() = currentState;
+        }
+
         public void WriteValue(ReadOnlySpan<byte> value)
         {
             var currentState = _continuationState.Pop();
