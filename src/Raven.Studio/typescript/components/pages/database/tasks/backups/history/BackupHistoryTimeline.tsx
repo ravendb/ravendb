@@ -75,7 +75,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
 
     const openCell = (cell: BackupTimelineCell) => {
         if (cell.count > 1 && canZoomIn) {
-            zoom.zoomIn(cell);
+            zoom.zoomIn(cell.bucketRange);
         } else {
             setSelectedRun(getRunLocation(cell.row, cell.bucket));
         }
@@ -192,7 +192,7 @@ function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZ
     return (
         <div className="backup-run-tooltip">
             <div className="fw-semibold text-truncate">{cell.taskLabel}</div>
-            <div>{formatTimelineRange(cell)}</div>
+            <div>{formatTimelineRange(cell.bucketRange)}</div>
             <div>{cell.count.toLocaleString()} backups:</div>
             <ul className="backup-run-tooltip-counts">
                 {statusCounts.map(({ status, count }) => (
