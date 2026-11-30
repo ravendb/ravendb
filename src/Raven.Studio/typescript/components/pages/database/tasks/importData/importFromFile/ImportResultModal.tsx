@@ -1,35 +1,25 @@
-import React, { JSX, UIEvent, useEffect, useRef } from "react";
-import classNames from "classnames";
+import React, { UIEvent, useEffect, useRef } from "react";
 import "./ImportResultModal.scss";
 import Alert from "react-bootstrap/Alert";
 import Badge from "react-bootstrap/Badge";
 import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
-import Table from "react-bootstrap/Table";
 import Spinner from "react-bootstrap/Spinner";
 import Modal from "components/common/Modal";
 import Code from "components/common/Code";
 import { Icon } from "components/common/Icon";
+import { SmugglerResultTable } from "components/common/SmugglerResultTable";
 import useBoolean from "components/hooks/useBoolean";
 import genUtils from "common/generalUtils";
-import { ThemeColor } from "components/models/common";
 import moment from "moment";
 
 type SmugglerResult = Raven.Client.Documents.Smuggler.SmugglerResult;
-type Counts = Raven.Client.Documents.Smuggler.SmugglerProgressBase.Counts;
 type OperationStatus = Raven.Client.Documents.Operations.OperationStatus;
 type OperationExceptionResult = Raven.Client.Documents.Operations.OperationExceptionResult;
 
 export type ImportProgress = Raven.Client.Documents.Smuggler.SmugglerProgressBase &
     Pick<SmugglerResult, "Messages"> &
     Partial<Pick<Raven.Client.Documents.Smuggler.ShardedSmugglerProgress, "ShardNumber">>;
-
-interface ImportResultRow {
-    name: string;
-    isNested: boolean;
-    counts: Counts | null;
-    parent?: Counts | null;
-}
 
 interface ImportResultModalProps {
     progress: ImportProgress | null;
@@ -48,7 +38,6 @@ export default function ImportResultModal({
     endTime,
     onClose,
 }: ImportResultModalProps) {
-    const rows = buildRows(progress);
     const duration = genUtils.formatAsTimeSpan(moment(endTime ?? undefined).diff(moment(startTime)));
 
     const { value: isDetailsVisible, setTrue: showDetails, toggle: toggleDetails } = useBoolean(false);
@@ -100,23 +89,12 @@ export default function ImportResultModal({
                         when operation is done for all shards.
                     </Alert>
                 )}
-                {rows.length > 0 && (
-                    <Table className="import-result-table mt-3 mb-0">
-                        <thead>
-                            <tr>
-                                <th></th>
-                                <th>Status</th>
-                                <th>Read</th>
-                                <th>Skipped</th>
-                                <th>Errors</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {rows.map((row, index) => (
-                                <ImportResultTableRow key={`${row.name}-${index}`} row={row} operationStatus={status} />
-                            ))}
-                        </tbody>
-                    </Table>
+                {progress && (
+                    <SmugglerResultTable
+                        progress={progress}
+                        isInProgress={status === "InProgress"}
+                        className="mt-3 mb-0"
+                    />
                 )}
                 <Collapse in={isDetailsVisible} onEntered={() => scrollToBottom(logRef.current)}>
                     <div>
@@ -167,81 +145,6 @@ function OperationStatusBadge({ status }: { status: OperationStatus }) {
         default:
             return null;
     }
-}
-
-function ImportResultTableRow({ row, operationStatus }: { row: ImportResultRow; operationStatus: OperationStatus }) {
-    const rowStatus = getRowStatus(row, operationStatus);
-    return (
-        <tr className={classNames({ "import-result-nested": row.isNested })}>
-            <td className={classNames("import-result-name", { "ps-4": row.isNested })}>
-                {row.isNested && <Icon icon="arrow-corner-down-right" color="secondary" margin="me-1" />}
-                {row.name}
-            </td>
-            <td>
-                <span className={rowStatus.color && `text-${rowStatus.color}`}>
-                    {rowStatus.icon} {rowStatus.label}
-                </span>
-            </td>
-            <td>{row.counts.ReadCount.toLocaleString()}</td>
-            <td>{getSkippedCount(row.counts)}</td>
-            <td className={row.counts.ErroredCount > 0 ? "text-danger" : undefined}>
-                {row.counts.ErroredCount > 0 ? row.counts.ErroredCount.toLocaleString() : "-"}
-            </td>
-        </tr>
-    );
-}
-
-function buildRows(progress: ImportProgress | null): ImportResultRow[] {
-    if (!progress) {
-        return [];
-    }
-    return [
-        { name: "Database Record", isNested: false, counts: progress.DatabaseRecord },
-        { name: "Documents", isNested: false, counts: progress.Documents },
-        { name: "Attachments", isNested: true, counts: progress.Documents?.Attachments, parent: progress.Documents },
-        { name: "Counters", isNested: true, counts: progress.Counters },
-        { name: "Time Series", isNested: true, counts: progress.TimeSeries },
-        { name: "Tombstones", isNested: true, counts: progress.Tombstones },
-        { name: "Revisions", isNested: false, counts: progress.RevisionDocuments },
-        {
-            name: "Attachments",
-            isNested: true,
-            counts: progress.RevisionDocuments?.Attachments,
-            parent: progress.RevisionDocuments,
-        },
-        { name: "Conflicts", isNested: false, counts: progress.Conflicts },
-        { name: "Indexes", isNested: false, counts: progress.Indexes },
-        { name: "Identities", isNested: false, counts: progress.Identities },
-        { name: "Compare Exchange", isNested: false, counts: progress.CompareExchange },
-        { name: "Compare Exchange Tombstones", isNested: true, counts: progress.CompareExchangeTombstones },
-        { name: "Subscriptions", isNested: false, counts: progress.Subscriptions },
-        { name: "Time Series Deleted Ranges", isNested: false, counts: progress.TimeSeriesDeletedRanges },
-    ].filter((row) => row.counts != null);
-}
-
-function getRowStatus(
-    { counts, parent }: ImportResultRow,
-    operationStatus: OperationStatus
-): { label: string; icon: JSX.Element; color?: ThemeColor } {
-    if (counts.Skipped) {
-        return { label: "Skipped", icon: <Icon icon="skip" color="warning" />, color: "warning" };
-    }
-    if (counts.Processed) {
-        return counts.ErroredCount > 0
-            ? { label: "Processed with errors", icon: <Icon icon="warning" color="warning" />, color: "warning" }
-            : { label: "Processed", icon: <Icon icon="check" color="success" />, color: "success" };
-    }
-    if (operationStatus === "InProgress") {
-        const isStarted = !!(counts.StartTime ?? parent?.StartTime);
-        return isStarted
-            ? { label: "Processing", icon: <Spinner size="sm" className="me-2" /> }
-            : { label: "Pending", icon: <Icon icon="waiting" /> };
-    }
-    return { label: "Not processed", icon: <Icon icon="cancel" color="danger" />, color: "danger" };
-}
-
-function getSkippedCount(counts: Counts): string {
-    return "SkippedCount" in counts ? counts.SkippedCount.toLocaleString() : "-";
 }
 
 function scrollToBottom(element: HTMLElement | null) {

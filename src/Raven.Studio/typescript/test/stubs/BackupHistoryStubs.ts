@@ -1,7 +1,6 @@
 import { countBy, groupBy, maxBy, minBy, orderBy, sumBy, uniqBy } from "lodash";
 import { BackupHistoryFilterQuery, BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
 import { BackupHistoryTimelineQuery } from "commands/database/tasks/getBackupHistoryTimelineCommand";
-import { BackupResultLog } from "commands/database/tasks/getBackupResultCommand";
 import { getRunType } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
 import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
 import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
@@ -13,6 +12,13 @@ import BackupTimelineOverlapTask = Raven.Server.Documents.PeriodicBackup.BackupH
 import BackupTimelineRow = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineRow;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupType = Raven.Client.Documents.Operations.Backups.BackupType;
+import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
+import BackupResult = Raven.Client.Documents.Operations.Backups.BackupResult;
+import CloudUploadStatus = Raven.Client.Documents.Operations.Backups.CloudUploadStatus;
+import Counts = Raven.Client.Documents.Smuggler.SmugglerProgressBase.Counts;
+import CountsWithLastEtag = Raven.Client.Documents.Smuggler.SmugglerProgressBase.CountsWithLastEtag;
+import CountsWithSkippedCountAndLastEtag = Raven.Client.Documents.Smuggler.SmugglerProgressBase.CountsWithSkippedCountAndLastEtag;
+import DatabaseRecordProgress = Raven.Client.Documents.Smuggler.SmugglerProgressBase.DatabaseRecordProgress;
 
 interface StubTask {
     taskId: number;
@@ -25,6 +31,19 @@ interface StubTask {
 }
 
 type ValueFilter = "trigger" | "runType" | "node" | "status";
+
+interface BackupResultStubOptions {
+    isSnapshot?: boolean;
+    isFailed?: boolean;
+    hasLongValues?: boolean;
+}
+
+interface BackupHistoryRunStubOptions {
+    status?: BackupRunStatus;
+    runType?: BackupRunType;
+    shardNumber?: number;
+    hasLongValues?: boolean;
+}
 
 interface BackupHistoryStubOptions {
     databaseNames?: string[];
@@ -40,6 +59,8 @@ type GetBucketStart = (date: string) => string;
 const DEFAULT_RETENTION_PERIOD_IN_DAYS = 30;
 
 const DEFAULT_DATABASE_NAME = "db1";
+
+export const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-production-2026";
 
 const MINUTE_IN_MS = 60_000;
 const HOUR_IN_MS = 60 * MINUTE_IN_MS;
@@ -104,16 +125,95 @@ export class BackupHistoryStubs {
         };
     }
 
-    static backupResult(): BackupResultLog {
+    static historyRun({
+        status = "Completed",
+        runType = "Full",
+        shardNumber,
+        hasLongValues = false,
+    }: BackupHistoryRunStubOptions = {}): BackupHistoryRun {
+        const createdAt = "2026-11-26T11:03:00.000Z";
+        const error = hasLongValues
+            ? LONG_ERROR
+            : "System.InvalidOperationException: Failed to upload the backup file to S3.";
+
         return {
+            DatabaseName: hasLongValues ? LONG_DATABASE_NAME : DEFAULT_DATABASE_NAME,
+            TaskId: 1,
+            TaskName: hasLongValues ? LONG_TASK_NAME : "Daily backup",
+            ShardNumber: shardNumber,
+            IsTaskDeleted: false,
+            ServerWideTaskName: null,
+            NodeTag: "A",
+            CreatedAt: createdAt,
+            DurationInMs: 13_157,
+            BackupType: runType === "Snapshot" ? "Snapshot" : "Backup",
+            BackupKind: runType === "Incremental" ? "Incremental" : "Full",
+            LastFullBackup: createdAt,
+            Trigger: "Scheduled",
+            Status: status,
+            Error: status === "Failed" ? error : null,
+        };
+    }
+
+    static backupResult({
+        isSnapshot = false,
+        isFailed = false,
+        hasLongValues = false,
+    }: BackupResultStubOptions = {}): BackupResult {
+        const getCounts = (readCount: number) => (isFailed ? notProcessedCounts() : processedCounts(readCount));
+
+        return {
+            CanMerge: false,
+            SnapshotBackup: isSnapshot ? processedCounts(42) : skippedCounts(),
+            DatabaseRecord: databaseRecordProgress(),
+            Documents: {
+                ...withSkippedCount(processedCounts(1_061)),
+                Attachments: processedCounts(17),
+            },
+            Counters: withSkippedCount(processedCounts(77)),
+            TimeSeries: withSkippedCount(processedCounts(55_581)),
+            Tombstones: withLastEtag(skippedCounts()),
+            RevisionDocuments: {
+                ...withSkippedCount(getCounts(5_475)),
+                Attachments: getCounts(0),
+            },
+            Conflicts: withLastEtag(getCounts(0)),
+            Indexes: getCounts(7),
+            Identities: withLastEtag(getCounts(0)),
+            CompareExchange: withLastEtag(getCounts(77)),
+            CompareExchangeTombstones: skippedCounts(),
+            ReplicationHubCertificates: getCounts(0),
+            Subscriptions: getCounts(0),
+            TimeSeriesDeletedRanges: withSkippedCount(getCounts(0)),
+            S3Backup: isFailed ? failedUpload() : completedUpload(48_213_402, 12_480),
+            AzureBackup: completedUpload(48_213_402, 9_315),
+            GoogleCloudBackup: skippedUpload(),
+            GlacierBackup: skippedUpload(),
+            FtpBackup: skippedUpload(),
+            LocalBackup: {
+                BackupDirectory: "2026-11-26-12-03-00.ravendb-db1-A-backup",
+                FileName: "2026-11-26-12-03-00.ravendb-full-backup",
+                TempFolderUsed: false,
+                Exception: null,
+                FullBackupDurationInMs: 3_210,
+            },
+            Elapsed: "00:00:13.1570000",
+            LegacyLastAttachmentEtag: null,
+            LegacyLastDocumentEtag: null,
+            Message: null,
             Messages: [
                 "[11:49:55 INFO] Started processing DatabaseRecord.",
                 "[11:49:55 INFO] Finished processing DatabaseRecord.",
                 "[11:49:55 INFO] Started processing Documents.",
                 "[11:49:55 INFO] Documents: Read: 1,000. Size: 679.96 KBytes.",
                 "[11:49:55 INFO] Finished processing Documents. Read: 1,059. Size: 702.54 KBytes.",
-                "[11:49:56 INFO] Backup completed.",
+                ...(hasLongValues ? [`[11:49:57 INFO] ${LONG_ERROR.split("\r\n")[2]}`] : []),
+                isFailed
+                    ? "[11:49:58 INFO] Failed to upload the backup file to S3."
+                    : "[11:49:56 INFO] Backup completed.",
             ],
+            Progress: null,
+            ShouldPersist: false,
         };
     }
 
@@ -526,4 +626,98 @@ function getStatus(index: number): BackupRunStatus {
         return "Canceled";
     }
     return "Completed";
+}
+
+function processedCounts(readCount: number): Counts {
+    return { Processed: true, Skipped: false, ReadCount: readCount, ErroredCount: 0, SizeInBytes: 0 };
+}
+
+function skippedCounts(): Counts {
+    return { Processed: true, Skipped: true, ReadCount: 0, ErroredCount: 0, SizeInBytes: 0 };
+}
+
+function notProcessedCounts(): Counts {
+    return { Processed: false, Skipped: false, ReadCount: 0, ErroredCount: 0, SizeInBytes: 0 };
+}
+
+function withLastEtag(counts: Counts): CountsWithLastEtag {
+    return { ...counts, LastEtag: 0 };
+}
+
+function withSkippedCount(counts: Counts): CountsWithSkippedCountAndLastEtag {
+    return { ...withLastEtag(counts), SkippedCount: 0 };
+}
+
+function completedUpload(sizeInBytes: number, durationInMs: number): CloudUploadStatus {
+    return {
+        Skipped: false,
+        Exception: null,
+        FullBackupDurationInMs: durationInMs,
+        UploadProgress: {
+            UploadState: "Done",
+            UploadType: "Regular",
+            UploadedInBytes: sizeInBytes,
+            TotalInBytes: sizeInBytes,
+            BytesPutsPerSec: 0,
+            UploadTimeInMs: durationInMs,
+        },
+    };
+}
+
+function failedUpload(): CloudUploadStatus {
+    const upload = completedUpload(48_213_402, 6_220);
+
+    return {
+        ...upload,
+        Exception: "System.InvalidOperationException: Failed to upload the backup file to S3.",
+        UploadProgress: { ...upload.UploadProgress, UploadState: "Uploading", UploadedInBytes: 15_728_640 },
+    };
+}
+
+function skippedUpload(): CloudUploadStatus {
+    return { ...completedUpload(0, 0), Skipped: true, FullBackupDurationInMs: null };
+}
+
+function databaseRecordProgress(): DatabaseRecordProgress {
+    return {
+        ...processedCounts(1),
+        AiAgentsUpdated: false,
+        AiConnectionStringsUpdated: false,
+        AnalyzersUpdated: false,
+        CdcSinksUpdated: false,
+        ClientConfigurationUpdated: false,
+        ConflictSolverConfigUpdated: false,
+        DataArchivalConfigurationUpdated: false,
+        DocumentsCompressionConfigurationUpdated: false,
+        ElasticSearchConnectionStringsUpdated: false,
+        ElasticSearchEtlsUpdated: false,
+        EmbeddingsGenerationsUpdated: false,
+        ExpirationConfigurationUpdated: false,
+        ExternalReplicationsUpdated: false,
+        GenAiTasksUpdated: false,
+        HubPullReplicationsUpdated: false,
+        IndexesHistoryUpdated: false,
+        LockModeUpdated: false,
+        OlapConnectionStringsUpdated: false,
+        OlapEtlsUpdated: false,
+        PeriodicBackupsUpdated: false,
+        PostreSQLConfigurationUpdated: false,
+        QueueConnectionStringsUpdated: false,
+        QueueEtlsUpdated: false,
+        QueueSinksUpdated: false,
+        RavenConnectionStringsUpdated: false,
+        RavenEtlsUpdated: false,
+        RefreshConfigurationUpdated: false,
+        RemoteAttachmentsConfigurationUpdated: false,
+        RevisionsConfigurationUpdated: false,
+        SchemaValidationConfigUpdated: false,
+        SinkPullReplicationsUpdated: false,
+        SnowflakeConnectionStringsUpdated: false,
+        SnowflakeEtlsUpdated: false,
+        SortersUpdated: false,
+        SqlConnectionStringsUpdated: false,
+        SqlEtlsUpdated: false,
+        TimeSeriesConfigurationUpdated: false,
+        UnusedDatabaseIdsUpdated: false,
+    };
 }

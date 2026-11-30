@@ -25,7 +25,7 @@ import {
     snapRangeToStep,
     TimeRange,
 } from "components/common/timeline/timelineUtils";
-import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
+import { BackupRunAtLocationModal } from "./BackupRunDetailsModal";
 import {
     BackupRunLocation,
     BackupTimelineCell,
@@ -164,7 +164,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
                 </div>
             </Collapse>
             {selectedRun && (
-                <BackupRunDetailsModal
+                <BackupRunAtLocationModal
                     location={selectedRun}
                     isServerWide={isServerWide}
                     onClose={() => setSelectedRun(null)}
