@@ -825,7 +825,8 @@ public unsafe class PrefetchRingTests(ITestOutputHelper output) : NoDisposalNeed
                     DropFromPageCache(file);
                     for (long page = 0; page < pages; page++)
                         Assert.True(Pager.ReadPagesAhead(state, [page]).AsTask().Wait(TimeSpan.FromSeconds(10)));
-                    Assert.Equal(pages, ring.GetStats()!.Value.ReadGroups);
+                    // the page cache probe can complete the read itself, that page skips the ring
+                    Assert.InRange(ring.GetStats()!.Value.ReadGroups, PrefetchRing.WaitSlots + 1, pages);
                 }
             }
         }
