@@ -7,7 +7,7 @@ namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
 public sealed class BackupHistoryTimeline
 {
-    private static readonly long MinRunDurationInTicks = TimeSpan.TicksPerMillisecond;
+    private const long MinRunDurationInTicks = TimeSpan.TicksPerMillisecond;
 
     public List<BackupTimelineRow> Rows { get; init; } = [];
     public List<BackupTimelineOverlap> Overlaps { get; init; } = [];
@@ -108,7 +108,7 @@ public sealed class BackupHistoryTimeline
         RetentionPeriodInDays = Math.Max(RetentionPeriodInDays, other.RetentionPeriodInDays);
     }
 
-    internal static List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)> FindOverlaps(List<TimedRun> runs)
+    private static List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)> FindOverlaps(List<TimedRun> runs)
     {
         var events = runs
             .SelectMany(run => new[] { (Ticks: run.StartTicks, IsStart: true, Run: run), (Ticks: run.EndTicks, IsStart: false, Run: run) })
@@ -164,7 +164,7 @@ public sealed class BackupHistoryTimeline
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
         };
 
-    internal readonly record struct OverlapTaskKey(string DatabaseName, string TaskName);
+    private readonly record struct OverlapTaskKey(string DatabaseName, string TaskName);
 
-    internal readonly record struct TimedRun(long StartTicks, long EndTicks, OverlapTaskKey Task, bool IsMatching);
+    private readonly record struct TimedRun(long StartTicks, long EndTicks, OverlapTaskKey Task, bool IsMatching);
 }

@@ -29,13 +29,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : Abstract
 
             var fullBackups = new BackupHistory { Groups = groups.Where(group => group.FullBackupInHistory).ToList() };
 
-            await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
-            {
-                writer.WriteStartObject();
-                writer.WritePropertyName(nameof(BackupHistory));
-                context.Write(writer, fullBackups.ToJson());
-                writer.WriteEndObject();
-            }
+            await WriteResultAsync(context, nameof(BackupHistory), fullBackups.ToJson());
         }
     }
 
