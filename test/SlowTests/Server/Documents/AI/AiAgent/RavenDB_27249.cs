@@ -40,6 +40,7 @@ public class RavenDB_27249 : RavenTestBase
     [RavenGenAiData(IntegrationType = RavenAiIntegration.vLLM, DatabaseMode = RavenDatabaseMode.Single)]
     public async Task StrictTools_CallToolsTogetherWithTheSchema(Options options, GenAiConfiguration config)
     {
+        options.ModifyDocumentStore = Options.UseNewtonsoftJson;
         using var store = GetDocumentStore(options);
         await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
 
