@@ -89,7 +89,11 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                 <FormGroup>
                     <FormLabel>{t("migrate.serverVersion")}</FormLabel>
                     <div className="position-relative">
-                        <Form.Control readOnly value={isLoading ? "" : formatServerVersion(version)} />
+                        <Form.Control
+                            readOnly
+                            className="panel-bg-2 border-color-light"
+                            value={isLoading ? "" : formatServerVersion(version)}
+                        />
                         {isLoading && (
                             <span className="position-absolute top-50 end-0 translate-middle-y me-2 d-flex">
                                 <Spinner size="sm" role="status" aria-label={t("migrate.detectingVersion")} />
