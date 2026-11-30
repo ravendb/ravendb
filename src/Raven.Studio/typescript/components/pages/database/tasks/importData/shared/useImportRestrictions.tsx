@@ -9,7 +9,7 @@ import {
     DocumentToggleKey,
     documentToggleKeys,
     ongoingTaskKeys,
-} from "./importOptionsValidation";
+} from "components/pages/database/tasks/importData/shared/importOptionsValidation";
 import {
     connectionStringRules,
     databaseSettingRules,
@@ -17,7 +17,7 @@ import {
     ImportRestriction,
     ongoingTaskRules,
     resolveRestriction,
-} from "./importRestrictions";
+} from "components/pages/database/tasks/importData/shared/importRestrictions";
 
 export interface RestrictedImportItem extends ImportRestriction {
     key: string;
@@ -88,7 +88,6 @@ function useComputeImportRestrictions(documentToggleOverrides?: DocumentToggleOv
             restrictedOngoingTaskKeys,
             restrictedConnectionStringKeys,
             restrictedDocumentToggleKeys,
-            hasAnyRestriction: allRestrictedItems.length > 0 || restrictedDocumentToggleKeys.length > 0,
         };
     }, [licenseStatus, isSharded, canHandleOperation, documentToggleOverrides]);
 }
