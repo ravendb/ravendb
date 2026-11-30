@@ -3322,5 +3322,116 @@ select incl(c)"
                 }
             }
         }
+
+        // The database applies a cluster transaction after Raft commits it. In between, the atomic guard is already
+        // the new one while the document is still the old one. A cluster-wide Load does not return a guard newer than
+        // what the database applied; GetAtomicGuardAsync must not either, or Store(id, entity, guard) of the old
+        // document overwrites the committed write.
+        [RavenTheory(RavenTestCategory.ClusterTransactions)]
+        [RavenData(false, DatabaseMode = RavenDatabaseMode.All)]
+        [RavenData(true, DatabaseMode = RavenDatabaseMode.All)]
+        public async Task ClusterTransactionStore_WithAGuardReadBeforeTheDatabaseApplied_DoesNotOverwriteTheCommittedWrite(Options options, bool writtenClusterWide)
+        {
+            const string id = "users/1";
+            using var store = GetDocumentStore(options);
+
+            // the database that applies the cluster transactions of this document: the shard that owns it
+            var database = options.DatabaseMode == RavenDatabaseMode.Sharded
+                ? await Sharding.GetShardedDocumentDatabaseForBucketAsync(store.Database, await Sharding.GetBucketAsync(store, id))
+                : await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+                   {
+                       TransactionMode = writtenClusterWide ? TransactionMode.ClusterWide : TransactionMode.SingleNode
+                   }))
+            {
+                await session.StoreAsync(new User { Age = 7 }, id);
+                await session.SaveChangesAsync();
+            }
+
+            // stop the database before it applies the next cluster transaction
+            var reached = new ManualResetEventSlim();
+            var release = new ManualResetEventSlim();
+            var blocked = 0;
+            database.ForTestingPurposesOnly().BeforeExecutingClusterTransactions = () =>
+            {
+                if (Interlocked.Exchange(ref blocked, 1) == 1)
+                    return;
+
+                reached.Set();
+                release.Wait(TimeSpan.FromMinutes(1));
+            };
+
+            try
+            {
+                var otherWriter = Task.Run(async () =>
+                {
+                    using var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                    (await session.LoadAsync<User>(id)).Age = 5;
+                    await session.SaveChangesAsync();
+                });
+
+                // Raft committed the other writer's transaction (its guard is in the cluster state), the database did not apply it
+                Assert.True(reached.Wait(TimeSpan.FromSeconds(30)), "the cluster transaction did not reach the database");
+
+                using var clusterSession = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                var guard = await clusterSession.Advanced.ClusterTransaction.GetAtomicGuardAsync(id);
+
+                User stale;
+                using (var read = store.OpenAsyncSession())
+                    stale = await read.LoadAsync<User>(id);
+                Assert.Equal(7, stale.Age);
+
+                release.Set();
+                await otherWriter;
+
+                stale.Age -= 1;
+                clusterSession.Advanced.ClusterTransaction.Store(id, stale, guard ?? string.Empty);
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() => clusterSession.SaveChangesAsync());
+            }
+            finally
+            {
+                release.Set();
+                database.ForTestingPurposesOnly().BeforeExecutingClusterTransactions = null;
+            }
+
+            using (var session = store.OpenAsyncSession())
+                Assert.Equal(5, (await session.LoadAsync<User>(id)).Age);
+        }
+
+        // Cluster-wide reads hide an atomic guard above the index the database applied. A guard changed outside a cluster transaction
+        // must wake the database's cluster transaction loop, so the change does not wait for its timer (5 minutes by default).
+        [RavenTheory(RavenTestCategory.ClusterTransactions | RavenTestCategory.CompareExchange)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public async Task GetAtomicGuard_AfterTheGuardChangedOutsideAClusterTransaction_ReturnsTheNewGuard(Options options)
+        {
+            const string id = "users/1";
+            var guardKey = ClusterWideTransactionHelper.GetAtomicGuardKey(id);
+            using var store = GetDocumentStore(options);
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new User { Name = "Grisha" }, id);
+                await session.SaveChangesAsync();
+            }
+
+            var guard = await store.Operations.SendAsync(new GetCompareExchangeValueOperation<AtomicGuard>(guardKey));
+            guard.Value.Locked = true;
+            var put = await store.Operations.SendAsync(new PutCompareExchangeValueOperation<AtomicGuard>(guardKey, guard.Value, guard.Index));
+            Assert.True(put.Successful);
+
+            // the guard's change vector carries the index of the put
+            var expectedPrefix = $"{Constants.ChangeVector.TrxnTag}:{put.Index}-";
+
+            string actual = null;
+            var seen = await WaitForValueAsync(async () =>
+            {
+                using var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                actual = await session.Advanced.ClusterTransaction.GetAtomicGuardAsync(id);
+                return actual?.StartsWith(expectedPrefix, StringComparison.Ordinal) == true;
+            }, true, timeout: 15_000, interval: 100);
+
+            Assert.True(seen, $"expected an atomic guard starting with '{expectedPrefix}', got '{actual}'");
+        }
     }
 }

@@ -63,7 +63,7 @@ namespace Raven.Client.Documents.Session
                 _session.IncrementRequestCount();
 
                 var value = await _session.Operations.SendAsync(
-                    new GetCompareExchangeValueOperation<BlittableJsonReaderObject>(atomicGuardKey, materializeMetadata: false),
+                    new GetCompareExchangeValueOperation<BlittableJsonReaderObject>(atomicGuardKey, materializeMetadata: false, clusterWideTx: true),
                     sessionInfo: _session.SessionInfo, token: token).ConfigureAwait(false);
 
                 return value == null ? null : TrackAtomicGuard(documentId, value);
@@ -81,7 +81,7 @@ namespace Raven.Client.Documents.Session
                 _session.IncrementRequestCount();
 
                 var values = await _session.Operations.SendAsync(
-                    new GetCompareExchangeValuesOperation<BlittableJsonReaderObject>(keys, materializeMetadata: false),
+                    new GetCompareExchangeValuesOperation<BlittableJsonReaderObject>(keys, materializeMetadata: false, clusterWideTx: true),
                     sessionInfo: _session.SessionInfo, token: token).ConfigureAwait(false);
 
                 TrackAtomicGuards(values, result);

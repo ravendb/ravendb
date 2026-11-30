@@ -41,7 +41,8 @@ namespace Raven.Client.Documents.Session.Operations.Lazy
                 return null;
             }
 
-            var query = new StringBuilder("?");
+            // a cluster-wide read: an atomic guard of a cluster transaction the database has not applied yet is not returned
+            var query = new StringBuilder("?txMode=ClusterWide");
             foreach (var key in keys)
                 query.Append("&key=").Append(Uri.EscapeDataString(key));
 

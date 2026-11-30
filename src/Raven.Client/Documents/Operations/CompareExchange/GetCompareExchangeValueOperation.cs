@@ -21,6 +21,8 @@ namespace Raven.Client.Documents.Operations.CompareExchange
 
         private readonly string _nodeTag;
 
+        private readonly bool _clusterWideTx;
+
         /// <summary>
         /// Operation to retrieve a compare exchange value from a RavenDB database.
         /// AA compare exchange is a key-value pair is a distributed coordination mechanism that ensures a consistent state across the cluster.
@@ -40,17 +42,18 @@ namespace Raven.Client.Documents.Operations.CompareExchange
             _nodeTag = nodeTag;
         }
 
-        internal GetCompareExchangeValueOperation(string key, bool materializeMetadata)
+        internal GetCompareExchangeValueOperation(string key, bool materializeMetadata, bool clusterWideTx = false)
         {
             if (string.IsNullOrEmpty(key))
                 throw new ArgumentNullException(nameof(key), "The key argument must have value");
             _key = key;
             _materializeMetadata = materializeMetadata;
+            _clusterWideTx = clusterWideTx;
         }
 
         public RavenCommand<CompareExchangeValue<T>> GetCommand(IDocumentStore store, DocumentConventions conventions, JsonOperationContext context, HttpCache cache)
         {
-            return new GetCompareExchangeValueCommand(_key, _materializeMetadata, conventions, _nodeTag);
+            return new GetCompareExchangeValueCommand(_key, _materializeMetadata, conventions, _nodeTag, _clusterWideTx);
         }
 
         private sealed class GetCompareExchangeValueCommand : RavenCommand<CompareExchangeValue<T>>
@@ -58,11 +61,13 @@ namespace Raven.Client.Documents.Operations.CompareExchange
             private readonly string _key;
             private readonly bool _materializeMetadata;
             private readonly DocumentConventions _conventions;
+            private readonly bool _clusterWideTx;
 
-            internal GetCompareExchangeValueCommand(string key, bool materializeMetadata, DocumentConventions conventions, string selectedNodeTag)
+            internal GetCompareExchangeValueCommand(string key, bool materializeMetadata, DocumentConventions conventions, string selectedNodeTag, bool clusterWideTx)
                 : this(key, materializeMetadata, conventions)
             {
                 SelectedNodeTag = selectedNodeTag;
+                _clusterWideTx = clusterWideTx;
             }
 
             private GetCompareExchangeValueCommand(string key, bool materializeMetadata, DocumentConventions conventions)
@@ -81,6 +86,10 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                     .Append(node.Database)
                     .Append("/cmpxchg?key=")
                     .Append(Uri.EscapeDataString(_key));
+
+                // an atomic guard of a cluster transaction the database has not applied yet is not returned
+                if (_clusterWideTx)
+                    pathBuilder.Append("&txMode=ClusterWide");
 
                 url = pathBuilder.ToString();
                 var request = new HttpRequestMessage
