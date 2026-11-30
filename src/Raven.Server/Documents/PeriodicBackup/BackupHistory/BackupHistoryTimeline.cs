@@ -40,7 +40,8 @@ public sealed class BackupHistoryTimeline
 
     internal void AddRun(BackupHistoryEntry entry, string databaseName, string taskName, bool isMatching, BackupTimelineBuckets buckets)
     {
-        if (entry.GetStatus() == BackupRunStatus.Skipped)
+        var status = entry.GetStatus();
+        if (status == BackupRunStatus.Skipped || (status == BackupRunStatus.Failed && (entry.DurationInMs ?? 0) == 0))
             return;
 
         var startTicks = entry.CreatedAt.Ticks;

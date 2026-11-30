@@ -1547,6 +1547,37 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldNotCountABackupThatFailedToStartAsAnOverlap()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+            durationInMs: 0, error: "The database failed to load");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+
+            Assert.Equal(2, GetObjects(timeline, "Rows").Count);
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+        }
+
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(6), lastFullBackup: start.AddMinutes(6), taskName: "Weekly backup",
+            durationInMs: 60_000, error: "The upload failed");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Weekly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldFindTheOverlapsWithBackupsThatStartedBeforeTheRange()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
