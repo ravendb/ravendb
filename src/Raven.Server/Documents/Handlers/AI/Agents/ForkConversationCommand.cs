@@ -85,17 +85,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             }
 
             var revisionId = revision.Id.ToString();
-            if (string.Equals(revisionId, rev.Id, StringComparison.OrdinalIgnoreCase) == false)
-            {
-                throw new BadRequestException(
-                    $"The snapshot token names document '{rev.Id}', but the revision it points at is of '{revisionId}'.");
-            }
-
-            if (revisionDocs.Count == 0 && string.Equals(revisionId, _sourceConversationId, StringComparison.OrdinalIgnoreCase) == false)
-            {
-                throw new BadRequestException(
-                    $"The snapshot token does not start with a revision of the root conversation '{_sourceConversationId}', it starts with '{revisionId}'.");
-            }
 
             // Verify the revision ID is within the source conversation's scope
             if (revisionId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
