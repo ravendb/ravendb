@@ -26,9 +26,9 @@ internal static class DocumentConventionsServerExtensions
                 CustomizeJsonSerializerOptions = options =>
                 {
                     DeserializationStackGuard.Register(options);
-                    options.Converters.Insert(0, BlittableJsonConverter.Instance);
-                    options.Converters.Insert(0, BlittableJsonReaderArrayConverter.Instance);
-                    options.Converters.Insert(0, LazyStringValueJsonConverter.Instance);
+                    options.Converters.Add(BlittableJsonConverter.Instance);
+                    options.Converters.Add(BlittableJsonReaderArrayConverter.Instance);
+                    options.Converters.Add(LazyStringValueJsonConverter.Instance);
                 }
             },
             SendApplicationIdentifier = false,

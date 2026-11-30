@@ -279,12 +279,12 @@ namespace Raven.Server.Documents
                     CustomizeJsonSerializerOptions = options =>
                     {
                         DeserializationStackGuard.Register(options);
-                        options.Converters.Insert(0, SliceJsonConverter.Instance);
-                        options.Converters.Insert(0, Raven.Server.Json.Converters.BlittableJsonConverter.Instance);
-                        options.Converters.Insert(0, LazyStringValueJsonConverter.Instance);
-                        options.Converters.Insert(0, StreamConverter.Instance);
-                        options.Converters.Insert(0, BlittableJsonReaderArrayConverter.Instance);
-                        options.Converters.Insert(0, CounterOperationConverter.Instance);
+                        options.Converters.Add(SliceJsonConverter.Instance);
+                        options.Converters.Add(Raven.Server.Json.Converters.BlittableJsonConverter.Instance);
+                        options.Converters.Add(LazyStringValueJsonConverter.Instance);
+                        options.Converters.Add(StreamConverter.Instance);
+                        options.Converters.Add(BlittableJsonReaderArrayConverter.Instance);
+                        options.Converters.Add(CounterOperationConverter.Instance);
                     }
                 }
             };
