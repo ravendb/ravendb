@@ -44,7 +44,7 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             Uri: formValues.ollamaSettings.uri,
             Think: formValues.ollamaSettings.think,
             Temperature: formValues.ollamaSettings.isSetTemperature ? formValues.ollamaSettings.temperature : null,
-            ApiKey: formValues.modelType === "Chat" ? formValues.ollamaSettings.apiKey : null,
+            ApiKey: formValues.modelType === "Chat" ? formValues.ollamaSettings.apiKey?.trim() : null,
             ReasoningEffort: formValues.modelType === "Chat" ? formValues.ollamaSettings.reasoningEffort : null,
             ChatApi: formValues.modelType === "Chat" ? formValues.ollamaSettings.chatApi : null,
             EnablePromptCache: formValues.ollamaSettings.enablePromptCache,
