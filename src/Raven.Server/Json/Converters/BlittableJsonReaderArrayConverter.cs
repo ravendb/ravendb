@@ -16,7 +16,7 @@ namespace Raven.Server.Json.Converters
 
         public override void Write(Utf8JsonWriter writer, BlittableJsonReaderArray value, JsonSerializerOptions options)
         {
-            RecordingJson.Write(writer, value);
+            SystemTextJsonBlittable.Write(writer, value);
         }
 
         public override BlittableJsonReaderArray Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -27,7 +27,7 @@ namespace Raven.Server.Json.Converters
                     $"Can't convert {reader.TokenType} token to {nameof(BlittableJsonReaderArray)}. The value must to be an array");
             }
 
-            return RecordingJson.ReadArray(ref reader);
+            return SystemTextJsonBlittable.ReadArray(ref reader);
         }
     }
 }

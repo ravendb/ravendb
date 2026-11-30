@@ -37,7 +37,7 @@ namespace Raven.Server.Json.Converters
             if (reader.TokenType != JsonTokenType.String)
                 throw new SerializationException($"Try to read {nameof(Slice)} from {reader.TokenType} token. Should be string here");
 
-            if (!(RecordingJson.Context is DocumentsOperationContext context))
+            if (!(SystemTextJsonBlittable.Context is DocumentsOperationContext context))
                 throw new SerializationException($"{nameof(DocumentsOperationContext)} must to be used for reading {nameof(Slice)}");
 
             byte[] buffer = reader.GetBytesFromBase64();
