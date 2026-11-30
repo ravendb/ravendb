@@ -31,10 +31,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task G2_Fork_ToAnIdTheFirstForkJustTook_IsRefused()
+        public async Task G2_Fork_ToAnIdTheFirstForkJustTook_IsRefusedOnlyWhenAskedToBe()
         {
-            // The second fork finds the id occupied, and writing over what is already there has
-            // to be asked for with a change vector.
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
@@ -43,12 +41,15 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
 
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target"));
-            Assert.Contains("already exists", ex.Message);
+            // an empty change vector is how a caller says the target has to be new
+            await Assert.ThrowsAsync<ConcurrencyException>(() =>
+                store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target", expectedChangeVector: string.Empty));
+
+            // without one, the second fork simply writes over the first
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
 
             var msgs = await GetDetailedMessagesAsync(store, "same-target");
-            AssertExactMessageCount(msgs, 1, "the first fork is the one that stayed");
+            AssertExactMessageCount(msgs, 1, "both forks restore the same snapshot");
         }
 
         [RavenFact(RavenTestCategory.Ai)]

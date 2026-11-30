@@ -169,18 +169,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
     {
-        using var existingDoc = _database.DocumentsStorage.Get(context, targetId);
         if (_expectedChangeVector == null)
-        {
-            if (existingDoc != null)
-            {
-                throw new BadRequestException(
-                    $"The conversation '{targetId}' already exists. Overwriting it requires its change vector " +
-                    "in expectedChangeVector, or an empty string to require that it does not exist.");
-            }
-
             return;
-        }
+
+        using var existingDoc = _database.DocumentsStorage.Get(context, targetId);
 
         if (_expectedChangeVector == string.Empty)
         {

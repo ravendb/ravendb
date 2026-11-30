@@ -203,9 +203,9 @@ public class AiOperations
     ///
     /// <para>
     /// If <paramref name="newConversationId"/> resolves to an ID that already exists (whether
-    /// the original conversation or a different one), overwriting it requires that document's
-    /// change vector in <paramref name="expectedChangeVector"/>; without one the operation is
-    /// refused. Rewinding a conversation in place takes this path. Any sub-conversations
+    /// the original conversation or a different one), the existing document is overwritten with
+    /// the forked state, and <paramref name="expectedChangeVector"/> decides whether that is
+    /// checked first. Rewinding a conversation in place takes this path. Any sub-conversations
     /// tracked by the overwritten document that do not exist in the fork are deleted.
     /// </para>
     ///
@@ -236,10 +236,10 @@ public class AiOperations
     /// </list>
     /// </param>
     /// <param name="expectedChangeVector">
-    /// Concurrency guard for the target conversation document, required whenever that document
-    /// already exists: the server verifies it before overwriting. Pass an empty string to assert
-    /// that the target does not yet exist, and <c>null</c> only when forking to a fresh ID. The
-    /// check applies to the root conversation document, not to its sub-conversations.
+    /// Concurrency guard for the target conversation document, with the three meanings a change
+    /// vector has everywhere else: <c>null</c> does not check and overwrites whatever is there,
+    /// an empty string requires the target not to exist, and a change vector requires it to match.
+    /// The check applies to the root conversation document, not to its sub-conversations.
     /// </param>
     /// <param name="token">A cancellation token.</param>
     /// <returns>
