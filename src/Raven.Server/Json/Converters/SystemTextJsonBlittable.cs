@@ -8,7 +8,7 @@ using Sparrow.Json.Sync;
 
 namespace Raven.Server.Json.Converters
 {
-    internal static class RecordingJson
+    internal static class SystemTextJsonBlittable
     {
         private const string ArrayPropertyName = "Items";
 
@@ -16,7 +16,7 @@ namespace Raven.Server.Json.Converters
         private static JsonOperationContext _context;
 
         public static JsonOperationContext Context =>
-            _context ?? SystemTextJsonBlittableReader.Current ?? throw new SerializationException($"A {nameof(JsonOperationContext)} must be entered before reading recorded values");
+            _context ?? SystemTextJsonBlittableReader.Current ?? throw new SerializationException($"A {nameof(JsonOperationContext)} must be entered before reading blittable values");
 
         public static ContextScope EnterContext(JsonOperationContext context)
         {
@@ -78,7 +78,7 @@ namespace Raven.Server.Json.Converters
                     Write(writer, blob);
                     return;
                 default:
-                    throw new SerializationException($"Cannot record a blittable value of type {value.GetType()}");
+                    throw new SerializationException($"Cannot write a blittable value of type {value.GetType()}");
             }
         }
 
@@ -86,7 +86,7 @@ namespace Raven.Server.Json.Converters
         {
             JsonOperationContext context = _context ?? blittable._context;
             BlittableJsonReaderObject materialized = blittable.Modifications != null
-                ? context.ReadObject(blittable, "recording/modifications")
+                ? context.ReadObject(blittable, "system-text-json/modifications")
                 : null;
 
             using (materialized)
@@ -157,7 +157,7 @@ namespace Raven.Server.Json.Converters
                     return;
             }
 
-            throw new SerializationException("Recorded value ended before its closing token");
+            throw new SerializationException("JSON value ended before its closing token");
         }
 
         private static void CopyToken(ref Utf8JsonReader reader, SystemTextJsonBlittableWriter writer)

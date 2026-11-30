@@ -16,7 +16,7 @@ namespace Raven.Server.Json.Converters
 
         public override void Write(Utf8JsonWriter writer, LazyStringValue value, JsonSerializerOptions options)
         {
-            RecordingJson.Write(writer, value);
+            SystemTextJsonBlittable.Write(writer, value);
         }
 
         public override LazyStringValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -24,7 +24,7 @@ namespace Raven.Server.Json.Converters
             if (reader.TokenType != JsonTokenType.String)
                 throw new SerializationException($"Try to read {nameof(LazyStringValue)} from {reader.TokenType} token. Should be string here");
 
-            return RecordingJson.Context.GetLazyString(reader.GetString());
+            return SystemTextJsonBlittable.Context.GetLazyString(reader.GetString());
         }
     }
 }

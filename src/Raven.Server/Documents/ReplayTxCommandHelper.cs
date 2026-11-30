@@ -295,7 +295,7 @@ namespace Raven.Server.Documents
 
         internal static BlittableJsonReaderObject Serialize(JsonOperationContext context, object value)
         {
-            using (RecordingJson.EnterContext(context))
+            using (SystemTextJsonBlittable.EnterContext(context))
             using (IJsonWriter writer = RecordingSerialization.CreateWriter(context))
             {
                 RecordingSerialization.CreateSerializer().Serialize(writer, value);
@@ -307,7 +307,7 @@ namespace Raven.Server.Documents
 
         internal static T Deserialize<T>(JsonOperationContext context, BlittableJsonReaderObject json)
         {
-            using (RecordingJson.EnterContext(context))
+            using (SystemTextJsonBlittable.EnterContext(context))
             using (var reader = new SystemTextJsonBlittableReader())
             {
                 reader.Initialize(json);

@@ -16,7 +16,7 @@ namespace Raven.Server.Json.Converters
 
         public override void Write(Utf8JsonWriter writer, BlittableJsonReaderObject value, JsonSerializerOptions options)
         {
-            RecordingJson.Write(writer, value);
+            SystemTextJsonBlittable.Write(writer, value);
         }
 
         public override BlittableJsonReaderObject Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -27,7 +27,7 @@ namespace Raven.Server.Json.Converters
                     $"Can't convert {reader.TokenType} token to {nameof(BlittableJsonReaderObject)}. The value must to be a complex object");
             }
 
-            return RecordingJson.ReadObject(ref reader);
+            return SystemTextJsonBlittable.ReadObject(ref reader);
         }
     }
 }
