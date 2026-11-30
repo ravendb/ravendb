@@ -23,6 +23,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
 
     protected override bool ShardNumberRequired => false;
 
+    protected override bool ReadsOverlapDatabases => true;
+
     protected override async ValueTask HandleCurrentNodeAsync()
     {
         var shardNumber = GetOptionalShardNumber();
@@ -35,8 +37,10 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
             using (context.OpenReadTransaction())
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
-                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, query, buckets);
-                timeline.RetentionPeriodInDays = query.MatchesNode(ServerStore.NodeTag) ? GetRetentionPeriodInDays(databaseRecords) : 0;
+                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, IsRequestedDatabase, query, buckets);
+
+                var requestedDatabaseRecords = databaseRecords.Where(databaseRecord => IsRequestedDatabase(databaseRecord.DatabaseName)).ToList();
+                timeline.RetentionPeriodInDays = query.MatchesNode(ServerStore.NodeTag) ? GetRetentionPeriodInDays(requestedDatabaseRecords) : 0;
             }
 
             if (IsNodeRequest() == false)
@@ -88,7 +92,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         return new BackupTimelineBuckets(bucketsStart, bucketSizeInTicks, query.From.Value, end);
     }
 
-    private int GetRetentionPeriodInDays(DatabaseRecords databaseRecords)
+    private int GetRetentionPeriodInDays(List<RawDatabaseRecord> databaseRecords)
     {
         var retentionPeriod = databaseRecords.Count == 0
             ? ServerRetentionPeriod

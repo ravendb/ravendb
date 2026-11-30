@@ -34,11 +34,15 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private const string DatabasesProperty = nameof(BackupHistoryRequest.Databases);
 
+    private const string OverlapDatabasesProperty = nameof(BackupHistoryRequest.OverlapDatabases);
+
     protected static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
 
     private readonly BackupHistoryRequest _request;
 
-    private List<string> _databaseNames;
+    private HashSet<string> _databaseNames;
+
+    private HashSet<string> _overlapDatabaseNames;
 
     private bool _oneDatabaseInRequest;
 
@@ -52,6 +56,8 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected abstract bool ShardNumberRequired { get; }
 
     protected virtual bool SingleDatabaseRequired => false;
+
+    protected virtual bool ReadsOverlapDatabases => false;
 
     private bool DatabaseNamesInBody => _request != null;
 
@@ -84,44 +90,76 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private async Task<bool> TryResolveDatabaseNamesAsync()
     {
-        var requestedNames = _request?.Databases ?? RequestHandler.GetStringValuesQueryString(DatabaseParameter, required: SingleDatabaseRequired).ToList();
+        var requestedNames = new HashSet<string>((IEnumerable<string>)_request?.Databases ?? RequestHandler.GetStringValuesQueryString(DatabaseParameter, required: SingleDatabaseRequired),
+            StringComparer.OrdinalIgnoreCase);
         if (SingleDatabaseRequired && requestedNames.Count > 1)
             throw new BadRequestException($"Only one '{DatabaseParameter}' can be specified");
 
         var databasesParameterName = DatabaseNamesInBody ? DatabasesProperty : DatabaseParameter;
-        var distinctRequestedNames = requestedNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        _oneDatabaseInRequest = distinctRequestedNames.Count == 1;
+        _oneDatabaseInRequest = requestedNames.Count == 1;
 
         if (TryGetShardNumber(out _) && _oneDatabaseInRequest == false)
             throw new BadRequestException($"'shardNumber' can be specified only with a single database in '{databasesParameterName}'");
 
-        if (distinctRequestedNames.Count > 0)
+        if (requestedNames.Count > 0)
         {
-            foreach (var databaseName in distinctRequestedNames)
-            {
-                if (string.IsNullOrWhiteSpace(databaseName))
-                    throw new BadRequestException($"'{databasesParameterName}' must not contain an empty database name");
+            if (await CanAccessDatabasesAsync(requestedNames, databasesParameterName) == false)
+                return false;
 
-                if (await RequestHandler.CanAccessDatabaseAsync(databaseName, requireAdmin: false, requireWrite: false) == false)
-                    return false;
-            }
+            _databaseNames = requestedNames;
+        }
+        else
+        {
+            var (hasAccess, allowedDatabaseNames) = await GetAllowedDatabaseNamesAsync();
+            if (hasAccess == false)
+                return false;
 
-            _databaseNames = distinctRequestedNames;
+            _databaseNames = allowedDatabaseNames;
+        }
+
+        return ReadsOverlapDatabases == false || await TryResolveOverlapDatabaseNamesAsync();
+    }
+
+    private async Task<bool> TryResolveOverlapDatabaseNamesAsync()
+    {
+        if (_request?.OverlapDatabases is not { Count: > 0 })
+        {
+            (_, _overlapDatabaseNames) = await GetAllowedDatabaseNamesAsync();
             return true;
         }
 
-        var allowedDbs = await RequestHandler.GetAllowedDbsAsync(null, requireAdmin: false, requireWrite: false);
-        if (allowedDbs.HasAccess == false)
-            return false;
+        _overlapDatabaseNames = new HashSet<string>(_request.OverlapDatabases, StringComparer.OrdinalIgnoreCase);
+        return await CanAccessDatabasesAsync(_overlapDatabaseNames, OverlapDatabasesProperty);
+    }
 
-        if (allowedDbs.AuthorizedDatabases != null)
-            _databaseNames = allowedDbs.AuthorizedDatabases.Keys.Where(ServerStore.Cluster.DatabaseExists).ToList();
+    private async Task<bool> CanAccessDatabasesAsync(IEnumerable<string> databaseNames, string databasesParameterName)
+    {
+        foreach (var databaseName in databaseNames)
+        {
+            if (string.IsNullOrWhiteSpace(databaseName))
+                throw new BadRequestException($"'{databasesParameterName}' must not contain an empty database name");
+
+            if (await RequestHandler.CanAccessDatabaseAsync(databaseName, requireAdmin: false, requireWrite: false) == false)
+                return false;
+        }
 
         return true;
     }
 
+    private async Task<(bool HasAccess, HashSet<string> DatabaseNames)> GetAllowedDatabaseNamesAsync()
+    {
+        var allowedDbs = await RequestHandler.GetAllowedDbsAsync(null, requireAdmin: false, requireWrite: false);
+        if (allowedDbs.HasAccess == false)
+            return (false, null);
+
+        if (allowedDbs.AuthorizedDatabases == null)
+            return (true, null);
+
+        return (true, new HashSet<string>(allowedDbs.AuthorizedDatabases.Keys.Where(ServerStore.Cluster.DatabaseExists), StringComparer.OrdinalIgnoreCase));
+    }
+
     protected bool IsRequestedDatabase(string databaseName) =>
-        IsAllDatabases || _databaseNames.Contains(databaseName, StringComparer.OrdinalIgnoreCase);
+        IsAllDatabases || _databaseNames.Contains(databaseName);
 
     protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context) =>
         ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(), GetRequestBody(), context));
@@ -134,7 +172,11 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         if (DatabaseNamesInBody == false)
             return null;
 
-        return () => new BackupHistoryRequest { Databases = _databaseNames ?? [] }.ToJson();
+        return () => new BackupHistoryRequest
+        {
+            Databases = _databaseNames?.ToList() ?? [],
+            OverlapDatabases = ReadsOverlapDatabases ? _overlapDatabaseNames?.ToList() : null
+        }.ToJson();
     }
 
     protected string GetPathAndQueryForNode() => GetPathAndQuery(RequestHandler.HttpContext.Request.Path, removedNames: [], replacedParameters: []);
@@ -146,22 +188,28 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected DatabaseRecords ReadDatabaseRecords(TransactionOperationContext context, int? shardNumber)
     {
+        var databaseNames = ReadsOverlapDatabases
+            ? (_overlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(_databaseNames ?? [], StringComparer.OrdinalIgnoreCase)
+            : _databaseNames ?? GetDatabaseNamesWithHistory(context);
+
         var databaseRecords = new DatabaseRecords();
         try
         {
-            foreach (var databaseName in _databaseNames ?? GetDatabaseNamesWithHistory(context))
+            foreach (var databaseName in databaseNames)
             {
                 var databaseRecord = ServerStore.Cluster.ReadRawDatabaseRecord(context, databaseName);
                 if (databaseRecord == null)
                 {
-                    if (_oneDatabaseInRequest)
+                    if (_oneDatabaseInRequest && IsRequestedDatabase(databaseName))
                         DatabaseDoesNotExistException.Throw(databaseName);
 
                     continue;
                 }
 
                 databaseRecords.Add(databaseRecord);
-                AssertShardNumber(databaseRecord, shardNumber);
+
+                if (IsRequestedDatabase(databaseRecord.DatabaseName))
+                    AssertShardNumber(databaseRecord, shardNumber);
             }
         }
         catch
