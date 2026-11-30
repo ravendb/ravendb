@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.ServerWide;
 using Raven.Server.Background;
+using Raven.Server.Config;
+using Raven.Server.Config.Settings;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Logging;
 using Raven.Server.ServerWide;
@@ -100,7 +102,7 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
                     using (var databaseRecord = _serverStore.Cluster.ReadRawDatabaseRecord(context, ShardHelper.ToDatabaseName(databaseName)))
                     {
                         var topology = GetTopology(databaseName, databaseRecord);
-                        var cutoffTime = topology == null ? DateTime.MaxValue : GetCutoffTime(utcNow, GetRetentionPeriod(databaseRecord));
+                        var cutoffTime = topology == null ? DateTime.MaxValue : GetCutoffTime(utcNow, GetRetentionPeriod(_serverStore, databaseRecord));
 
                         if (BackupHistoryStorage.HasExpiredEntries(context, databaseName, cutoffTime) == false)
                             continue;
@@ -137,11 +139,8 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
         return databaseRecord.IsSharded && databaseRecord.Sharding.Shards.TryGetValue(shardNumber, out var shardTopology) ? shardTopology : null;
     }
 
-    private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord) =>
-        GetRetentionPeriod(_serverStore, databaseRecord);
-
     internal static TimeSpan GetRetentionPeriod(ServerStore serverStore, RawDatabaseRecord databaseRecord) =>
-        DatabasesLandlord.CreateDatabaseConfiguration(serverStore, databaseRecord.DatabaseName, databaseRecord.Settings).Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
+        ((TimeSetting)RavenConfiguration.GetValue(x => x.Backup.BackupHistoryRetentionPeriod, serverStore.Configuration, databaseRecord.Settings)).AsTimeSpan;
 
     private readonly record struct DatabaseToClean(string DatabaseName, DateTime CutoffTime, HashSet<long> TasksToKeepNewestFullBackup);
 

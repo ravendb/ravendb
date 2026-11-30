@@ -36,11 +36,16 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
                 timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, query, buckets);
-                timeline.RetentionPeriodInDays = GetRetentionPeriodInDays(databaseRecords);
+                timeline.RetentionPeriodInDays = query.MatchesNode(ServerStore.NodeTag) ? GetRetentionPeriodInDays(databaseRecords) : 0;
             }
 
             if (IsNodeRequest() == false)
+            {
                 await JoinOtherNodesTimelineAsync(timeline);
+
+                if (timeline.RetentionPeriodInDays == 0)
+                    timeline.RetentionPeriodInDays = ToDays(ServerRetentionPeriod);
+            }
 
             await WriteResultAsync(context, nameof(BackupHistoryTimeline), timeline.ToJson());
         }
@@ -86,11 +91,15 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
     private int GetRetentionPeriodInDays(DatabaseRecords databaseRecords)
     {
         var retentionPeriod = databaseRecords.Count == 0
-            ? ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan
+            ? ServerRetentionPeriod
             : databaseRecords.Max(GetRetentionPeriod);
 
-        return (int)Math.Ceiling(retentionPeriod.TotalDays);
+        return ToDays(retentionPeriod);
     }
+
+    private static int ToDays(TimeSpan retentionPeriod) => (int)Math.Ceiling(retentionPeriod.TotalDays);
+
+    private TimeSpan ServerRetentionPeriod => ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
 
     private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord)
     {
@@ -103,7 +112,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
             if (Logger.IsWarnEnabled)
                 Logger.Warn($"Failed to read the backup history retention period of '{databaseRecord.DatabaseName}', using the server setting instead.", e);
 
-            return ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
+            return ServerRetentionPeriod;
         }
     }
 
