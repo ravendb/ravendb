@@ -270,7 +270,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
 
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            var token = ParseToken(snapshot.Token);
+            var token = ParseToken(store, snapshot.Token);
 
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub1");
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub2");
@@ -294,11 +294,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
             var live = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-            var liveToken = ParseToken(live.SnapshotToken);
+            var liveToken = ParseToken(store, live.SnapshotToken);
             Assert.Contains(liveToken.Revisions, r => r.Id == "chats/1/sub1");
 
             var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            var listedToken = ParseToken(snapshots[0].Token);
+            var listedToken = ParseToken(store, snapshots[0].Token);
 
             Assert.Contains(listedToken.Revisions, r => r.Id == "chats/1/sub1");
         }

@@ -25,10 +25,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
         }
 
-        internal SnapshotTokenDto ParseToken(string token)
+        internal (string ConversationId, List<SnapshotRevisionEntry> Revisions) ParseToken(IDocumentStore store, string token)
         {
-            using var ctx = JsonOperationContext.ShortTermSingleUse();
-            return SnapshotTokenDto.Parse(ctx, token);
+            var database = Databases.GetDocumentDatabaseInstanceFor(store).GetAwaiter().GetResult();
+            var parsed = SnapshotToken.Parse(token);
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext ctx))
+            using (ctx.OpenReadTransaction())
+                return (parsed.ConversationId, parsed.GetRevisions(ctx, database.DocumentsStorage.RevisionsStorage));
         }
 
         protected void InjectOpenActionCallWithSubConversation(IDocumentStore store, string conversationId, string toolId, string toolName, string arguments, string subConversationId)
@@ -418,14 +421,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var session = store.OpenSession();
             session.Delete(documentId);
             session.SaveChanges();
-        }
-
-        protected string BuildFakeSnapshotToken(DocumentDatabase database, string conversationId, Dictionary<string, string> revisions)
-        {
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext ctx))
-            {
-                return SnapshotTokenDto.Build(ctx, conversationId, DateTime.UtcNow, revisions);
-            }
         }
     }
 }

@@ -64,7 +64,11 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                         continue;
                     }
 
-                    var token = SnapshotTokenDto.Build(context, conversationId, revision.LastModified, revisionEntries);
+                    // a revision in the legacy format, or one purged since, cannot be referenced
+                    var token = SnapshotToken.Build(context, revisionsStorage, conversationId, revisionEntries);
+                    if (token == null)
+                        continue;
+
                     snapshots.Add((token, revision.LastModified));
 
                     if (snapshots.Count == pageSize)

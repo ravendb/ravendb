@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Documents.Operations.AI.Agents;
@@ -24,8 +25,10 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
             body.TryGet(nameof(ForkConversationRequestBody.NewConversationId), out string newConversationId);
             body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
 
-            // Parse the token using the DTO
-            var dto = SnapshotTokenDto.Parse(context, snapshotToken);
+            var token = SnapshotToken.Parse(snapshotToken);
+            List<SnapshotRevisionEntry> revisions;
+            using (context.OpenReadTransaction())
+                revisions = token.GetRevisions(context, RequestHandler.Database.DocumentsStorage.RevisionsStorage);
 
             // Resolve cluster identity before entering the transaction
             if (newConversationId?.EndsWith("|") == true)
@@ -42,7 +45,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                 newConversationId, RequestHandler.Database.DocumentsStorage.GenerateNextEtag(), out _);
 
             // Execute the fork
-            var cmd = new ForkConversationCommand(RequestHandler.Database, dto.ConversationId, newConversationId, dto.Revisions, expectedChangeVector);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, token.ConversationId, newConversationId, revisions, expectedChangeVector);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

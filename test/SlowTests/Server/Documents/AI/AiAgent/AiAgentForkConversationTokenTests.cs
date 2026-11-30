@@ -1,12 +1,9 @@
 using System;
-using System.Collections.Generic;
-using System.Text;
+using System.Linq;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
-using Raven.Server.ServerWide.Context;
-using Sparrow.Json.Parsing;
+using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -18,40 +15,52 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
         }
 
-        private static string AsToken(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+        private static readonly string AKey = new string('A', 32);
 
         [RavenFact(RavenTestCategory.Ai)]
         public void F_SnapshotToken_Parsing_Validation()
         {
-            // Empty
-            Assert.Throws<BadRequestException>(() => ParseToken(""));
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse(""));
 
-            // Not JSON
-            var ex1 = Assert.Throws<BadRequestException>(() => ParseToken("not json"));
+            // no separator
+            var ex1 = Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats-42" + AKey));
             Assert.Contains("Invalid snapshot token format", ex1.Message);
 
-            // Null Revisions
-            var ex2 = Assert.Throws<BadRequestException>(() =>
-                ParseToken(AsToken("{\"ConversationId\":\"x\",\"Revisions\":null}")));
-            Assert.Contains("missing or empty", ex2.Message);
+            // no conversation ID
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("." + AKey));
 
-            // Empty Revisions
-            var ex3 = Assert.Throws<BadRequestException>(() =>
-                ParseToken(AsToken("{\"ConversationId\":\"x\",\"Revisions\":[]}")));
-            Assert.Contains("missing or empty", ex3.Message);
+            // no revision keys
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42."));
 
-            // Missing ConversationId
-            var ex4 = Assert.Throws<BadRequestException>(() =>
-                ParseToken(AsToken("{\"Revisions\":[{\"Id\":\"x\",\"ChangeVector\":\"cv\"}]}")));
-            Assert.Contains("missing ConversationId", ex4.Message);
+            // a key cut short
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42." + AKey[..31]));
 
-            // Valid token parses correctly
-            var token = AsToken("{\"ConversationId\":\"chats/42\",\"CreatedAt\":\"2026-04-23T14:30:00Z\",\"Revisions\":[{\"Id\":\"chats/42\",\"ChangeVector\":\"A:10-abc\"}]}");
-            var parsed = ParseToken(token);
-            Assert.Equal("chats/42", parsed.ConversationId);
-            Assert.Single(parsed.Revisions);
-            Assert.Equal("chats/42", parsed.Revisions[0].Id);
-            Assert.Equal("A:10-abc", parsed.Revisions[0].ChangeVector);
+            // not base64url
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42." + AKey[..31] + "+"));
+
+            // the ID may hold a '.', the keys cannot
+            var parsed = SnapshotToken.Parse("chats/v1.2." + AKey + AKey);
+            Assert.Equal("chats/v1.2", parsed.ConversationId);
+            Assert.Equal(2, parsed.RevisionCount);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F_SnapshotToken_ReferencesTheRevisionsByKey()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            // the conversation ID, then 32 characters per revision: the root and its sub-conversation
+            Assert.StartsWith("chats/1.", snapshot.Token);
+            Assert.Equal("chats/1.".Length + 2 * SnapshotToken.RevisionKeyLength, snapshot.Token.Length);
+
+            var (conversationId, revisions) = ParseToken(store, snapshot.Token);
+            Assert.Equal("chats/1", conversationId);
+            Assert.Equal(new[] { "chats/1", "chats/1/sub1" }, revisions.Select(r => r.Id));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -59,58 +68,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             using var store = GetDocumentStore();
 
-            // an entry that is there but is null survives deserialization
-            await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync(AsToken("{\"ConversationId\":\"chats/1\",\"Revisions\":[null]}"), "forked/1"));
+            await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("chats/1.not-a-key", "forked/1"));
 
-            await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync(AsToken("{\"ConversationId\":\"chats/1\",\"Revisions\":[{\"Id\":\"chats/1\"}]}"), "forked/1"));
+            await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("chats/1", "forked/1"));
 
             // the empty token never reaches the server - the operation refuses it on the client
             await Assert.ThrowsAsync<ArgumentException>(() => store.AI.ForkConversationAsync("", "forked/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F10_Fork_WithATokenNamingADocumentTheRevisionIsNotOf_IsRefused()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            // a document with no @collection at all, so the collection check has nothing to compare
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            using (var tx = context.OpenWriteTransaction())
-            {
-                using var data = context.ReadObject(new DynamicJsonValue { ["Secret"] = "not a conversation at all" }, "doc");
-                database.DocumentsStorage.Put(context, "misc/1", null, data);
-                database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, "misc/1", out _);
-                tx.Commit();
-            }
-
-            string foreignCv;
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            using (context.OpenReadTransaction())
-            {
-                foreignCv = database.DocumentsStorage.RevisionsStorage.GetRevisions(context, "misc/1", 0, 10).Revisions[0].ChangeVector;
-            }
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-
-            var forged = BuildFakeSnapshotToken(database, "chats/1", new Dictionary<string, string>
-            {
-                ["chats/1"] = ParseToken(r2.SnapshotToken).Revisions[0].ChangeVector,
-                ["chats/1/Search/abc"] = foreignCv
-            });
-
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync(forged, "forked/1"));
-            Assert.Contains("but the revision it points at is of 'misc/1'", ex.Message);
-
-            Assert.False(DocumentExists(store, "forked/1/Search/abc"));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F6_Fork_WithTamperedChangeVector_Throws()
+        public async Task F6_Fork_WithTamperedRevisionKey_Throws()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -118,14 +85,28 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
-            var tokenJson = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(r2.SnapshotToken)));
-            tokenJson["Revisions"][0]["ChangeVector"] = "TAMPERED:99-fake";
-            var tamperedToken = Convert.ToBase64String(Encoding.UTF8.GetBytes(tokenJson.ToString()));
+            var tamperedToken = "chats/1." + AKey;
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(async () =>
                 await store.AI.ForkConversationAsync(tamperedToken, "forked/1"));
 
             Assert.Contains("no longer exists", ex.Message);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F_Fork_WithAnotherConversationsId_Throws()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            // the keys are of chats/1, the ID says chats/2
+            var token = "chats/2" + r2.SnapshotToken["chats/1".Length..];
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(token, "forked/1"));
+            Assert.Contains("not of the conversation", ex.Message);
         }
 
         [RavenFact(RavenTestCategory.Ai)]

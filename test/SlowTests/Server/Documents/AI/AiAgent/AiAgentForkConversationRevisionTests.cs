@@ -18,12 +18,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // Create a fake token with a change vector that doesn't exist
-            var fakeRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["chats/1"] = "FAKE:99-nonexistent"
-            };
-            var fakeToken = BuildFakeSnapshotToken(database, "chats/1", fakeRevisions);
+            // a well-formed token whose revision key does not exist
+            var fakeToken = "chats/1." + new string('A', 32);
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
                 await store.AI.ForkConversationAsync(fakeToken, "forked/1"));

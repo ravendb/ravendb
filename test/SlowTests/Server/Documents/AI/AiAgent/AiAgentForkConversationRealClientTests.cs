@@ -206,7 +206,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var snapshot = await chat.CreateSnapshotAsync();
 
             // The token is well-formed and references this conversation.
-            var parsed = ParseToken(snapshot.Token);
+            var parsed = ParseToken(store, snapshot.Token);
             Assert.Equal(chat.Id, parsed.ConversationId);
             Assert.NotEmpty(parsed.Revisions);
 

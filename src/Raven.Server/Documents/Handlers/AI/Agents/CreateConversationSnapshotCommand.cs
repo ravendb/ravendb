@@ -1,19 +1,20 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Raven.Client.Exceptions;
+using Raven.Server.Documents.Revisions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
-using Sparrow.Server.Json.Sync;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
 /// Transaction merger command that creates revisions (snapshots) for a conversation
-/// and all its sub-conversations recursively, then builds a JSON snapshot token.
+/// and all its sub-conversations recursively, then builds the snapshot token.
 /// </summary>
 internal sealed class CreateConversationSnapshotCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
 {
@@ -67,7 +68,8 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         CreatedAt = rootRevision?.LastModified ?? _database.Time.GetUtcNow();
         RootChangeVector = rootCv;
 
-        SnapshotToken = SnapshotTokenDto.Build(context, _conversationId, CreatedAt, revisions);
+        SnapshotToken = Agents.SnapshotToken.Build(context, _database.DocumentsStorage.RevisionsStorage, _conversationId, revisions) ??
+                        throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions is stored in the legacy revision format.");
         return 1;
     }
 
@@ -141,78 +143,110 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     }
 }
 
-internal sealed class SnapshotTokenDto : IDynamicJson
+/// <summary>
+/// "{conversation ID}.{revision keys}": each revision is referenced by its primary key in base64url (32 characters),
+/// the root conversation's revision first. Base64url has no '.', so the token splits at its last '.'.
+/// </summary>
+internal readonly struct SnapshotToken
 {
-    public string ConversationId { get; set; }
-    public DateTime CreatedAt { get; set; }
-    public List<SnapshotRevisionEntry> Revisions { get; set; }
+    public const int RevisionKeyLength = 32;
+    private const char Separator = '.';
 
-    public DynamicJsonValue ToJson()
+    private readonly string _token;
+    private readonly int _separator;
+
+    private SnapshotToken(string token, int separator)
     {
-        var revisionArray = new DynamicJsonArray();
-        foreach (var rev in Revisions)
-            revisionArray.Add(rev.ToJson());
-
-        return new DynamicJsonValue
-        {
-            [nameof(ConversationId)] = ConversationId,
-            [nameof(CreatedAt)] = CreatedAt,
-            [nameof(Revisions)] = revisionArray
-        };
+        _token = token;
+        _separator = separator;
     }
 
-    public static string Build(JsonOperationContext context, string conversationId, DateTime createdAt, Dictionary<string, string> revisions)
-    {
-        var dto = new SnapshotTokenDto
-        {
-            ConversationId = conversationId,
-            CreatedAt = createdAt,
-            Revisions = new List<SnapshotRevisionEntry>(revisions.Count)
-        };
+    public string ConversationId => _token[.._separator];
 
-        // Root conversation first, then sub-conversations
-        if (revisions.Remove(conversationId, out var rootCv))
-            dto.Revisions.Add(new SnapshotRevisionEntry { Id = conversationId, ChangeVector = rootCv });
+    public int RevisionCount => (_token.Length - _separator - 1) / RevisionKeyLength;
+
+    public ReadOnlySpan<char> GetRevisionKey(int index) => _token.AsSpan(_separator + 1 + index * RevisionKeyLength, RevisionKeyLength);
+
+    public override string ToString() => _token;
+
+    /// <summary>
+    /// Returns null when a revision cannot be referenced: it is missing, or is stored under its legacy key.
+    /// </summary>
+    public static string Build(DocumentsOperationContext context, RevisionsStorage revisionsStorage, string conversationId, Dictionary<string, string> revisions)
+    {
+        if (revisions.TryGetValue(conversationId, out var rootCv) == false)
+            return null;
+
+        var sb = new StringBuilder(conversationId.Length + 1 + revisions.Count * RevisionKeyLength);
+        sb.Append(conversationId).Append(Separator);
+
+        if (AppendKey(rootCv) == false)
+            return null;
 
         foreach (var (id, cv) in revisions)
-            dto.Revisions.Add(new SnapshotRevisionEntry { Id = id, ChangeVector = cv });
+        {
+            if (string.Equals(id, conversationId, StringComparison.OrdinalIgnoreCase))
+                continue;
 
-        using var blittable = context.ReadObject(dto.ToJson(), "snapshot-token");
-        return Convert.ToBase64String(Encoding.UTF8.GetBytes(blittable.ToString()));
+            if (AppendKey(cv) == false)
+                return null;
+        }
+
+        return sb.ToString();
+
+        bool AppendKey(string changeVector)
+        {
+            var key = revisionsStorage.GetRevisionTokenKey(context, changeVector);
+            if (key == null)
+                return false;
+
+            sb.Append(key);
+            return true;
+        }
     }
 
-    public static SnapshotTokenDto Parse(JsonOperationContext context, string token)
+    public static SnapshotToken Parse(string token)
     {
         if (string.IsNullOrEmpty(token))
             throw new BadRequestException("Snapshot token is empty.");
 
-        SnapshotTokenDto dto;
-        try
+        ReadOnlySpan<char> span = token;
+        var separator = span.LastIndexOf(Separator);
+        var keys = separator < 0 ? ReadOnlySpan<char>.Empty : span[(separator + 1)..];
+
+        // every key is 24 bytes, a whole number of base64 groups, so the keys are valid if their concatenation is
+        if (separator <= 0 || keys.IsEmpty || keys.Length % RevisionKeyLength != 0 || Base64Url.IsValid(keys) == false)
         {
-            using var obj = context.Sync.ReadForMemory(Encoding.UTF8.GetString(Convert.FromBase64String(token)), "snapshot-token");
-            dto = Raven.Server.Json.JsonDeserializationServer.SnapshotTokenDto(obj);
-        }
-        catch (Exception e)
-        {
-            // The token itself stays out of the message - it comes from the request body, which has no size limit
-            throw new BadRequestException(
-                $"Invalid snapshot token format. Expected a valid JSON string, got {token.Length} chars that failed to parse.", e);
+            // the token itself stays out of the message - it comes from the request body, which has no size limit
+            throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{{conversation ID}}.{{revision keys}}\".");
         }
 
-        if (string.IsNullOrEmpty(dto.ConversationId))
-            throw new BadRequestException("Invalid snapshot token: missing ConversationId.");
+        return new SnapshotToken(token, separator);
+    }
 
-        if (dto.Revisions == null || dto.Revisions.Count == 0)
-            throw new BadRequestException(
-                "Invalid snapshot token: Revisions array is missing or empty. At least one revision (the main conversation) is required.");
-
-        foreach (var rev in dto.Revisions)
+    /// <summary>
+    /// The revisions the token references, read from storage; the root conversation's revision first.
+    /// </summary>
+    public List<SnapshotRevisionEntry> GetRevisions(DocumentsOperationContext context, RevisionsStorage revisionsStorage)
+    {
+        var entries = new List<SnapshotRevisionEntry>(RevisionCount);
+        for (var i = 0; i < RevisionCount; i++)
         {
-            if (rev == null || string.IsNullOrEmpty(rev.Id) || string.IsNullOrEmpty(rev.ChangeVector))
-                throw new BadRequestException("Invalid snapshot token: each revision must have an Id and ChangeVector.");
+            using var revision = revisionsStorage.GetRevisionByTokenKey(context, GetRevisionKey(i));
+            if (revision == null)
+            {
+                throw new BadRequestException(
+                    $"The snapshot token references a revision that no longer exists (key: '{GetRevisionKey(i)}'). " +
+                    "The revision may have been purged by the revisions retention policy or by an explicit purge operation.");
+            }
+
+            entries.Add(new SnapshotRevisionEntry { Id = revision.Id.ToString(), ChangeVector = revision.ChangeVector });
         }
 
-        return dto;
+        if (string.Equals(entries[0].Id, ConversationId, StringComparison.OrdinalIgnoreCase) == false)
+            throw new BadRequestException($"Invalid snapshot token: its first revision is of '{entries[0].Id}', not of the conversation '{ConversationId}'.");
+
+        return entries;
     }
 }
 
