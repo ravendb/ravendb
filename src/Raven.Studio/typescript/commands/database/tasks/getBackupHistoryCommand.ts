@@ -30,8 +30,11 @@ export interface BackupHistoryQuery extends BackupHistoryFilterQuery {
     nodeTag?: string;
 }
 
+export function getBackupHistoryRequestBody({ databaseNames }: BackupHistoryFilterQuery) {
+    return JSON.stringify({ Databases: databaseNames ?? [] });
+}
+
 export function getBackupHistoryFilterArgs({
-    databaseNames,
     from,
     to,
     taskName,
@@ -43,7 +46,6 @@ export function getBackupHistoryFilterArgs({
     shardNumber,
 }: BackupHistoryFilterQuery) {
     return {
-        database: databaseNames,
         from: from?.toISOString(),
         to: to?.toISOString(),
         taskName: taskName || undefined,
@@ -77,9 +79,11 @@ class getBackupHistoryCommand extends commandBase {
 
         const url = endpoints.global.backupDatabase.periodicBackupHistory + this.urlEncodeArgs(args);
 
-        return this.query<BackupHistory>(url, null, null, (x) => x.BackupHistory).fail((response: JQueryXHR) =>
-            this.reportError("Failed to load the backup history", response.responseText, response.statusText)
-        );
+        return this.post<BackupHistory>(url, getBackupHistoryRequestBody(this.historyQuery), null)
+            .then((x) => x.BackupHistory)
+            .fail((response: JQueryXHR) =>
+                this.reportError("Failed to load the backup history", response.responseText, response.statusText)
+            );
     }
 }
 

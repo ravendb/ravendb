@@ -13,6 +13,7 @@ using Raven.Client.Http;
 using Raven.Server.Documents.Handlers.Processors;
 using Raven.Server.Documents.PeriodicBackup;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
+using Raven.Server.Json;
 using Raven.Server.Logging;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Context;
@@ -31,12 +32,17 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private const string DatabaseParameter = "database";
 
+    private const string DatabasesProperty = nameof(BackupHistoryRequest.Databases);
+
     protected static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
+
+    private readonly BackupHistoryRequest _request;
 
     private List<string> _databaseNames;
 
-    protected AbstractBackupHistoryHandlerProcessor([NotNull] RequestHandler requestHandler) : base(requestHandler)
+    protected AbstractBackupHistoryHandlerProcessor([NotNull] RequestHandler requestHandler, [CanBeNull] BackupHistoryRequest request = null) : base(requestHandler)
     {
+        _request = request;
     }
 
     protected override bool SupportsCurrentNode => true;
@@ -44,6 +50,17 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected abstract bool ShardNumberRequired { get; }
 
     protected virtual bool SingleDatabaseRequired => false;
+
+    private bool DatabaseNamesInBody => _request != null;
+
+    internal static async Task<BackupHistoryRequest> ReadRequestAsync(RequestHandler requestHandler)
+    {
+        using (requestHandler.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var json = await context.ReadForMemoryAsync(requestHandler.RequestBodyStream(), "backup-history/request");
+            return JsonDeserializationServer.BackupHistoryRequest(json);
+        }
+    }
 
     private bool IsAllDatabases => _databaseNames == null;
 
@@ -65,7 +82,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private async Task<bool> TryResolveDatabaseNamesAsync()
     {
-        var requestedNames = RequestHandler.GetStringValuesQueryString(DatabaseParameter, required: SingleDatabaseRequired);
+        var requestedNames = _request?.Databases ?? RequestHandler.GetStringValuesQueryString(DatabaseParameter, required: SingleDatabaseRequired).ToList();
         if (SingleDatabaseRequired && requestedNames.Count > 1)
             throw new BadRequestException($"Only one '{DatabaseParameter}' can be specified");
 
@@ -74,7 +91,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
             foreach (var databaseName in requestedNames)
             {
                 if (string.IsNullOrWhiteSpace(databaseName))
-                    throw new BadRequestException($"'{DatabaseParameter}' must not be empty");
+                    throw new BadRequestException($"'{(DatabaseNamesInBody ? DatabasesProperty : DatabaseParameter)}' must not contain an empty database name");
 
                 if (await RequestHandler.CanAccessDatabaseAsync(databaseName, requireAdmin: false, requireWrite: false) == false)
                     return false;
@@ -98,7 +115,18 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         IsAllDatabases || _databaseNames.Contains(databaseName, StringComparer.OrdinalIgnoreCase);
 
     protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context) =>
-        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(new GetBackupHistoryFromNodeCommand(nodeTag, GetPathAndQueryForNode()));
+        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(), GetRequestBody(), context));
+
+    private static GetBackupHistoryFromNodeCommand CreateNodeCommand(string nodeTag, string pathAndQuery, Func<DynamicJsonValue> createBody, JsonOperationContext context) =>
+        new(nodeTag, pathAndQuery, createBody == null ? null : context.ReadObject(createBody(), "backup-history/node-request"));
+
+    protected Func<DynamicJsonValue> GetRequestBody()
+    {
+        if (DatabaseNamesInBody == false)
+            return null;
+
+        return () => new BackupHistoryRequest { Databases = _databaseNames ?? [] }.ToJson();
+    }
 
     protected string GetPathAndQueryForNode() => GetPathAndQuery(RequestHandler.HttpContext.Request.Path, removedNames: [], replacedParameters: []);
 
@@ -208,8 +236,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         {
             using (ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
             {
-                var body = createBody == null ? null : context.ReadObject(createBody(), resultName);
-                var command = new GetBackupHistoryFromNodeCommand(nodeTag, pathAndQuery, body);
+                var command = CreateNodeCommand(nodeTag, pathAndQuery, createBody, context);
                 await ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token);
 
                 return (nodeTag, deserialize(GetResultJson(command.Result, resultName)), null);
@@ -239,9 +266,6 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected string GetNodeOnlyPathAndQuery(params (string Name, string Value)[] replacedParameters) =>
         GetPathAndQuery(RequestHandler.HttpContext.Request.Path, removedNames: [Constants.QueryString.NodeTag], replacedParameters);
 
-    protected string GetDatabasesOnlyPathAndQuery(string path) =>
-        QueryHelpers.AddQueryString(path, GetDatabaseParameters().Select(parameter => KeyValuePair.Create(parameter.Name, parameter.Value)));
-
     private string GetPathAndQuery(string path, string[] removedNames, (string Name, string Value)[] replacedParameters)
     {
         var addedParameters = replacedParameters.Concat(GetDatabaseParameters()).ToList();
@@ -255,8 +279,13 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         return QueryHelpers.AddQueryString(path, parameters);
     }
 
-    private IEnumerable<(string Name, string Value)> GetDatabaseParameters() =>
-        _databaseNames?.Select(databaseName => (DatabaseParameter, databaseName)) ?? [];
+    private IEnumerable<(string Name, string Value)> GetDatabaseParameters()
+    {
+        if (DatabaseNamesInBody)
+            return [];
+
+        return _databaseNames?.Select(databaseName => (DatabaseParameter, databaseName)) ?? [];
+    }
 
     protected async Task WriteResultAsync(JsonOperationContext context, string resultName, DynamicJsonValue result)
     {

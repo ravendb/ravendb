@@ -11,7 +11,7 @@ namespace Raven.Server.Web.System.Processors.Backups;
 
 internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : AbstractBackupHistoryHandlerProcessor
 {
-    public BackupDatabaseHandlerProcessorForGetBackupHistory([NotNull] RequestHandler requestHandler) : base(requestHandler)
+    public BackupDatabaseHandlerProcessorForGetBackupHistory([NotNull] RequestHandler requestHandler, [NotNull] BackupHistoryRequest request) : base(requestHandler, request ?? throw new ArgumentNullException(nameof(request)))
     {
     }
 
@@ -64,7 +64,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
 
         var pathAndQuery = GetNodeOnlyPathAndQuery((RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
 
-        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(otherNodeTags, pathAndQuery, createBody: null, nameof(BackupHistory),
+        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(otherNodeTags, pathAndQuery, GetRequestBody(), nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))
         {
             if (otherNodeHistory == null)
@@ -93,9 +93,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
                 .Select(group => new BackupGroup { DatabaseName = group.DatabaseName, TaskId = group.TaskId, ShardNumber = group.ShardNumber, FullBackup = group.FullBackup })
                 .ToList()
         };
-        var pathAndQuery = GetDatabasesOnlyPathAndQuery($"{RequestHandler.HttpContext.Request.Path}/full-backups");
-
-        foreach (var (nodeTag, fullBackups, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, request.ToJson, nameof(BackupHistory),
+        foreach (var (nodeTag, fullBackups, error) in await GetFromNodesAsync(nodeTags, $"{RequestHandler.HttpContext.Request.Path}/full-backups", request.ToJson, nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))
         {
             if (fullBackups == null)

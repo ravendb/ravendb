@@ -30,17 +30,21 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
-        [RavenAction("/periodic-backup/history", "GET", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        [RavenAction("/periodic-backup/history", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
         public async Task GetBackupHistory()
         {
-            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistory(this))
+            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
+
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistory(this, request))
                 await processor.ExecuteAsync();
         }
 
-        [RavenAction("/periodic-backup/history/timeline", "GET", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        [RavenAction("/periodic-backup/history/timeline", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
         public async Task GetBackupHistoryTimeline()
         {
-            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline(this))
+            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
+
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline(this, request))
                 await processor.ExecuteAsync();
         }
 

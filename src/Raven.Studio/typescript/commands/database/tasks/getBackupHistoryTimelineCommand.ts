@@ -1,6 +1,10 @@
 import commandBase = require("commands/commandBase");
 import endpoints = require("endpoints");
-import { BackupHistoryFilterQuery, getBackupHistoryFilterArgs } from "commands/database/tasks/getBackupHistoryCommand";
+import {
+    BackupHistoryFilterQuery,
+    getBackupHistoryFilterArgs,
+    getBackupHistoryRequestBody,
+} from "commands/database/tasks/getBackupHistoryCommand";
 import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
 
 export interface BackupHistoryTimelineQuery extends BackupHistoryFilterQuery {
@@ -25,10 +29,11 @@ class getBackupHistoryTimelineCommand extends commandBase {
 
         const url = endpoints.global.backupDatabase.periodicBackupHistoryTimeline + this.urlEncodeArgs(args);
 
-        return this.query<BackupHistoryTimeline>(url, null, null, (x) => x.BackupHistoryTimeline).fail(
-            (response: JQueryXHR) =>
+        return this.post<BackupHistoryTimeline>(url, getBackupHistoryRequestBody(this.timelineQuery), null)
+            .then((x) => x.BackupHistoryTimeline)
+            .fail((response: JQueryXHR) =>
                 this.reportError("Failed to load the backup timeline", response.responseText, response.statusText)
-        );
+            );
     }
 }
 
