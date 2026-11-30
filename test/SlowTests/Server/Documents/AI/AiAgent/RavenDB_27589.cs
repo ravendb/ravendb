@@ -366,6 +366,7 @@ public class RavenDB_27589 : RavenTestBase
     [RavenGenAiData(IntegrationType = RavenAiIntegration.Ollama, DatabaseMode = RavenDatabaseMode.Single)]
     public async Task TwoTools_ReturnsTheDataFromTheDatabase_AndSplitsTheRequests(Options options, GenAiConfiguration config)
     {
+        options.ModifyDocumentStore = Options.UseNewtonsoftJson;
         using var store = await CreateStoreWithOrdersAsync(options, config);
         var agentId = await CreateAgentWithToolsAsync(store, config, OrdersSummary.Sample);
 
@@ -395,6 +396,7 @@ public class RavenDB_27589 : RavenTestBase
     [RavenGenAiData(IntegrationType = RavenAiIntegration.Ollama, DatabaseMode = RavenDatabaseMode.Single)]
     public async Task Streaming_StreamsOnlyTheFinalStructuredAnswer(Options options, GenAiConfiguration config)
     {
+        options.ModifyDocumentStore = Options.UseNewtonsoftJson;
         using var store = await CreateStoreWithOrdersAsync(options, config);
         var agentId = await CreateAgentWithToolsAsync(store, config, CityAnswer.Sample);
 
