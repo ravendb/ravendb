@@ -36,6 +36,7 @@ import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
 export type BackupTriggerFilter = "Automatic" | "Manual";
 
 export interface BackupHistoryFilters {
+    databaseNames: string[];
     taskName: string;
     runTypes: BackupRunType[];
     triggers: BackupTriggerFilter[];
@@ -54,6 +55,7 @@ export interface BackupHistorySort {
 }
 
 export interface BackupRunReference {
+    databaseName: string;
     taskId: number;
     shardNumber?: number;
     taskName: string;
@@ -63,12 +65,14 @@ export interface BackupRunReference {
 }
 
 export interface BackupTimelineCell extends TimelineCell {
+    taskLabel: string;
     row: BackupTimelineRow;
     bucket: BackupTimelineBucket;
     count: number;
 }
 
 export interface BackupRunLocation {
+    databaseName: string;
     taskId: number;
     shardNumber?: number;
     nodeTag: string;
@@ -90,12 +94,21 @@ const TRIGGER_FILTERS: BackupTriggerFilter[] = ["Automatic", "Manual"];
 
 export const TRIGGER_OPTIONS = TRIGGER_FILTERS.map((filter) => ({ value: filter, label: filter }));
 
-export const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
+const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
     { value: "TaskName", label: "Task name" },
     { value: "Node", label: "Node" },
     { value: "Date", label: "Date" },
     { value: "Duration", label: "Duration" },
 ];
+
+const SERVER_WIDE_SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
+    { value: "Database", label: "Database" },
+    ...SORT_BY_OPTIONS,
+];
+
+export function getSortByOptions(isServerWide: boolean) {
+    return isServerWide ? SERVER_WIDE_SORT_BY_OPTIONS : SORT_BY_OPTIONS;
+}
 
 export const SORT_DIRECTION_OPTIONS: sortItem<boolean>[] = [
     { value: false, label: "Ascending" },
@@ -176,8 +189,13 @@ export function getTaskName(entry: Pick<BackupHistoryEntry, "TaskName">) {
     return entry.TaskName || "One-time backup";
 }
 
+export function getTaskLabel(taskName: string, databaseName: string | null) {
+    return databaseName == null ? taskName : `${databaseName} / ${taskName}`;
+}
+
 export function getRunReference(run: BackupHistoryRun): BackupRunReference {
     return {
+        databaseName: run.DatabaseName,
         taskId: run.TaskId,
         shardNumber: run.ShardNumber,
         taskName: getTaskName(run),
@@ -189,6 +207,7 @@ export function getRunReference(run: BackupHistoryRun): BackupRunReference {
 
 export function getGroupRunReference(group: BackupGroup, entry: BackupHistoryEntry): BackupRunReference {
     return {
+        databaseName: group.DatabaseName,
         taskId: group.TaskId,
         shardNumber: group.ShardNumber,
         taskName: getTaskName(group),
@@ -247,7 +266,8 @@ export function getTimespanStart(now: Date, timespanInDays: number) {
 export function mapToTimelineGroups(
     timeline: BackupHistoryTimeline,
     range: TimeRange,
-    stepInMs: number
+    stepInMs: number,
+    isServerWide: boolean
 ): TimelineGroup<BackupTimelineCell>[] {
     const getBucketRange = (bucketStart: string) => {
         const start = new Date(bucketStart);
@@ -263,14 +283,17 @@ export function mapToTimelineGroups(
             title: `Node ${nodeTag}`,
             icon: "node",
             rows: rows
-                .map((row) => mapToTimelineRow(row, getBucketRange))
+                .map((row) => mapToTimelineRow(row, getBucketRange, isServerWide))
                 .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
-            overlaps: (overlapsByNode[nodeTag] ?? []).map((overlap) => mapToTimelineOverlap(overlap, getBucketRange)),
+            overlaps: (overlapsByNode[nodeTag] ?? []).map((overlap) =>
+                mapToTimelineOverlap(overlap, getBucketRange, isServerWide)
+            ),
         }));
 }
 
 export function getRunLocation(row: BackupTimelineRow, bucket: BackupTimelineBucket): BackupRunLocation {
     return {
+        databaseName: row.DatabaseName,
         taskId: row.TaskId,
         shardNumber: row.ShardNumber,
         nodeTag: row.NodeTag,
@@ -328,24 +351,32 @@ function formatDays(days: number) {
 
 type GetBucketRange = (bucketStart: string) => TimeRange;
 
-function mapToTimelineRow(row: BackupTimelineRow, getBucketRange: GetBucketRange): TimelineRow<BackupTimelineCell> {
+function mapToTimelineRow(
+    row: BackupTimelineRow,
+    getBucketRange: GetBucketRange,
+    isServerWide: boolean
+): TimelineRow<BackupTimelineCell> {
+    const taskName = getTaskName(row);
     const subtitleParts = [
+        ...(isServerWide ? [taskName] : []),
         row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
         ...getTaskNotes(row.ShardNumber, row.IsTaskDeleted),
     ];
+    const taskLabel = getTaskLabel(taskName, isServerWide ? row.DatabaseName : null);
 
     return {
-        id: `${row.TaskId}/${row.ShardNumber ?? ""}`,
-        title: getTaskName(row),
+        id: `${row.DatabaseName}/${row.TaskId}/${row.ShardNumber ?? ""}`,
+        title: isServerWide ? row.DatabaseName : taskName,
         subtitle: subtitleParts.join(", "),
-        cells: row.Buckets.map((bucket) => mapToTimelineCell(row, bucket, getBucketRange(bucket.Start))),
+        cells: row.Buckets.map((bucket) => mapToTimelineCell(row, bucket, getBucketRange(bucket.Start), taskLabel)),
     };
 }
 
 function mapToTimelineCell(
     row: BackupTimelineRow,
     bucket: BackupTimelineBucket,
-    { start, end }: TimeRange
+    { start, end }: TimeRange,
+    taskLabel: string
 ): BackupTimelineCell {
     const statusCounts = getStatusCounts(bucket.ByStatus);
     const count = sum(statusCounts.map((x) => x.count));
@@ -358,7 +389,8 @@ function mapToTimelineCell(
         color: STATUS_INFO[worstStatus].color,
         isHatched: bucket.SnapshotsCount === count,
         isGrouped: count > 1,
-        label: `${getTaskName(row)}, ${getCellSummary({ start, end }, bucket.FirstRunAt, statusCounts, count)}`,
+        label: `${taskLabel}, ${getCellSummary({ start, end }, bucket.FirstRunAt, statusCounts, count)}`,
+        taskLabel,
         row,
         bucket,
         count,
@@ -378,11 +410,15 @@ function getCellSummary(range: TimeRange, firstRunAt: string, statusCounts: Stat
     return `${formatTimelineRange(range)}: ${count.toLocaleString()} backups, ${statuses.join(", ")}`;
 }
 
-function mapToTimelineOverlap(overlap: BackupTimelineOverlap, getBucketRange: GetBucketRange): TimelineOverlap {
+function mapToTimelineOverlap(
+    overlap: BackupTimelineOverlap,
+    getBucketRange: GetBucketRange,
+    isServerWide: boolean
+): TimelineOverlap {
     return {
         id: overlap.Start,
         ...getBucketRange(overlap.Start),
         durationInMs: overlap.DurationInMs,
-        names: overlap.TaskNames.map((name) => getTaskName({ TaskName: name })),
+        names: overlap.Tasks.map((task) => getTaskLabel(getTaskName(task), isServerWide ? task.DatabaseName : null)),
     };
 }

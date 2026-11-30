@@ -14,7 +14,6 @@ import { LoadingView } from "components/common/LoadingView";
 import { PaginationBar, PaginationBarState } from "components/common/PaginationBar";
 import { RichPanel } from "components/common/RichPanel";
 import { accessManagerSelectors } from "components/common/shell/accessManagerSliceSelectors";
-import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useBoolean from "components/hooks/useBoolean";
 import { useResettableState } from "components/hooks/useResettableState";
 import { useServices } from "components/hooks/useServices";
@@ -31,6 +30,7 @@ import {
     getRunReference,
     getRunType,
     getStatusInfo,
+    getTaskLabel,
     getTaskName,
     getTaskNotes,
     getTriggerLabel,
@@ -45,6 +45,7 @@ const INCREMENTALS_PAGE_SIZE = 10;
 
 interface BackupHistoryTableProps {
     serverQuery: BackupHistoryFilterQuery;
+    isServerWide: boolean;
     sort: BackupHistorySort;
     groupBy: BackupHistoryGroupBy;
     refreshKey: number;
@@ -54,13 +55,13 @@ interface BackupHistoryTableProps {
 
 export function BackupHistoryTable({
     serverQuery,
+    isServerWide,
     sort,
     groupBy,
     refreshKey,
     emptyText,
     reportedUnreachableNodeTags,
 }: BackupHistoryTableProps) {
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const { tasksService } = useServices();
     const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
     const rowsRef = useRef<HTMLDivElement>(null);
@@ -69,7 +70,7 @@ export function BackupHistoryTable({
 
     const asyncHistory = useAsync(
         () =>
-            tasksService.getBackupHistory(databaseName, {
+            tasksService.getBackupHistory({
                 ...serverQuery,
                 groupBy,
                 sortBy: sort.sortBy,
@@ -77,7 +78,7 @@ export function BackupHistoryTable({
                 start: (page - 1) * pageSize,
                 pageSize,
             }),
-        [databaseName, serverQuery, groupBy, sort, page, pageSize, refreshKey],
+        [serverQuery, groupBy, sort, page, pageSize, refreshKey],
         { setLoading: (state) => ({ ...state, loading: true }) }
     );
 
@@ -116,7 +117,10 @@ export function BackupHistoryTable({
 
     return (
         <div
-            className={classNames("backup-history-table", { "backup-history-reloading": asyncHistory.loading })}
+            className={classNames("backup-history-table", {
+                "backup-history-table-server-wide": isServerWide,
+                "backup-history-reloading": asyncHistory.loading,
+            })}
             aria-busy={asyncHistory.loading}
         >
             <UnreachableNodeAlerts
@@ -125,6 +129,7 @@ export function BackupHistoryTable({
                 className="mb-2"
             />
             <div className="backup-history-row backup-history-table-header">
+                {isServerWide && <div>Database</div>}
                 <div>Task name</div>
                 <div>Node</div>
                 <div>Backup type</div>
@@ -137,15 +142,18 @@ export function BackupHistoryTable({
                 {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
                 {groupBy === "None"
                     ? history.Runs.map((run) => (
-                          <RichPanel key={`${run.TaskId}/${run.ShardNumber}/${run.NodeTag}/${run.CreatedAt}`}>
-                              <BackupEntryRow run={getRunReference(run)} />
+                          <RichPanel
+                              key={`${run.DatabaseName}/${run.TaskId}/${run.ShardNumber}/${run.NodeTag}/${run.CreatedAt}`}
+                          >
+                              <BackupEntryRow run={getRunReference(run)} isServerWide={isServerWide} />
                           </RichPanel>
                       ))
                     : history.Groups.map((group) => (
                           <BackupGroupPanel
-                              key={`${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
+                              key={`${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
                               group={group}
                               serverQuery={serverQuery}
+                              isServerWide={isServerWide}
                               reportedUnreachableNodeTags={reportedUnreachableNodeTags}
                           />
                       ))}
@@ -158,10 +166,11 @@ export function BackupHistoryTable({
 interface BackupGroupPanelProps {
     group: BackupGroup;
     serverQuery: BackupHistoryFilterQuery;
+    isServerWide: boolean;
     reportedUnreachableNodeTags: string[];
 }
 
-function BackupGroupPanel({ group, serverQuery, reportedUnreachableNodeTags }: BackupGroupPanelProps) {
+function BackupGroupPanel({ group, serverQuery, isServerWide, reportedUnreachableNodeTags }: BackupGroupPanelProps) {
     const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(false);
     const hasIncrementals = group.IncrementalBackupsCount > 0;
 
@@ -184,6 +193,7 @@ function BackupGroupPanel({ group, serverQuery, reportedUnreachableNodeTags }: B
         <RichPanel>
             <BackupEntryRow
                 run={getGroupRunReference(group, group.FullBackup)}
+                isServerWide={isServerWide}
                 isEntryInHistory={group.FullBackupInHistory}
                 expandButton={expandButton}
             />
@@ -201,6 +211,7 @@ function BackupGroupPanel({ group, serverQuery, reportedUnreachableNodeTags }: B
                             <IncrementalBackupRows
                                 group={group}
                                 serverQuery={serverQuery}
+                                isServerWide={isServerWide}
                                 reportedUnreachableNodeTags={reportedUnreachableNodeTags}
                             />
                         </div>
@@ -211,16 +222,21 @@ function BackupGroupPanel({ group, serverQuery, reportedUnreachableNodeTags }: B
     );
 }
 
-function IncrementalBackupRows({ group, serverQuery, reportedUnreachableNodeTags }: BackupGroupPanelProps) {
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+function IncrementalBackupRows({
+    group,
+    serverQuery,
+    isServerWide,
+    reportedUnreachableNodeTags,
+}: BackupGroupPanelProps) {
     const { tasksService } = useServices();
 
     const [page, setPage] = useResettableState(1, [serverQuery, group]);
 
     const asyncRuns = useAsync(
         () =>
-            tasksService.getBackupHistory(databaseName, {
+            tasksService.getBackupHistory({
                 ...serverQuery,
+                databaseNames: [group.DatabaseName],
                 runTypes: ["Incremental"],
                 groupBy: "None",
                 taskId: group.TaskId,
@@ -231,7 +247,7 @@ function IncrementalBackupRows({ group, serverQuery, reportedUnreachableNodeTags
                 start: (page - 1) * INCREMENTALS_PAGE_SIZE,
                 pageSize: INCREMENTALS_PAGE_SIZE,
             }),
-        [databaseName, serverQuery, group, page],
+        [serverQuery, group, page],
         { setLoading: (state) => ({ ...state, loading: true }) }
     );
 
@@ -256,7 +272,7 @@ function IncrementalBackupRows({ group, serverQuery, reportedUnreachableNodeTags
     return (
         <div
             role="group"
-            aria-label={`Incremental backups of ${getTaskName(group)}`}
+            aria-label={`Incremental backups of ${getTaskLabel(getTaskName(group), isServerWide ? group.DatabaseName : null)}`}
             aria-busy={asyncRuns.loading}
             className={classNames({ "backup-history-reloading": asyncRuns.loading })}
         >
@@ -266,7 +282,12 @@ function IncrementalBackupRows({ group, serverQuery, reportedUnreachableNodeTags
                 className="p-2"
             />
             {history.Runs.map((run) => (
-                <BackupEntryRow key={`${run.NodeTag}/${run.CreatedAt}`} run={getRunReference(run)} isNested />
+                <BackupEntryRow
+                    key={`${run.NodeTag}/${run.CreatedAt}`}
+                    run={getRunReference(run)}
+                    isServerWide={isServerWide}
+                    isNested
+                />
             ))}
             {pagination.totalPages > 1 && (
                 <PaginationBar pagination={pagination} className="backup-history-nested-pagination" />
@@ -289,14 +310,14 @@ function getPageRange(page: number, pageSize: number, totalCount: number) {
 
 interface BackupEntryRowProps {
     run: BackupRunReference;
+    isServerWide: boolean;
     isEntryInHistory?: boolean;
     isNested?: boolean;
     expandButton?: ReactNode;
 }
 
 function useTaskEditUrl(run: BackupRunReference): string | null {
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
-    const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
+    const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)(run.databaseName);
     const isClusterAdminOrClusterNode = useAppSelector(accessManagerSelectors.isClusterAdminOrClusterNode);
 
     if (run.taskId <= 0 || run.isTaskDeleted) {
@@ -307,10 +328,12 @@ function useTaskEditUrl(run: BackupRunReference): string | null {
         return isClusterAdminOrClusterNode ? appUrl.forEditServerWideBackup(run.serverWideTaskName) : null;
     }
 
-    return hasDatabaseAdminAccess ? appUrl.forEditPeriodicBackupTask(databaseName, "Backups", false, run.taskId) : null;
+    return hasDatabaseAdminAccess
+        ? appUrl.forEditPeriodicBackupTask(run.databaseName, "Backups", false, run.taskId)
+        : null;
 }
 
-function BackupEntryRow({ run, isEntryInHistory = true, isNested, expandButton }: BackupEntryRowProps) {
+function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, expandButton }: BackupEntryRowProps) {
     const editUrl = useTaskEditUrl(run);
     const { value: isDetailsOpen, toggle: toggleIsDetailsOpen } = useBoolean(false);
     const { entry, taskName } = run;
@@ -319,6 +342,11 @@ function BackupEntryRow({ run, isEntryInHistory = true, isNested, expandButton }
     return (
         <>
             <div className={classNames("backup-history-row", { "backup-history-row-nested": isNested })}>
+                {isServerWide && (
+                    <div className="text-truncate" title={run.databaseName}>
+                        {run.databaseName}
+                    </div>
+                )}
                 <div className="backup-history-task-name">
                     {expandButton}
                     {isNested && <Icon icon="arrow-corner-down-right" className="text-muted" />}

@@ -33,7 +33,6 @@ import {
     getRunLocation,
     getStatusCounts,
     getStatusInfo,
-    getTaskName,
     mapToTimelineGroups,
     RangeTexts,
     TIMELINE_LEGEND,
@@ -42,12 +41,19 @@ import { BackupHistoryTimelineState } from "./useBackupHistoryTimeline";
 
 interface BackupHistoryTimelineProps {
     state: BackupHistoryTimelineState;
+    isServerWide: boolean;
     now: Date;
     rangeTexts: RangeTexts;
     onBackToNow: () => void;
 }
 
-export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
+export function BackupHistoryTimeline({
+    state,
+    isServerWide,
+    now,
+    rangeTexts,
+    onBackToNow,
+}: BackupHistoryTimelineProps) {
     const { containerRef, zoom, asyncTimeline } = state;
     const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
     const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(true);
@@ -55,8 +61,8 @@ export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: B
 
     const loaded = asyncTimeline.result;
     const groups = useMemo(
-        () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs) : []),
-        [loaded]
+        () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs, isServerWide) : []),
+        [loaded, isServerWide]
     );
     const isReloading = loaded != null && asyncTimeline.loading;
     const canZoomIn = loaded?.stepInMs > MIN_TIMELINE_STEP_IN_MS;
@@ -165,7 +171,13 @@ export function BackupHistoryTimeline({ state, now, rangeTexts, onBackToNow }: B
                     </RichPanelDetails>
                 </div>
             </Collapse>
-            {selectedRun && <BackupRunDetailsModal location={selectedRun} onClose={() => setSelectedRun(null)} />}
+            {selectedRun && (
+                <BackupRunDetailsModal
+                    location={selectedRun}
+                    isServerWide={isServerWide}
+                    onClose={() => setSelectedRun(null)}
+                />
+            )}
         </RichPanel>
     );
 }
@@ -176,7 +188,7 @@ function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZ
     if (cell.count === 1) {
         return (
             <div className="backup-run-tooltip">
-                <div className="fw-semibold text-truncate">{getTaskName(cell.row)}</div>
+                <div className="fw-semibold text-truncate">{cell.taskLabel}</div>
                 <div>{getStatusInfo(statusCounts[0].status).label}</div>
                 <div>Started: {formatTimelineDate(cell.bucket.FirstRunAt)}</div>
                 <div>Duration: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
@@ -187,7 +199,7 @@ function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZ
 
     return (
         <div className="backup-run-tooltip">
-            <div className="fw-semibold text-truncate">{getTaskName(cell.row)}</div>
+            <div className="fw-semibold text-truncate">{cell.taskLabel}</div>
             <div>{formatTimelineRange(cell)}</div>
             <div>{cell.count.toLocaleString()} backups:</div>
             <ul className="backup-run-tooltip-counts">

@@ -282,12 +282,12 @@ public class BackupHistoryStorage
         }
     }
 
-    public static BackupHistory GetBackupHistory(TransactionOperationContext context, RawDatabaseRecord databaseRecord, BackupHistoryQuery query)
+    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, BackupHistoryQuery query)
     {
-        var backupHistory = new BackupHistory(databaseRecord.DatabaseName);
+        var backupHistory = new BackupHistory();
         var table = OpenHistoryTable(context);
 
-        foreach (var source in GetHistorySources(databaseRecord, query.ShardNumber))
+        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
             foreach (var task in GetTasks(context, table, databaseRecord, source, query))
             {
@@ -312,24 +312,27 @@ public class BackupHistoryStorage
             }
         }
 
-        CompleteGroups(context, databaseRecord.DatabaseName, backupHistory.Groups);
+        CompleteGroups(context, backupHistory.Groups);
 
         return backupHistory;
     }
 
-    internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, RawDatabaseRecord databaseRecord, BackupHistoryQuery query,
-        BackupTimelineBuckets buckets)
+    internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
+        BackupHistoryQuery query, BackupTimelineBuckets buckets)
     {
-        var timeline = new BackupHistoryTimeline(databaseRecord.DatabaseName);
+        var timeline = new BackupHistoryTimeline();
         var table = OpenHistoryTable(context);
 
-        foreach (var source in GetHistorySources(databaseRecord, query.ShardNumber))
+        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
             foreach (var task in GetTasks(context, table, databaseRecord, source, query))
             {
                 var runBeforeRange = ReadLastEntryBefore(context, table, source.DatabaseName, task.TaskId, buckets.From);
                 if (runBeforeRange != null)
-                    timeline.AddRun(runBeforeRange, task.GetTaskName(runBeforeRange), query.Matches(runBeforeRange, task.GetTaskName(runBeforeRange)), buckets);
+                {
+                    var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
+                    timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
+                }
 
                 foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To))
                 {
@@ -341,7 +344,7 @@ public class BackupHistoryStorage
                     if (isMatching)
                         timeline.AddCell(entry, task, taskName, buckets);
 
-                    timeline.AddRun(entry, taskName, isMatching, buckets);
+                    timeline.AddRun(entry, task.DatabaseName, taskName, isMatching, buckets);
                 }
             }
         }
@@ -361,24 +364,24 @@ public class BackupHistoryStorage
             ? [query.TaskId.Value]
             : GetTaskIds(context.Allocator, table, source.DatabaseName);
 
-        return taskIds.Select(taskId => BackupHistoryTask.Create(taskId, source.ShardNumber,
+        return taskIds.Select(taskId => BackupHistoryTask.Create(databaseRecord.DatabaseName, taskId, source.ShardNumber,
             databaseRecord.PeriodicBackups.FirstOrDefault(configuration => configuration.TaskId == taskId)));
     }
 
-    public static void CompleteGroups(TransactionOperationContext context, string databaseName, IEnumerable<BackupGroup> groups)
+    public static void CompleteGroups(TransactionOperationContext context, IEnumerable<BackupGroup> groups)
     {
         var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
 
         foreach (var group in groups)
-            CompleteGroup(context, table, databaseName, group);
+            CompleteGroup(context, table, group);
     }
 
-    private static void CompleteGroup(TransactionOperationContext context, Table table, string databaseName, BackupGroup group)
+    private static void CompleteGroup(TransactionOperationContext context, Table table, BackupGroup group)
     {
         if (group.FullBackupInHistory)
             return;
 
-        var sourceDatabaseName = group.ShardNumber.HasValue ? ShardHelper.ToShardName(databaseName, group.ShardNumber.Value) : databaseName;
+        var sourceDatabaseName = group.ShardNumber.HasValue ? ShardHelper.ToShardName(group.DatabaseName, group.ShardNumber.Value) : group.DatabaseName;
 
         using (BackupHistorySchema.GetGroupKey(context.Allocator, sourceDatabaseName, group.TaskId, group.FullBackup.CreatedAt.Ticks, BackupKind.Full, out var fullBackupKeySlice))
         {
@@ -387,6 +390,9 @@ public class BackupHistoryStorage
                 group.SetFullBackup(GetBackupEntry(context, fullBackup.Reader));
         }
     }
+
+    private static IEnumerable<(RawDatabaseRecord DatabaseRecord, HistorySource Source)> GetHistorySources(IEnumerable<RawDatabaseRecord> databaseRecords, int? shardNumber) =>
+        databaseRecords.SelectMany(databaseRecord => GetHistorySources(databaseRecord, shardNumber).Select(source => (databaseRecord, source)));
 
     private static IEnumerable<HistorySource> GetHistorySources(RawDatabaseRecord databaseRecord, int? shardNumber)
     {

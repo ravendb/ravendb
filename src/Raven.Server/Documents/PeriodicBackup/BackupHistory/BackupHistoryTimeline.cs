@@ -9,30 +9,28 @@ public sealed class BackupHistoryTimeline
 {
     private static readonly long MinRunDurationInTicks = TimeSpan.TicksPerMillisecond;
 
-    // ReSharper disable once UnusedMember.Global
-    public BackupHistoryTimeline() { } // For deserialization
-
-    public BackupHistoryTimeline(string databaseName)
-    {
-        DatabaseName = databaseName;
-    }
-
-    public string DatabaseName { get; init; }
     public List<BackupTimelineRow> Rows { get; init; } = [];
     public List<BackupTimelineOverlap> Overlaps { get; init; } = [];
     public BackupHistoryCounts Counts { get; init; } = new();
     public int RetentionPeriodInDays { get; set; }
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
 
-    private readonly Dictionary<(string NodeTag, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
+    private readonly Dictionary<(string NodeTag, string DatabaseName, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
 
     internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, string taskName, BackupTimelineBuckets buckets)
     {
-        var key = (entry.NodeTag, task.TaskId, task.ShardNumber);
+        var key = (entry.NodeTag, task.DatabaseName, task.TaskId, task.ShardNumber);
         if (_rowsByKey.TryGetValue(key, out var row) == false)
         {
-            row = new BackupTimelineRow { NodeTag = entry.NodeTag, TaskId = task.TaskId, ShardNumber = task.ShardNumber, IsTaskDeleted = task.IsDeleted };
+            row = new BackupTimelineRow
+            {
+                NodeTag = entry.NodeTag,
+                DatabaseName = task.DatabaseName,
+                TaskId = task.TaskId,
+                ShardNumber = task.ShardNumber,
+                IsTaskDeleted = task.IsDeleted
+            };
             _rowsByKey.Add(key, row);
             Rows.Add(row);
         }
@@ -40,7 +38,7 @@ public sealed class BackupHistoryTimeline
         row.Add(entry, taskName, buckets);
     }
 
-    internal void AddRun(BackupHistoryEntry entry, string taskName, bool isMatching, BackupTimelineBuckets buckets)
+    internal void AddRun(BackupHistoryEntry entry, string databaseName, string taskName, bool isMatching, BackupTimelineBuckets buckets)
     {
         if (entry.GetStatus() == BackupRunStatus.Skipped)
             return;
@@ -55,12 +53,12 @@ public sealed class BackupHistoryTimeline
         if (_runsByNode.TryGetValue(nodeTag, out var runs) == false)
             _runsByNode.Add(nodeTag, runs = []);
 
-        runs.Add(new TimedRun(startTicks, endTicks, taskName ?? string.Empty, isMatching));
+        runs.Add(new TimedRun(startTicks, endTicks, new OverlapTaskKey(databaseName, taskName ?? string.Empty), isMatching));
     }
 
     internal void AddOverlaps(BackupTimelineBuckets buckets)
     {
-        var overlapsByKey = new Dictionary<(string NodeTag, long Index), (long DurationInTicks, HashSet<string> TaskNames)>();
+        var overlapsByKey = new Dictionary<(string NodeTag, long Index), (long DurationInTicks, HashSet<OverlapTaskKey> Tasks)>();
 
         foreach (var (nodeTag, runs) in _runsByNode)
         {
@@ -78,21 +76,25 @@ public sealed class BackupHistoryTimeline
                     var durationInTicks = Math.Min(endTicks, bucketStartTicks + buckets.SizeInTicks) - Math.Max(startTicks, bucketStartTicks);
 
                     var key = (nodeTag, index);
-                    var (totalDurationInTicks, taskNames) = overlapsByKey.TryGetValue(key, out var existing) ? existing : (0, new HashSet<string>());
-                    taskNames.UnionWith(overlap.TaskNames);
-                    overlapsByKey[key] = (totalDurationInTicks + durationInTicks, taskNames);
+                    var (totalDurationInTicks, tasks) = overlapsByKey.TryGetValue(key, out var existing) ? existing : (0, new HashSet<OverlapTaskKey>());
+                    tasks.UnionWith(overlap.Tasks);
+                    overlapsByKey[key] = (totalDurationInTicks + durationInTicks, tasks);
                 }
             }
         }
 
-        foreach (var ((nodeTag, index), (durationInTicks, taskNames)) in overlapsByKey)
+        foreach (var ((nodeTag, index), (durationInTicks, tasks)) in overlapsByKey)
         {
             Overlaps.Add(new BackupTimelineOverlap
             {
                 NodeTag = nodeTag.Length == 0 ? null : nodeTag,
                 Start = buckets.GetStart(index),
                 DurationInMs = durationInTicks / TimeSpan.TicksPerMillisecond,
-                TaskNames = taskNames.Order(StringComparer.OrdinalIgnoreCase).ToList()
+                Tasks = tasks
+                    .OrderBy(task => task.DatabaseName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(task => task.TaskName, StringComparer.OrdinalIgnoreCase)
+                    .Select(task => new BackupTimelineOverlapTask { DatabaseName = task.DatabaseName, TaskName = task.TaskName })
+                    .ToList()
             });
         }
     }
@@ -105,7 +107,7 @@ public sealed class BackupHistoryTimeline
         RetentionPeriodInDays = Math.Max(RetentionPeriodInDays, other.RetentionPeriodInDays);
     }
 
-    internal static List<(long StartTicks, long EndTicks, HashSet<string> TaskNames)> FindOverlaps(List<TimedRun> runs)
+    internal static List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)> FindOverlaps(List<TimedRun> runs)
     {
         var events = runs
             .SelectMany(run => new[] { (Ticks: run.StartTicks, IsStart: true, Run: run), (Ticks: run.EndTicks, IsStart: false, Run: run) })
@@ -113,11 +115,11 @@ public sealed class BackupHistoryTimeline
             .ThenBy(e => e.IsStart)
             .ToList();
 
-        var overlaps = new List<(long StartTicks, long EndTicks, HashSet<string> TaskNames)>();
-        var activeRunsCountByTaskName = new Dictionary<string, int>();
+        var overlaps = new List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)>();
+        var activeRunsCountByTask = new Dictionary<OverlapTaskKey, int>();
         var activeMatchingRunsCount = 0;
         long? overlapStartTicks = null;
-        HashSet<string> taskNames = null;
+        HashSet<OverlapTaskKey> tasks = null;
 
         foreach (var (ticks, isStart, run) in events)
         {
@@ -125,25 +127,25 @@ public sealed class BackupHistoryTimeline
             if (run.IsMatching)
                 activeMatchingRunsCount += change;
 
-            var activeRunsCount = activeRunsCountByTaskName.GetValueOrDefault(run.TaskName) + change;
+            var activeRunsCount = activeRunsCountByTask.GetValueOrDefault(run.Task) + change;
             if (activeRunsCount == 0)
-                activeRunsCountByTaskName.Remove(run.TaskName);
+                activeRunsCountByTask.Remove(run.Task);
             else
-                activeRunsCountByTaskName[run.TaskName] = activeRunsCount;
+                activeRunsCountByTask[run.Task] = activeRunsCount;
 
-            if (activeRunsCountByTaskName.Count >= 2 && activeMatchingRunsCount > 0)
+            if (activeRunsCountByTask.Count >= 2 && activeMatchingRunsCount > 0)
             {
                 if (overlapStartTicks.HasValue == false)
                 {
                     overlapStartTicks = ticks;
-                    taskNames = [];
+                    tasks = [];
                 }
 
-                taskNames.UnionWith(activeRunsCountByTaskName.Keys);
+                tasks.UnionWith(activeRunsCountByTask.Keys);
             }
             else if (overlapStartTicks.HasValue)
             {
-                overlaps.Add((overlapStartTicks.Value, ticks, taskNames));
+                overlaps.Add((overlapStartTicks.Value, ticks, tasks));
                 overlapStartTicks = null;
             }
         }
@@ -154,7 +156,6 @@ public sealed class BackupHistoryTimeline
     public DynamicJsonValue ToJson() =>
         new()
         {
-            [nameof(DatabaseName)] = DatabaseName,
             [nameof(Rows)] = new DynamicJsonArray(Rows.Select(row => row.ToJson())),
             [nameof(Overlaps)] = new DynamicJsonArray(Overlaps.Select(overlap => overlap.ToJson())),
             [nameof(Counts)] = Counts.ToJson(),
@@ -162,5 +163,7 @@ public sealed class BackupHistoryTimeline
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
         };
 
-    internal readonly record struct TimedRun(long StartTicks, long EndTicks, string TaskName, bool IsMatching);
+    internal readonly record struct OverlapTaskKey(string DatabaseName, string TaskName);
+
+    internal readonly record struct TimedRun(long StartTicks, long EndTicks, OverlapTaskKey Task, bool IsMatching);
 }

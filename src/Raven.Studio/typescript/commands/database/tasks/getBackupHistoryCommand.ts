@@ -8,6 +8,7 @@ import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.Backu
 import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
 
 export interface BackupHistoryFilterQuery {
+    databaseNames?: string[];
     from?: Date;
     to?: Date;
     taskName?: string;
@@ -30,6 +31,7 @@ export interface BackupHistoryQuery extends BackupHistoryFilterQuery {
 }
 
 export function getBackupHistoryFilterArgs({
+    databaseNames,
     from,
     to,
     taskName,
@@ -41,6 +43,7 @@ export function getBackupHistoryFilterArgs({
     shardNumber,
 }: BackupHistoryFilterQuery) {
     return {
+        database: databaseNames,
         from: from?.toISOString(),
         to: to?.toISOString(),
         taskName: taskName || undefined,
@@ -54,10 +57,7 @@ export function getBackupHistoryFilterArgs({
 }
 
 class getBackupHistoryCommand extends commandBase {
-    constructor(
-        private databaseName: string,
-        private historyQuery: BackupHistoryQuery
-    ) {
+    constructor(private historyQuery: BackupHistoryQuery) {
         super();
     }
 
@@ -65,7 +65,6 @@ class getBackupHistoryCommand extends commandBase {
         const { groupBy, sortBy, descending, fullBackupCreatedAt, start, pageSize, nodeTag } = this.historyQuery;
 
         const args = {
-            database: this.databaseName,
             ...getBackupHistoryFilterArgs(this.historyQuery),
             groupBy,
             sortBy,

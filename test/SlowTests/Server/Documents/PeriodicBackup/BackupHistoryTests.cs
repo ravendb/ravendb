@@ -90,9 +90,9 @@ public class BackupHistoryTests : ClusterTestBase
         }
 
         // BackupHistory fields assertions
-        Assert.Equal(store.Database, backupHistory.DatabaseName);
         var backupGroup = backupHistory.Groups.SingleOrDefault();
         Assert.True(backupGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{backupHistory.ToString(Server.ServerStore.ContextPool)}");
+        Assert.Equal(store.Database, backupGroup.DatabaseName);
 
         // Backup results should be stored
         Assert.NotNull(fullBackupResult);
@@ -131,7 +131,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         var expectedBackupDirectory =
             $"{fullBackupHistoryEntry.CreatedAt.ToLocalTime().ToString(BackupTask.DateTimeFormat, CultureInfo.InvariantCulture)}.ravendb" +
-            $"-{backupHistory.DatabaseName}" +
+            $"-{backupGroup.DatabaseName}" +
             $"-{fullBackupHistoryEntry.NodeTag}" +
             $"-{fullBackupHistoryEntry.BackupType.ToString().ToLower()}";
 
@@ -775,6 +775,122 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(HttpStatusCode.Forbidden, fullBackups.StatusCode);
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_WithoutADatabaseShouldShowTheHistoryOfAllDatabases()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var storeWithoutHistory = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup");
+        await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, start.AddMinutes(1), lastFullBackup: start.AddMinutes(1), taskName: "Daily backup");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var allGroups = await GetHistoryGroupsAsync(context, firstStore, "sortBy=Date&descending=false");
+            Assert.Equal([firstStore.Database, secondStore.Database], allGroups.Select(group => GetString(group, "DatabaseName")).ToList());
+            Assert.All(allGroups, group => Assert.Equal(1, GetLong(group, "TaskId")));
+
+            var selectedGroups = await GetHistoryGroupsAsync(context, firstStore, $"database={secondStore.Database}&database={storeWithoutHistory.Database}");
+            Assert.Equal(secondStore.Database, GetString(Assert.Single(selectedGroups), "DatabaseName"));
+
+            var sortedByDatabase = await GetHistoryGroupsAsync(context, firstStore, "sortBy=Database&descending=true");
+            var expectedOrder = new[] { firstStore.Database, secondStore.Database }.OrderByDescending(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.Equal(expectedOrder, sortedByDatabase.Select(group => GetString(group, "DatabaseName")).ToList());
+
+            var runs = GetObjects(await GetHistoryJsonAsync(context, firstStore, "groupBy=None"), "Runs");
+            Assert.Equal(2, runs.Count);
+            Assert.All(runs, run => Assert.NotNull(GetString(run, "DatabaseName")));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_WithoutADatabaseShouldFindTheOverlapsBetweenDatabases()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Daily backup",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(30).ToString("O"))}&bucketSizeInMs={15 * 60_000}";
+            var timeline = await GetTimelineJsonAsync(context, firstStore, query);
+
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(), rows.Select(row => GetString(row, "DatabaseName")).Order());
+
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
+            var overlapTasks = GetObjects(overlap, "Tasks");
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                overlapTasks.Select(task => GetString(task, "DatabaseName")));
+            Assert.All(overlapTasks, task => Assert.Equal("Daily backup", GetString(task, "TaskName")));
+
+            var oneDatabase = await GetTimelineJsonAsync(context, firstStore, $"database={firstStore.Database}&{query}");
+            Assert.Single(GetObjects(oneDatabase, "Rows"));
+            Assert.Empty(GetObjects(oneDatabase, "Overlaps"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates)]
+    public async Task BackupHistory_WithoutADatabaseShouldShowOnlyTheDatabasesTheUserCanAccess()
+    {
+        var certificates = Certificates.SetupServerAuthentication();
+        var allowedDatabase = GetDatabaseName();
+        var otherDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            new Dictionary<string, DatabaseAccess> { [allowedDatabase] = DatabaseAccess.Read });
+
+        using var otherStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = adminCertificate, ModifyDatabaseName = _ => otherDatabase });
+        using var userStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(Server, allowedDatabase, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(Server, otherDatabase, taskId: 1, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Daily backup",
+            durationInMs: 60_000);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var groups = await GetHistoryGroupsAsync(context, userStore, "");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(groups), "DatabaseName"));
+
+            var timeline = await GetTimelineJsonAsync(context, userStore, $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(GetObjects(timeline, "Rows")), "DatabaseName"));
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+
+            var adminDatabaseNames = (await GetHistoryGroupsAsync(context, otherStore, "")).Select(group => GetString(group, "DatabaseName")).ToList();
+            Assert.Contains(allowedDatabase, adminDatabaseNames);
+            Assert.Contains(otherDatabase, adminDatabaseNames);
+        }
+
+        using var forbidden = await GetFromEndpointAsync(userStore, "history", $"database={allowedDatabase}&database={otherDatabase}");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldRejectAShardNumberWithoutASingleDatabase()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using var withoutDatabase = await GetFromEndpointAsync(store, "history", "shardNumber=0");
+        using var withTwoDatabases = await GetFromEndpointAsync(store, "history", $"database={store.Database}&database={store.Database}-other&shardNumber=0");
+        using var resultWithTwoDatabases = await GetFromEndpointAsync(store, "result",
+            $"database={store.Database}&database={store.Database}-other&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+
+        Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, withTwoDatabases.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, resultWithTwoDatabases.StatusCode);
+    }
+
     // #3: the details of a sharded database's backup without a shard number return nothing instead of an error
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
     public async Task BackupResult_ShouldRequireAShardNumberForAShardedDatabase()
@@ -1283,7 +1399,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(nodeTag, GetString(overlap, "NodeTag"));
             Assert.Equal(start, GetDateTime(overlap, "Start"));
             Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
-            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetStrings(overlap, "TaskNames"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
             Assert.Equal(5, GetLong(GetObject(timeline, "Counts"), "Total"));
 
             var failed = await GetTimelineJsonAsync(context, store, $"{query}&status=Failed");
@@ -1323,7 +1439,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             var overlap = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, query), "Overlaps"));
             Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
-            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetStrings(overlap, "TaskNames"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
         }
     }
 
@@ -1377,8 +1493,8 @@ public class BackupHistoryTests : ClusterTestBase
             var overlaps = GetObjects(timeline, "Overlaps").OrderBy(overlap => GetDateTime(overlap, "Start")).ToList();
             Assert.Equal(new[] { from, from.AddMinutes(15), from.AddMinutes(30) }, overlaps.Select(overlap => GetDateTime(overlap, "Start")).ToList());
             Assert.Equal(new[] { 15 * 60_000L, 5 * 60_000L, 10 * 60_000L }, overlaps.Select(overlap => GetLong(overlap, "DurationInMs")).ToList());
-            Assert.Equal(new[] { "Daily backup", "Weekly backup" }, GetStrings(overlaps[0], "TaskNames"));
-            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetStrings(overlaps[2], "TaskNames"));
+            Assert.Equal(new[] { "Daily backup", "Weekly backup" }, GetOverlapTaskNames(overlaps[0]));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlaps[2]));
         }
     }
 
@@ -1410,7 +1526,7 @@ public class BackupHistoryTests : ClusterTestBase
             var overlap = Assert.Single(GetObjects(daily, "Overlaps"));
             Assert.Equal(start, GetDateTime(overlap, "Start"));
             Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
-            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetStrings(overlap, "TaskNames"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
         }
     }
 
@@ -2122,7 +2238,7 @@ public class BackupHistoryTests : ClusterTestBase
         if (existingBackupHistory != null)
             backupGroup = existingBackupHistory.Groups.LastOrDefault(x => x.TaskId == taskId);
         else
-            existingBackupHistory = new BackupHistory(store.Database);
+            existingBackupHistory = new BackupHistory();
 
         foreach (var backupKind in backupPlan)
         {
@@ -2328,10 +2444,9 @@ public class BackupHistoryTests : ClusterTestBase
         return json.TryGet(name, out string value) ? value : null;
     }
 
-    private static List<string> GetStrings(BlittableJsonReaderObject json, string name)
+    private static List<string> GetOverlapTaskNames(BlittableJsonReaderObject overlap)
     {
-        Assert.True(json.TryGet(name, out BlittableJsonReaderArray array) && array != null, $"Missing `{name}` in {json}");
-        return array.Select(value => value.ToString()).ToList();
+        return GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).ToList();
     }
 
     private static DateTime GetDateTime(BlittableJsonReaderObject json, string name)

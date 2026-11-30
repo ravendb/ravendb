@@ -16,6 +16,7 @@ using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Logging;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Context;
+using Raven.Server.Utils;
 using Raven.Server.Web.Http;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
@@ -28,9 +29,11 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 {
     private const int DefaultPageSize = 50;
 
+    private const string DatabaseParameter = "database";
+
     protected static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
 
-    protected string DatabaseName { get; private set; }
+    private List<string> _databaseNames;
 
     protected AbstractBackupHistoryHandlerProcessor([NotNull] RequestHandler requestHandler) : base(requestHandler)
     {
@@ -40,44 +43,104 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected abstract bool ShardNumberRequired { get; }
 
+    protected virtual bool SingleDatabaseRequired => false;
+
+    private bool IsAllDatabases => _databaseNames == null;
+
+    private bool HasNoDatabases => _databaseNames is { Count: 0 };
+
     public override async ValueTask ExecuteAsync()
     {
-        DatabaseName = RequestHandler.GetQueryStringValueAndAssertIfSingleAndNotEmpty("database");
-        if (await RequestHandler.CanAccessDatabaseAsync(DatabaseName, requireAdmin: false, requireWrite: false) == false)
+        if (await TryResolveDatabaseNamesAsync() == false)
             return;
+
+        if (HasNoDatabases)
+        {
+            await HandleCurrentNodeAsync();
+            return;
+        }
 
         await base.ExecuteAsync();
     }
 
-    protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context)
+    private async Task<bool> TryResolveDatabaseNamesAsync()
     {
-        var request = RequestHandler.HttpContext.Request;
-        return ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(new GetBackupHistoryFromNodeCommand(nodeTag, $"{request.Path}{request.QueryString}"));
+        var requestedNames = RequestHandler.GetStringValuesQueryString(DatabaseParameter, required: SingleDatabaseRequired);
+        if (SingleDatabaseRequired && requestedNames.Count > 1)
+            throw new BadRequestException($"Only one '{DatabaseParameter}' can be specified");
+
+        if (requestedNames.Count > 0)
+        {
+            foreach (var databaseName in requestedNames)
+            {
+                if (string.IsNullOrWhiteSpace(databaseName))
+                    throw new BadRequestException($"'{DatabaseParameter}' must not be empty");
+
+                if (await RequestHandler.CanAccessDatabaseAsync(databaseName, requireAdmin: false, requireWrite: false) == false)
+                    return false;
+            }
+
+            _databaseNames = requestedNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return true;
+        }
+
+        var allowedDbs = await RequestHandler.GetAllowedDbsAsync(null, requireAdmin: false, requireWrite: false);
+        if (allowedDbs.HasAccess == false)
+            return false;
+
+        if (allowedDbs.AuthorizedDatabases != null)
+            _databaseNames = allowedDbs.AuthorizedDatabases.Keys.Where(ServerStore.Cluster.DatabaseExists).ToList();
+
+        return true;
     }
+
+    protected bool IsRequestedDatabase(string databaseName) =>
+        IsAllDatabases || _databaseNames.Contains(databaseName, StringComparer.OrdinalIgnoreCase);
+
+    protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context) =>
+        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(new GetBackupHistoryFromNodeCommand(nodeTag, GetPathAndQueryForNode()));
+
+    protected string GetPathAndQueryForNode() => GetPathAndQuery(RequestHandler.HttpContext.Request.Path, removedNames: [], replacedParameters: []);
 
     protected override Task HandleRemoteNodeAsync(ProxyCommand<BlittableJsonReaderObject> command, JsonOperationContext context, OperationCancelToken token) =>
         ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token.Token);
 
     protected int? GetOptionalShardNumber() => TryGetShardNumber(out var shardNumber) ? shardNumber : null;
 
-    protected RawDatabaseRecord ReadDatabaseRecord(TransactionOperationContext context, int? shardNumber)
+    protected DatabaseRecords ReadDatabaseRecords(TransactionOperationContext context, int? shardNumber)
     {
-        var databaseRecord = ServerStore.Cluster.ReadRawDatabaseRecord(context, DatabaseName);
-        if (databaseRecord == null)
-            DatabaseDoesNotExistException.Throw(DatabaseName);
+        if (shardNumber.HasValue && _databaseNames is not { Count: 1 })
+            throw new BadRequestException($"'shardNumber' can be specified only with a single '{DatabaseParameter}'");
 
+        var databaseRecords = new DatabaseRecords();
         try
         {
-            AssertShardNumber(databaseRecord, shardNumber);
+            foreach (var databaseName in _databaseNames ?? GetDatabaseNamesWithHistory(context))
+            {
+                var databaseRecord = ServerStore.Cluster.ReadRawDatabaseRecord(context, databaseName);
+                if (databaseRecord == null)
+                {
+                    if (_databaseNames is { Count: 1 })
+                        DatabaseDoesNotExistException.Throw(databaseName);
+
+                    continue;
+                }
+
+                databaseRecords.Add(databaseRecord);
+                AssertShardNumber(databaseRecord, shardNumber);
+            }
         }
         catch
         {
-            databaseRecord.Dispose();
+            databaseRecords.Dispose();
             throw;
         }
 
-        return databaseRecord;
+        return databaseRecords;
     }
+
+    private static IEnumerable<string> GetDatabaseNamesWithHistory(TransactionOperationContext context) =>
+        BackupHistoryStorage.GetDatabaseNames(context).Select(ShardHelper.ToDatabaseName).Distinct(StringComparer.OrdinalIgnoreCase);
 
     protected BackupHistoryQuery GetQuery(int? shardNumber)
     {
@@ -125,9 +188,11 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected bool IsNodeRequest() => GetNodeTag(required: false) != null;
 
     protected List<string> GetOtherNodeTags() =>
-        ServerStore.GetClusterTopology().AllNodes.Keys
-            .Where(nodeTag => string.Equals(nodeTag, ServerStore.NodeTag, StringComparison.OrdinalIgnoreCase) == false)
-            .ToList();
+        HasNoDatabases
+            ? []
+            : ServerStore.GetClusterTopology().AllNodes.Keys
+                .Where(nodeTag => string.Equals(nodeTag, ServerStore.NodeTag, StringComparison.OrdinalIgnoreCase) == false)
+                .ToList();
 
     protected async Task<(string NodeTag, T Result, string Error)[]> GetFromNodesAsync<T>(IEnumerable<string> nodeTags, string pathAndQuery, Func<DynamicJsonValue> createBody,
         string resultName, Func<BlittableJsonReaderObject, T> deserialize) where T : class
@@ -153,7 +218,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         catch (Exception e) when (ServerStore.ServerShutdown.IsCancellationRequested == false && RequestHandler.HttpContext.RequestAborted.IsCancellationRequested == false)
         {
             if (Logger.IsWarnEnabled)
-                Logger.Warn($"Failed to get the backup history of '{DatabaseName}' from node '{nodeTag}'.", e);
+                Logger.Warn($"Failed to get the backup history from node '{nodeTag}'.", e);
 
             var error = token.IsCancellationRequested
                 ? $"No answer within {ServerStore.Configuration.Cluster.OperationTimeout.AsTimeSpan.TotalSeconds} seconds"
@@ -171,18 +236,27 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         return result;
     }
 
-    protected string GetNodeOnlyPathAndQuery(params (string Name, string Value)[] replacedParameters)
+    protected string GetNodeOnlyPathAndQuery(params (string Name, string Value)[] replacedParameters) =>
+        GetPathAndQuery(RequestHandler.HttpContext.Request.Path, removedNames: [Constants.QueryString.NodeTag], replacedParameters);
+
+    protected string GetDatabasesOnlyPathAndQuery(string path) =>
+        QueryHelpers.AddQueryString(path, GetDatabaseParameters().Select(parameter => KeyValuePair.Create(parameter.Name, parameter.Value)));
+
+    private string GetPathAndQuery(string path, string[] removedNames, (string Name, string Value)[] replacedParameters)
     {
-        var request = RequestHandler.HttpContext.Request;
-        var removedNames = replacedParameters.Select(parameter => parameter.Name).Append(Constants.QueryString.NodeTag).ToList();
+        var addedParameters = replacedParameters.Concat(GetDatabaseParameters()).ToList();
+        var allRemovedNames = addedParameters.Select(parameter => parameter.Name).Concat(removedNames).Append(DatabaseParameter).ToList();
 
-        var parameters = request.Query
-            .Where(parameter => removedNames.Any(name => string.Equals(parameter.Key, name, StringComparison.OrdinalIgnoreCase)) == false)
+        var parameters = RequestHandler.HttpContext.Request.Query
+            .Where(parameter => allRemovedNames.Any(name => string.Equals(parameter.Key, name, StringComparison.OrdinalIgnoreCase)) == false)
             .SelectMany(parameter => parameter.Value.Select(value => KeyValuePair.Create(parameter.Key, value)))
-            .Concat(replacedParameters.Select(parameter => KeyValuePair.Create(parameter.Name, parameter.Value)));
+            .Concat(addedParameters.Select(parameter => KeyValuePair.Create(parameter.Name, parameter.Value)));
 
-        return QueryHelpers.AddQueryString(request.Path, parameters);
+        return QueryHelpers.AddQueryString(path, parameters);
     }
+
+    private IEnumerable<(string Name, string Value)> GetDatabaseParameters() =>
+        _databaseNames?.Select(databaseName => (DatabaseParameter, databaseName)) ?? [];
 
     protected async Task WriteResultAsync(JsonOperationContext context, string resultName, DynamicJsonValue result)
     {
@@ -192,6 +266,15 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
             writer.WritePropertyName(resultName);
             context.Write(writer, result);
             writer.WriteEndObject();
+        }
+    }
+
+    protected sealed class DatabaseRecords : List<RawDatabaseRecord>, IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var databaseRecord in this)
+                databaseRecord.Dispose();
         }
     }
 

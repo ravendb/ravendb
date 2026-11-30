@@ -307,13 +307,13 @@ function TimelineGroupRows<T extends TimelineCell>({
             </div>
             {group.rows.map((row) => (
                 <div key={row.id} className="timeline-row">
-                    <div className="timeline-label" title={row.title}>
+                    <div className="timeline-label" title={[row.title, row.subtitle].filter(Boolean).join("\n")}>
                         <div className="timeline-label-title">{row.title}</div>
                         {row.subtitle && <div className="timeline-label-subtitle">{row.subtitle}</div>}
                     </div>
                     <div className="timeline-lane">
                         <TimelineTrack
-                            label={row.title}
+                            label={[row.title, row.subtitle].filter(Boolean).join(", ")}
                             items={row.cells.filter((cell) => isInRange(cell, range))}
                             scale={scale}
                             getButtonProps={(cell) => ({
