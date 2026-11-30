@@ -156,21 +156,21 @@ function SummarizationPromptsFields() {
                     <SummarizationTextField
                         name="trimming.summarizationTaskBeginningPrompt"
                         label="Summarization beginning prompt"
-                        description="The instruction sent to the LLM before the conversation when a summary is requested. Use it to set the structure, tone and depth of the summary."
+                        description="The instruction the agent places before the conversation messages in the summarization request. The agent appends the conversation's original system prompt to this instruction. Use this field to set the summary's structure, tone, and level of detail."
                         configurationKey={configurationConstants.ai.summarizationTaskBeginningPrompt}
                         rows={6}
                     />
                     <SummarizationTextField
                         name="trimming.summarizationTaskEndPrompt"
                         label="Summarization end prompt"
-                        description="The message sent to the LLM after the conversation. It asks the LLM to write the summary."
+                        description="The prompt that asks the LLM to write the summary. The agent places this prompt after the conversation messages in the summarization request."
                         configurationKey={configurationConstants.ai.summarizationTaskEndPrompt}
                         rows={4}
                     />
                     <SummarizationTextField
                         name="trimming.summarizationResultPrefix"
                         label="Summary prefix"
-                        description="The text placed before the generated summary in the conversation."
+                        description="The text the agent adds to the start of the generated summary. The summary replaces the earlier messages in the LLM's context."
                         configurationKey={configurationConstants.ai.summarizationResultPrefix}
                         marginClass="mb-0"
                     />
@@ -209,8 +209,9 @@ function SummarizationTextField({
                             {description}
                             <br />
                             <br />
-                            When empty, the value of the <code className="text-break">{configurationKey}</code>{" "}
-                            configuration key is used.
+                            Leave this field blank to copy the current value of{" "}
+                            <code className="text-break">{configurationKey}</code> into this agent&apos;s settings when
+                            you save.
                         </>
                     }
                 >

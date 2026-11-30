@@ -7,7 +7,7 @@ import { waitFor } from "@testing-library/react";
 const { Default, CustomAdvancedSettings } = composeStories(Stories);
 
 const selectors = {
-    maxModelIterationsLabel: /Max model iterations per call/,
+    maxModelIterationsLabel: /Max model iterations per user prompt/,
     beginningPromptLabel: /Summarization beginning prompt/,
     endPromptLabel: /Summarization end prompt/,
     summaryPrefixLabel: /Summary prefix/,
