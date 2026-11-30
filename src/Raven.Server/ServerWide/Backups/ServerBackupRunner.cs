@@ -80,7 +80,7 @@ public class ServerBackupRunner : IDisposable
 
     public void Initialize()
     {
-        ConcurrentBackups = new ConcurrentBackupsCounter(_serverStore.Configuration.Backup, _serverStore.LicenseManager);
+        ConcurrentBackups = new ConcurrentBackupsCounter(_serverStore);
 
         Decisions.Start();
         ConcurrentBackups.RunningBackupsChanged += OnRunningBackupsChanged;
@@ -442,7 +442,7 @@ public class ServerBackupRunner : IDisposable
         }
     }
 
-    public long StartBackupNowTask(DocumentDatabase database, long taskId, bool isFullBackup, long operationId, DateTime? startTimeUtc = null)
+    public long StartBackupNowTask(DocumentDatabase database, long taskId, bool isFullBackup, long operationId, DateTime? startTimeUtc = null, bool ignoreConcurrencyLimit = false)
     {
         if (TryGetBackupStates(database.Name, out var backupStates) == false || backupStates.TryGetValue(taskId, out var backupState) == false)
             throw new InvalidOperationException($"Backup task id: {taskId} doesn't exist");
@@ -481,11 +481,11 @@ public class ServerBackupRunner : IDisposable
 
         try
         {
-            ConcurrentBackups.TakePlace(backupState.OriginalDatabaseName, backupState.Configuration.Name, backupState.Logger);
+            ConcurrentBackups.TakePlace(backupState.OriginalDatabaseName, backupState.Configuration.Name, backupState.Logger, ignoreConcurrencyLimit);
         }
         catch (Exception e)
         {
-            if (e is BackupDelayException)
+            if (e is ConcurrentBackupsLimitReachedException)
                 backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, e.Message, now);
 
             backupState.Running.Lower();
@@ -1093,7 +1093,7 @@ public class ServerBackupRunner : IDisposable
     private bool TryTakeConcurrentBackupsPlace(DatabaseBackupState backupState, DateTime now, bool afterRefusal)
     {
         // canTakeNewPlace is false after a refusal in this pass, so a free place is kept for the refused task (fairness).
-        if (ConcurrentBackups.TryTakePlace(backupState.OriginalDatabaseName, backupState.Configuration.Name, backupState.Logger, canTakeNewPlace: afterRefusal == false))
+        if (ConcurrentBackups.TryTakePlace(backupState.OriginalDatabaseName, backupState.Configuration.Name, backupState.Logger, canTakeNewPlace: afterRefusal == false, ignoreConcurrencyLimit: false))
             return true;
 
         var reason = $"The maximum number of concurrent backups ({ConcurrentBackups.MaxNumberOfConcurrentBackups}) is reached.";

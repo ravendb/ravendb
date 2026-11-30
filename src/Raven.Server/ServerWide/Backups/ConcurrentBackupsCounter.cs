@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.Exceptions.Database;
 using Raven.Server.Commercial;
 using Raven.Server.Documents.PeriodicBackup;
 using Sparrow.Server.Logging;
-using BackupConfiguration = Raven.Server.Config.Categories.BackupConfiguration;
 
 namespace Raven.Server.ServerWide.Backups
 {
@@ -12,6 +12,7 @@ namespace Raven.Server.ServerWide.Backups
     {
         private readonly object _locker = new object();
 
+        private readonly ServerStore _serverStore;
         private readonly LicenseManager _licenseManager;
         private readonly Dictionary<string, int> _runningBackupsPerDatabase = new();
         private readonly bool _skipModifications;
@@ -31,9 +32,12 @@ namespace Raven.Server.ServerWide.Backups
             }
         }
 
-        public ConcurrentBackupsCounter(BackupConfiguration backupConfiguration, LicenseManager licenseManager)
+        public ConcurrentBackupsCounter(ServerStore serverStore)
         {
-            _licenseManager = licenseManager;
+            _serverStore = serverStore;
+            _licenseManager = serverStore.LicenseManager;
+
+            var backupConfiguration = serverStore.Configuration.Backup;
 
             int numberOfCoresToUse;
             var skipModifications = backupConfiguration.MaxNumberOfConcurrentBackups != null;
@@ -51,18 +55,18 @@ namespace Raven.Server.ServerWide.Backups
             _skipModifications = skipModifications;
         }
 
-        public void TakePlace(string databaseName, string backupName, RavenLogger logger)
+        public void TakePlace(string databaseName, string backupName, RavenLogger logger, bool ignoreConcurrencyLimit = false)
         {
-            if (TryTakePlace(databaseName, backupName, logger, canTakeNewPlace: true))
+            if (TryTakePlace(databaseName, backupName, logger, canTakeNewPlace: true, ignoreConcurrencyLimit))
                 return;
 
-            throw new BackupDelayException(
-                $"Failed to start Backup Task: '{backupName}'. " +
+            throw new ConcurrentBackupsLimitReachedException(
+                $"Failed to start Backup Task: '{backupName}' on node '{_serverStore.NodeTag}'. " +
                 $"The task exceeds the maximum number of concurrent backup tasks configured. " +
                 $"Current maximum number of concurrent backups is: {MaxNumberOfConcurrentBackups:#,#;;0}");
         }
 
-        internal bool TryTakePlace(string databaseName, string backupName, RavenLogger logger, bool canTakeNewPlace)
+        internal bool TryTakePlace(string databaseName, string backupName, RavenLogger logger, bool canTakeNewPlace, bool ignoreConcurrencyLimit)
         {
             lock (_locker)
             {
@@ -76,7 +80,7 @@ namespace Raven.Server.ServerWide.Backups
                 if (canTakeNewPlace == false)
                     return false;
 
-                if (MaxNumberOfConcurrentBackups - _runningBackupsPerDatabase.Count <= 0)
+                if (ignoreConcurrencyLimit == false && MaxNumberOfConcurrentBackups - _runningBackupsPerDatabase.Count <= 0)
                     return false;
 
                 _runningBackupsPerDatabase[databaseName] = 1;

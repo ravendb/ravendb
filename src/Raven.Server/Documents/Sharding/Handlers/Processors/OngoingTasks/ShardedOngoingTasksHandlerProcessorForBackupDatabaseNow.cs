@@ -22,7 +22,7 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
         {
         }
 
-        protected override async ValueTask<(long OperationId, bool IsResponsibleNode)> ScheduleBackupOperationAsync(long taskId, bool isFullBackup, long operationId,  DateTime? __)
+        protected override async ValueTask<(long OperationId, bool IsResponsibleNode)> ScheduleBackupOperationAsync(long taskId, bool isFullBackup, long operationId,  DateTime? __, bool ignoreConcurrencyLimit)
         {
             var token = RequestHandler.CreateTimeLimitedBackgroundOperationToken();
             
@@ -43,7 +43,7 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
                 Server.Documents.Operations.OperationType.DatabaseBackup,
                 "Backup of sharded database : " + RequestHandler.DatabaseName,
                 detailedDescription: null,
-                (_, shardNumber) => new StartBackupOperation.StartBackupCommand(isFullBackup, taskId, operationId, startTime),
+                (_, shardNumber) => new StartBackupOperation.StartBackupCommand(isFullBackup, taskId, operationId, startTime, ignoreConcurrencyLimit),
                 token: token);
             
             _ = t.ContinueWith(_ =>
