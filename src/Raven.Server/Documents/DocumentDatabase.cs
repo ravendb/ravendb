@@ -96,6 +96,8 @@ namespace Raven.Server.Documents
 
         private readonly TaskCompletionSource _loadCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        internal Task LoadCompleted => _loadCompleted.Task; // faulted when the load fails
+
         private readonly object _idleLocker = new object();
 
         private readonly SemaphoreSlim _updateValuesLocker = new(1, 1);

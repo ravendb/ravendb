@@ -42,6 +42,7 @@ namespace Raven.Server.ServerWide.Commands.Indexes
 
             // The definition object moves as it is: AddIndex would give a new ReduceOutputIndex.
             record.Indexes.Remove(oldName);
+            record.ForgetRenamedFrom(NewIndexName);
             definition.Name = NewIndexName;
             definition.ClusterState ??= new IndexDefinitionClusterState();
             definition.ClusterState.LastIndex = etag;

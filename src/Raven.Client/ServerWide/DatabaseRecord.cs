@@ -277,6 +277,9 @@ namespace Raven.Client.ServerWide
             definition.ClusterState ??= new IndexDefinitionClusterState();
             definition.ClusterState.RenamedFrom = null;
 
+            if (existingDefinition == null)
+                ForgetRenamedFrom(definition.Name);
+
             if (isRolling)
             {
 
@@ -289,6 +292,16 @@ namespace Raven.Client.ServerWide
             }
 
             definition.ClusterState.LastIndex = raftIndex;
+        }
+
+        internal void ForgetRenamedFrom(string indexName)
+        {
+            // we add a new index with this name, but we may have _old_ indexes that were renamed from it, clear them
+            foreach (IndexDefinition definition in Indexes.Values)
+            {
+                if (definition.ClusterState != null && string.Equals(definition.ClusterState.RenamedFrom, indexName, StringComparison.OrdinalIgnoreCase))
+                    definition.ClusterState.RenamedFrom = null;
+            }
         }
 
         private void ValidateSchemaCollections(IndexDefinition definition)

@@ -25,6 +25,7 @@ using Raven.Client.ServerWide.Sharding;
 using Raven.Client.Util;
 using Raven.Server.Config;
 using Raven.Server.Documents;
+using Raven.Server.Documents.Indexes.Errors;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands.Indexes;
 using Raven.Server.Utils;
@@ -246,6 +247,30 @@ namespace SlowTests.Issues
             copy.SetRenamedFrom("Users/ByName");
             PutIndex(record, copy, etag: 31);
             Assert.Null(record.Indexes["Users/Copy"].RenamedFrom());
+        }
+
+        [RavenFact(RavenTestCategory.Cluster | RavenTestCategory.Indexes)]
+        public void UsingTheOldNameAgainForgetsTheCompletedRename()
+        {
+            // a new index with the old name, in a different letter case
+            var record = CreateRecord();
+            PutIndex(record, MapDefinition("Users/ByName"), etag: 7);
+            Rename(record, "Users/ByName", "Users/ByFullName", etag: 20);
+            record.RollingIndexes.Clear(); // the rename is complete
+
+            PutIndex(record, MapDefinition("users/byname"), etag: 30);
+            Assert.Null(record.Indexes["Users/ByFullName"].RenamedFrom());
+
+            // another index renamed to the old name
+            record = CreateRecord();
+            PutIndex(record, MapDefinition("Users/ByName"), etag: 7);
+            PutIndex(record, MapDefinition("Users/Other"), etag: 8);
+            Rename(record, "Users/ByName", "Users/ByFullName", etag: 20);
+            record.RollingIndexes.Clear();
+
+            Rename(record, "Users/Other", "Users/ByName", etag: 30);
+            Assert.Null(record.Indexes["Users/ByFullName"].RenamedFrom());
+            Assert.Equal("Users/Other", record.Indexes["Users/ByName"].RenamedFrom());
         }
 
         [RavenFact(RavenTestCategory.Cluster | RavenTestCategory.Indexes)]
@@ -759,6 +784,55 @@ namespace SlowTests.Issues
         }
 
         [RavenFact(RavenTestCategory.Indexes)]
+        public async Task SideBySideRecoveredAfterTheIndexWasRenamedDoesNotReplaceTheOldName()
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = false });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            database.IndexStore.StopIndexing();
+            await store.Maintenance.SendAsync(new ResetIndexOperation(nameof(UsersByName), IndexResetMode.SideBySide));
+
+            // stop after the directory of the index moved, before its side-by-side index is renamed
+            using var hit = new ManualResetEventSlim();
+            database.IndexStore.ForTestingPurposesOnly().DuringIndexRename_AfterDirectoryMove = _ => WaitForShutdown(hit, database);
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+            Assert.True(hit.Wait(TimeSpan.FromSeconds(30)));
+
+            Assert.True(Server.ServerStore.DatabasesLandlord.UnloadDirectly(store.Database));
+
+            // give a side-by-side index opened under the old name the time to catch up and replace, before the rename task can run
+            var landlord = Server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly();
+            landlord.OnBeforeDocumentDatabaseInitialization = db =>
+            {
+                if (string.Equals(db.Name, store.Database, StringComparison.OrdinalIgnoreCase) == false)
+                    return;
+
+                db.IndexStore.ForTestingPurposesOnly().AfterIndexesOpen = () =>
+                    SpinWait.SpinUntil(() => db.IndexStore.GetIndex("ReplacementOf/" + nameof(UsersByName)) == null, TimeSpan.FromSeconds(15));
+            };
+
+            try
+            {
+                database = await GetDatabase(store.Database);
+            }
+            finally
+            {
+                landlord.OnBeforeDocumentDatabaseInitialization = null;
+            }
+
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex("Users/ByName") != null &&
+                                                      database.IndexStore.GetIndex("ReplacementOf/Users/ByName") == null, true));
+            Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+            Assert.Null(database.IndexStore.GetIndex("ReplacementOf/" + nameof(UsersByName)));
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
         public async Task IndexDirectoryDecidesTheName()
         {
             using var store = GetDocumentStore(new Options { RunInMemory = false });
@@ -783,6 +857,85 @@ namespace SlowTests.Issues
             Assert.Equal("Users/ByName", index.Name);
             Assert.Equal(createdAt, index.GetStats().CreatedTimestamp);
             Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task RenameThatFailsAfterTheDirectoryMoveIsRetried()
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = false });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            var index = database.IndexStore.GetIndex(nameof(UsersByName));
+
+            // a failure after the new name is set, for example of the temp directory move
+            var failures = 0;
+            database.IndexStore.ForTestingPurposesOnly().DuringIndexRename_AfterDirectoryMove = _ =>
+            {
+                if (Interlocked.Increment(ref failures) == 1)
+                    throw new IOException("Simulated failure after the directory move");
+            };
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            Assert.Equal(1, failures);
+            Assert.Same(index, database.IndexStore.GetIndex("Users/ByName"));
+            Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+
+            Indexes.WaitForIndexing(store);
+            using (var session = store.OpenAsyncSession())
+            {
+                var users = await session.Query<User>("Users/ByName").Where(x => x.Name == "user/3").ToListAsync();
+                Assert.Single(users);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task DeletingANewIndexWithTheOldNameOfACompletedRenameDeletesIt()
+        {
+            using var store = GetDocumentStore();
+            await new UsersByName().ExecuteAsync(store);
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            var database = await GetDatabase(store.Database);
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex("Users/ByName") != null, true));
+
+            // the old name is free, and a new index takes it
+            await store.Maintenance.SendAsync(new PutIndexesOperation(MapDefinition(nameof(UsersByName), "from u in docs.Users select new { u.LastName }")));
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex(nameof(UsersByName)) != null, true));
+
+            await store.Maintenance.SendAsync(new DeleteIndexOperation(nameof(UsersByName)));
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex(nameof(UsersByName)) == null, true, timeout: 10_000),
+                $"The deleted index '{nameof(UsersByName)}' is still on the node");
+            Assert.NotNull(database.IndexStore.GetIndex("Users/ByName"));
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task RunningNodeWithoutTheIndexReportsItsTurn()
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = false });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            var storagePath = database.Configuration.Indexing.StoragePath;
+
+            // the node has the index under neither name when its turn starts
+            Assert.True(Server.ServerStore.DatabasesLandlord.UnloadDirectly(store.Database));
+            await Server.ServerStore.SendToLeaderAsync(new RenameIndexCommand(store.Database, nameof(UsersByName), "Users/ByName", DateTime.UtcNow, revisionsToKeep: 10, RaftIdGenerator.NewId()));
+            IOExtensions.DeleteDirectory(storagePath.Combine(nameof(UsersByName)).FullPath);
+
+            database = await GetDatabase(store.Database);
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex("Users/ByName") != null, true));
+            Indexes.WaitForIndexing(store);
         }
 
         [RavenFact(RavenTestCategory.Indexes)]
@@ -829,6 +982,49 @@ namespace SlowTests.Issues
 
             Assert.False(Directory.Exists(storagePath.Combine("Users_ByName").FullPath), "The directory of the deleted index is still on disk");
             Assert.False(Directory.Exists(storagePath.Combine(nameof(UsersByName)).FullPath), "The old directory of the deleted index is still on disk");
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task RenameOfAFaultyIndexKeepsItsData()
+        {
+            using var store = GetDocumentStore(new Options
+            {
+                RunInMemory = false,
+                ModifyDatabaseRecord = record => record.Settings[RavenConfiguration.GetKey(x => x.Core.ThrowIfAnyIndexCannotBeOpened)] = "false"
+            });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            var createdAt = database.IndexStore.GetIndex(nameof(UsersByName)).GetStats().CreatedTimestamp;
+            var storagePath = database.Configuration.Indexing.StoragePath;
+
+            // an index disabled with disable.marker opens as a faulty index
+            Assert.True(Server.ServerStore.DatabasesLandlord.UnloadDirectly(store.Database));
+            File.WriteAllText(Path.Combine(storagePath.Combine(nameof(UsersByName)).FullPath, "disable.marker"), string.Empty);
+            database = await GetDatabase(store.Database);
+            Assert.IsType<FaultyInMemoryIndex>(database.IndexStore.GetIndex(nameof(UsersByName)));
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            // still disabled, under the new name
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex("Users/ByName") is FaultyInMemoryIndex, true));
+            Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+            Assert.False(Directory.Exists(storagePath.Combine(nameof(UsersByName)).FullPath));
+
+            var marker = Path.Combine(storagePath.Combine("Users_ByName").FullPath, "disable.marker");
+            Assert.True(File.Exists(marker));
+
+            // enabled again, with its data
+            File.Delete(marker);
+            database.IndexStore.OpenFaultyIndex(database.IndexStore.GetIndex("Users/ByName"));
+
+            var index = database.IndexStore.GetIndex("Users/ByName");
+            Assert.IsNotType<FaultyInMemoryIndex>(index);
+            Assert.Equal("Users/ByName", index.Name);
+            Assert.Equal(createdAt, index.GetStats().CreatedTimestamp);
         }
 
         private static void WaitForShutdown(ManualResetEventSlim hit, DocumentDatabase database)

@@ -1752,6 +1752,31 @@ namespace Raven.Server.Documents.Indexes
             if (Directory.Exists(newPath) || Directory.Exists(oldPath) == false)
                 return;
 
+            // This is to handle a crash midway through renaming a side by side index. 
+            // For example, Orders/Totals is renamed to Orders/Sum, and the node stops between the two directory moves:
+            //   Orders_Sum                    - the index, renamed
+            //   ReplacementOf_Orders_Totals   - its side-by-side index, not renamed yet
+            if (prefix.Length > 0 && Directory.Exists(path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(definition.Name)).FullPath))
+            {
+                // prefix.Length > 0    - we are side-by-side 
+                // oldPath exists       - ReplacementOf_Orders_Totals
+                // newPath *also* exist - Orders_Sum
+                try
+                {
+                    // Now move ReplacementOf_Orders_Totals -> ReplacementOf_Orders_Sum
+                    IOExtensions.MoveDirectory(oldPath, newPath);
+
+                    addToInitLog(LogLevel.Debug, $"Initializing static index: `{prefix + definition.Name}`, renamed from `{prefix + oldName}`");
+                    OpenIndex(path, newPath, exceptions, prefix + definition.Name, startIndex, definition);
+                    return;
+                }
+                catch (Exception e) when (Directory.Exists(oldPath))
+                {
+                    if (Logger.IsWarnEnabled)
+                        Logger.Warn($"Could not move the directory of the index '{prefix + oldName}' to '{newPath}'. The rename task renames it.", e);
+                }
+            }
+
             addToInitLog(LogLevel.Debug, $"Initializing static index: `{prefix + oldName}`, which is renamed to `{prefix + definition.Name}`");
             OpenIndex(path, oldPath, exceptions, prefix + oldName, startIndex, definition);
         }
@@ -2276,17 +2301,14 @@ namespace Raven.Server.Documents.Indexes
                     renamesInProgress.Add(oldName);
                     renamesInProgress.Add(newName);
                 }
-                else if (_indexes.TryGetByName(newName, out _) == false)
-                {
-                    continue; // the index is created under the new name
-                }
 
                 var state = GetRenameState(record.RollingIndexes, oldName, newName, out _);
                 if (state == RollingIndexState.Pending)
                     continue; // not my turn
 
+                // A Running node with nothing to rename still reports its turn: it has the new name, or creates it now.
                 if (hasOldName == false && state != RollingIndexState.Running)
-                    continue; // renamed, and nothing to report
+                    continue;
 
                 StartRenameTask(oldName, newName);
             }
@@ -2323,11 +2345,23 @@ namespace Raven.Server.Documents.Indexes
 
         private async Task RenameIndexAsync(string oldName, string newName)
         {
+            try
+            {
+                // Wait for db load to complete, so we don't race it on startup
+                await _documentDatabase.LoadCompleted;
+            }
+            catch
+            {
+                return; // the load failed, and the database is disposed
+            }
+
             var alertKey = $"{oldName}->{newName}";
             var delay = TimeSpan.FromMilliseconds(500);
 
             while (_documentDatabase.DatabaseShutdown.IsCancellationRequested == false)
             {
+                bool reporting = false;
+
                 try
                 {
                     var raftCommandIndexToReport = RenameIndexLocally(oldName, newName, out var changed);
@@ -2338,12 +2372,12 @@ namespace Raven.Server.Documents.Indexes
 
                     if (raftCommandIndexToReport != null)
                     {
+                        reporting = true;
                         ForTestingPurposes?.BeforeIndexRenameReport?.Invoke(newName);
 
-                        var command = new PutRollingIndexCommand(_documentDatabase.Name, newName, _serverStore.NodeTag, _documentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId())
-                        {
-                            DeploymentRaftCommandIndex = raftCommandIndexToReport
-                        };
+                        PutRollingIndexCommand command = new PutRollingIndexCommand(_documentDatabase.Name, newName, _serverStore.NodeTag, _documentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId());
+                        if (PutRollingIndexCommand.CanSendDeploymentRaftCommandIndex(_serverStore))
+                            command.DeploymentRaftCommandIndex = raftCommandIndexToReport;
 
                         var (index, _) = await _serverStore.SendToLeaderAsync(command);
                         await _documentDatabase.RachisLogIndexNotifications.WaitForIndexNotification(index, _serverStore.Engine.OperationTimeout);
@@ -2360,9 +2394,12 @@ namespace Raven.Server.Documents.Indexes
                     if (Logger.IsErrorEnabled)
                         Logger.Error($"Failed to rename index '{oldName}' to '{newName}'. Retrying ...", e);
 
+                    string message = reporting
+                        ? $"This node renamed the index, but could not report it to the cluster, so the next node waits. The report will be tried again. Error: {e.Message}"
+                        : $"The rename will be tried again. Queries by the new name on this node fail until the rename is done. Error: {e.Message}";
+
                     _documentDatabase.NotificationCenter.Add(AlertRaised.Create(_documentDatabase.Name, $"Could not rename index '{oldName}' to '{newName}'",
-                        $"The rename will be tried again. Queries by the new name on this node fail until the rename is done. Error: {e.Message}",
-                        AlertReason.Indexing_RenameFailed, NotificationSeverity.Error, key: alertKey, details: new ExceptionDetails(e)));
+                        message, AlertReason.Indexing_RenameFailed, reporting ? NotificationSeverity.Warning : NotificationSeverity.Error, key: alertKey, details: new ExceptionDetails(e)));
                 }
 
                 try
@@ -2391,6 +2428,7 @@ namespace Raven.Server.Documents.Indexes
             {
                 RollingIndexState? state;
                 long raftCommandIndex;
+                IndexDefinition definition;
 
                 using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
                 using (context.OpenReadTransaction())
@@ -2398,7 +2436,7 @@ namespace Raven.Server.Documents.Indexes
                 {
                     // the record can change after this task started
                     if (record?.Indexes == null ||
-                        record.Indexes.TryGetValue(newName, out var definition) == false ||
+                        record.Indexes.TryGetValue(newName, out definition) == false ||
                         string.Equals(definition.ClusterState?.RenamedFrom, oldName, StringComparison.Ordinal) == false ||
                         record.Indexes.ContainsKey(oldName))
                         return null;
@@ -2409,15 +2447,9 @@ namespace Raven.Server.Documents.Indexes
                 if (state == RollingIndexState.Pending)
                     return null;
 
-                if (DeleteIfFaulty(oldName))
-                    changed = true;
-
-                if (DeleteIfFaulty(Constants.Documents.Indexing.SideBySideIndexNamePrefix + oldName))
-                    changed = true;
-
                 if (_indexes.TryGetByName(newName, out _) == false && _indexes.TryGetByName(oldName, out var index))
                 {
-                    RenameIndexInstance(index, newName);
+                    RenameIndexInstance(index, oldName, newName, definition);
                     changed = true;
                 }
 
@@ -2426,7 +2458,7 @@ namespace Raven.Server.Documents.Indexes
                 var newReplacementName = Constants.Documents.Indexing.SideBySideIndexNamePrefix + newName;
                 if (_indexes.TryGetByName(newReplacementName, out _) == false && _indexes.TryGetByName(oldReplacementName, out var replacement))
                 {
-                    RenameIndexInstance(replacement, newReplacementName);
+                    RenameIndexInstance(replacement, oldReplacementName, newReplacementName, definition);
                     changed = true;
                 }
 
@@ -2434,28 +2466,19 @@ namespace Raven.Server.Documents.Indexes
             }
         }
 
-        // A faulty index cannot be renamed. The new name is created from the record, and is built from the start.
-        private bool DeleteIfFaulty(string name)
-        {
-            if (_indexes.TryGetByName(name, out var index) == false || index is not FaultyInMemoryIndex)
-                return false;
-
-            if (Logger.IsInfoEnabled)
-                Logger.Info($"Deleting the faulty index '{name}' instead of renaming it");
-
-            DeleteIndexInternal(index);
-            return true;
-        }
-
-        private void RenameIndexInstance(Index index, string newName)
+        private void RenameIndexInstance(Index index, string oldName, string newName, IndexDefinition definition)
         {
             ForTestingPurposes?.BeforeIndexRename?.Invoke(index);
 
-            var oldName = index.Name;
-
-            index.RenameTo(newName);
-
-            _indexes.Rename(oldName, newName, index);
+            if (index is FaultyInMemoryIndex faulty)
+            {
+                RenameFaultyIndex(faulty, oldName, newName, definition);
+            }
+            else
+            {
+                index.RenameTo(newName);
+                _indexes.Rename(oldName, newName, index);
+            }
 
             _documentDatabase.Changes.RaiseNotifications(new IndexRenameChange { Name = newName, OldIndexName = oldName, Type = IndexChangeTypes.Renamed });
 
@@ -2464,6 +2487,24 @@ namespace Raven.Server.Documents.Indexes
 
             if (Logger.IsInfoEnabled)
                 Logger.Info($"Renamed index '{oldName}' to '{newName}'");
+        }
+
+        private void RenameFaultyIndex(FaultyInMemoryIndex index, string oldName, string newName, IndexDefinition definition)
+        {
+            // The index is faulty, but it can be transient (disable.marker, etc). Move it as-is to the new location, keep it designated as faulty
+            PathSetting path = _documentDatabase.Configuration.Indexing.StoragePath;
+            string oldPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(oldName)).FullPath;
+            string newPath = path.Combine(IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName)).FullPath;
+
+            if (Directory.Exists(oldPath))
+                IOExtensions.MoveDirectory(oldPath, newPath);
+
+            FaultyInMemoryIndexConfiguration configuration = new FaultyInMemoryIndexConfiguration(path, _documentDatabase.Configuration);
+            FaultyInMemoryIndex renamed = new FaultyInMemoryIndex(index.Error, newName, configuration, definition, index.SearchEngineType);
+
+            _indexes.TryRemoveByName(oldName, index);
+            index.Dispose();
+            _indexes.Add(renamed);
         }
 
         // An index and its side-by-side index (ReplacementOf/) share one lock. The lock is not reentrant.
