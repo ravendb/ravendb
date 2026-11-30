@@ -32,6 +32,7 @@ export interface TimelineCell extends TimeRange {
     id: string;
     color: TimelineItemColor;
     isHatched?: boolean;
+    isGrouped?: boolean;
     label: string;
 }
 
@@ -60,6 +61,7 @@ export interface TimelineLegendItem {
     label: string;
     color?: TimelineItemColor;
     isHatched?: boolean;
+    isGrouped?: boolean;
 }
 
 interface TimelineProps<T extends TimelineCell> {
@@ -317,6 +319,7 @@ function TimelineGroupRows<T extends TimelineCell>({
                             getButtonProps={(cell) => ({
                                 className: classNames("timeline-cell", `timeline-cell-${cell.color}`, {
                                     "timeline-cell-hatched": cell.isHatched,
+                                    "timeline-cell-grouped": cell.isGrouped,
                                     "timeline-cell-clickable": onCellClick,
                                 }),
                                 "aria-label": cell.label,
@@ -480,6 +483,7 @@ function LegendSwatch({ item }: { item: TimelineLegendItem }) {
             className={classNames("timeline-legend-swatch", {
                 [`timeline-cell-${item.color}`]: item.color,
                 "timeline-cell-hatched": item.isHatched,
+                "timeline-cell-grouped": item.isGrouped,
             })}
         />
     );
