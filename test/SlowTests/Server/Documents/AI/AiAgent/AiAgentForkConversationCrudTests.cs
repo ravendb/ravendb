@@ -223,6 +223,53 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K21_GetConversationSnapshots_ASnapshotThatCannotBeTokenised_DoesNotShiftThePages()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // a snapshot taken before the sub-conversation exists records nothing, so its token always builds
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
+
+            // the sub-conversation's own snapshots go and the root's stay, so the records above name nothing
+            await store.AI.PurgeConversationSnapshotsAsync("chats/1/sub1");
+
+            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
+            Assert.NotEmpty(all);
+
+            var paged = new List<string>();
+            for (int i = 0; i <= all.Count; i++)
+            {
+                var page = await store.AI.GetConversationSnapshotsAsync("chats/1", paged.Count, pageSize: 1);
+                if (page.Count == 0)
+                    break;
+
+                paged.AddRange(page.Select(s => s.Token));
+            }
+
+            Assert.Equal(all.Select(s => s.Token), paged);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K22_GetConversationSnapshots_WithAPageSizeOfZero_ReturnsNothing()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            Assert.NotEmpty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
+            Assert.Empty(await store.AI.GetConversationSnapshotsAsync("chats/1", pageSize: 0));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K9_WithARevisionsPolicy_NothingIsListed_AndTheTurnsTokenStillForks()
         {
             // The policy makes the revision for the root's change vector first, so the snapshot's

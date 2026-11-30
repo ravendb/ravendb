@@ -48,14 +48,23 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
 
             var skipped = 0;
 
-            // start and the page are counted over the snapshots, not over the revisions read,
-            // so a revision that is not one neither shortens a page nor shifts the ones after it
+            // start and the page are counted over the snapshots this call can hand out, not over the
+            // revisions read: a revision that yields no token must neither shorten a page nor shift
+            // the ones after it, or a caller walking start sees the same snapshot twice
             foreach (var revision in revisionsStorage.GetRevisionsInReverseEtagOrder(context, conversationId))
             {
                 using (revision)
                 {
+                    if (snapshots.Count >= pageSize)
+                        break;
+
                     var revisionEntries = ReadSnapshotRecord(revision, conversationId);
                     if (revisionEntries == null)
+                        continue;
+
+                    // a revision in the legacy format, or one purged since, cannot be referenced
+                    var token = SnapshotToken.Build(context, revisionsStorage, conversationId, revisionEntries);
+                    if (token == null)
                         continue;
 
                     if (skipped < start)
@@ -64,15 +73,7 @@ internal sealed class AiAgentProcessorForGetConversationSnapshots : AbstractData
                         continue;
                     }
 
-                    // a revision in the legacy format, or one purged since, cannot be referenced
-                    var token = SnapshotToken.Build(context, revisionsStorage, conversationId, revisionEntries);
-                    if (token == null)
-                        continue;
-
                     snapshots.Add((token, revision.LastModified));
-
-                    if (snapshots.Count == pageSize)
-                        break;
                 }
             }
 
