@@ -117,6 +117,14 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             if (revisions.ContainsKey(subId) || string.Equals(subId, rootConversationId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            // SubConversationIds is an ordinary field: anything may be named there, and freezing it
+            // would write a revision to a document the conversation does not own - and the fork
+            // would refuse the token for naming it
+            if (subId.Length <= rootConversationId.Length ||
+                subId.StartsWith(rootConversationId, StringComparison.OrdinalIgnoreCase) == false ||
+                subId[rootConversationId.Length] != '/')
+                continue;
+
             var subDocument = database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
             if (subDocument == null)
                 continue;

@@ -481,6 +481,43 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K23_ASnapshot_LeavesADocumentOutsideTheConversationAlone()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            using (var session = store.OpenSession())
+            {
+                session.Store(new Company { Name = "HR" }, "companies/1");
+                session.SaveChanges();
+            }
+
+            // SubConversationIds is an ordinary field, so anyone with write access can name
+            // a document the conversation does not own
+            using (var session = store.OpenSession())
+            {
+                var root = session.Load<JObject>("chats/1");
+                ((JArray)root["SubConversationIds"]).Add("companies/1");
+                session.SaveChanges();
+            }
+
+            var changeVector = GetChangeVector(store, "companies/1");
+
+            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+
+            // the snapshot neither wrote to it nor gave it a history
+            Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
+            Assert.Equal(0, CountRevisions(store, "companies/1"));
+
+            // and the token it returned is one the fork accepts
+            var fork = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            Assert.Equal("forked/1", fork.ConversationId);
+            Assert.False(DocumentExists(store, "forked/1/companies/1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K19_PurgeConversationSnapshots_LeavesDocumentsOutsideTheConversationAlone()
         {
             using var store = GetDocumentStore();
