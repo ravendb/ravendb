@@ -83,8 +83,8 @@ namespace Voron
         private void SetSizeDefaults()
         {
             bool limitedMemory = RunningOn32Bits;
-            MaxLogFileSize = limitedMemory ? MaxLogFileSizeDefaults.X86 : MaxLogFileSizeDefaults.X64;
-            MaxScratchBufferSize = limitedMemory ? MaxScratchBufferSizeDefaults.X86 : MaxScratchBufferSizeDefaults.X64;
+            MaxLogFileSize = limitedMemory ? MaxFileSizeDefaults.X86 : MaxFileSizeDefaults.X64;
+            MaxScratchBufferSize = limitedMemory ? MaxFileSizeDefaults.X86 : MaxFileSizeDefaults.X64;
             MaxNumberOfPagesInJournalBeforeFlush = (limitedMemory ? 4 : 32) * Constants.Size.Megabyte / Constants.Storage.PageSize;
         }
 
@@ -145,7 +145,7 @@ namespace Voron
 
         public long? InitialFileSize { get; set; }
 
-        internal static class MaxLogFileSizeDefaults
+        internal static class MaxFileSizeDefaults
         {
             public const long X86 = 32 * Constants.Size.Megabyte;
             public const long X64 = 256 * Constants.Size.Megabyte;
@@ -157,7 +157,7 @@ namespace Voron
             set
             {
                 if (RunningOn32Bits)
-                    value = Math.Min(value, MaxLogFileSizeDefaults.X86);
+                    value = Math.Min(value, MaxFileSizeDefaults.X86);
                 if (value < _initialLogFileSize)
                     InitialLogFileSize = value;
                 _maxLogFileSize = value;
@@ -205,12 +205,6 @@ namespace Voron
 
         public TimeSpan LongRunningFlushingWarning = TimeSpan.FromMinutes(5);
 
-        internal static class MaxScratchBufferSizeDefaults
-        {
-            public const long X86 = 32 * Constants.Size.Megabyte;
-            public const long X64 = 256 * Constants.Size.Megabyte;
-        }
-
         public long MaxScratchBufferSize
         {
             get => _maxScratchBufferSize;
@@ -225,7 +219,7 @@ namespace Voron
                         $"Cannot set {nameof(MaxScratchBufferSize)} to {value:#,#} bytes: a position inside a scratch buffer must fit in 32 bits (as pages), so the maximum supported value is {maxSupportedScratchBufferSize:#,#} bytes");
 
                 if (RunningOn32Bits)
-                    value = Math.Min(value, MaxScratchBufferSizeDefaults.X86);
+                    value = Math.Min(value, MaxFileSizeDefaults.X86);
 
                 _maxScratchBufferSize = value;
             }
