@@ -13,10 +13,10 @@ import { mockServices } from "test/mocks/services/MockServices";
 import { mockStore } from "test/mocks/store/MockStore";
 import { BackupHistoryStubs, LONG_DATABASE_NAME } from "test/stubs/BackupHistoryStubs";
 import { DatabasesStubs } from "test/stubs/DatabasesStubs";
-import BackupHistoryPage, { ServerWideBackupHistoryPage } from "./BackupHistoryPage";
+import BackupActivityPage, { ServerWideBackupActivityPage } from "./BackupActivityPage";
 import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.SecurityClearance;
 
-interface BackupHistoryStoryArgs {
+interface BackupActivityStoryArgs {
     isServerWide: boolean;
     databaseType: DatabaseType;
     securityClearance: SecurityClearance;
@@ -31,7 +31,7 @@ interface BackupHistoryStoryArgs {
 }
 
 export default {
-    title: "Pages/Tasks/Backup History",
+    title: "Pages/Tasks/Backup Activity",
     decorators: [withStorybookContexts, withBootstrap5, withForceRerender],
     parameters: {
         design: {
@@ -41,7 +41,7 @@ export default {
     },
     render: (args) => {
         commonInit(args);
-        return args.isServerWide ? <ServerWideBackupHistoryPage /> : <BackupHistoryPage />;
+        return args.isServerWide ? <ServerWideBackupActivityPage /> : <BackupActivityPage />;
     },
     argTypes: {
         databaseType: databaseArgType,
@@ -61,9 +61,9 @@ export default {
         hasLoadError: false,
         retentionPeriodInDays: 30,
     },
-} satisfies Meta<BackupHistoryStoryArgs>;
+} satisfies Meta<BackupActivityStoryArgs>;
 
-type Story = StoryObj<BackupHistoryStoryArgs>;
+type Story = StoryObj<BackupActivityStoryArgs>;
 
 export const Default: Story = {};
 
@@ -212,7 +212,7 @@ function commonInit({
     hasUnreachableNode,
     hasLoadError,
     retentionPeriodInDays,
-}: BackupHistoryStoryArgs) {
+}: BackupActivityStoryArgs) {
     const { cluster, accessManager } = mockStore;
     const { tasksService } = mockServices;
 

@@ -287,8 +287,8 @@ export function BackupsPage() {
                             <Icon icon="restore-backup" /> Restore a database from a backup
                         </Button>
                     )}
-                    <a href={appUrl.forBackupHistory(db.name)} className="btn btn-secondary">
-                        <Icon icon="backup-history" /> Backup history
+                    <a href={appUrl.forBackupActivity(db.name)} className="btn btn-secondary">
+                        <Icon icon="backup-history" /> Backup activity
                     </a>
                     <FlexGrow />
                     {hasDatabaseAdminAccess && (
