@@ -1027,6 +1027,37 @@ namespace SlowTests.Issues
             Assert.Equal(createdAt, index.GetStats().CreatedTimestamp);
         }
 
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task IndexThatFailsToStartDuringShutdownIsDisposed()
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = false });
+            var database = await GetDatabase(store.Database);
+
+            // the database shuts down after it created the index, and before the index is added to the index store
+            Index created = null;
+            using var hit = new ManualResetEventSlim();
+            database.IndexStore.ForTestingPurposesOnly().BeforeIndexStart = index =>
+            {
+                created = index;
+                WaitForShutdown(hit, database);
+            };
+
+            Task put = new UsersByName().ExecuteAsync(store);
+            Assert.True(hit.Wait(TimeSpan.FromSeconds(30)));
+
+            Assert.True(Server.ServerStore.DatabasesLandlord.UnloadDirectly(store.Database));
+            Assert.True(await WaitForValueAsync(() => created._environment.Disposed, true), "The environment of the index that did not start is open");
+
+            try
+            {
+                await put;
+            }
+            catch
+            {
+                // the request can fail, because the database unloaded
+            }
+        }
+
         private static void WaitForShutdown(ManualResetEventSlim hit, DocumentDatabase database)
         {
             hit.Set();

@@ -235,8 +235,24 @@ namespace Raven.Server.Documents.Indexes
 
                     foreach (var index in indexesToDelete)
                     {
-                        using (IndexLock(index.Name))
-                            DeleteIndexInternal(index, raiseNotification: false);
+                        try
+                        {
+                            using (IndexLock(index.Name))
+                                DeleteIndexInternal(index, raiseNotification: false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // The database shuts down, so we cannot take the lock. This instance is not in _indexes and nothing else sees it: dispose it.
+                            try
+                            {
+                                index.Dispose();
+                            }
+                            catch (Exception e)
+                            {
+                                if (Logger.IsInfoEnabled)
+                                    Logger.Info($"Could not dispose index '{index.Name}'.", e);
+                            }
+                        }
                     }
 
                     return indexesToDelete.Count;
