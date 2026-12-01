@@ -534,11 +534,14 @@ namespace Raven.Json.SourceGenerators
         private string Assign(ITypeSymbol owner, Member member, string value)
         {
             var target = owner.IsValueType ? "ref result" : "result";
+            var instance = SymbolEqualityComparer.Default.Equals(member.Symbol.ContainingType, owner)
+                ? "result"
+                : $"(({Display(member.Symbol.ContainingType)})result)";
 
             if (member.Symbol is IFieldSymbol field)
             {
                 if (IsMemberAccessible(field))
-                    return $"result.{Identifier(field.Name)} = {value};";
+                    return $"{instance}.{Identifier(field.Name)} = {value};";
 
                 var accessor = UniqueName("__field_", $"{field.ContainingType.ToDisplayString()}_{field.Name}");
                 _accessors.AppendLine($"        {Accessor}Field, Name = {SymbolDisplay.FormatLiteral(field.Name, true)})]");
@@ -550,7 +553,7 @@ namespace Raven.Json.SourceGenerators
             var property = (IPropertySymbol)member.Symbol;
             var setter = property.SetMethod;
             if (setter.IsInitOnly == false && IsMemberAccessible(setter))
-                return $"result.{Identifier(property.Name)} = {value};";
+                return $"{instance}.{Identifier(property.Name)} = {value};";
 
             var setterAccessor = UniqueName("__set_", $"{property.ContainingType.ToDisplayString()}_{property.Name}");
             _accessors.AppendLine($"        {Accessor}Method, Name = {SymbolDisplay.FormatLiteral(setter.Name, true)})]");
