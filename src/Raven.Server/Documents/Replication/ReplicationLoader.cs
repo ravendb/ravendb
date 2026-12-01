@@ -978,8 +978,12 @@ namespace Raven.Server.Documents.Replication
                         if (failure.Node is ExternalReplicationBase exNode &&
                             IsMyTask(ravenConnectionStrings, topology, exNode) == false)
                         {
-                            ForTestingPurposes?.BeforeRequeueingNotMyExternalReplication?.Invoke(failure.Node);
-                            _reconnectQueue.Add(failure);
+                            if (Destinations.Contains(failure.Node))
+                            {
+                                ForTestingPurposes?.BeforeRequeueingNotMyExternalReplication?.Invoke(failure.Node);
+                                _reconnectQueue.Add(failure);
+                            }
+
                             continue;
                         }
 
