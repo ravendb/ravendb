@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using QuillTests.E2E.Fixtures;
 using Raven.Client.Documents;
 using Raven.Quill.Hosting;
 using Tests.Infrastructure;
@@ -55,6 +56,11 @@ public class HealthEndpointsTests(ITestOutputHelper output) : RavenTestBase(outp
 
                 services.RemoveAll<IDocumentStore>();
                 services.AddSingleton(store);
+
+                // an expired build answers /healthz with 200 by design, and a build without a fresh release date
+                // (anything 90 days past VersionInfo's ReleaseDateString) is expired
+                services.RemoveAll<IQuillExpiry>();
+                services.AddSingleton<IQuillExpiry>(new FakeQuillExpiry(isExpired: false, DateTime.MaxValue));
 
                 // Drop only RavenReadinessService — RemoveAll<IHostedService>() would also kill GenericWebHostService.
                 var toRemove = services
