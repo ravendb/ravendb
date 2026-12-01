@@ -21,6 +21,7 @@ public sealed class BackupHistoryQuery
     public BackupHistorySortBy SortBy { get; init; }
     public bool Descending { get; init; } = true;
     public BackupHistoryGroupBy GroupBy { get; init; }
+    public bool CountTotal { get; init; } = true;
 
     internal bool MatchesTaskName(string taskName) =>
         string.IsNullOrEmpty(TaskName) || (taskName?.Contains(TaskName, StringComparison.OrdinalIgnoreCase) ?? false);

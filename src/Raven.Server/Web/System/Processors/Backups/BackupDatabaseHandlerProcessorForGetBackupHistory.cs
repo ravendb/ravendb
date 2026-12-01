@@ -30,9 +30,9 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             BackupHistory backupHistory;
             using (context.OpenReadTransaction())
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
-                backupHistory = BackupHistoryStorage.GetBackupHistory(context, databaseRecords, query, RequestedGroups);
+                backupHistory = BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query, RequestedGroups);
 
-            var sortNeedsFullBackups = query.GroupBy != BackupHistoryGroupBy.None && query.SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration;
+            var sortNeedsFullBackups = query.GroupBy != BackupHistoryGroupBy.None && query.SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration or BackupHistorySortBy.TaskName;
             var (answeredNodeTags, nodeTagsWithResultsNotReturned) = IsNodeRequest() ? ([], []) : await JoinOtherNodesHistoryAsync(backupHistory, query, sortNeedsFullBackups);
 
             if (answeredNodeTags.Count > 0)
@@ -65,7 +65,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
         if (otherNodeTags.Count == 0)
             return (answeredNodeTags, nodeTagsWithResultsNotReturned);
 
-        var pageSize = sortNeedsFullBackups
+        var pageSize = sortNeedsFullBackups && query.CountTotal
             ? int.MaxValue
             : (int)Math.Min((long)query.Start + query.PageSize, int.MaxValue);
 

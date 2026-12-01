@@ -73,7 +73,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         }
     }
 
-    private bool IsAllDatabases => _databaseNames == null;
+    protected bool IsAllDatabases => _databaseNames == null;
 
     private bool HasNoDatabases => _databaseNames is { Count: 0 };
 
@@ -257,7 +257,8 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
             PageSize = GetQueryStringValue(() => RequestHandler.GetPageSize(DefaultPageSize)),
             SortBy = RequestHandler.GetSingleEnumValueQueryString<BackupHistorySortBy>("sortBy"),
             Descending = GetQueryStringValue(() => RequestHandler.GetBoolValueQueryString("descending", required: false)) ?? true,
-            GroupBy = RequestHandler.GetSingleEnumValueQueryString<BackupHistoryGroupBy>("groupBy")
+            GroupBy = RequestHandler.GetSingleEnumValueQueryString<BackupHistoryGroupBy>("groupBy"),
+            CountTotal = GetQueryStringValue(() => RequestHandler.GetBoolValueQueryString("countTotal", required: false)) ?? true
         };
     }
 

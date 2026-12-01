@@ -7,14 +7,13 @@ public sealed class BackupHistoryRun : BackupHistoryEntry
 {
     public BackupHistoryRun() { }
 
-    internal BackupHistoryRun(BackupHistoryEntry entry, BackupHistoryTask task, string taskName) : base(entry)
+    internal BackupHistoryRun(BackupHistoryEntry entry, BackupHistoryTask task) : base(entry)
     {
         DatabaseName = task.DatabaseName;
         TaskId = task.TaskId;
         ShardNumber = task.ShardNumber;
-        TaskName = taskName;
         IsTaskDeleted = task.IsDeleted;
-        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
+        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(entry.TaskName);
     }
 
     public string DatabaseName { get; set; }
