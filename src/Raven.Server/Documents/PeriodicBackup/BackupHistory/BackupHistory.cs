@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -15,12 +16,16 @@ public class BackupHistory
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
     private long _resultsOfOtherNodesNotReturned;
 
-    internal void Add(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
+    internal static readonly IComparer<byte[]> SortValueComparer = Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y));
+
+    internal static byte[] GetTaskNameSortValue(string taskName) => Encoding.UTF8.GetBytes((taskName ?? string.Empty).ToLowerInvariant());
+
+    internal void Add(BackupHistoryEntry entry, BackupHistoryTask task)
     {
         var key = (task.DatabaseName, task.TaskId, task.ShardNumber, entry.GetFullBackupTicks());
         if (_groupsByKey.TryGetValue(key, out var group) == false)
         {
-            group = new BackupGroup(entry, task, taskName);
+            group = new BackupGroup(entry, task);
             _groupsByKey.Add(key, group);
             Groups.Add(group);
         }
@@ -78,14 +83,19 @@ public class BackupHistory
 
     public void SortAndPage(BackupHistoryQuery query, bool keepGroupsWithoutFullBackup)
     {
-        TotalResults = Groups.Count + Runs.Count + _resultsOfOtherNodesNotReturned;
+        TotalResults = query.CountTotal ? Groups.Count + Runs.Count + _resultsOfOtherNodesNotReturned : -1;
 
-        var groupsWithoutFullBackup = keepGroupsWithoutFullBackup ? Groups.Where(group => group.FullBackupInHistory == false).ToList() : [];
+        List<BackupGroup> groupsWithoutFullBackup = [];
+        if (keepGroupsWithoutFullBackup)
+        {
+            groupsWithoutFullBackup = Groups.Where(group => group.FullBackupInHistory == false).ToList();
+            Groups.RemoveAll(group => group.FullBackupInHistory == false);
+        }
 
         SortAndPage(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
         SortAndPage(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
 
-        Groups.AddRange(groupsWithoutFullBackup.Except(Groups).ToList());
+        Groups.AddRange(groupsWithoutFullBackup);
     }
 
     private static void SortAndPage<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
@@ -105,7 +115,7 @@ public class BackupHistory
     {
         var ordered = query.SortBy switch
         {
-            BackupHistorySortBy.TaskName => OrderBy(items, getTaskName, StringComparer.OrdinalIgnoreCase, query.Descending),
+            BackupHistorySortBy.TaskName => OrderBy(items, item => GetTaskNameSortValue(getTaskName(item)), SortValueComparer, query.Descending),
             BackupHistorySortBy.Database => OrderBy(items, getDatabaseName, StringComparer.OrdinalIgnoreCase, query.Descending),
             BackupHistorySortBy.Node => OrderBy(items, item => getEntry(item).NodeTag, StringComparer.Ordinal, query.Descending),
             BackupHistorySortBy.Duration => OrderBy(items, item => getEntry(item).DurationInMs, Comparer<long?>.Default, query.Descending),
@@ -119,7 +129,7 @@ public class BackupHistory
             .ThenBy(getShardNumber);
     }
 
-    private static IOrderedEnumerable<T> OrderBy<T, TKey>(IEnumerable<T> items, Func<T, TKey> getKey, IComparer<TKey> comparer, bool descending) =>
+    internal static IOrderedEnumerable<T> OrderBy<T, TKey>(IEnumerable<T> items, Func<T, TKey> getKey, IComparer<TKey> comparer, bool descending) =>
         descending ? items.OrderByDescending(getKey, comparer) : items.OrderBy(getKey, comparer);
 
     public DynamicJsonValue ToJson() =>

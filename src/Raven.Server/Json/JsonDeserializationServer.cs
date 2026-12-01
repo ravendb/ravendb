@@ -302,8 +302,6 @@ namespace Raven.Server.Json
 
         public static readonly Func<BlittableJsonReaderObject, BackupHistoryRequest> BackupHistoryRequest = GenerateJsonDeserializationRoutine<BackupHistoryRequest>();
 
-        public static readonly Func<BlittableJsonReaderObject, BackupHistoryEntry> BackupHistoryEntry = GenerateJsonDeserializationRoutine<BackupHistoryEntry>();
-
         public static readonly Func<BlittableJsonReaderObject, TestIndexParameters> TestIndexParameters = GenerateJsonDeserializationRoutine<TestIndexParameters>();
 
         internal static readonly Func<BlittableJsonReaderObject, AutoSpatialOptions> AutoSpatialOptions = GenerateJsonDeserializationRoutine<AutoSpatialOptions>();

@@ -9,14 +9,13 @@ public class BackupGroup
 {
     public BackupGroup() { }
 
-    internal BackupGroup(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
+    internal BackupGroup(BackupHistoryEntry entry, BackupHistoryTask task)
     {
         DatabaseName = task.DatabaseName;
         TaskId = task.TaskId;
         ShardNumber = task.ShardNumber;
-        TaskName = taskName;
         IsTaskDeleted = task.IsDeleted;
-        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
+        SetTaskName(entry.TaskName);
 
         if (entry.BackupKind == BackupKind.Incremental)
         {
@@ -55,6 +54,13 @@ public class BackupGroup
     {
         FullBackup = fullBackup;
         FullBackupInHistory = true;
+        SetTaskName(fullBackup.TaskName);
+    }
+
+    private void SetTaskName(string taskName)
+    {
+        TaskName = taskName;
+        ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
     }
 
     internal void Join(BackupGroup other)

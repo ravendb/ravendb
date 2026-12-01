@@ -39,6 +39,7 @@ import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistor
 const DEFAULT_PAGE_SIZE = 50;
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const INCREMENTALS_PAGE_SIZE = 10;
+const NOT_COUNTED_TOTAL = -1;
 
 interface BackupHistoryTableProps {
     serverQuery: BackupHistoryFilterQuery;
@@ -64,6 +65,7 @@ export function BackupHistoryTable({
     const rowsRef = useRef<HTMLDivElement>(null);
 
     const [page, setPage] = useResettableState(1, [serverQuery, sort, groupBy, pageSize]);
+    const [firstPageTotalCount, setFirstPageTotalCount] = useState<number>(null);
 
     const asyncHistory = useAsync(
         () =>
@@ -74,9 +76,17 @@ export function BackupHistoryTable({
                 descending: sort.isDescending,
                 start: (page - 1) * pageSize,
                 pageSize,
+                countTotal: page === 1,
             }),
         [serverQuery, groupBy, sort, page, pageSize, refreshKey],
-        { setLoading: (state) => ({ ...state, loading: true }) }
+        {
+            setLoading: (state) => ({ ...state, loading: true }),
+            onSuccess: (result) => {
+                if (result.TotalResults !== NOT_COUNTED_TOTAL) {
+                    setFirstPageTotalCount(result.TotalResults);
+                }
+            },
+        }
     );
 
     if (asyncHistory.status === "error") {
@@ -88,7 +98,7 @@ export function BackupHistoryTable({
         return <LoadingView />;
     }
 
-    const totalCount = history.TotalResults;
+    const totalCount = history.TotalResults === NOT_COUNTED_TOTAL ? firstPageTotalCount : history.TotalResults;
 
     const scrollRowsToTop = () => {
         if (rowsRef.current) {
