@@ -251,6 +251,32 @@ namespace FastTests.Client
             }
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void IsMissingFromSourceGenerationContextReportsUserTypesOutsideTheContext()
+        {
+            var withContext = new SystemTextJsonSerializationConventions { SourceGenerationContext = TestJsonContext.Default };
+            var withoutContext = new SystemTextJsonSerializationConventions();
+
+            Assert.False(withContext.IsMissingFromSourceGenerationContext(typeof(Order)));
+            Assert.True(withContext.IsMissingFromSourceGenerationContext(typeof(FallbackEntity)));
+            Assert.True(withoutContext.IsMissingFromSourceGenerationContext(typeof(Order)));
+            Assert.False(withContext.IsMissingFromSourceGenerationContext(typeof(Raven.Client.Documents.Indexes.IndexDefinition)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(Raven.Client.Documents.Indexes.IndexDefinition)));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void MissingFromSourceGenerationContextExceptionNamesTheTypeAndTheSetting()
+        {
+            var inner = new NotSupportedException("inner");
+
+            var exception = SystemTextJsonSerializationConventions.CreateMissingFromSourceGenerationContextException(typeof(FallbackEntity), inner);
+
+            Assert.Contains(typeof(FallbackEntity).FullName, exception.Message);
+            Assert.Contains($"[JsonSerializable(typeof({nameof(FallbackEntity)}))]", exception.Message);
+            Assert.Contains(nameof(SystemTextJsonSerializationConventions.SourceGenerationContext), exception.Message);
+            Assert.Same(inner, exception.InnerException);
+        }
+
         private static DocumentConventions CreateEdgeCaseConventions()
         {
             return new DocumentConventions

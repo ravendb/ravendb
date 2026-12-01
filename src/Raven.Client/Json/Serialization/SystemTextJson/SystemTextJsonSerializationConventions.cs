@@ -106,6 +106,30 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             }
         }
 
+        internal static bool IsDynamicCodeSupported =>
+#if NETSTANDARD2_0
+            true;
+#else
+            RuntimeFeature.IsDynamicCodeSupported;
+#endif
+
+        internal bool IsMissingFromSourceGenerationContext(Type type)
+        {
+            if (type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
+                return false;
+
+            return _sourceGenerationContext?.GetTypeInfo(type) == null;
+        }
+
+        internal static InvalidOperationException CreateMissingFromSourceGenerationContextException(Type type, Exception innerException)
+        {
+            return new InvalidOperationException(
+                $"Type '{type.FullName}' needs source-generated metadata when dynamic code is unavailable (NativeAOT). " +
+                $"Add [JsonSerializable(typeof({type.Name}))] to a {nameof(JsonSerializerContext)} and set it as " +
+                $"{nameof(SystemTextJsonSerializationConventions)}.{nameof(SourceGenerationContext)}.",
+                innerException);
+        }
+
         internal bool UnboundedReadDepth
         {
             get => _unboundedReadDepth;

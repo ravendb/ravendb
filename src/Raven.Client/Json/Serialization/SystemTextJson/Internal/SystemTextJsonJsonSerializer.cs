@@ -57,6 +57,10 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
                 else
                     JsonSerializer.Serialize(writer, value, objectType, Options);
             }
+            catch (Exception e) when (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && _conventions.IsMissingFromSourceGenerationContext(value?.GetType() ?? objectType))
+            {
+                throw SystemTextJsonSerializationConventions.CreateMissingFromSourceGenerationContextException(value?.GetType() ?? objectType, e);
+            }
             finally
             {
                 RavenJsonTypeInfoResolver.ClearSerializing();

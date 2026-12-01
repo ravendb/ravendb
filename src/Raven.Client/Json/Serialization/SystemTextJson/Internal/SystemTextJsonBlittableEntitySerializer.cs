@@ -25,7 +25,14 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
             using (var reader = new SystemTextJsonBlittableReader())
             {
                 reader.Initialize(json);
-                entity = _conventions.Deserialize(reader.GetUtf8Json(), type, _conventions.Options);
+                try
+                {
+                    entity = _conventions.Deserialize(reader.GetUtf8Json(), type, _conventions.Options);
+                }
+                catch (Exception e) when (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && _conventions.IsMissingFromSourceGenerationContext(type))
+                {
+                    throw SystemTextJsonSerializationConventions.CreateMissingFromSourceGenerationContextException(type, e);
+                }
             }
 
             if (entity != null && _identityReadWithEntity.GetOrAdd(type, t => RavenJsonTypeInfoResolver.ReadsMetadataIdentity(_conventions.Options, t)) == false)
