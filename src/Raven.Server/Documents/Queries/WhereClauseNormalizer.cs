@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.Queries.AST;
 
 namespace Raven.Server.Documents.Queries;
@@ -35,7 +37,8 @@ public static class WhereClauseNormalizer
 
     private static bool TryNormalize(QueryExpression expression, Mode mode, out QueryExpression normalized)
     {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (RuntimeHelpers.TryEnsureSufficientExecutionStack() == false)
+            ThrowQueryTooComplexException();
 
         switch (expression)
         {
@@ -401,5 +404,11 @@ public static class WhereClauseNormalizer
         }
 
         static double ParseDouble(ValueExpression value) => double.Parse(value.Token.Value, NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    [DoesNotReturn]
+    private static void ThrowQueryTooComplexException()
+    {
+        throw new InvalidQueryException("Query is too complex");
     }
 }
