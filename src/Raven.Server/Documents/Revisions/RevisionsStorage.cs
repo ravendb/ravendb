@@ -2798,11 +2798,11 @@ namespace Raven.Server.Documents.Revisions
         /// Returns revisions for a document ordered by LastModified descending (newest first).
         /// When <paramref name="before"/> is specified, only returns revisions with LastModified &lt; before.
         ///
-        /// Because revisions from multiple cluster nodes may arrive out of order, the local etag
-        /// order can differ from the LastModified order. To provide correct date-based paging,
-        /// this method scans all revisions for the document (reading only LastModified from each
-        /// table entry without materializing full Documents), uses a PriorityQueue to collect the
-        /// top <paramref name="take"/> entries by newest date, then materializes only those.
+        /// Revisions replicated in from another node arrive in an etag order that does not follow their
+        /// dates, so the newest by date cannot be found by walking the index backwards. This scans every
+        /// revision of the document (reading only LastModified from each table entry, without materializing
+        /// Documents), keeps the newest <paramref name="take"/> of them in a PriorityQueue, and materializes
+        /// only those.
         /// </summary>
         public IEnumerable<Document> GetRevisionsByDate(DocumentsOperationContext context, string id, int take = int.MaxValue, DateTime? before = null)
         {

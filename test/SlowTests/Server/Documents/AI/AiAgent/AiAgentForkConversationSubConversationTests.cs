@@ -54,7 +54,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task C2_Fork_AdjustsTheSubConversationIdsOfMessages()
+        public async Task C8_Fork_AdjustsTheSubConversationIdsOfMessages()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);

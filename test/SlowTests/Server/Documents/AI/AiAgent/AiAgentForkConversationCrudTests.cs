@@ -174,7 +174,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K14_GetConversationSnapshots_DeleteRevisionDoesNotShortenThePage()
+        public async Task K25_GetConversationSnapshots_DeleteRevisionDoesNotShortenThePage()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -194,7 +194,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K15_GetConversationSnapshots_PagingDoesNotSkipSnapshotsWithTheSameTime()
+        public async Task K26_GetConversationSnapshots_PagingDoesNotSkipSnapshotsWithTheSameTime()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);

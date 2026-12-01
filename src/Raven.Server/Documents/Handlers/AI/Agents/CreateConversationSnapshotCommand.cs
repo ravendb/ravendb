@@ -176,8 +176,6 @@ internal readonly struct SnapshotToken
 
     public ReadOnlySpan<char> GetRevisionKey(int index) => _token.AsSpan(_separator + 1 + index * RevisionKeyLength, RevisionKeyLength);
 
-    public override string ToString() => _token;
-
     /// <summary>
     /// Returns null when a revision cannot be referenced: it is missing, or is stored under its legacy key.
     /// </summary>
@@ -226,7 +224,7 @@ internal readonly struct SnapshotToken
         // every key is 24 bytes, a whole number of base64 groups, so the keys are valid if their concatenation is
         if (separator <= 0 || keys.IsEmpty || keys.Length % RevisionKeyLength != 0 || Base64Url.IsValid(keys) == false)
         {
-            // the token itself stays out of the message - it comes from the request body, which has no size limit
+            // the token itself stays out of the message - it is caller-supplied and unbounded
             throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{{conversation ID}}.{{revision keys}}\".");
         }
 
@@ -259,17 +257,8 @@ internal readonly struct SnapshotToken
     }
 }
 
-internal sealed class SnapshotRevisionEntry : IDynamicJson
+internal sealed class SnapshotRevisionEntry
 {
     public string Id { get; set; }
     public string ChangeVector { get; set; }
-
-    public DynamicJsonValue ToJson()
-    {
-        return new DynamicJsonValue
-        {
-            [nameof(Id)] = Id,
-            [nameof(ChangeVector)] = ChangeVector
-        };
-    }
 }

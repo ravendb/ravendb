@@ -79,20 +79,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F6_Fork_WithTamperedRevisionKey_Throws()
+        public async Task F6_Fork_WithAnotherConversationsKeySpliced_IsRefused()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var mine = await store.AI.CreateSnapshotAsync("chats/1");
 
-            var tamperedToken = "chats/1." + AKey;
+            await RunTurnAsync(database, "chats/2", "turn 1", snapshotBeforeRunning: true);
+            var other = await store.AI.CreateSnapshotAsync("chats/2");
 
-            var ex = await Assert.ThrowsAsync<BadRequestException>(async () =>
-                await store.AI.ForkConversationAsync(tamperedToken, "forked/1"));
+            // every key is real and resolves, but one of them is of a document this conversation does not own
+            var spliced = mine.Token + other.Token[^SnapshotToken.RevisionKeyLength..];
 
-            Assert.Contains("no longer exists", ex.Message);
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/1"));
+            Assert.Contains("outside the scope of conversation 'chats/1'", ex.Message);
+
+            Assert.False(DocumentExists(store, "forked/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

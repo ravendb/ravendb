@@ -10,10 +10,9 @@ using Voron;
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
-/// Deletes revisions for a conversation and its sub-conversations (found via SubConversationIds recursively).
-/// When <c>Before</c> is specified, only revisions older than that date are deleted
-/// using per-revision <c>DeleteRevision</c> calls. When null, all revisions are deleted.
-/// All conversation documents belong to the <c>@conversations</c> collection.
+/// Deletes the snapshots of a conversation and of its sub-conversations (found via SubConversationIds
+/// recursively) - the revisions this feature force-created, never the history a revisions policy keeps.
+/// When <c>Before</c> is specified, only the snapshots older than that date are deleted.
 /// </summary>
 internal sealed class PurgeConversationSnapshotsCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
 {

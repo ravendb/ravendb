@@ -1,6 +1,5 @@
 ﻿using System.Collections.Generic;
 using Raven.Client.Documents.Operations.AI.Agents;
-using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
@@ -20,7 +19,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly AiAgentConfiguration _configuration;
         public MergedBatchCommand Attachments { get; set; }
 
-
         private const string AiAgentConversationHistoryIdPrefix = "ConversationHistory";
 
         public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database)
@@ -34,8 +32,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
         {
-            var expectedChangeVector = _expectedChangeVector;
-
             if (_historyDocs != null)
             {
                 foreach (var historyDoc in _historyDocs)
@@ -49,7 +45,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             }
 
             _conversationDoc = _conversation.ToBlittable(context);
-            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
             if (Attachments is not null)
             {
