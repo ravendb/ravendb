@@ -1240,6 +1240,9 @@ public class RavenDB_21192 : RavenTestBase
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), stats => stats.TransformationErrors >= 700);
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), stats => stats.TransformationErrors >= 50);
             
+            await WaitForPersistedItemErrorsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), 500);
+            await WaitForPersistedItemErrorsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), 50);
+            
             var database = GetDatabase(src.Database).Result;
             
             var itemErrors = database.TaskErrorsStorage.ReadAllItemErrors(TaskCategory.Etl);
