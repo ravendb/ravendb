@@ -156,7 +156,7 @@ namespace Raven.Server.Documents.PeriodicBackup
 
                     if (BackupUtils.HasChangesSinceLastBackup(_previousBackupStatus, currentLastEtag, currentChangeVector, currentLastRaftIndex) == false)
                     {
-                        var message = $"Skipping incremental backup because no changes were made from last full backup on {_previousBackupStatus.LastFullBackup}.";
+                        var message = GetSkippedIncrementalBackupMessage(_previousBackupStatus.LastFullBackup);
 
                         if (_logger.IsInfoEnabled)
                             _logger.Info(message);
@@ -315,6 +315,9 @@ namespace Raven.Server.Documents.PeriodicBackup
                 else if (Database.ServerStore.ServerShutdown.IsCancellationRequested == false)
                 {
                     var error = TaskCancelToken.Token.IsCancellationRequested ? null : objectDisposedException?.ToString();
+                    if (error == null)
+                        AddInfo(BackupDecisionTracker.GetCancelReasonText(BackupDecisionTracker.GetCancelReason(backupState, Database)));
+
                     var historyEntry = BackupHistoryEntry.CreateForInterruptedBackup(runningBackupStatus, _startTimeUtc, _isFullBackup, totalSw.ElapsedMilliseconds,
                         Database.ServerStore.NodeTag, _taskName, _trigger, error);
                     BackupHistoryStorage.UpdateBackupHistory(Database.Name, Database.ServerStore, runningBackupStatus.TaskId, historyEntry, BackupResult, _onProgress, _logger, operationCancelToken: null);
@@ -802,6 +805,9 @@ namespace Raven.Server.Documents.PeriodicBackup
             BackupResult.AddInfo(message);
             _onProgress.Invoke(BackupResult.Progress);
         }
+
+        internal static string GetSkippedIncrementalBackupMessage(DateTime? lastFullBackup) =>
+            $"Skipping incremental backup because no changes were made from last full backup on {lastFullBackup}.";
 
         private InternalBackupResult CreateBackup(DatabaseSmugglerOptionsServerSide options, string backupFilePath, string folderName, string fileName, long? startDocumentEtag, long? startRaftIndex)
         {

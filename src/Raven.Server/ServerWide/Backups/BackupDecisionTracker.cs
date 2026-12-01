@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Util;
+using Raven.Server.Documents;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Logging;
 using Sparrow.Server.Logging;
@@ -79,6 +80,9 @@ public sealed class BackupDecisionTracker
             _ => "The backup was stopped by a user or through the API."
         };
     }
+
+    internal static string GetCancelReason(DatabaseBackupState backupState, DocumentDatabase database) =>
+        backupState?.CancelReason ?? (database.DatabaseShutdown.IsCancellationRequested ? CancelReasonUnloaded : CancelReasonUser);
 
     internal BackupDecision AddServerDecision(BackupDecisionCategory category, string detail, string reason, DateTime now, DateTime? heldUntil)
     {

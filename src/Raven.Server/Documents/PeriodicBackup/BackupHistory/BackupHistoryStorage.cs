@@ -112,15 +112,15 @@ public class BackupHistoryStorage
         }
     }
 
-    public static bool TryFindBackupTicks(TransactionOperationContext context, string databaseName, long taskId, long createdAtTicks, out long storedTicks)
+    public static bool TryFindBackupEntry(TransactionOperationContext context, string databaseName, long taskId, long createdAtTicks, out BackupHistoryEntry entry)
     {
         var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
 
         using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, createdAtTicks, out var primaryKeySlice))
         {
-            if (table.ReadByKey(primaryKeySlice, out _))
+            if (table.ReadByKey(primaryKeySlice, out var reader))
             {
-                storedTicks = createdAtTicks;
+                entry = GetBackupEntry(context, reader);
                 return true;
             }
         }
@@ -130,14 +130,17 @@ public class BackupHistoryStorage
         using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
         using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, millisecondStartTicks - 1, out var startAfterSlice))
         {
-            foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, startAfterSlice, skip: 0))
+            foreach (var (key, value) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, startAfterSlice, skip: 0))
             {
-                storedTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 0);
-                return IsInMillisecond(storedTicks, millisecondStartTicks);
+                if (IsInMillisecond(BackupHistorySchema.ReadValue(key, positionFromEnd: 0), millisecondStartTicks) == false)
+                    break;
+
+                entry = GetBackupEntry(context, value.Reader);
+                return true;
             }
         }
 
-        storedTicks = 0;
+        entry = null;
         return false;
     }
 
