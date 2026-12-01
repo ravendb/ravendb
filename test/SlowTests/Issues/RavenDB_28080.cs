@@ -427,6 +427,7 @@ namespace SlowTests.Issues
             {
                 Server = leader,
                 ReplicationFactor = 3,
+                RunInMemory = false, // an in-memory index is built again
                 ModifyDatabaseRecord = record => record.Settings[RavenConfiguration.GetKey(x => x.Indexing.StaticIndexDeploymentMode)] = deploymentMode.ToString()
             });
             await StoreUsersAsync(store, 10);
@@ -567,7 +568,7 @@ namespace SlowTests.Issues
         public async Task FinishRollingMovesTheRenameOn()
         {
             var (nodes, leader) = await CreateRaftCluster(3, watcherCluster: true);
-            using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 3 });
+            using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 3, RunInMemory = false }); // an in-memory index is built again
             await StoreUsersAsync(store, 10);
             await new UsersByName().ExecuteAsync(store);
             await Indexes.WaitForIndexingInTheClusterAsync(store);
@@ -1055,6 +1056,32 @@ namespace SlowTests.Issues
             catch
             {
                 // the request can fail, because the database unloaded
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
+        public async Task InMemoryRenameBuildsTheIndexAgain()
+        {
+            using var store = GetDocumentStore();
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            var database = await GetDatabase(store.Database);
+            var original = database.IndexStore.GetIndex(nameof(UsersByName));
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            Assert.True(await WaitForValueAsync(() => database.IndexStore.GetIndex("Users/ByName") != null, true));
+            Assert.NotSame(original, database.IndexStore.GetIndex("Users/ByName"));
+            Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+
+            Indexes.WaitForIndexing(store);
+            using (var session = store.OpenAsyncSession())
+            {
+                var users = await session.Query<User>("Users/ByName").Where(x => x.Name == "user/3").ToListAsync();
+                Assert.Single(users);
             }
         }
 

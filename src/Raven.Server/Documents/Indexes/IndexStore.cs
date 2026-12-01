@@ -2500,6 +2500,12 @@ namespace Raven.Server.Documents.Indexes
             {
                 RenameFaultyIndex(faulty, oldName, newName, definition);
             }
+            else if (index.Configuration.RunInMemory)
+            {
+                // An in-memory environment cannot move its files, so its directory would keep the old name, and a new index with that name
+                // would share it. Delete it instead: the node creates the new name from the record, and builds it again.
+                DeleteIndexInternal(index, raiseNotification: false);
+            }
             else
             {
                 index.RenameTo(newName);

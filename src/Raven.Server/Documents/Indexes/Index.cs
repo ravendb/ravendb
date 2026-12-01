@@ -3088,12 +3088,6 @@ namespace Raven.Server.Documents.Indexes
 
         private void RenameStorage(string newName)
         {
-            if (Configuration.RunInMemory)
-            {
-                Rename(newName);
-                return;
-            }
-
             string oldPath = _environment.Options.BasePath.FullPath;
             string oldTempPath = _environment.Options.TempPath.FullPath;
             string newDirectoryName = IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName);
