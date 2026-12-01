@@ -151,19 +151,20 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     $"but the request is for agent '{agentId}'.");
             }
 
-            if (_changeVector != null)
+            if (_changeVector != null && conversation.ChangeVector != _changeVector)
             {
-                if (conversation.ChangeVector != _changeVector)
-                    throw new ConcurrencyException(
-                        $"The conversation '{_conversationId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
-                    {
-                        ExpectedChangeVector = _changeVector,
-                        ActualChangeVector = conversation.ChangeVector,
-                        Id = _conversationId
-                    };
-
-                _document.ChangeVector = conversation.ChangeVector;
+                throw new ConcurrencyException(
+                    $"The conversation '{_conversationId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
+                {
+                    ExpectedChangeVector = _changeVector,
+                    ActualChangeVector = conversation.ChangeVector,
+                    Id = _conversationId
+                };
             }
+
+            // the turn writes back the conversation it read, so it is written against that version:
+            // anything that commits while the model is answering is a conflict, not something to overwrite
+            _document.ChangeVector = conversation.ChangeVector;
 
             // Determined here, created later: TryHandleActionResponses has to reject an invalid
             // request first, so that it leaves no revisions behind.

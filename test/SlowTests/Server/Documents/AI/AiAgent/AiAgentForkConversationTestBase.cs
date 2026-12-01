@@ -136,7 +136,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             DocumentDatabase database, string conversationId, string prompt,
             bool snapshotBeforeRunning = false,
             AiAgentConfiguration agent = null,
-            Dictionary<string, object> parameters = null)
+            Dictionary<string, object> parameters = null,
+            Action duringTheCall = null)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
@@ -151,9 +152,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 
                 var handler = new MockLlmConversationHandler(Server.ServerStore, database,
-                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    onRequest: _ =>
                     {
-                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        duringTheCall?.Invoke();
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
                     })
                 {
                     Authentication = null

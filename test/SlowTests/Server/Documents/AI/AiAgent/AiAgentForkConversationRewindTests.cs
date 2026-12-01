@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.Revisions;
+using Raven.Client.Exceptions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -156,6 +157,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await store.AI.ForkConversationAsync(withTheSub.Token, "forked/1");
                 Assert.True(DocumentExists(store, "forked/1/sub1"));
             }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B9_ATurnWithoutASnapshot_DoesNotUndoARewindThatCommitsDuringIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            Assert.Contains("chats/1/sub1", GetSubConversationIds(store, "chats/1"));
+
+            // the turn asks for no snapshot and sends no change vector, which is what a client that
+            // picked the conversation up by its id does
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnAsync(database, "chats/1", "turn 3",
+                duringTheCall: () => store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1")).GetAwaiter().GetResult()));
+
+            // the rewind stands: the sub-conversation it removed is gone and the root does not name it
+            Assert.False(DocumentExists(store, "chats/1/sub1"));
+            Assert.DoesNotContain("chats/1/sub1", GetSubConversationIds(store, "chats/1"));
+
+            var messages = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.DoesNotContain(messages.Messages, m => m.Content?.Contains("turn 3") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
