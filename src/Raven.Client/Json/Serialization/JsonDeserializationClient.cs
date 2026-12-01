@@ -60,7 +60,8 @@ using Sparrow.Json;
 
 namespace Raven.Client.Json.Serialization
 {
-    internal sealed class JsonDeserializationClient : JsonDeserializationBase
+    [GenerateJsonDeserializers]
+    internal sealed partial class JsonDeserializationClient : JsonDeserializationBase
     {
         public static Func<BlittableJsonReaderObject, IsDatabaseLoadedCommand.CommandResult> IsDatabaseLoadedCommandResult => Deserializer<IsDatabaseLoadedCommand.CommandResult>.Instance;
 
@@ -68,7 +69,7 @@ namespace Raven.Client.Json.Serialization
 
         public static Func<BlittableJsonReaderObject, GetConflictsResult> GetConflictsResult => Deserializer<GetConflictsResult>.Instance;
 
-        public static Func<BlittableJsonReaderObject, GetDocumentsResult> GetDocumentsResult => Deserializer<GetDocumentsResult>.Instance;
+        public static partial Func<BlittableJsonReaderObject, GetDocumentsResult> GetDocumentsResult { get; }
 
         public static Func<BlittableJsonReaderObject, ConditionalGetResult> ConditionalGetResult => Deserializer<ConditionalGetResult>.Instance;
 
@@ -84,9 +85,9 @@ namespace Raven.Client.Json.Serialization
         
         public static Func<BlittableJsonReaderObject, ChangesSupportedFeatures> ChangesSupportedFeatures => Deserializer<ChangesSupportedFeatures>.Instance;
 
-        public static Func<BlittableJsonReaderObject, Topology> Topology => Deserializer<Topology>.Instance;
+        public static partial Func<BlittableJsonReaderObject, Topology> Topology { get; }
 
-        public static Func<BlittableJsonReaderObject, ClusterTopologyResponse> ClusterTopology => Deserializer<ClusterTopologyResponse>.Instance;
+        public static partial Func<BlittableJsonReaderObject, ClusterTopologyResponse> ClusterTopology { get; }
 
         public static Func<BlittableJsonReaderObject, NodeInfo> NodeInfo => Deserializer<NodeInfo>.Instance;
 
