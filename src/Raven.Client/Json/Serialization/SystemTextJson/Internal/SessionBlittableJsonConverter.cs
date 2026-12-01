@@ -108,6 +108,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
             if (entity is BlittableJsonReaderObject blittable)
                 return blittable;
 
+            Conventions.ThrowIfMissingFromSourceGenerationContext(entity.GetType());
+
             if (documentInfo != null)
                 _session.OnBeforeConversionToDocumentInvoke(documentInfo.Id, entity);
 

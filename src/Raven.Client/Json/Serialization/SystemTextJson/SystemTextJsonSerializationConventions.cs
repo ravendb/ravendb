@@ -115,10 +115,26 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
         internal bool IsMissingFromSourceGenerationContext(Type type)
         {
-            if (type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
+            if (type == typeof(object) || type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
                 return false;
 
-            return _sourceGenerationContext?.GetTypeInfo(type) == null;
+            if (_sourceGenerationContext?.GetTypeInfo(type) != null)
+                return false;
+
+            try
+            {
+                return Options.GetTypeInfo(type).Kind == JsonTypeInfoKind.Object;
+            }
+            catch (NotSupportedException)
+            {
+                return true;
+            }
+        }
+
+        internal void ThrowIfMissingFromSourceGenerationContext(Type type)
+        {
+            if (IsDynamicCodeSupported == false && IsMissingFromSourceGenerationContext(type))
+                throw CreateMissingFromSourceGenerationContextException(type, innerException: null);
         }
 
         internal static InvalidOperationException CreateMissingFromSourceGenerationContextException(Type type, Exception innerException)

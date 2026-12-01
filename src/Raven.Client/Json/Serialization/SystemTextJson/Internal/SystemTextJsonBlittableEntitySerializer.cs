@@ -21,18 +21,13 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
 
         public object EntityFromJsonStream(Type type, BlittableJsonReaderObject json)
         {
+            _conventions.ThrowIfMissingFromSourceGenerationContext(type);
+
             object entity;
             using (var reader = new SystemTextJsonBlittableReader())
             {
                 reader.Initialize(json);
-                try
-                {
-                    entity = _conventions.Deserialize(reader.GetUtf8Json(), type, _conventions.Options);
-                }
-                catch (Exception e) when (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && _conventions.IsMissingFromSourceGenerationContext(type))
-                {
-                    throw SystemTextJsonSerializationConventions.CreateMissingFromSourceGenerationContextException(type, e);
-                }
+                entity = _conventions.Deserialize(reader.GetUtf8Json(), type, _conventions.Options);
             }
 
             if (entity != null && _identityReadWithEntity.GetOrAdd(type, t => RavenJsonTypeInfoResolver.ReadsMetadataIdentity(_conventions.Options, t)) == false)

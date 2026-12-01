@@ -61,6 +61,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
             if (entity is BlittableJsonReaderObject bjro)
                 return bjro;
 
+            Conventions.ThrowIfMissingFromSourceGenerationContext(entity.GetType());
+
             return ConvertToBlittable(entity, Conventions.Conventions, context, removeIdentityProperty: true,
                 (SystemTextJsonJsonSerializer)jsonSerializer, metadata, documentInfo: null);
         }

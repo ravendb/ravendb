@@ -265,6 +265,18 @@ namespace FastTests.Client
         }
 
         [RavenFact(RavenTestCategory.ClientApi)]
+        public void IsMissingFromSourceGenerationContextIgnoresTypesWithBuiltInConverters()
+        {
+            var withoutContext = new SystemTextJsonSerializationConventions();
+
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(object)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(string)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(Dictionary<string, string>)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(List<int>)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(System.Dynamic.ExpandoObject)));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
         public void MissingFromSourceGenerationContextExceptionNamesTheTypeAndTheSetting()
         {
             var inner = new NotSupportedException("inner");
