@@ -186,7 +186,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B10_AUserMessage_CarriesTheSnapshotToRewindBackToIt()
+        public async Task B10_TheLastMessageOfATurn_CarriesTheSnapshotThatRewindsBackToIt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -197,22 +197,20 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
-            var turn2 = messages.Single(m => m.Content == "turn 2");
-            Assert.NotNull(turn2.SnapshotToken);
+            // turn 2 snapshotted the state turn 1 left behind, which is turn 1's own answer
+            var answerToTurn1 = messages.Single(m => m.Content.Contains("turn 1 - response"));
+            Assert.NotNull(answerToTurn1.SnapshotToken);
 
-            // the first turn had no conversation to snapshot, and the third asked for none
-            Assert.Null(messages.Single(m => m.Content == "turn 1").SnapshotToken);
-            Assert.Null(messages.Single(m => m.Content == "turn 3").SnapshotToken);
+            // the third turn asked for no snapshot, so turn 2's answer carries nothing
+            Assert.Null(messages.Single(m => m.Content.Contains("turn 2 - response")).SnapshotToken);
+            Assert.All(messages.Where(m => m.Role == AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
 
-            // only the message that started the turn carries it
-            Assert.All(messages.Where(m => m.Role != AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
-
-            // and it rewinds the conversation to exactly that message
-            await store.AI.ForkConversationAsync(turn2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            // rewinding leaves the conversation looking exactly as it does at that message
+            await store.AI.ForkConversationAsync(answerToTurn1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
 
             var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Contains(afterRewind, m => m.Content == "turn 1");
-            Assert.DoesNotContain(afterRewind, m => m.Content == "turn 2");
+            Assert.Equal("turn 1 - response", JObject.Parse(afterRewind[^1].Content)["Answer"]?.ToString());
+            Assert.DoesNotContain(afterRewind, m => m.Content.Contains("turn 2"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

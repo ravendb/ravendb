@@ -61,6 +61,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private string _snapshotToken;
     private bool _isNewConversation;
     private bool _requireSnapshot;
+    private BlittableJsonReaderObject _lastMessageBeforeTheTurn;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -165,6 +166,11 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             // the turn writes back the conversation it read, so it is written against that version:
             // anything that commits while the model is answering is a conflict, not something to overwrite
             _document.ChangeVector = conversation.ChangeVector;
+
+            // the boundary this turn's snapshot restores to - held by the message itself, since
+            // trimming can take messages out of the list while the turn runs
+            if (_document.Messages.Count > 0)
+                _lastMessageBeforeTheTurn = _document.Messages[_document.Messages.Count - 1];
 
             // Determined here, created later: TryHandleActionResponses has to reject an invalid
             // request first, so that it leaves no revisions behind.
@@ -1074,7 +1080,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
-        StampTheSnapshotOnTheMessageThatStartedTheTurn();
+        StampTheSnapshotOnTheLastMessageBeforeTheTurn();
 
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
@@ -1088,29 +1094,22 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     }
 
     /// <summary>
-    /// The snapshot froze the conversation as it was before this turn, so it is the point to rewind to
-    /// in order to undo the turn - which is the user's own message. The message is added before the
-    /// snapshot is taken, so it is stamped here, once everything this turn writes is in place.
+    /// The snapshot froze the conversation with the previous turn written and this one not yet started,
+    /// so the point it restores sits right after the last message of the previous turn. That message
+    /// carries the token: rewinding to it leaves the conversation looking exactly as it does there.
+    /// Stamped when the turn is persisted - the snapshot is taken after this turn's first message is
+    /// already in, so the boundary has to be remembered from before that.
     /// </summary>
-    private void StampTheSnapshotOnTheMessageThatStartedTheTurn()
+    private void StampTheSnapshotOnTheLastMessageBeforeTheTurn()
     {
-        if (_snapshotToken == null)
+        if (_snapshotToken == null || _lastMessageBeforeTheTurn == null)
             return;
 
-        for (var i = _document.Messages.Count - 1; i >= 0; i--)
-        {
-            var message = _document.Messages[i];
-            if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.Role, out string role) == false ||
-                string.Equals(role, ChatCompletionClient.Constants.RequestFields.RoleUserValue, StringComparison.OrdinalIgnoreCase) == false)
-                continue;
-
-            if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string stamped) && stamped != null)
-                return;
-
-            message.Modifications ??= new DynamicJsonValue(message);
-            message.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
+        if (_lastMessageBeforeTheTurn.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string stamped) && stamped != null)
             return;
-        }
+
+        _lastMessageBeforeTheTurn.Modifications ??= new DynamicJsonValue(_lastMessageBeforeTheTurn);
+        _lastMessageBeforeTheTurn.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
     }
 
     private async Task<string> GetDocumentIdAsync()
