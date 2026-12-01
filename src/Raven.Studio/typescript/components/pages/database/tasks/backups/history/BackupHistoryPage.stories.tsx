@@ -122,6 +122,25 @@ export const ExpandedGroupOfBackupsEveryMinute: Story = {
     },
 };
 
+export const NotGrouped: Story = {
+    play: showRunsTable,
+};
+
+export const NotGroupedSharded: Story = {
+    args: { databaseType: "sharded" },
+    play: showRunsTable,
+};
+
+export const NotGroupedLongValues: Story = {
+    args: { hasLongValues: true },
+    play: showRunsTable,
+};
+
+export const NotGroupedEmpty: Story = {
+    args: { isEmpty: true },
+    play: showWithoutGrouping,
+};
+
 export const NoMatchingBackups: Story = {
     play: async ({ canvas }) => {
         await userEvent.type(await canvas.findByRole("textbox", { name: "Search by name" }), "No such task");
@@ -148,6 +167,16 @@ export const ServerWideLongValues: Story = {
     args: { isServerWide: true, hasLongValues: true },
 };
 
+export const ServerWideNotGrouped: Story = {
+    args: { isServerWide: true },
+    play: showRunsTable,
+};
+
+export const ServerWideNotGroupedLongValues: Story = {
+    args: { isServerWide: true, hasLongValues: true },
+    play: showRunsTable,
+};
+
 export const ServerWideDatabaseFilter: Story = {
     args: { isServerWide: true },
     play: async ({ canvas }) => {
@@ -157,6 +186,19 @@ export const ServerWideDatabaseFilter: Story = {
 };
 
 const SERVER_WIDE_DATABASE_NAMES = ["Orders", "Invoices", "Customers"];
+
+type PlayContext = Pick<Parameters<Story["play"]>[0], "canvas">;
+
+async function showWithoutGrouping({ canvas }: PlayContext) {
+    await userEvent.click(await canvas.findByRole("button", { name: /^Group by:/ }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "None" }));
+    await userEvent.keyboard("{Escape}");
+}
+
+async function showRunsTable(context: PlayContext) {
+    await showWithoutGrouping(context);
+    await context.canvas.findByRole("table");
+}
 
 function commonInit({
     isServerWide,
