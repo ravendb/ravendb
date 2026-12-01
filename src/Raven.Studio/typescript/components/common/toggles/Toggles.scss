@@ -32,6 +32,10 @@ $toggle-knob-hover-scale: 0.9 !default;
     color: $toggle-knob-muted-color;
     font-weight: bolder;
 
+    &.radio-toggle-icon-only {
+        grid-template-columns: auto;
+    }
+
     input:disabled {
         opacity: 0 !important;
     }
@@ -122,6 +126,11 @@ $toggle-knob-hover-scale: 0.9 !default;
         &:hover ~ .toggle-knob::after {
             transform: scale($toggle-knob-hover-scale);
             background-color: $toggle-knob-hover-bg;
+        }
+
+        &:focus-visible ~ .toggle-knob {
+            outline: 2px solid colors.$text-emphasis-var;
+            outline-offset: -2px;
         }
 
         &:checked {

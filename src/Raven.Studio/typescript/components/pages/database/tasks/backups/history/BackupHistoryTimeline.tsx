@@ -1,9 +1,7 @@
 import { useMemo, useState } from "react";
 import Button from "react-bootstrap/Button";
 import ButtonGroup from "react-bootstrap/ButtonGroup";
-import Collapse from "react-bootstrap/Collapse";
 import classNames from "classnames";
-import useBoolean from "components/hooks/useBoolean";
 import {
     RichPanel,
     RichPanelActions,
@@ -47,10 +45,8 @@ interface BackupHistoryTimelineProps {
 }
 
 export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
-    const { containerRef, zoom, asyncTimeline } = state;
+    const { zoom, asyncTimeline } = state;
     const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
-    const { value: isExpanded, toggle: toggleIsExpanded } = useBoolean(true);
-    const toggleLabel = isExpanded ? "Hide the timeline" : "Show the timeline";
 
     const loaded = asyncTimeline.result;
     const groups = useMemo(
@@ -90,79 +86,61 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
                         <span className="backup-history-range-label">{rangeTexts.title}</span>
                     </RichPanelName>
                 </RichPanelInfo>
-                <RichPanelActions>
-                    {isExpanded && zoom.isZoomed && (
-                        <>
-                            <Button variant="secondary" onClick={zoom.zoomOut}>
-                                <Icon icon="minus" />
-                                Zoom out
+                {zoom.isZoomed && (
+                    <RichPanelActions>
+                        <Button variant="secondary" onClick={zoom.zoomOut}>
+                            <Icon icon="minus" />
+                            Zoom out
+                        </Button>
+                        <ButtonGroup>
+                            <Button
+                                variant="secondary"
+                                title="Show earlier backups"
+                                aria-label="Show earlier backups"
+                                disabled={!zoom.canPanBack}
+                                onClick={zoom.panBack}
+                            >
+                                <Icon icon="chevron-left" margin="m-0" />
                             </Button>
-                            <ButtonGroup>
-                                <Button
-                                    variant="secondary"
-                                    title="Show earlier backups"
-                                    aria-label="Show earlier backups"
-                                    disabled={!zoom.canPanBack}
-                                    onClick={zoom.panBack}
-                                >
-                                    <Icon icon="chevron-left" margin="m-0" />
-                                </Button>
-                                <Button
-                                    variant="secondary"
-                                    title="Show later backups"
-                                    aria-label="Show later backups"
-                                    disabled={!zoom.canPanForward}
-                                    onClick={zoom.panForward}
-                                >
-                                    <Icon icon="chevron-right" margin="m-0" />
-                                </Button>
-                            </ButtonGroup>
-                            <Button variant="secondary" onClick={backToNow} title="Show the latest backups">
-                                <Icon icon="clock" />
-                                Back to now
+                            <Button
+                                variant="secondary"
+                                title="Show later backups"
+                                aria-label="Show later backups"
+                                disabled={!zoom.canPanForward}
+                                onClick={zoom.panForward}
+                            >
+                                <Icon icon="chevron-right" margin="m-0" />
                             </Button>
-                        </>
-                    )}
-                    <Button
-                        variant="secondary"
-                        title={toggleLabel}
-                        aria-label={toggleLabel}
-                        aria-expanded={isExpanded}
-                        onClick={toggleIsExpanded}
-                    >
-                        <Icon icon={isExpanded ? "chevron-up" : "chevron-down"} margin="m-0" />
-                    </Button>
-                </RichPanelActions>
+                        </ButtonGroup>
+                        <Button variant="secondary" onClick={backToNow} title="Show the latest backups">
+                            <Icon icon="clock" />
+                            Back to now
+                        </Button>
+                    </RichPanelActions>
+                )}
             </RichPanelHeader>
-            <Collapse in={isExpanded}>
-                <div>
-                    <RichPanelDetails className="d-block p-3">
-                        <div
-                            ref={containerRef}
-                            className={classNames({ "backup-history-reloading": isReloading })}
-                            aria-busy={asyncTimeline.loading}
-                        >
-                            {asyncTimeline.status === "error" && <LoadError refresh={asyncTimeline.execute} />}
-                            {!loaded && asyncTimeline.status !== "error" && <LoadingView />}
-                            {loaded &&
-                                (groups.length === 0 ? (
-                                    <EmptySet>{rangeTexts.emptyText}</EmptySet>
-                                ) : (
-                                    <Timeline
-                                        groups={groups}
-                                        range={loaded.range}
-                                        legend={TIMELINE_LEGEND}
-                                        renderCellDetails={(cell) => (
-                                            <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />
-                                        )}
-                                        onCellClick={openCell}
-                                        onRangeSelect={canZoomIn ? zoomInto : undefined}
-                                    />
-                                ))}
-                        </div>
-                    </RichPanelDetails>
+            <RichPanelDetails className="d-block p-3">
+                <div
+                    className={classNames({ "backup-history-reloading": isReloading })}
+                    aria-busy={asyncTimeline.loading}
+                >
+                    {asyncTimeline.status === "error" && <LoadError refresh={asyncTimeline.execute} />}
+                    {!loaded && asyncTimeline.status !== "error" && <LoadingView />}
+                    {loaded &&
+                        (groups.length === 0 ? (
+                            <EmptySet>{rangeTexts.emptyText}</EmptySet>
+                        ) : (
+                            <Timeline
+                                groups={groups}
+                                range={loaded.range}
+                                legend={TIMELINE_LEGEND}
+                                renderCellDetails={(cell) => <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />}
+                                onCellClick={openCell}
+                                onRangeSelect={canZoomIn ? zoomInto : undefined}
+                            />
+                        ))}
                 </div>
-            </Collapse>
+            </RichPanelDetails>
             {selectedRun && (
                 <BackupRunAtLocationModal
                     location={selectedRun}
