@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Json.Serialization.SystemTextJson;
+using Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters;
 using Sparrow.Json;
 using Sparrow.Json.Sync;
 using Tests.Infrastructure;
@@ -75,6 +76,52 @@ namespace FastTests.Client
 
             Assert.True(compared > 0, "No client context type was compared");
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void EmptyStringNullableConverterHasCompiledConvertersForClientTypes()
+        {
+            var known = EmptyStringNullableConverter.KnownUnderlyingTypes.ToHashSet();
+            var visited = new HashSet<Type>();
+            var queue = new Queue<Type>(ContextTypes());
+            var missing = new SortedSet<string>();
+
+            while (queue.Count > 0)
+            {
+                var type = queue.Dequeue();
+                if (type == null || visited.Add(type) == false || type.IsPrimitive || type == typeof(string))
+                    continue;
+
+                var underlying = Nullable.GetUnderlyingType(type);
+                if (underlying != null)
+                {
+                    if ((underlying.IsEnum || underlying == typeof(bool) || underlying == typeof(Guid) || underlying == typeof(TimeSpan)) && known.Contains(underlying) == false)
+                        missing.Add(underlying.FullName);
+                    continue;
+                }
+
+                if (type.IsArray)
+                {
+                    queue.Enqueue(type.GetElementType());
+                    continue;
+                }
+
+                if (type.IsGenericType)
+                {
+                    foreach (var argument in type.GetGenericArguments())
+                        queue.Enqueue(argument);
+                }
+
+                if (type.IsEnum || type.Namespace?.StartsWith("System") == true)
+                    continue;
+
+                foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                    queue.Enqueue(property.PropertyType);
+                foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
+                    queue.Enqueue(field.FieldType);
+            }
+
+            Assert.True(missing.Count == 0, "Add these to EmptyStringNullableConverter's compiled converters: " + string.Join(", ", missing));
         }
 
         private static DocumentConventions CreateConventions(bool useContext)

@@ -1,6 +1,15 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Raven.Client.Documents.DataArchival;
+using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.Documents.Smuggler;
+using Raven.Client.Http;
+using Sparrow.Backups;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 {
@@ -8,20 +17,69 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
     {
         public static readonly EmptyStringNullableConverter Instance = new();
 
+        private static readonly Dictionary<Type, Func<JsonConverter, JsonConverter>> KnownConverters = new()
+        {
+            [typeof(bool)] = static inner => new Inner<bool>(inner),
+            [typeof(Guid)] = static inner => new Inner<Guid>(inner),
+            [typeof(TimeSpan)] = static inner => new Inner<TimeSpan>(inner),
+            [typeof(ArchivedDataProcessingBehavior)] = static inner => new Inner<ArchivedDataProcessingBehavior>(inner),
+            [typeof(AutoFieldIndexing)] = static inner => new Inner<AutoFieldIndexing>(inner),
+            [typeof(FieldIndexing)] = static inner => new Inner<FieldIndexing>(inner),
+            [typeof(FieldStorage)] = static inner => new Inner<FieldStorage>(inner),
+            [typeof(FieldTermVector)] = static inner => new Inner<FieldTermVector>(inner),
+            [typeof(IndexDeploymentMode)] = static inner => new Inner<IndexDeploymentMode>(inner),
+            [typeof(IndexLockMode)] = static inner => new Inner<IndexLockMode>(inner),
+            [typeof(IndexPriority)] = static inner => new Inner<IndexPriority>(inner),
+            [typeof(IndexState)] = static inner => new Inner<IndexState>(inner),
+            [typeof(GoogleAIVersion)] = static inner => new Inner<GoogleAIVersion>(inner),
+            [typeof(OpenAiChatApiType)] = static inner => new Inner<OpenAiChatApiType>(inner),
+            [typeof(VertexAIVersion)] = static inner => new Inner<VertexAIVersion>(inner),
+            [typeof(S3StorageClass)] = static inner => new Inner<S3StorageClass>(inner),
+            [typeof(ExportCompressionAlgorithm)] = static inner => new Inner<ExportCompressionAlgorithm>(inner),
+            [typeof(LoadBalanceBehavior)] = static inner => new Inner<LoadBalanceBehavior>(inner),
+            [typeof(ReadBalanceBehavior)] = static inner => new Inner<ReadBalanceBehavior>(inner),
+            [typeof(SnapshotBackupCompressionAlgorithm)] = static inner => new Inner<SnapshotBackupCompressionAlgorithm>(inner)
+        };
+
+        private static readonly ConcurrentDictionary<Type, bool> CreatableWithoutDynamicCode = new();
+
         private EmptyStringNullableConverter()
         {
         }
 
+        internal static IEnumerable<Type> KnownUnderlyingTypes => KnownConverters.Keys;
+
         public override bool CanConvert(Type typeToConvert)
         {
             Type underlying = Nullable.GetUnderlyingType(typeToConvert);
-            return underlying != null && (underlying.IsEnum || underlying == typeof(bool) || underlying == typeof(Guid) || underlying == typeof(TimeSpan));
+            if (underlying == null || (underlying.IsEnum || underlying == typeof(bool) || underlying == typeof(Guid) || underlying == typeof(TimeSpan)) == false)
+                return false;
+
+            return SystemTextJsonSerializationConventions.IsDynamicCodeSupported ||
+                   KnownConverters.ContainsKey(underlying) ||
+                   CreatableWithoutDynamicCode.GetOrAdd(underlying, static t => TryCreate(t, inner: null) != null);
         }
 
         public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
         {
             Type underlying = Nullable.GetUnderlyingType(typeToConvert);
-            return (JsonConverter)Activator.CreateInstance(typeof(Inner<>).MakeGenericType(underlying), [options.GetConverter(underlying)]);
+            JsonConverter inner = options.GetConverter(underlying);
+
+            return KnownConverters.TryGetValue(underlying, out Func<JsonConverter, JsonConverter> create)
+                ? create(inner)
+                : (JsonConverter)Activator.CreateInstance(typeof(Inner<>).MakeGenericType(underlying), [inner]);
+        }
+
+        private static JsonConverter TryCreate(Type underlying, JsonConverter inner)
+        {
+            try
+            {
+                return (JsonConverter)Activator.CreateInstance(typeof(Inner<>).MakeGenericType(underlying), [inner]);
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
         }
 
         private sealed class Inner<T>(JsonConverter inner) : JsonConverter<T?>
