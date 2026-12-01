@@ -52,6 +52,17 @@
         overflow-y: auto;
     }
 
+    .backup-history-runs-table {
+        flex: 0 1 auto;
+        min-height: 0;
+
+        .backup-history-task-label {
+            flex-direction: row;
+            align-items: baseline;
+            gap: sizes.$gutter-xxs;
+        }
+    }
+
     .pagination-bar {
         flex-shrink: 0;
         margin-top: sizes.$gutter-sm;
