@@ -71,7 +71,13 @@ public abstract class QuillTestBase : RavenTestBase
         Action<ApplianceOptions>? configure = null, Action<IServiceCollection>? configureServices = null,
         string setupPackagePath = "", bool seedChatConnectionString = true, bool longLived = false)
     {
-        var server = GetNewServer(new ServerCreationOptions { RegisterForDisposal = false });
+        // a long-lived host outlives the test that builds it, so its server's data directory is a global path, deleted
+        // at the end of the run; as this test's local path it would be deleted when the test ends, under the running server
+        var server = GetNewServer(new ServerCreationOptions
+        {
+            RegisterForDisposal = false,
+            ServerUsage = longLived ? ServerCreationOptions.Usage.Global : ServerCreationOptions.Usage.Local,
+        });
         var config = GetDocumentStore(new Options
         {
             Server = server,

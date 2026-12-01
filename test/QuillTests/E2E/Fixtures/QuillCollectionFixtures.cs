@@ -54,7 +54,10 @@ public abstract class QuillAiHelperTestBase(ITestOutputHelper output, QuillAiHel
                 configure?.Invoke(opts);   // a test can override the URL/timeout for its own host
             },
             configureServices: configureServices,
-            setupPackagePath: setupPackagePath.Length == 0 ? NewDataPath(forceCreateDir: true) : setupPackagePath,
+            // the collection host outlives the test that builds it, so its setup package directory is a global path
+            setupPackagePath: setupPackagePath.Length == 0
+                ? NewDataPath(forceCreateDir: true, usage: longLived ? ServerCreationOptions.Usage.Global : ServerCreationOptions.Usage.Local)
+                : setupPackagePath,
             seedChatConnectionString: seedChatConnectionString,
             longLived: longLived);
 
