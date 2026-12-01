@@ -55,8 +55,7 @@ describe("BackupHistoryPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const filterBar = getFilterBar(screen);
 
-        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
-        await fireClick(filterBar.getByRole("radio", { name: "None" }));
+        await showWithoutGrouping(screen, fireClick);
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
         await fireClick(filterBar.getByRole("button", { name: "Node" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
@@ -64,9 +63,10 @@ describe("BackupHistoryPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "Status" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
 
-        const rowsCount = screen.getAllByRole("button", { name: "Show details" }).length;
-        expect(screen.getByText(`1-${rowsCount} of ${rowsCount}`)).toBeInTheDocument();
-        expect(filterBar.getByRole("checkbox", { name: `Failed ${rowsCount}` })).toBeInTheDocument();
+        const pageRange = await screen.findByText(/^1-\d+ of \d+$/);
+        const totalCount = pageRange.textContent.match(/\d+$/)[0];
+        expect(pageRange).toHaveTextContent(`1-${totalCount} of ${totalCount}`);
+        expect(filterBar.getByRole("checkbox", { name: `Failed ${totalCount}` })).toBeInTheDocument();
     });
 
     it("groups backups that run every minute into time slots", async () => {
@@ -171,25 +171,49 @@ describe("BackupHistoryPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const filterBar = getFilterBar(screen);
 
-        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
-        await fireClick(filterBar.getByRole("radio", { name: "None" }));
+        await showWithoutGrouping(screen, fireClick);
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
         await fireClick(filterBar.getByRole("button", { name: "Backup type" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Full \d+$/ }));
 
         const rowsCount = (await screen.findAllByRole("button", { name: "Show details" })).length;
-        expect(screen.getAllByText("Full", { selector: TABLE_CELL })).toHaveLength(rowsCount);
+        expect(screen.getAllByRole("cell", { name: "Full" })).toHaveLength(rowsCount);
     });
 
-    it("lists every backup when the history is not grouped", async () => {
+    it("lists every backup in a table when the history is not grouped", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-        const filterBar = getFilterBar(screen);
+        await showWithoutGrouping(screen, fireClick);
 
-        await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
-        await fireClick(filterBar.getByRole("radio", { name: "None" }));
-
-        expect((await screen.findAllByText("Incremental")).length).toBeGreaterThan(0);
+        expect((await screen.findAllByRole("cell", { name: "Incremental" })).length).toBeGreaterThan(0);
+        expect(screen.getByRole("columnheader", { name: "Task name" })).toBeInTheDocument();
+        expect(screen.queryByRole("columnheader", { name: "Database" })).not.toBeInTheDocument();
         expect(screen.queryByText(/^\d+ incremental backups \(/)).not.toBeInTheDocument();
+    });
+
+    it("opens the details of a backup from the table of backups that are not grouped", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showWithoutGrouping(screen, fireClick);
+        await screen.findByRole("table");
+
+        await fireClick(screen.getAllByRole("button", { name: "Show details" })[0]);
+
+        expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("shows the database of each backup that is not grouped on the server-wide view", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
+        await showWithoutGrouping(screen, fireClick);
+
+        expect(await screen.findByRole("columnheader", { name: "Database" })).toBeInTheDocument();
+        expect(screen.getAllByRole("cell", { name: /^(Orders|Invoices|Customers)$/ }).length).toBeGreaterThan(0);
+    });
+
+    it("shows an empty state instead of the table when there are no backups to list", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Empty />);
+        await showWithoutGrouping(screen, fireClick);
+
+        expect(await screen.findAllByText("No backups found in the last 7 days")).toHaveLength(2);
+        expect(screen.queryByRole("table")).not.toBeInTheDocument();
     });
 
     it("opens the details of a backup in a dialog", async () => {
@@ -332,7 +356,15 @@ describe("BackupHistoryPage", () => {
     });
 });
 
-type Screen = Awaited<ReturnType<typeof rtlRender_WithWaitForLoad>>["screen"];
+type RenderResult = Awaited<ReturnType<typeof rtlRender_WithWaitForLoad>>;
+type Screen = RenderResult["screen"];
+
+async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fireClick"]) {
+    const filterBar = getFilterBar(screen);
+
+    await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
+    await fireClick(filterBar.getByRole("radio", { name: "None" }));
+}
 
 function getFilterBar(screen: Screen) {
     return within(screen.getByRole("search", { name: "Backup history filters" }));

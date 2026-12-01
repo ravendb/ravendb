@@ -1,10 +1,8 @@
-import { Fragment, ReactNode, useRef, useState } from "react";
+import { Fragment, ReactNode, RefObject, useRef, useState } from "react";
 import { useAsync } from "react-async-hook";
 import classNames from "classnames";
-import { upperFirst } from "lodash";
 import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
-import appUrl from "common/appUrl";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import { BackupHistoryFilterQuery } from "commands/database/tasks/getBackupHistoryCommand";
 import { EmptySet } from "components/common/EmptySet";
@@ -13,12 +11,11 @@ import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
 import { PaginationBar, PaginationBarState } from "components/common/PaginationBar";
 import { RichPanel } from "components/common/RichPanel";
-import { accessManagerSelectors } from "components/common/shell/accessManagerSliceSelectors";
 import useBoolean from "components/hooks/useBoolean";
 import { useResettableState } from "components/hooks/useResettableState";
 import { useServices } from "components/hooks/useServices";
-import { useAppSelector } from "components/store";
-import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
+import { BackupDetailsButton, BackupNodeTag, BackupTaskLabel } from "./BackupHistoryCells";
+import { BackupRunsTable } from "./BackupRunsTable";
 import { BackupStatusBadge } from "./BackupStatusBadge";
 import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
@@ -32,11 +29,11 @@ import {
     getStatusInfo,
     getTaskLabel,
     getTaskName,
-    getTaskNotes,
     getTriggerLabel,
     isBackupRunStatus,
 } from "./backupHistoryUtils";
 import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
+import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -128,39 +125,59 @@ export function BackupHistoryTable({
                 reportedNodeTags={reportedUnreachableNodeTags}
                 className="mb-2"
             />
-            <div className="backup-history-row backup-history-table-header">
-                <div>Task name</div>
-                {isServerWide && <div>Database</div>}
-                <div>Node</div>
-                <div>Backup type</div>
-                <div>Trigger</div>
-                <div>Date</div>
-                <div>Duration</div>
-                <div>Status</div>
-            </div>
-            <div ref={rowsRef} className="backup-history-table-rows">
-                {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
-                {groupBy === "None"
-                    ? history.Runs.map((run) => (
-                          <RichPanel
-                              key={`${run.DatabaseName}/${run.TaskId}/${run.ShardNumber}/${run.NodeTag}/${run.CreatedAt}`}
-                          >
-                              <BackupEntryRow run={getRunReference(run)} isServerWide={isServerWide} />
-                          </RichPanel>
-                      ))
-                    : history.Groups.map((group) => (
-                          <BackupGroupPanel
-                              key={`${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
-                              group={group}
-                              serverQuery={serverQuery}
-                              isServerWide={isServerWide}
-                              reportedUnreachableNodeTags={reportedUnreachableNodeTags}
-                          />
-                      ))}
-            </div>
+            {groupBy === "None" ? (
+                <BackupRunsList
+                    runs={history.Runs}
+                    isEmpty={totalCount === 0}
+                    isServerWide={isServerWide}
+                    emptyText={emptyText}
+                    tableContainerRef={rowsRef}
+                />
+            ) : (
+                <>
+                    <div className="backup-history-row backup-history-table-header">
+                        <div>Task name</div>
+                        {isServerWide && <div>Database</div>}
+                        <div>Node</div>
+                        <div>Backup type</div>
+                        <div>Trigger</div>
+                        <div>Date</div>
+                        <div>Duration</div>
+                        <div>Status</div>
+                    </div>
+                    <div ref={rowsRef} className="backup-history-table-rows">
+                        {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
+                        {history.Groups.map((group) => (
+                            <BackupGroupPanel
+                                key={`${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
+                                group={group}
+                                serverQuery={serverQuery}
+                                isServerWide={isServerWide}
+                                reportedUnreachableNodeTags={reportedUnreachableNodeTags}
+                            />
+                        ))}
+                    </div>
+                </>
+            )}
             {totalCount > 0 && <PaginationBar pagination={pagination} />}
         </div>
     );
+}
+
+interface BackupRunsListProps {
+    runs: BackupHistoryRun[];
+    isEmpty: boolean;
+    isServerWide: boolean;
+    emptyText: string;
+    tableContainerRef: RefObject<HTMLDivElement>;
+}
+
+function BackupRunsList({ runs, isEmpty, isServerWide, emptyText, tableContainerRef }: BackupRunsListProps) {
+    if (isEmpty) {
+        return <EmptySet>{emptyText}</EmptySet>;
+    }
+
+    return <BackupRunsTable runs={runs} isServerWide={isServerWide} tableContainerRef={tableContainerRef} />;
 }
 
 interface BackupGroupPanelProps {
@@ -316,88 +333,42 @@ interface BackupEntryRowProps {
     expandButton?: ReactNode;
 }
 
-function useTaskEditUrl(run: BackupRunReference): string | null {
-    const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)(run.databaseName);
-    const isClusterAdminOrClusterNode = useAppSelector(accessManagerSelectors.isClusterAdminOrClusterNode);
-
-    if (run.taskId <= 0 || run.isTaskDeleted) {
-        return null;
-    }
-
-    if (run.serverWideTaskName != null) {
-        return isClusterAdminOrClusterNode ? appUrl.forEditServerWideBackup(run.serverWideTaskName) : null;
-    }
-
-    return hasDatabaseAdminAccess
-        ? appUrl.forEditPeriodicBackupTask(run.databaseName, "Backups", false, run.taskId)
-        : null;
-}
-
 function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, expandButton }: BackupEntryRowProps) {
-    const editUrl = useTaskEditUrl(run);
-    const { value: isDetailsOpen, setTrue: openDetails, setFalse: closeDetails } = useBoolean(false);
-    const { entry, taskName } = run;
-    const taskNotes = getTaskNotes(run.shardNumber, run.isTaskDeleted);
+    const { entry } = run;
 
     return (
-        <>
-            <div className={classNames("backup-history-row", { "backup-history-row-nested": isNested })}>
-                <div className="backup-history-task-name">
-                    {expandButton}
-                    {isNested && <Icon icon="arrow-corner-down-right" className="text-muted" />}
-                    <div className="backup-history-task-label">
-                        {editUrl ? (
-                            <a href={editUrl} className="text-truncate" title={taskName}>
-                                {taskName}
-                            </a>
-                        ) : (
-                            <span className="text-truncate" title={taskName}>
-                                {taskName}
-                            </span>
-                        )}
-                        {taskNotes.length > 0 && (
-                            <small className="text-muted text-truncate">{upperFirst(taskNotes.join(", "))}</small>
-                        )}
-                    </div>
-                </div>
-                {isServerWide && (
-                    <div className="text-truncate" title={run.databaseName}>
-                        {run.databaseName}
-                    </div>
-                )}
-                <div>
-                    {entry.NodeTag && (
-                        <>
-                            <Icon icon="node" color="node" />
-                            {entry.NodeTag}
-                        </>
-                    )}
-                </div>
-                <div>{getRunType(entry)}</div>
-                <div>{entry.Trigger && getTriggerLabel(entry.Trigger)}</div>
-                <div>
-                    {formatDate(entry)}
-                    {!isEntryInHistory && (
-                        <Icon
-                            icon="info"
-                            className="text-muted ms-1"
-                            title="This full backup is no longer in the history"
-                        />
-                    )}
-                </div>
-                <div>{isEntryInHistory && formatDuration(entry)}</div>
-                <div>{isEntryInHistory && <BackupStatusBadge entry={entry} />}</div>
-                <div className="text-end">
-                    {isEntryInHistory && (
-                        <Button variant="secondary" size="sm" className="text-nowrap" onClick={openDetails}>
-                            <Icon icon="preview" />
-                            Show details
-                        </Button>
-                    )}
-                </div>
+        <div className={classNames("backup-history-row", { "backup-history-row-nested": isNested })}>
+            <div className="backup-history-task-name">
+                {expandButton}
+                {isNested && <Icon icon="arrow-corner-down-right" className="text-muted" />}
+                <BackupTaskLabel run={run} />
             </div>
-            {isDetailsOpen && <BackupRunDetailsModal run={run} isServerWide={isServerWide} onClose={closeDetails} />}
-        </>
+            {isServerWide && (
+                <div className="text-truncate" title={run.databaseName}>
+                    {run.databaseName}
+                </div>
+            )}
+            <div>
+                <BackupNodeTag nodeTag={entry.NodeTag} />
+            </div>
+            <div>{getRunType(entry)}</div>
+            <div>{entry.Trigger && getTriggerLabel(entry.Trigger)}</div>
+            <div>
+                {formatDate(entry)}
+                {!isEntryInHistory && (
+                    <Icon
+                        icon="info"
+                        className="text-muted ms-1"
+                        title="This full backup is no longer in the history"
+                    />
+                )}
+            </div>
+            <div>{isEntryInHistory && formatDuration(entry)}</div>
+            <div>{isEntryInHistory && <BackupStatusBadge entry={entry} />}</div>
+            <div className="text-end">
+                {isEntryInHistory && <BackupDetailsButton run={run} isServerWide={isServerWide} />}
+            </div>
+        </div>
     );
 }
 
