@@ -727,5 +727,190 @@ namespace SlowTests.Core.Indexing
                 }
             }
         }
+
+        [RavenTheory(RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.All, DatabaseMode = RavenDatabaseMode.Single)]
+        public async Task DocumentIndexedBeforeItsReferencesWereHandled_ShouldBeReindexedWhenOneOfThemChanges(Options options)
+        {
+            const string documentId = "referencingDocuments/tested";
+
+            using (var store = GetDocumentStore(options))
+            {
+                // the index is created while indexing is stopped, so the test runs its batches one by one
+                await store.Maintenance.SendAsync(new StopIndexingOperation());
+
+                var index = new ReferencingDocuments_ByLookupNames();
+                await index.ExecuteAsync(store);
+
+                var database = await GetDatabase(store.Database);
+                var indexInstance = database.IndexStore.GetIndex(index.IndexName);
+
+                // etags order: first lookup < second lookup < tested document
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new Lookup { Name = "first" }, "lookups/first");
+                    await session.SaveChangesAsync();
+                }
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new Lookup { Name = "second" }, "lookups/second");
+                    await session.SaveChangesAsync();
+                }
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new ReferencingDocument { FirstLookupId = "lookups/first", SecondLookupId = "lookups/second" }, documentId);
+                    await session.SaveChangesAsync();
+                }
+
+                // the document is indexed, the lookups weren't handled as references yet
+                var stats = new IndexingRunStats();
+                indexInstance.DoIndexingWork(new IndexingStatsScope(stats), CancellationToken.None);
+                Assert.Equal(1, stats.MapAttempts);
+                Assert.Equal(0, stats.MapReferenceAttempts);
+
+                await ChangeLookupName(store, "lookups/second", "second changed");
+
+                var batches = 0;
+                while (indexInstance.DoIndexingWork(new IndexingStatsScope(new IndexingRunStats()), CancellationToken.None))
+                    Assert.True(++batches <= 16, $"the index didn't finish indexing after {batches} batches");
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    var count = await session.Query<ReferencingDocuments_ByLookupNames.Result, ReferencingDocuments_ByLookupNames>()
+                        .Where(x => x.SecondName == "second changed")
+                        .CountAsync();
+
+                    Assert.Equal(1, count);
+                }
+            }
+        }
+
+        [RavenTheory(RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.All, DatabaseMode = RavenDatabaseMode.Single)]
+        public async Task DocumentSkippedForOneChangedReference_ShouldBeReindexedForAnotherOneHandledInTheSameBatch(Options options)
+        {
+            const int mapBatchSize = 128; // the minimum allowed map batch size
+            const int documentsOfBusyLookup = mapBatchSize + 16; // handling this reference needs two batches
+            const string documentId = "referencingDocuments/tested";
+
+            using (var store = GetDocumentStore(options))
+            {
+                // the index is created while indexing is stopped, so the test runs its batches one by one
+                await store.Maintenance.SendAsync(new StopIndexingOperation());
+
+                var index = new ReferencingDocuments_ByLookupNames
+                {
+                    Configuration =
+                    {
+                        [RavenConfiguration.GetKey(x => x.Indexing.MapBatchSize)] = mapBatchSize.ToString()
+                    }
+                };
+                await index.ExecuteAsync(store);
+
+                var database = await GetDatabase(store.Database);
+                var indexInstance = database.IndexStore.GetIndex(index.IndexName);
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new Lookup { Name = "busy" }, "lookups/busy");
+                    await session.StoreAsync(new Lookup { Name = "first" }, "lookups/first");
+                    await session.StoreAsync(new Lookup { Name = "second" }, "lookups/second");
+
+                    for (var i = 0; i < documentsOfBusyLookup; i++)
+                        await session.StoreAsync(new ReferencingDocument { FirstLookupId = "lookups/busy" }, $"referencingDocuments/{i}");
+
+                    await session.StoreAsync(new ReferencingDocument { FirstLookupId = "lookups/first", SecondLookupId = "lookups/second" }, documentId);
+
+                    await session.SaveChangesAsync();
+                }
+
+                RunIndexingBatches();
+
+                // etags order: busy lookup < first lookup < tested document
+                await ChangeLookupName(store, "lookups/busy", "busy changed");
+                await ChangeLookupName(store, "lookups/first", "first changed");
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    var document = await session.LoadAsync<ReferencingDocument>(documentId);
+                    document.Version++;
+                    await session.SaveChangesAsync();
+                }
+
+                // references worker stops in the middle of the busy lookup, so the first lookup isn't handled yet
+                // map worker indexes the tested document with the changed first lookup
+                var stats = new IndexingRunStats();
+                Assert.True(indexInstance.DoIndexingWork(new IndexingStatsScope(stats), CancellationToken.None));
+                Assert.Equal(mapBatchSize, stats.MapReferenceAttempts);
+                Assert.Equal(1, stats.MapAttempts);
+
+                // changed after the tested document was indexed
+                await ChangeLookupName(store, "lookups/second", "second changed");
+
+                RunIndexingBatches();
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    var count = await session.Query<ReferencingDocuments_ByLookupNames.Result, ReferencingDocuments_ByLookupNames>()
+                        .Where(x => x.FirstName == "first changed" && x.SecondName == "second changed")
+                        .CountAsync();
+
+                    Assert.Equal(1, count);
+                }
+
+                void RunIndexingBatches()
+                {
+                    var batches = 0;
+                    while (indexInstance.DoIndexingWork(new IndexingStatsScope(new IndexingRunStats()), CancellationToken.None))
+                        Assert.True(++batches <= 16, $"the index didn't finish indexing after {batches} batches");
+                }
+            }
+        }
+
+        private static async Task ChangeLookupName(IDocumentStore store, string id, string name)
+        {
+            using (var session = store.OpenAsyncSession())
+            {
+                var lookup = await session.LoadAsync<Lookup>(id);
+                lookup.Name = name;
+                await session.SaveChangesAsync();
+            }
+        }
+
+        private class Lookup
+        {
+            public string Name { get; set; }
+        }
+
+        private class ReferencingDocument
+        {
+            public string FirstLookupId { get; set; }
+
+            public string SecondLookupId { get; set; }
+
+            public int Version { get; set; }
+        }
+
+        private class ReferencingDocuments_ByLookupNames : AbstractIndexCreationTask<ReferencingDocument>
+        {
+            public class Result
+            {
+                public string FirstName { get; set; }
+
+                public string SecondName { get; set; }
+            }
+
+            public ReferencingDocuments_ByLookupNames()
+            {
+                Map = documents => from document in documents
+                                   select new Result
+                                   {
+                                       FirstName = LoadDocument<Lookup>(document.FirstLookupId).Name,
+                                       SecondName = LoadDocument<Lookup>(document.SecondLookupId).Name
+                                   };
+            }
+        }
     }
 }
