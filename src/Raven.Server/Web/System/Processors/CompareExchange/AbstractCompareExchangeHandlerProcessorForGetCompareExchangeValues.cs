@@ -139,7 +139,7 @@ internal abstract class AbstractCompareExchangeHandlerProcessorForGetCompareExch
             writer.WriteEndObject();
         }
 
-        RequestHandler.AddPagingPerformanceHint(PagingOperationType.CompareExchange, nameof(GetCompareExchangeValuesByKeyAsync), HttpContext.Request.QueryString.Value,
+        RequestHandler.AddPagingPerformanceHint(PagingOperationType.CompareExchange, "GetCompareExchangeValuesByKey", HttpContext.Request.QueryString.Value,
             numberOfResults, items.Count, sw.ElapsedMilliseconds, totalDocumentsSizeInBytes);
     }
 }
