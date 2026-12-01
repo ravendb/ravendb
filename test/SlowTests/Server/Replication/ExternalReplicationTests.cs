@@ -587,6 +587,81 @@ namespace SlowTests.Server.Replication
             }
         }
 
+        [RavenFact(RavenTestCategory.Replication | RavenTestCategory.Cluster)]
+        public async Task RavenDB_28171_RetryOfDroppedDestinationStartedLateMustBeDiscarded()
+        {
+            var settings = new Dictionary<string, string>(DefaultClusterSettings)
+            {
+                [RavenConfiguration.GetKey(x => x.Replication.RetryReplicateAfter)] = "1",
+                [RavenConfiguration.GetKey(x => x.Replication.ReplicationMinimalHeartbeat)] = "1"
+            };
+
+            var (nodes, leader) = await CreateRaftCluster(numberOfNodes: 2, shouldRunInMemory: false, leaderIndex: 0, customSettings: settings);
+            var follower = nodes.Single(n => n != leader);
+
+            var destinationServer = GetNewServer();
+
+            using (var source = GetDocumentStore(new Options
+            {
+                Server = follower,
+                ReplicationFactor = 1,
+                ModifyDatabaseRecord = r => r.Topology = new DatabaseTopology { Members = new List<string> { follower.ServerStore.NodeTag } }
+            }))
+            using (var destination = GetDocumentStore(new Options { Server = destinationServer }))
+            {
+                await SetupReplicationAsync(source, destination);
+
+                using (var session = source.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "before" }, "users/1");
+                    await session.SaveChangesAsync();
+                }
+                Assert.True(WaitForDocument(destination, "users/1"), "external replication did not work before the test started");
+
+                var database = await Databases.GetDocumentDatabaseInstanceFor(follower, source);
+                var loader = database.ReplicationLoader;
+
+                // 1. Make the follower a Candidate and break the connection.
+                await DisposeServerAndWaitForFinishOfDisposalAsync(leader);
+                var becameCandidate = await WaitForValueAsync(() => follower.ServerStore.CurrentRachisState == RachisState.Candidate, true, timeout: 10_000);
+                Assert.True(becameCandidate, $"follower did not become a Candidate, state is {follower.ServerStore.CurrentRachisState}");
+
+                await destination.Maintenance.Server.SendAsync(new ToggleDatabasesStateOperation(destination.Database, disable: true));
+                using (var session = source.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "during" }, "users/during");
+                    await session.SaveChangesAsync();
+                }
+
+                var failed = await WaitForValueAsync(() => loader.OutgoingHandlers.Any(h => h.Destination is ExternalReplication) == false &&
+                                                           GetExternalReplicationFailureInfo(loader) != null, true, timeout: 10_000);
+                Assert.True(failed, $"the external replication connection did not fail after disabling the destination ({DescribeExternalReplicationState(loader)})");
+                var droppedNode = loader.OutgoingFailureInfo.Keys.OfType<ExternalReplication>().Single();
+
+                // 2. The refresh drops the task, as it does while the node is a Candidate.
+                await database.RefreshFeaturesAsync();
+                Assert.False(loader.Destinations.OfType<ExternalReplication>().Any(), "the refresh did not drop the external replication while the node was a Candidate");
+
+                // 3. A start of that destination that was scheduled before the drop runs only now (the unawaited Task.Run in HandleExternalReplication):
+                //    it creates the failure info again and queues a retry for a destination the loader no longer has.
+                var requeues = 0;
+                loader.ForTestingPurposesOnly().BeforeRequeueingNotMyExternalReplication = node =>
+                {
+                    if (node is ExternalReplication)
+                        Interlocked.Increment(ref requeues);
+                };
+
+                loader.AddAndStartOutgoingReplication(droppedNode);
+                Assert.True(loader.ReconnectQueue.OfType<ExternalReplication>().Any(), $"the late start did not queue a retry ({DescribeExternalReplicationState(loader)})");
+
+                // 4. That retry must be discarded on the next due tick, not put back while the task is not ours.
+                await Task.Delay(TimeSpan.FromSeconds(4));
+
+                Assert.True(Volatile.Read(ref requeues) == 0 && loader.ReconnectQueue.OfType<ExternalReplication>().Any() == false,
+                    $"the retry of a dropped destination was put back {Volatile.Read(ref requeues)} time(s) ({DescribeExternalReplicationState(loader)})");
+            }
+        }
+
         private static ConnectionShutdownInfo GetExternalReplicationFailureInfo(ReplicationLoader loader)
         {
             return loader.OutgoingFailureInfo.Where(x => x.Key is ExternalReplication).Select(x => x.Value).FirstOrDefault();
