@@ -110,24 +110,17 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             }
         }
 
-        public RavenJsonTypeInfoResolver(SystemTextJsonSerializationConventions conventions, TypeNameHandling typeNameHandling)
+        public RavenJsonTypeInfoResolver(SystemTextJsonSerializationConventions conventions, TypeNameHandling typeNameHandling, IJsonTypeInfoResolver sourceGenerationContext = null)
         {
             _conventions = conventions ?? throw new ArgumentNullException(nameof(conventions));
             _typeNameHandling = typeNameHandling;
+            _sourceGenerationContext = sourceGenerationContext;
             Modifiers.Add(ModifyTypeInfo);
         }
 
-        internal IJsonTypeInfoResolver WithSourceGenerationContext(JsonSerializerContext context)
-        {
-            return new SourceGenCombinedResolver(context, this);
-        }
+        private readonly IJsonTypeInfoResolver _sourceGenerationContext;
 
-        private sealed class SourceGenCombinedResolver(JsonSerializerContext context, RavenJsonTypeInfoResolver resolver) : IJsonTypeInfoResolver
-        {
-            public JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options) => resolver.Resolve(type, options, context);
-        }
-
-        public override JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options) => Resolve(type, options, sourceGenerationContext: null);
+        public override JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options) => Resolve(type, options, _sourceGenerationContext);
 
         private JsonTypeInfo Resolve(Type type, JsonSerializerOptions options, IJsonTypeInfoResolver sourceGenerationContext)
         {
@@ -151,7 +144,9 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             if (typeInfo == null)
                 return base.GetTypeInfo(type, options);
 
-            ModifyTypeInfo(typeInfo);
+            foreach (Action<JsonTypeInfo> modifier in Modifiers)
+                modifier(typeInfo);
+
             return typeInfo;
         }
 

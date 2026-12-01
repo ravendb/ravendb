@@ -106,6 +106,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             }
         }
 
+        internal bool UseClientSourceGenerationContext { get; set; } = true;
+
         internal static bool IsDynamicCodeSupported =>
 #if NETSTANDARD2_0
             true;
@@ -265,13 +267,13 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
         private JsonSerializerOptions CreateJsonSerializerOptions(TypeNameHandling typeNameHandling)
         {
-            var ravenResolver = new RavenJsonTypeInfoResolver(this, typeNameHandling);
+            IJsonTypeInfoResolver sourceGenerated = UseClientSourceGenerationContext
+                ? _sourceGenerationContext != null ? JsonTypeInfoResolver.Combine(_sourceGenerationContext, RavenClientJsonContext.Default) : RavenClientJsonContext.Default
+                : _sourceGenerationContext;
 
             var options = new JsonSerializerOptions
             {
-                TypeInfoResolver = _sourceGenerationContext != null
-                    ? ravenResolver.WithSourceGenerationContext(_sourceGenerationContext)
-                    : ravenResolver,
+                TypeInfoResolver = new RavenJsonTypeInfoResolver(this, typeNameHandling, sourceGenerated),
                 NumberHandling = JsonNumberHandling.AllowReadingFromString,
                 Encoder = SupplementaryPlaneJavaScriptEncoder.Instance,
                 IncludeFields = true,
