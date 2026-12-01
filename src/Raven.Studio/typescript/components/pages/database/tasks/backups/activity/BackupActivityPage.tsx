@@ -1,4 +1,4 @@
-import "./BackupHistoryPage.scss";
+import "./BackupActivityPage.scss";
 import { ChangeEvent, CSSProperties, useRef, useState } from "react";
 import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
@@ -13,9 +13,9 @@ import { databaseSelectors } from "components/common/shell/databaseSliceSelector
 import useDebouncedInput from "components/hooks/useDebouncedInput";
 import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
-import { BackupHistoryTable } from "./BackupHistoryTable";
-import { BackupHistoryTimeline } from "./BackupHistoryTimeline";
-import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
+import { BackupHistoryTable } from "components/pages/database/tasks/backups/history/BackupHistoryTable";
+import { BackupHistoryTimeline } from "components/pages/database/tasks/backups/history/BackupHistoryTimeline";
+import { UnreachableNodeAlerts } from "components/pages/database/tasks/backups/history/UnreachableNodeAlerts";
 import {
     BackupHistorySort,
     DEFAULT_SORT,
@@ -24,28 +24,28 @@ import {
     getSortByOptions,
     GROUP_BY_OPTIONS,
     SORT_DIRECTION_OPTIONS,
-} from "./backupHistoryUtils";
-import { useBackupHistoryFilters } from "./useBackupHistoryFilters";
-import { useBackupHistoryTimeline } from "./useBackupHistoryTimeline";
+} from "components/pages/database/tasks/backups/history/backupHistoryUtils";
+import { useBackupHistoryFilters } from "components/pages/database/tasks/backups/history/useBackupHistoryFilters";
+import { useBackupHistoryTimeline } from "components/pages/database/tasks/backups/history/useBackupHistoryTimeline";
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
 type PageStyle = CSSProperties & Record<"--backup-history-visible-height", string>;
 
-export default function BackupHistoryPage() {
+export default function BackupActivityPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
 
-    return <BackupHistoryView databaseName={databaseName} />;
+    return <BackupActivityView databaseName={databaseName} />;
 }
 
-export function ServerWideBackupHistoryPage() {
-    return <BackupHistoryView databaseName={null} />;
+export function ServerWideBackupActivityPage() {
+    return <BackupActivityView databaseName={null} />;
 }
 
-interface BackupHistoryViewProps {
+interface BackupActivityViewProps {
     databaseName: string | null;
 }
 
-function BackupHistoryView({ databaseName }: BackupHistoryViewProps) {
+function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const isServerWide = databaseName == null;
     const pageRef = useRef<HTMLDivElement>(null);
     const { height: visibleHeight } = useResizeObserver({ ref: pageRef });
@@ -91,9 +91,9 @@ function BackupHistoryView({ databaseName }: BackupHistoryViewProps) {
     const groupByLabel = GROUP_BY_OPTIONS.find((x) => x.value === groupBy).label;
 
     return (
-        <div ref={pageRef} className="content-padding vstack backup-history-page" style={pageStyle}>
+        <div ref={pageRef} className="content-padding vstack backup-activity-page" style={pageStyle}>
             <AboutViewHeading
-                title="Backup History"
+                title="Backup Activity"
                 icon="backup-history"
                 backUrl={isServerWide ? undefined : appUrl.forBackups(databaseName)}
                 marginBottom={3}
