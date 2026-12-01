@@ -333,27 +333,23 @@ namespace Raven.Server.Documents.Queries.Results.TimeSeries
 
                 bool CompareNumbers(double d, object right)
                 {
-                    if (right is LazyNumberValue lnv)
-                    {
-                        var result = CompareLazyNumbers(lnv, d);
-                        if (be.Operator == OperatorType.Equal || be.Operator == OperatorType.NotEqual)
-                            return result;
-
-                        return result == false;
-                    }
-
                     double rightAsDouble;
-                    if (right is double rd)
+                    switch (right)
                     {
-                        rightAsDouble = rd;
-                    }
-                    else if (right is long l)
-                    {
-                        rightAsDouble = l;
-                    }
-                    else
-                    {
-                        return CompareDynamic(d, right);
+                        case double rd:
+                            rightAsDouble = rd;
+                            break;
+                        case long l:
+                            rightAsDouble = l;
+                            break;
+                        case LazyNumberValue lnv:
+                            if (be.Operator == OperatorType.Equal || be.Operator == OperatorType.NotEqual)
+                                return CompareLazyNumbers(lnv, d);
+
+                            rightAsDouble = lnv;
+                            break;
+                        default:
+                            return CompareDynamic(d, right);
                     }
 
                     switch (be.Operator)
@@ -363,13 +359,13 @@ namespace Raven.Server.Documents.Queries.Results.TimeSeries
                         case OperatorType.NotEqual:
                             return d.Equals(rightAsDouble) == false;
                         case OperatorType.LessThan:
-                            return d.CompareTo(rightAsDouble) < 0;
+                            return d < rightAsDouble;
                         case OperatorType.GreaterThan:
-                            return d.CompareTo(rightAsDouble) > 0;
+                            return d > rightAsDouble;
                         case OperatorType.LessThanEqual:
-                            return d.CompareTo(rightAsDouble) <= 0;
+                            return d <= rightAsDouble;
                         case OperatorType.GreaterThanEqual:
-                            return d.CompareTo(rightAsDouble) >= 0;
+                            return d >= rightAsDouble;
                         default:
                             throw new InvalidQueryException($"Invalid binary expression '{be}' inside WHERE clause of time series function." +
                                                             $"Operator '{be.Operator}' is not supported");
@@ -385,13 +381,10 @@ namespace Raven.Server.Documents.Queries.Results.TimeSeries
                         case OperatorType.NotEqual:
                             return lnv.Equals(right) == false;
                         case OperatorType.LessThan:
-                            return lnv.CompareTo(right) < 0;
                         case OperatorType.GreaterThan:
-                            return lnv.CompareTo(right) > 0;
                         case OperatorType.LessThanEqual:
-                            return lnv.CompareTo(right) <= 0;
                         case OperatorType.GreaterThanEqual:
-                            return lnv.CompareTo(right) >= 0;
+                            return CompareNumbers(lnv, right);
                         default:
                             throw new InvalidQueryException($"Invalid binary expression '{be}' inside WHERE clause of time series function." +
                                                             $"Operator '{be.Operator}' is not supported");
