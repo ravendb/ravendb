@@ -21,14 +21,12 @@ namespace Sparrow.Utils
         {
             Unsafe.SkipInit(out result);
 
-            int typeHash = type.GetHashCode();
-
             // We get the data and after that we always work from there to avoid harmful race conditions.
             // 
             // The new design emphasizes minimal synchronization overhead.
             // We do direct index lookups and only check a single or small list of items for collisions.
             // This drastically reduces contention compared to a dictionary-based approach.
-            var storage = _buckets[typeHash % _size];
+            var storage = _buckets[GetBucket(type)];
             if (storage == null)
                 return false;
 
@@ -93,13 +91,10 @@ namespace Sparrow.Utils
             _buckets[bucket] = newBucket;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private int GetBucket(Type type)
         {
-            var hashCode = type.GetHashCode();
-            if (hashCode < 0)
-                hashCode = -hashCode;
-
-            return hashCode % _size;
+            return (type.GetHashCode() & int.MaxValue) % _size;
         }
     }
 
