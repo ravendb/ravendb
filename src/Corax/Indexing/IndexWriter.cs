@@ -39,7 +39,6 @@ namespace Corax.Indexing
     {
         public long EntriesAllocatorTotalAllocationsInBytes => _entriesAllocator?._totalAllocated ?? 0;
         private readonly IndexEntryBuilder _entryBuilder;
-        private long _numberOfModifications;
         private readonly HashSet<Slice> _indexedEntries = new(SliceComparer.Instance);
         private readonly IndexFieldsMapping _fieldsMapping;
         private readonly SupportedFeatures _supportedFeatures;
@@ -105,9 +104,6 @@ namespace Corax.Indexing
         private long _compactTreeDictionaryId = Constants.IndexSearcher.InvalidId;
         private EntriesToTermsTracker _entriesToTermsTracker;
 
-        //Number of entries persisted on the disk on index writer initialization.
-        private long _initialNumberOfEntries;
-
         private readonly IndexOperationsDumper _indexDebugDumper;
 
         // Encoder for the posting list.
@@ -140,7 +136,7 @@ namespace Corax.Indexing
         // Mapping: [Field] -> [List of ids that have no-value under a field]
         private Tree _nonExistingEntriesPostingListsTree;
 
-        public long GetNumberOfEntries() => _initialNumberOfEntries + _numberOfModifications;
+        public long GetNumberOfEntries() => _entryIdToLocation.NumberOfEntries;
 
         private int[] _suggestionsTermsLengths;
 
@@ -253,7 +249,6 @@ namespace Corax.Indexing
             _indexMetadata = _transaction.CreateTree(Constants.IndexMetadataSlice);
             Debug.Assert(_indexMetadata is not null);
 
-            _initialNumberOfEntries = _indexMetadata.ReadInt64(Constants.IndexWriter.NumberOfEntriesSlice) ?? 0;
             var paginationBasedOnEntryIdSupportStatus = _indexMetadata.ReadInt64(Constants.IndexWriter.PaginationBasedOnEntryIdSupportStatus);
             if (paginationBasedOnEntryIdSupportStatus.HasValue == false)
             {
@@ -323,14 +318,8 @@ namespace Corax.Indexing
             // We do not dispose because we will be storing the slice in the hash set.
             Slice.From(_transaction.Allocator, key, ByteStringType.Immutable, out var keySlice);
 
-            if (TryDeleteEntry(keySlice, out var entryId))
-            {
-                _numberOfModifications++;
-            }
-            else
-            {
+            if (TryDeleteEntry(keySlice, out var entryId) == false)
                 entryId = InitBuilder();
-            }
 
 
 
@@ -378,7 +367,6 @@ namespace Corax.Indexing
             if (_entryBuilder.Active)
                 ThrowPreviousBuilderIsNotDisposed();
 
-            _numberOfModifications++;
             var entryId = ++_lastEntryId;
 
             return new DocumentEntryId(entryId);
@@ -938,9 +926,7 @@ namespace Corax.Indexing
             _tempListBuffer = new(_entriesAllocator);
             _termsPerEntryId = new NativeList<NativeList<RecordedTerm>>();
             _termsPerEntryIds = new NativeList<DocumentEntryId>();
-            _numberOfModifications = 0;
             _numberOfTermModifications = 0;
-            _initialNumberOfEntries = _indexMetadata?.ReadInt64(Constants.IndexWriter.NumberOfEntriesSlice) ?? 0;
             ReadPersistedVectorRootPages(out _persistedVectorRootPages);
 
             _pforDecoder = new FastPForDecoder(_entriesAllocator);
@@ -982,7 +968,6 @@ namespace Corax.Indexing
         {
             Debug.Assert(_entriesToDelete.Count == 0);
 
-            var countOfAlreadyDeletedEntries = _deletedEntries.Count;
             setsAreDisjoint = true;
 
             if ((postingListId & (long)TermIdMask.EnsureIsSingleMask) == (long)TermIdMask.Single)
@@ -995,7 +980,6 @@ namespace Corax.Indexing
                 if (isNewDocument)
                     _entriesToDelete.Add((long)singleDocumentEntryId);
                 setsAreDisjoint &= isNewDocument;
-                _numberOfModifications -= _deletedEntries.Count - countOfAlreadyDeletedEntries;
                 isSingleDocument = true;
                 return;
             }
@@ -1030,8 +1014,6 @@ namespace Corax.Indexing
                 while (_pforDecoder.Read(bufferPtr, bufferSize) is var read and > 0)
                     AddDocumentsToDeletion(buffer, read, ref setsAreDisjoint);
             }
-
-            _numberOfModifications -= _deletedEntries.Count - countOfAlreadyDeletedEntries;
 
             void AddDocumentsToDeletion(Span<long> entries, int read, ref bool setsAreDisjoint)
             {
@@ -1074,7 +1056,6 @@ namespace Corax.Indexing
 
 
             Tree entriesToSpatialTree = _transaction.CreateTree(Constants.IndexWriter.EntriesToSpatialSlice);
-            _indexMetadata.Increment(Constants.IndexWriter.NumberOfEntriesSlice, _numberOfModifications);
             _indexMetadata.Increment(Constants.IndexWriter.NumberOfTermsInIndex, _numberOfTermModifications);
             _indexMetadata.Add(Constants.IndexWriter.LastEntryIdSlice, _lastEntryId);
             _pForEncoder = new FastPForEncoder(_entriesAllocator);
@@ -1615,11 +1596,6 @@ namespace Corax.Indexing
             _analyzersContext.Dispose();
             _indexDebugDumper.Dispose();
             _entryBuilder.Clean();
-        }
-
-        public void ReduceModificationCount()
-        {
-            _numberOfModifications--;
         }
     }
 }

@@ -114,8 +114,6 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         builder.EndWriting();
                         return;
                     }
-
-                    Delete(key, stats);
                 }
 
                 builder.EndWriting();
@@ -133,8 +131,6 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                 {
                     if (_converter.SetDocument(key, sourceDocumentId, document, indexContext, builder))
                         stats.RecordIndexingOutput();
-                    else
-                        _indexWriter.ReduceModificationCount();
                 }
 
                 builder.EndWriting();

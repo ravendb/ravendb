@@ -17,7 +17,6 @@ namespace Corax.Querying.Matches
 
         public AllEntriesMatch(IndexSearcher searcher, Transaction tx)
         {
-            // the index's entry counter can drift, the lookup holds exactly the entries we read
             if (searcher.NumberOfEntries == 0 ||
                 tx.TryGetLookupFor<Int64LookupKey>(Constants.IndexWriter.EntryIdToLocationSlice, out var entriesToLocation) == false ||
                 entriesToLocation.NumberOfEntries == 0)

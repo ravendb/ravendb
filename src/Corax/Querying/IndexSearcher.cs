@@ -47,13 +47,12 @@ public sealed unsafe partial class IndexSearcher : IDisposable
     // without an explicit key. Acquired lazily from the pool on first use and released in Dispose.
     private CompactKey _sharedEntryReaderKey;
     private Tree _persistedDynamicTreeAnalyzer;
-    private long? _numberOfEntries;
     private bool _nullTermsMarkersLoaded;
     private bool _nonExistingTermsMarkersLoaded;
     
     public bool IsAccelerated => AdvInstructionSet.IsAcceleratedVector256 && (_testingConfiguration?.IsAccelerated ?? true);
 
-    public long NumberOfEntries => _numberOfEntries ??= _metadataTree?.ReadInt64(Constants.IndexWriter.NumberOfEntriesSlice) ?? 0;
+    public long NumberOfEntries => _entryIdToLocation?.NumberOfEntries ?? 0;
 
     private EntryIdPaginationSupportStatus? _entryIdPaginationSupportStatus;
 
@@ -787,13 +786,16 @@ public sealed unsafe partial class IndexSearcher : IDisposable
         return NumberOfDocumentsUnderSpecificTerm(postingListId) > 0;
     }
 
-    /// <summary>Exact O(1) count of documents where <paramref name="field"/> exists (including explicit nulls).</summary>
+    /// <summary>Exact O(1) count of documents where <paramref name="field"/> exists (including explicit nulls), -1 for a spatial field, which keeps no entries-to-terms rows.</summary>
     public long NumberOfEntriesForExists(in FieldMetadata field)
     {
+        if (_fieldMapping.TryGetByFieldId(field.FieldId, out var binding) && binding.HasSpatial)
+            return -1;
+
         long nonExisting = 0;
         if (TryGetPostingListForNonExisting(field.FieldName, out long postingListId, out _))
             nonExisting = NumberOfDocumentsUnderSpecificTerm(postingListId);
-        return NumberOfEntries - nonExisting;
+        return (EntriesToTermsReader(field.FieldName)?.NumberOfEntries ?? 0) - nonExisting;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
