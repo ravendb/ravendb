@@ -370,7 +370,9 @@ namespace SlowTests.Sharding.Backup
                         var fileNames = result.Select(item => item.Name).ToList();
                         Assert.Equal(3, fileNames.Count);
 
-                        settings = Sharding.Backup.GenerateShardRestoreSettings(fileNames, sharding);
+                        // each shard is restored from the folder that holds its backup file
+                        var folderNames = fileNames.Select(fileName => fileName[..fileName.LastIndexOf('/')]).ToList();
+                        settings = Sharding.Backup.GenerateShardRestoreSettings(folderNames, sharding);
                     }
 
                     // restore the database with a different name

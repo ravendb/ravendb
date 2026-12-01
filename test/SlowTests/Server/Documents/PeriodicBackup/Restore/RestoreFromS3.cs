@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.ServerWide.Operations;
 using Raven.Server.Documents;
 using Raven.Server.Documents.PeriodicBackup.Aws;
 using Raven.Server.ServerWide.Context;
@@ -436,6 +437,36 @@ namespace SlowTests.Server.Documents.PeriodicBackup.Restore
                         Assert.NotNull(users);
                     }
                 }
+            }
+        }
+
+        protected async Task restore_from_parent_of_backup_folder_should_fail_internal()
+        {
+            // RavenDB-22550: the backup lands in {RemoteFolderName}/{date}.ravendb-{db}-A-backup/,
+            // a restore pointed at {RemoteFolderName} must not pick up the files of every backup folder underneath it
+            var s3Settings = GetS3Settings();
+
+            using (var store = GetDocumentStore())
+            {
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "oren" }, "users/1");
+                    await session.SaveChangesAsync();
+                }
+
+                var config = Backup.CreateBackupConfiguration(s3Settings: s3Settings);
+                await Backup.UpdateConfigAndRunBackupAsync(Server, config, store);
+
+                var restoreConfiguration = new RestoreFromS3Configuration
+                {
+                    DatabaseName = $"restored_database-{Guid.NewGuid()}",
+                    Settings = s3Settings,
+                    DisableOngoingTasks = true
+                };
+
+                var operation = await store.Maintenance.Server.SendAsync(new RestoreBackupOperation(restoreConfiguration));
+                var e = await Assert.ThrowsAnyAsync<Exception>(() => operation.WaitForCompletionAsync(TimeSpan.FromSeconds(60)));
+                Assert.Contains("No files to restore", e.Message);
             }
         }
 

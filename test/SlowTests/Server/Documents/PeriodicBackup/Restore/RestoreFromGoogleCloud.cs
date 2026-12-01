@@ -217,6 +217,37 @@ namespace SlowTests.Server.Documents.PeriodicBackup.Restore
             }
         }
 
+        [GoogleCloudRetryFact, Trait("Category", "Smuggler")]
+        public async Task restore_from_parent_of_backup_folder_should_fail()
+        {
+            // RavenDB-22550: the backup lands in {RemoteFolderName}/{date}.ravendb-{db}-A-backup/,
+            // a restore pointed at {RemoteFolderName} must not pick up the files of every backup folder underneath it
+            await using (CleanupAsync())
+            using (var store = GetDocumentStore())
+            {
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "oren" }, "users/1");
+                    await session.SaveChangesAsync();
+                }
+
+                var googleCloudSettings = GetGoogleCloudSettings();
+                var config = Backup.CreateBackupConfiguration(googleCloudSettings: googleCloudSettings);
+                await Backup.UpdateConfigAndRunBackupAsync(Server, config, store);
+
+                var restoreConfiguration = new RestoreFromGoogleCloudConfiguration
+                {
+                    DatabaseName = $"restored_database-{Guid.NewGuid()}",
+                    Settings = googleCloudSettings,
+                    DisableOngoingTasks = true
+                };
+
+                var operation = await store.Maintenance.Server.SendAsync(new RestoreBackupOperation(restoreConfiguration));
+                var e = await Assert.ThrowsAnyAsync<Exception>(() => operation.WaitForCompletionAsync(TimeSpan.FromSeconds(60)));
+                Assert.Contains("No files to restore", e.Message);
+            }
+        }
+
         private GoogleCloudSettings GetGoogleCloudSettings(string subPath = null)
         {
             var testSettings = GoogleCloudRetryFactAttribute.GoogleCloudSettings;
