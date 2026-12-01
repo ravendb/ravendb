@@ -75,10 +75,28 @@ export const SingleNode: Story = {
     args: { databaseType: "singleNode" },
 };
 
-export const TimelineHidden: Story = {
-    play: async ({ canvas }) => {
-        await userEvent.click(await canvas.findByRole("button", { name: "Hide the timeline" }));
-    },
+export const Table: Story = {
+    play: showTable,
+};
+
+export const TableSharded: Story = {
+    args: { databaseType: "sharded" },
+    play: showTable,
+};
+
+export const TableReadOnlyAccess: Story = {
+    args: { databaseAccess: "DatabaseRead" },
+    play: showTable,
+};
+
+export const TableEmpty: Story = {
+    args: { isEmpty: true },
+    play: showTable,
+};
+
+export const TableLongValues: Story = {
+    args: { hasLongValues: true },
+    play: showTable,
 };
 
 export const ClusterAdmin: Story = {
@@ -117,6 +135,7 @@ export const ZoomedIn: Story = {
 export const ExpandedGroupOfBackupsEveryMinute: Story = {
     args: { hasBackupsEveryMinute: true },
     play: async ({ canvas }) => {
+        await showTable({ canvas });
         const expandButtons = await canvas.findAllByRole("button", { name: "Show the incremental backups" });
         await userEvent.click(expandButtons[0]);
     },
@@ -167,6 +186,11 @@ export const ServerWideLongValues: Story = {
     args: { isServerWide: true, hasLongValues: true },
 };
 
+export const ServerWideTable: Story = {
+    args: { isServerWide: true },
+    play: showTable,
+};
+
 export const ServerWideNotGrouped: Story = {
     args: { isServerWide: true },
     play: showRunsTable,
@@ -189,7 +213,12 @@ const SERVER_WIDE_DATABASE_NAMES = ["Orders", "Invoices", "Customers"];
 
 type PlayContext = Pick<Parameters<Story["play"]>[0], "canvas">;
 
+async function showTable({ canvas }: PlayContext) {
+    await userEvent.click(await canvas.findByRole("radio", { name: "Table view" }));
+}
+
 async function showWithoutGrouping({ canvas }: PlayContext) {
+    await showTable({ canvas });
     await userEvent.click(await canvas.findByRole("button", { name: /^Group by:/ }));
     await userEvent.click(await canvas.findByRole("radio", { name: "None" }));
     await userEvent.keyboard("{Escape}");
