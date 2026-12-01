@@ -27,8 +27,9 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     public string RootChangeVector { get; private set; }
 
     /// <param name="expectedChangeVector">
-    /// The version the caller is working from. The whole tree is frozen in this one transaction,
-    /// so a conversation that moved since then would produce a snapshot of someone else's work.
+    /// The version the caller is working from, or null not to check. The whole tree is frozen in this
+    /// one transaction, so a conversation that moved since then - or that is gone - would produce a
+    /// snapshot of someone else's work.
     /// </param>
     public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId,
         string expectedChangeVector = null)
@@ -75,11 +76,11 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
     private void AssertExpectedChangeVector(DocumentsOperationContext context)
     {
-        if (string.IsNullOrEmpty(_expectedChangeVector))
+        if (_expectedChangeVector == null)
             return;
 
         using var current = _database.DocumentsStorage.Get(context, _conversationId, DocumentFields.ChangeVector);
-        if (current == null || current.ChangeVector == _expectedChangeVector)
+        if (current?.ChangeVector == _expectedChangeVector)
             return;
 
         throw new ConcurrencyException(
@@ -87,7 +88,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         {
             Id = _conversationId,
             ExpectedChangeVector = _expectedChangeVector,
-            ActualChangeVector = current.ChangeVector
+            ActualChangeVector = current?.ChangeVector ?? string.Empty
         };
     }
 

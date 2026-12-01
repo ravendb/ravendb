@@ -9,6 +9,7 @@ using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents;
+using Raven.Server.Documents.Handlers.AI.Agents;
 using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
@@ -478,6 +479,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forked = await store.AI.ForkConversationAsync(after[0].Token, "forked/1");
             var messages = await GetDetailedMessagesAsync(store, forked.ConversationId);
             AssertExactMessageCount(messages, 2, "the failing turn left nothing behind");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K24_ASnapshot_OfAConversationThatIsGone_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var changeVector = GetChangeVector(store, "chats/1");
+
+            // the conversation the caller read is deleted before the snapshot command runs
+            DeleteDocument(store, "chats/1");
+
+            var cmd = new CreateConversationSnapshotCommand(database, "chats/1", changeVector);
+
+            await Assert.ThrowsAsync<ConcurrencyException>(() => database.TxMerger.Enqueue(cmd));
+            Assert.Null(cmd.SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
