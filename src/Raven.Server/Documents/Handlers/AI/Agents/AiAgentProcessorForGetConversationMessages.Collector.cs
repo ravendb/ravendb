@@ -405,6 +405,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
+            msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken);
+
             var result = new AiConversationMessage
             {
                 Role = apiRole.Value,
@@ -412,7 +414,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId
+                SubConversationId = subConversationId,
+                SnapshotToken = snapshotToken
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

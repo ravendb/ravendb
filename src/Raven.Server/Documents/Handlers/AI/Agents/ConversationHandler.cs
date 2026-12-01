@@ -1074,6 +1074,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
+        StampTheSnapshotOnTheMessageThatStartedTheTurn();
+
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
@@ -1083,6 +1085,32 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
         return cmd.PutResult.Id;
+    }
+
+    /// <summary>
+    /// The snapshot froze the conversation as it was before this turn, so it is the point to rewind to
+    /// in order to undo the turn - which is the user's own message. The message is added before the
+    /// snapshot is taken, so it is stamped here, once everything this turn writes is in place.
+    /// </summary>
+    private void StampTheSnapshotOnTheMessageThatStartedTheTurn()
+    {
+        if (_snapshotToken == null)
+            return;
+
+        for (var i = _document.Messages.Count - 1; i >= 0; i--)
+        {
+            var message = _document.Messages[i];
+            if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.Role, out string role) == false ||
+                string.Equals(role, ChatCompletionClient.Constants.RequestFields.RoleUserValue, StringComparison.OrdinalIgnoreCase) == false)
+                continue;
+
+            if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string stamped) && stamped != null)
+                return;
+
+            message.Modifications ??= new DynamicJsonValue(message);
+            message.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
+            return;
+        }
     }
 
     private async Task<string> GetDocumentIdAsync()

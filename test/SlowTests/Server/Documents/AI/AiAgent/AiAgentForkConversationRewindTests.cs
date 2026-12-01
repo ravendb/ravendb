@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
 using Tests.Infrastructure;
@@ -182,6 +183,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = await GetDetailedMessagesAsync(store, "chats/1");
             Assert.DoesNotContain(messages.Messages, m => m.Content?.Contains("turn 3") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B10_AUserMessage_CarriesTheSnapshotToRewindBackToIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: false);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            var turn2 = messages.Single(m => m.Content == "turn 2");
+            Assert.NotNull(turn2.SnapshotToken);
+
+            // the first turn had no conversation to snapshot, and the third asked for none
+            Assert.Null(messages.Single(m => m.Content == "turn 1").SnapshotToken);
+            Assert.Null(messages.Single(m => m.Content == "turn 3").SnapshotToken);
+
+            // only the message that started the turn carries it
+            Assert.All(messages.Where(m => m.Role != AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
+
+            // and it rewinds the conversation to exactly that message
+            await store.AI.ForkConversationAsync(turn2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+
+            var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Contains(afterRewind, m => m.Content == "turn 1");
+            Assert.DoesNotContain(afterRewind, m => m.Content == "turn 2");
         }
 
         [RavenFact(RavenTestCategory.Ai)]

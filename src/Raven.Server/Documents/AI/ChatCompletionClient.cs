@@ -864,6 +864,9 @@ public class ChatCompletionClient : IDisposable
             public const string ToolCallId = "tool_call_id";
             public const string SubConversationId = "subConversationId";
             public const string ToolName = "toolName";
+
+            // the snapshot a turn took before it ran, carried by the message that started that turn
+            public const string SnapshotToken = "snapshotToken";
         }
 
         public static class Headers
