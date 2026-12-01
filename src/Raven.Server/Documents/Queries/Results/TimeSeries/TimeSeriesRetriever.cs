@@ -380,8 +380,14 @@ namespace Raven.Server.Documents.Queries.Results.TimeSeries
                             return lnv.Equals(right);
                         case OperatorType.NotEqual:
                             return lnv.Equals(right) == false;
-                        default:
+                        case OperatorType.LessThan:
+                        case OperatorType.GreaterThan:
+                        case OperatorType.LessThanEqual:
+                        case OperatorType.GreaterThanEqual:
                             return CompareNumbers(lnv, right);
+                        default:
+                            throw new InvalidQueryException($"Invalid binary expression '{be}' inside WHERE clause of time series function." +
+                                                            $"Operator '{be.Operator}' is not supported");
                     }
                 }
 
