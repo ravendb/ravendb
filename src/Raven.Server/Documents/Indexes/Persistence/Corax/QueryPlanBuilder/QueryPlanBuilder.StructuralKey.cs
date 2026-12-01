@@ -81,7 +81,7 @@ internal static partial class QueryPlanBuilder
     {
         var builder = new PlanCacheKeyBuilder();
 
-        AppendCanonicalExpression(ref builder, planParams.Metadata.Query.Where, planParams.IndexSearcher);
+        AppendCanonicalExpression(ref builder, WhereAsWritten(planParams.Metadata), planParams.IndexSearcher);
         AppendCanonicalOrderBy(ref builder, planParams.Metadata.OrderBy, planParams.IndexSearcher);
         builder.Append(planParams.HasBoost.ToInt32(), 1);
 

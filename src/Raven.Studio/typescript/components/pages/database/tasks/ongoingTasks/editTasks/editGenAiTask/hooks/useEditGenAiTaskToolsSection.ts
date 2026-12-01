@@ -19,6 +19,7 @@ export default function useEditGenAiTaskToolsSection() {
             description: "",
             query: "",
             parametersSchema: "",
+            isStrict: true,
             isAllowModelQueries: null,
             isAddToInitialContext: null,
             isEditing: true,

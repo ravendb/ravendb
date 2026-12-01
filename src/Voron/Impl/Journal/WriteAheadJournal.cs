@@ -546,7 +546,7 @@ namespace Voron.Impl.Journal
                         };
                         jrnlFile.DoneWriting = new SingleUseFlag();
                 
-                        if (journalReader.BypassedInvalidRegion)
+                        if (journalReader.BypassedInvalidRegion || journalReader.UnreadableHeaderRecordDetails != null)
                         {
                             jrnlFile.DoneWriting.Raise();
 
@@ -606,6 +606,7 @@ namespace Voron.Impl.Journal
 
                     if (partialRecovery) //this should prevent further load of transactions
                     {
+                        PartialRecoveryDetails ??= journalReader.UnreadableHeaderRecordDetails;
                         requireHeaderUpdate = true;
                         break;
                     }
@@ -687,6 +688,15 @@ namespace Voron.Impl.Journal
                             _env.ValidateInMemoryPageChecksum(modifiedPage, ptr);
 
                             overflowDetector.SetPageChecked(modifiedPage);
+                        }
+                        catch (InvalidDataException e) when (PartialRecoveryDetails != null)
+                        {
+                            // The data file may already hold flushed changes of the transactions we did not replay. Replaying only
+                            // the earlier diffs over such a page mixes two versions of it, so the checksum fails.
+                            throw new InvalidDataException(
+                                $"Page {modifiedPage} of {dataPager.FileName} does not match the replayed journals because recovery stopped early. {PartialRecoveryDetails} " +
+                                "The data file likely already holds changes of the transactions that were not replayed. " +
+                                $"Reset the index, or restore the database from a backup or another node. Original error: {e.Message}", e);
                         }
                         finally
                         {
@@ -1015,6 +1025,7 @@ namespace Voron.Impl.Journal
                 }
             }
             private long _totalWrittenButUnsyncedBytes;
+            private readonly BloomFilter _unsyncedPages; // bloom filter of the data file pages flushed since the last sync started, under _flushingLock
             private bool _ignoreLockAlreadyTaken;
             private Func<LowLevelTransaction, bool> _updateJournalStateAfterFlush;
             private bool _updateJournalStateApplied;// only ever touched under the write tx lock
@@ -1082,6 +1093,7 @@ namespace Voron.Impl.Journal
             public JournalApplicator(WriteAheadJournal waj)
             {
                 _waj = waj;
+                _unsyncedPages = new BloomFilter(64 * Constants.Size.Kilobyte);
                 _flushLockTaskResponsible = new LockTaskResponsible(_flushingLock, waj._env.Token)
                 {
 #if DEBUG
@@ -1820,6 +1832,8 @@ namespace Voron.Impl.Journal
 
                     _lastFlushed.DoneFlag.Raise();
 
+                    parent._unsyncedPages.Clear();
+
                     parent._waj._env.Options.SetLastReusedJournalCountOnSync(_lastFlushed.JournalsToDelete.Count);
 
                     return true;
@@ -1946,6 +1960,22 @@ namespace Voron.Impl.Journal
                 }
             }
 
+            // We track the pages individually: flushes rewrite the same pages over and over (an index does it on every batch), but
+            // a sync writes each page once. The count is a threshold, so a bloom filter sized for the mandatory threshold is exact enough.
+            private long MarkUnsyncedPages(ReadOnlySpan<Pal.page_to_write> pages)
+            {
+                long unsyncedPages = 0;
+                foreach (ref readonly var page in pages)
+                {
+                    for (long pageNumber = page.page_num; pageNumber < page.page_num + page.count_of_pages; pageNumber++)
+                    {
+                        unsyncedPages += _unsyncedPages.Add(pageNumber).ToInt32();
+                    }
+                }
+
+                return unsyncedPages * Constants.Storage.PageSize;
+            }
+
             private Pager.State ApplyPagesToDataFileFromScratch(ApplyLogsToDataFileState state, List<(long Start, long Count, long AllocatedInTransaction)> flushedPageRanges)
             {
                 long written = 0;
@@ -1978,6 +2008,8 @@ namespace Voron.Impl.Journal
                             }
                         }
 
+                        Interlocked.Add(ref _totalWrittenButUnsyncedBytes, MarkUnsyncedPages(pages));
+
                         TrickleWriteback(dataPager, dataPagerState);
                     }
                     finally
@@ -1993,8 +2025,6 @@ namespace Voron.Impl.Journal
                     _waj._logger.Debug($"Flushed {pagesFlushed:#,#} pages to {dataPager.FileName} with {new Size(written, SizeUnit.Bytes)} in {sp.Elapsed}.");
                 else if (_waj._logger.IsWarnEnabled && sp.Elapsed > options.LongRunningFlushingWarning)
                     _waj._logger.Warn($"Very long data flushing. It took {sp.Elapsed} to flush {pagesFlushed:#,#} pages to {dataPager.FileName} with {new Size(written, SizeUnit.Bytes)}.");
-
-                Interlocked.Add(ref _totalWrittenButUnsyncedBytes, written);
 
                 return dataPagerState;
             }
@@ -2579,6 +2609,7 @@ namespace Voron.Impl.Journal
 
             _forTestingPurposes?.OnWriteBuffersToJournal?.Invoke(SharedJournalState.MergedCommitsQueue);
 
+            long maxLogFileSizeIn4Kbs = _env.Options.MaxLogFileSize / Constants.Storage.JournalPageSize;
             long requiredSizeIn4Kbs = 0;
             if (rootEntry != null)
             {
@@ -2606,7 +2637,7 @@ namespace Voron.Impl.Journal
                 }
                 // there is no file available, so we want to buffer as much as possible, but not cross
                 // the maximum log file size by batching entries
-                else if (requiredSizeIn4Kbs + cur.Entry.NumberOf4Kbs >= _env.Options.MaxLogFileSize)
+                else if (requiredSizeIn4Kbs + cur.Entry.NumberOf4Kbs >= maxLogFileSizeIn4Kbs)
                 {
                     FlushMergedJournalEntries(tx, requiredSizeIn4Kbs);
                     requiredSizeIn4Kbs = 0;

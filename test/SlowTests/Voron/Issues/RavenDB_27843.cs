@@ -21,7 +21,7 @@ public class RavenDB_27843(ITestOutputHelper output) : RavenTestBase(output)
         using var store = GetDocumentStore(new Options
         {
             RunInMemory = false,
-            ModifyDatabaseRecord = r => r.Settings[RavenConfiguration.GetKey(x => x.Storage.MaxJournalFileSize)] = "1"
+            ModifyDatabaseRecord = r => r.Settings[RavenConfiguration.GetKey(x => x.Indexing.MaxSharedJournalFileSize)] = "1"
         });
         var shared = (await Databases.GetDocumentDatabaseInstanceFor(store)).IndexStore.SharedJournals.Env;
 

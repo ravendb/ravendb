@@ -478,6 +478,7 @@ internal static partial class QueryPlanBuilder
             // We clone the outer query, swap in just this WHERE and drop ORDER BY (the result is an unsorted filter), and build a fresh QueryMetadata for it.
             var subQuery = builderParams.Query.Metadata.Query.ShallowCopy();
             subQuery.Where = expression;
+            subQuery.WhereAsWritten = expression;
             subQuery.OrderBy = null;
             return new QueryMetadata(subQuery, builderParams.QueryParameters, cacheKey: 0, addSpatialProperties: false);
         }

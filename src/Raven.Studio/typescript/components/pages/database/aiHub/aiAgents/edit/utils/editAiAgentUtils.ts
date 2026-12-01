@@ -1,3 +1,4 @@
+import { schemaFieldUtils } from "components/common/sampleObjectAndSchemaFields/schemaFieldUtils";
 import { AiAgentTrimmingMethod, EditAiAgentFormData } from "./editAiAgentValidation";
 
 function mapFromDto(
@@ -58,6 +59,7 @@ function mapFromDto(
                 query: x.Query,
                 parametersSchema: x.ParametersSchema ?? "",
                 parametersSampleObject: x.ParametersSampleObject ?? "",
+                isStrict: schemaFieldUtils.getIsStrictFromSaved(x.ParametersSchema, x.Strict),
                 canRegenerateSchema: false,
                 isEditing: false,
             })) ?? [],
@@ -67,6 +69,7 @@ function mapFromDto(
                 description: x.Description,
                 parametersSchema: x.ParametersSchema ?? "",
                 parametersSampleObject: x.ParametersSampleObject ?? "",
+                isStrict: schemaFieldUtils.getIsStrictFromSaved(x.ParametersSchema, x.Strict),
                 canRegenerateSchema: false,
                 isEditing: false,
             })) ?? [],
@@ -124,7 +127,8 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Description: x.description,
                 Query: x.query,
                 ParametersSampleObject: x.parametersSampleObject || null,
-                ParametersSchema: x.parametersSchema || null,
+                ParametersSchema: schemaFieldUtils.getWrittenSchemaOrNull(x.parametersSchema),
+                Strict: schemaFieldUtils.getIsStrictToSave(x.parametersSchema, x.isStrict),
                 Options: {
                     AddToInitialContext: x.isAddToInitialContext,
                     AllowModelQueries: x.isAllowModelQueries,
@@ -135,7 +139,8 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Name: x.name,
                 Description: x.description,
                 ParametersSampleObject: x.parametersSampleObject || null,
-                ParametersSchema: x.parametersSchema || null,
+                ParametersSchema: schemaFieldUtils.getWrittenSchemaOrNull(x.parametersSchema),
+                Strict: schemaFieldUtils.getIsStrictToSave(x.parametersSchema, x.isStrict),
             })) ?? [],
         MaxModelIterationsPerCall: null,
         ChatTrimming:
