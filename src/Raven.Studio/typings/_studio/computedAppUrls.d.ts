@@ -54,7 +54,7 @@ interface computedAppUrls {
     migrateDatabaseUrl: KnockoutComputed<string>;
     sampleDataUrl: KnockoutComputed<string>;
     backupsUrl: KnockoutComputed<string>;
-    backupHistoryUrl: KnockoutComputed<string>;
+    backupActivityUrl: KnockoutComputed<string>;
     ongoingTasksUrl: KnockoutComputed<string>;
     addNewOngoingTaskUrl: (isAiOnly: boolean, noBack?: boolean) => KnockoutComputed<string>;
     editExternalReplicationTaskUrl: KnockoutComputed<string>;

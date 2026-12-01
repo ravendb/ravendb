@@ -16,7 +16,7 @@ import Certificates = require("components/pages/resources/manageServer/certifica
 import ServerWideConnectionStrings = require("components/pages/resources/manageServer/serverWideConnectionStrings/ServerWideConnectionStrings");
 import ServerWideTasks = require("components/pages/resources/manageServer/serverWideTasks/ServerWideTasks");
 import AddServerWideTask = require("components/pages/resources/manageServer/serverWideTasks/AddServerWideTask");
-import BackupHistoryPage = require("components/pages/database/tasks/backups/history/BackupHistoryPage");
+import BackupActivityPage = require("components/pages/database/tasks/backups/activity/BackupActivityPage");
 
 export = getManageServerMenuItem;
 
@@ -174,14 +174,14 @@ function getManageServerMenuItem() {
             }
         }),
         new leafMenuItem({
-            route: 'admin/settings/backupHistory',
-            moduleId: reactUtils.bridgeToReact(BackupHistoryPage.ServerWideBackupHistoryPage, "nonShardedView"),
-            title: "Backup History",
+            route: 'admin/settings/backupActivity',
+            moduleId: reactUtils.bridgeToReact(BackupActivityPage.ServerWideBackupActivityPage, "nonShardedView"),
+            title: "Backup Activity",
             nav: true,
             css: 'icon-backup-history',
-            dynamicHash: appUrl.forServerWideBackupHistory,
+            dynamicHash: appUrl.forServerWideBackupActivity,
             search: {
-                alternativeTitles: ["Server-Wide Backup History", "Backup History of All Databases"],
+                alternativeTitles: ["Server-Wide Backup Activity", "Backup Activity of All Databases"],
             },
         }),
         new leafMenuItem({

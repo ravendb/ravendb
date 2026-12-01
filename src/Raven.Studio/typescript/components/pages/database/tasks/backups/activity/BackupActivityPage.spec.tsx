@@ -2,7 +2,7 @@ import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
 import { commonSelectors, rtlRender_WithWaitForLoad, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
-import * as stories from "./BackupHistoryPage.stories";
+import * as stories from "./BackupActivityPage.stories";
 
 const {
     Default,
@@ -23,7 +23,7 @@ const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 const TABLE_CELL = ".backup-history-row > div";
 const DATABASE_CELL = ".backup-history-row > div:nth-child(2)";
 
-describe("BackupHistoryPage", () => {
+describe("BackupActivityPage", () => {
     it("groups the backups by node and marks the overlapping ones", async () => {
         const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
