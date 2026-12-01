@@ -405,6 +405,13 @@ namespace Raven.Server.Rachis
             return state.ReadStringOrDefault(PreviousTagSlice, null);
         }
 
+        public static string ReadPreviousNodeTag<T>(TransactionOperationContext<T> context) where T : RavenTransaction
+        {
+            var state = context.Transaction.InnerTransaction.ReadTree(GlobalStateSlice);
+
+            return state?.ReadStringOrDefault(PreviousTagSlice, null);
+        }
+
         internal void SwitchToSingleLeader(ClusterOperationContext context)
         {
             var electionTerm = CurrentTerm + 1;

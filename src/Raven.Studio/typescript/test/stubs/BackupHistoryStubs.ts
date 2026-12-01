@@ -269,7 +269,7 @@ export class BackupHistoryStubs {
             return {
                 ...history,
                 Runs: sortedRuns.slice(start, start + pageSize),
-                TotalResults: sortedRuns.length,
+                TotalResults: query.countTotal === false ? -1 : sortedRuns.length,
             };
         }
 
@@ -281,7 +281,7 @@ export class BackupHistoryStubs {
             ...history,
             Runs: [],
             Groups: groups.slice(start, start + pageSize),
-            TotalResults: groups.length,
+            TotalResults: query.countTotal === false ? -1 : groups.length,
         };
     }
 

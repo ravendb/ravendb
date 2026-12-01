@@ -169,6 +169,18 @@ describe("BackupActivityPage", () => {
         expect(await within(incrementals).findByText(/^11-20 of [\d,]+$/)).toBeInTheDocument();
     });
 
+    it("keeps the total of the first page on the next pages", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
+        await showWithoutGrouping(screen, fireClick);
+
+        const firstPageRange = await screen.findByText(/^1-50 of [\d,]+$/);
+        const totalCount = firstPageRange.textContent.match(/[\d,]+$/)[0];
+
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        expect(await screen.findByText(`51-100 of ${totalCount}`)).toBeInTheDocument();
+    });
+
     it("filters by the backup type shown in the table", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const filterBar = getFilterBar(screen);
