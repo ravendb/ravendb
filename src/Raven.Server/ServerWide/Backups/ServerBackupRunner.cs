@@ -606,7 +606,7 @@ public class ServerBackupRunner : IDisposable
 
             backupState.BackupStatus = runningBackupStatus;
 
-            var cancelReason = backupState.CancelReason ?? (database.DatabaseShutdown.IsCancellationRequested ? CancelReasonUnloaded : CancelReasonUser);
+            var cancelReason = GetCancelReason(backupState, database);
             FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), reschedule: true);
             tcs.SetCanceled();
         }

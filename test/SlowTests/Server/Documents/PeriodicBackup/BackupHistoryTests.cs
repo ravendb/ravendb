@@ -562,6 +562,9 @@ public class BackupHistoryTests : ClusterTestBase
             var fullBackup = GetObject(Assert.Single(groups), "FullBackup");
             Assert.Equal("Canceled", GetString(fullBackup, "Status"));
             Assert.Equal(Server.ServerStore.NodeTag, GetString(fullBackup, "NodeTag"));
+
+            var backupResult = GetBackupResultFromEndpoint(context, store, store.Database, result.TaskId, GetDateTime(fullBackup, "CreatedAt"));
+            Assert.Contains(backupResult.Messages, message => message.EndsWith(BackupDecisionTracker.GetCancelReasonText(BackupDecisionTracker.CancelReasonUser)));
         }
     }
 
@@ -701,6 +704,11 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Null(skippedEntry.Error);
         Assert.Equal(BackupRunStatus.Skipped, skippedEntry.Status);
         Assert.Equal(BackupTrigger.Scheduled, skippedEntry.Trigger);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+            Assert.Contains(GetBackupResultFromEndpoint(context, store, store.Database, taskId, skippedEntry.CreatedAt).Messages,
+                message => message.EndsWith(BackupTask.GetSkippedIncrementalBackupMessage(lastFullBackup)));
+
         Assert.Equal(0, reloads.Value);
         Assert.True(server.ServerStore.IdleDatabases.ContainsKey(store.Database), "The database should still be idle");
     }
