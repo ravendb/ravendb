@@ -464,8 +464,6 @@ namespace Raven.Server.Documents.Indexes.Workers
                 if (indexed.Contains(key))
                     continue;
 
-                indexed.Add(key.Clone(queryContext.Documents.Allocator));
-
                 var item = GetItem(queryContext.Documents, key);
                 if (item == null)
                     continue;
@@ -482,6 +480,8 @@ namespace Raven.Server.Documents.Indexes.Workers
                     DisposeItem();
                     continue;
                 }
+
+                indexed.Add(key.Clone(queryContext.Documents.Allocator));
 
                 yield return item;
 

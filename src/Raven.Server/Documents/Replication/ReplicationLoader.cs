@@ -1121,8 +1121,15 @@ namespace Raven.Server.Documents.Replication
 
                         if (failure.Node is ExternalReplicationBase exNode &&
                             IsMyTask(ravenConnectionStrings, topology, exNode) == false)
-                            // no longer my task
+                        {
+                            if (Destinations.Contains(failure.Node))
+                            {
+                                ForTestingPurposes?.BeforeRequeueingNotMyExternalReplication?.Invoke(failure.Node);
+                                _reconnectQueue.Add(failure);
+                            }
+
                             continue;
+                        }
 
                         if (failure.Node is BucketMigrationReplication migration)
                         {
@@ -1526,6 +1533,9 @@ namespace Raven.Server.Documents.Replication
                     _reconnectQueue.TryRemove(replication);
                 }
             }
+
+            foreach (var node in toRemove)
+                _outgoingFailureInfo.TryRemove(node, out _);
 
             var outgoingChanged = _outgoing.Where(o => toRemove.Contains(o.Destination)).ToList();
             if (outgoingChanged.Count == 0)

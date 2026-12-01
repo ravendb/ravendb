@@ -1224,6 +1224,7 @@ export interface components {
             description?: null | string;
             parametersSampleObject?: null | string;
             parametersSchema?: null | string;
+            strict?: boolean;
         };
         AiAgentToolQuery: {
             name?: null | string;
@@ -1231,6 +1232,7 @@ export interface components {
             query?: null | string;
             parametersSampleObject?: null | string;
             parametersSchema?: null | string;
+            strict?: boolean;
             options?: components["schemas"]["AiAgentToolQueryOptions"];
         };
         AiAgentToolQueryOptions: {
@@ -1427,6 +1429,8 @@ export interface components {
         };
         AzureOpenAiSettings: {
             deploymentName?: null | string;
+            chatApi?: null | components["schemas"]["OpenAiChatApiType"];
+            reasoningEffort?: null | string;
             apiKey?: null | string;
             endpoint?: null | string;
             model?: null | string;
@@ -2000,19 +2004,29 @@ export interface components {
         };
         OllamaSettings: {
             uri?: null | string;
-            model?: null | string;
             think?: null | boolean;
+            chatApi?: null | components["schemas"]["OpenAiChatApiType"];
+            reasoningEffort?: null | string;
+            apiKey?: null | string;
+            endpoint?: null | string;
+            model?: null | string;
+            /** Format: int32 */
+            dimensions?: null | number;
             /** Format: double */
             temperature?: null | number;
+            enablePromptCache?: null | boolean;
             /** Format: int32 */
             embeddingsMaxConcurrentBatches?: null | number;
         };
+        /** @enum {unknown} */
+        OpenAiChatApiType: "Responses" | "ChatCompletions" | null;
         OpenAiSettings: {
             organizationId?: null | string;
             projectId?: null | string;
-            reasoningEffort?: null | string;
             /** Format: int32 */
             seed?: null | number;
+            chatApi?: null | components["schemas"]["OpenAiChatApiType"];
+            reasoningEffort?: null | string;
             apiKey?: null | string;
             endpoint?: null | string;
             model?: null | string;
@@ -5265,6 +5279,7 @@ export type MintEmbedLinkResponse = components["schemas"]["MintEmbedLinkResponse
 export type MistralAiSettings = components["schemas"]["MistralAiSettings"];
 export type NamingConventions = components["schemas"]["NamingConventions"];
 export type OllamaSettings = components["schemas"]["OllamaSettings"];
+export type OpenAiChatApiType = components["schemas"]["OpenAiChatApiType"];
 export type OpenAiSettings = components["schemas"]["OpenAiSettings"];
 export type OpenQuestion = components["schemas"]["OpenQuestion"];
 export type PlanChangeKind = components["schemas"]["PlanChangeKind"];
