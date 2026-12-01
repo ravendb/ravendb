@@ -523,18 +523,25 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // an ordinary document with a revisions policy, nothing to do with the agent
-            await RevisionsHelper.SetupRevisionsAsync(store);
-            for (int i = 0; i < 3; i++)
+            // an ordinary document whose revisions were force-created too, so purging would take
+            // them if it ever looked outside the conversation
+            using (var session = store.OpenSession())
             {
-                using var session = store.OpenSession();
-                var company = session.Load<Company>("companies/1") ?? new Company();
-                company.Name = $"HR v{i}";
-                session.Store(company, "companies/1");
+                session.Store(new Company { Name = "HR" }, "companies/1");
                 session.SaveChanges();
             }
 
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Revisions.ForceRevisionCreationFor("companies/1");
+                session.SaveChanges();
+            }
+
+            Assert.Equal(1, CountRevisions(store, "companies/1"));
+
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            Assert.NotEmpty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
 
             // SubConversationIds is an ordinary field, so anyone with write access can name
             // a document that is not a sub-conversation at all
@@ -547,10 +554,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.PurgeConversationSnapshotsAsync("chats/1");
 
-            using (var session = store.OpenSession())
-            {
-                Assert.Equal(3, session.Advanced.Revisions.GetMetadataFor("companies/1").Count);
-            }
+            Assert.Equal(1, CountRevisions(store, "companies/1"));
+            Assert.Empty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
