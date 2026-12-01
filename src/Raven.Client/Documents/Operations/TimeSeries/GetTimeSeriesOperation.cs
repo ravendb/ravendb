@@ -178,6 +178,12 @@ namespace Raven.Client.Documents.Operations.TimeSeries
                 if (response == null)
                     return;
 
+                if (typeof(TValues) == typeof(TimeSeriesEntry))
+                {
+                    Result = (TimeSeriesRangeResult<TValues>)(object)JsonDeserializationClient.TimeSeriesRangeResultOfEntry(response);
+                    return;
+                }
+
                 if (JsonDeserializationClient.CacheForTimeSeriesRangeResult.TryGetValue(typeof(TValues), out var func) == false)
                 {
                     func = JsonDeserializationBase.GenerateJsonDeserializationRoutine<TimeSeriesRangeResult<TValues>>();

@@ -1908,13 +1908,7 @@ more responsive application.
 
                     foreach (BlittableJsonReaderObject blittableRange in timeseriesRanges)
                     {
-                        if (JsonDeserializationClient.CacheForTimeSeriesRangeResult.TryGetValue(typeof(TimeSeriesEntry), out var func) == false)
-                        {
-                            func = JsonDeserializationBase.GenerateJsonDeserializationRoutine<TimeSeriesRangeResult<TimeSeriesEntry>>();
-                            JsonDeserializationClient.CacheForTimeSeriesRangeResult.TryAdd(typeof(TimeSeriesEntry), func);
-                        }
-
-                        var newRange = (TimeSeriesRangeResult<TimeSeriesEntry>)func(blittableRange);
+                        var newRange = JsonDeserializationClient.TimeSeriesRangeResultOfEntry(blittableRange);
 
                         AddToCache(cache, newRange, name);
                     }

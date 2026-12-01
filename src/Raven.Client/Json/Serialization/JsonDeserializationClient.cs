@@ -330,6 +330,8 @@ namespace Raven.Client.Json.Serialization
 
         internal static partial Func<BlittableJsonReaderObject, TimeSeriesIndexDefinition> TimeSeriesIndexDefinition { get; }
 
+        internal static partial Func<BlittableJsonReaderObject, TimeSeriesRangeResult<TimeSeriesEntry>> TimeSeriesRangeResultOfEntry { get; }
+
         internal static readonly ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>> CacheForTimeSeriesRangeResult =
             new ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>>();
 
