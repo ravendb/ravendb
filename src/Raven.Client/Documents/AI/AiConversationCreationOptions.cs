@@ -27,12 +27,13 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? MaxModelIterationsPerCall { get; set; }
 
     /// <summary>
-    /// When set to <c>true</c>, the server creates a snapshot of the conversation document
-    /// and all sub-conversation documents <em>before</em> processing each user prompt.
-    /// The snapshot is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, and is also kept
-    /// on the last message written before that turn, so a conversation read back carries its own
-    /// rewind points. Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to
-    /// create a new conversation that starts from that earlier state, or to rewind this one.
+    /// When set to <c>true</c>, the server snapshots the conversation document and all
+    /// sub-conversation documents at the end of each turn, in the turn's own transaction, so the
+    /// snapshot holds the state that turn left behind. It is returned as
+    /// <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept on the last message of that turn, so
+    /// a conversation read back carries its own rewind points and the caller need not store them.
+    /// Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to copy the
+    /// conversation as it was at that point, or to rewind it there.
     ///
     /// <para>
     /// This does not apply when handling action responses — only for user prompts and attachments.
@@ -40,8 +41,9 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// This is functionally equivalent to calling <see cref="AiOperations.CreateSnapshotAsync"/> followed
-    /// by <see cref="IAiConversationOperations.RunAsync{TAnswer}"/>, but in a single server roundtrip.
+    /// This is functionally equivalent to calling <see cref="IAiConversationOperations.RunAsync{TAnswer}"/>
+    /// followed by <see cref="AiOperations.CreateSnapshotAsync"/>, but in a single server roundtrip
+    /// and a single transaction.
     /// </para>
     ///
     /// <para>

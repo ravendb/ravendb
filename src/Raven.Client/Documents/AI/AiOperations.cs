@@ -216,6 +216,11 @@ public class AiOperations
     /// </para>
     ///
     /// <para>
+    /// A rewind in place keeps this token on the message it lands on, so that point stays on offer.
+    /// A copy under another id carries none of the source's tokens: they name revisions of the source.
+    /// </para>
+    ///
+    /// <para>
     /// <strong>Important:</strong> This operation requires that the revisions referenced by the
     /// snapshot token still exist. If they have been purged by the revisions retention policy
     /// or by <see cref="PurgeConversationSnapshotsAsync"/>, this operation will fail.

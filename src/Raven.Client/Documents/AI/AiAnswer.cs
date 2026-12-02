@@ -31,16 +31,14 @@ public class AiAnswer<TAnswer>
     public TimeSpan Elapsed;
 
     /// <summary>
-    /// An opaque token that captures the conversation state <em>before</em> the current turn was processed.
-    /// Pass this token to <see cref="AiOperations.ForkConversationAsync"/> to create a new conversation
-    /// that branches from this point — the forked conversation will contain all messages up to (but not
-    /// including) the prompt that produced this answer.
+    /// An opaque token that captures the conversation state this turn left behind, this answer
+    /// included. Pass it to <see cref="AiOperations.ForkConversationAsync"/> to copy the conversation
+    /// as it stands here, or to rewind it back to this point later. The same token is kept on this
+    /// answer in the conversation itself, see <see cref="AiConversationMessage.SnapshotToken"/>.
     ///
     /// <para>
     /// This property is only populated when the conversation was opened with
     /// <see cref="AiConversationCreationOptions.SnapshotBeforeRunning"/> set to <c>true</c>.
-    /// It is <c>null</c> when snapshots are disabled or when the conversation is brand-new
-    /// (no prior state to snapshot).
     /// </para>
     ///
     /// <para>
