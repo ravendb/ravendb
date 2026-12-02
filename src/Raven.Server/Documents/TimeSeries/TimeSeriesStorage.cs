@@ -63,8 +63,8 @@ namespace Raven.Server.Documents.TimeSeries
             TimeSeriesSchema = timeSeriesSchema ?? throw new ArgumentNullException(nameof(timeSeriesSchema));
             DeleteRangesSchema = deleteRangesSchema ?? throw new ArgumentNullException(nameof(deleteRangesSchema));
 
-            tx.CreateTree(TimeSeriesKeysSlice);
-            tx.CreateTree(DeletedRangesKey);
+            TableSchema.CreateGlobalIndexTree(tx, TimeSeriesKeysSlice);
+            TableSchema.CreateGlobalIndexTree(tx, DeletedRangesKey);
 
             Stats = new TimeSeriesStats(this, tx);
             Rollups = new TimeSeriesRollups(_documentDatabase);

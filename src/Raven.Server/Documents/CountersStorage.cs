@@ -114,7 +114,7 @@ namespace Raven.Server.Documents
             CountersSchema = schema ?? throw new ArgumentNullException(nameof(schema));
             CounterTombstonesSchema = tombstoneSchema ?? throw new ArgumentNullException(nameof(tombstoneSchema));
 
-            tx.CreateTree(CounterKeysSlice);
+            TableSchema.CreateGlobalIndexTree(tx, CounterKeysSlice);
 
             Indexing = new IndexingMethods(this);
         }
