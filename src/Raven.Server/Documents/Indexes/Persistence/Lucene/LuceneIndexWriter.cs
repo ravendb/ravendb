@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using Lucene.Net.Analysis;
 using Lucene.Net.Index;
@@ -119,6 +119,11 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene
             }
         }
 
+        public void ReleaseBufferedMemory()
+        {
+            _indexWriter?.ReleaseBufferedMemory();
+        }
+
         public long RamSizeInBytes()
         {
             return _indexWriter.RamSizeInBytes();
@@ -187,6 +192,9 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene
             // RavenDB already manages the memory for those, no need for Lucene to do this as well
             _indexWriter.SetMaxBufferedDocs(IndexWriter.DISABLE_AUTO_FLUSH);
             _indexWriter.SetRAMBufferSizeMB(1024);
+
+            // the next batch reuses the postings that a commit frees, until the index cleanup releases them
+            _indexWriter.MaxRetainedPostings = _index.Configuration.LuceneMaxRetainedPostings;
 
             _indexWriter.ReaderTermsIndexDivisor = _index.Configuration.ReaderTermsIndexDivisor;
         }
