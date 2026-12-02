@@ -103,7 +103,13 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 <div className="mb-2">
                     <FormLabel>
                         API Key <OptionalLabel />
-                        <PopoverWithHoverWrapper message="The API key sent as a Bearer token with chat requests, for an Ollama server behind an authenticating proxy. A local Ollama server does not need one.">
+                        <PopoverWithHoverWrapper
+                            message={
+                                "Enter an API key if your Ollama endpoint requires authentication. " +
+                                "RavenDB sends it as a bearer token for chat requests and when fetching " +
+                                "available models. Leave this field empty for a standard local Ollama server."
+                            }
+                        >
                             <Icon icon="info" color="info" id="apiKey" margin="ms-1" />
                         </PopoverWithHoverWrapper>
                     </FormLabel>
@@ -126,7 +132,7 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                     isLoading={asyncGetModelOptions.loading}
                 />
             </div>
-            <ChatApiField baseName="ollamaSettings" defaultDescription="Chat Completions." />
+            <ChatApiField baseName="ollamaSettings" defaultDescription="Uses Chat Completions." />
 
             {formValues.modelType === "Chat" && (
                 <div className="mb-2">
@@ -135,33 +141,32 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                         <PopoverWithHoverWrapper
                             message={
                                 <>
-                                    Controls whether the model outputs its internal reasoning steps before returning the
-                                    final answer.
+                                    Controls whether RavenDB asks Ollama to turn thinking on or off. Takes effect only
+                                    when Chat API is set to Responses, on Ollama versions that support it.
                                     <ul className="mb-1">
                                         <li className="mt-1">
-                                            <strong>When &#34;Enabled&#34;:</strong>
+                                            <strong>Enabled</strong>
                                             <br />
-                                            The model outputs a series of intermediate reasoning steps before the final
-                                            answer. This may improve output quality for complex tasks, but increases
-                                            response time and token usage.
+                                            Request thinking for models that support it.
                                         </li>
                                         <li className="mt-1">
-                                            <strong>When &#34;Disabled&#34;:</strong>
+                                            <strong>Disabled</strong>
                                             <br />
-                                            The model returns only the final answer, without exposing intermediate
-                                            steps. This is typically faster and more cost-effective (uses fewer tokens),
-                                            but may reduce quality on complex reasoning.
+                                            Request that thinking be turned off. Models that always think use their
+                                            lowest supported level.
                                         </li>
                                         <li className="mt-1">
-                                            <strong> When setting to “Default”:</strong>
+                                            <strong>Default</strong>
                                             <br />
-                                            The model&apos;s built-in default will be used. This value may vary
-                                            depending on the selected model.
+                                            Leave Thinking mode unset. If Reasoning effort is also empty, Ollama uses
+                                            the model default.
                                         </li>
                                     </ul>
                                     <p>
-                                        Set this parameter based on the trade-off between task complexity and speed/cost
-                                        requirements.
+                                        To choose a specific reasoning level, leave Thinking mode set to Default and set
+                                        Reasoning effort. With Responses, Enabled and Disabled take precedence over
+                                        Reasoning effort. With Chat Completions, use Reasoning effort to control
+                                        thinking.
                                     </p>
                                 </>
                             }

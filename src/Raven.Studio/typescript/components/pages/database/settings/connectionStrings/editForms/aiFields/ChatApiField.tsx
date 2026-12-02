@@ -36,19 +36,24 @@ export default function ChatApiField({ baseName, defaultDescription }: ChatApiFi
                 <PopoverWithHoverWrapper
                     message={
                         <>
-                            The API that RavenDB sends chat requests to.
+                            The API RavenDB uses for chat requests:
                             <ul className="mb-0">
                                 <li className="mt-1">
                                     <strong>Default:</strong> {defaultDescription}
                                 </li>
                                 <li className="mt-1">
-                                    <strong>Responses:</strong> the <code>/responses</code> API. Reasoning models keep
-                                    the configured reasoning effort while they call tools.
+                                    <strong>Responses:</strong> Uses the <code>/responses</code> API. Supported
+                                    reasoning models can use the configured reasoning effort while calling tools.
                                 </li>
                                 <li className="mt-1">
-                                    <strong>Chat Completions:</strong> the <code>/chat/completions</code> API, supported
-                                    by most OpenAI-compatible providers. Newer OpenAI models cannot combine reasoning
-                                    with tools there, so RavenDB turns reasoning off for them when tools are used.
+                                    <strong>Chat Completions:</strong> Uses the <code>/chat/completions</code> API,
+                                    which most OpenAI-compatible providers support.{" "}
+                                    {baseName === "openAiSettings" && (
+                                        <>
+                                            With GPT-5.4 or later, RavenDB always sends <code>none</code> as the
+                                            reasoning effort, regardless of the Reasoning effort setting.
+                                        </>
+                                    )}
                                 </li>
                             </ul>
                         </>
