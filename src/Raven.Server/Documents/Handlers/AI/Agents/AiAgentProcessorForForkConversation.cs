@@ -45,7 +45,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                 newConversationId, RequestHandler.Database.DocumentsStorage.GenerateNextEtag(), out _);
 
             // Execute the fork
-            var cmd = new ForkConversationCommand(RequestHandler.Database, token.ConversationId, newConversationId, revisions, expectedChangeVector);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, token.ConversationId, newConversationId, revisions, expectedChangeVector, snapshotToken);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

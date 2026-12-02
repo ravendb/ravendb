@@ -37,8 +37,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             var afterRewind = await GetDetailedMessagesAsync(store, "chats/1");
-            // Snapshot was before turn 2, so rewound state has 1 turn
-            AssertExactMessageCount(afterRewind, 1, "after rewind to before turn 2");
+            // the snapshot is of the state turn 2 left, so the rewound conversation has 2 turns
+            AssertExactMessageCount(afterRewind, 2, "after rewind to the state turn 2 left");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -186,7 +186,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B10_TheLastMessageOfATurn_CarriesTheSnapshotThatRewindsBackToIt()
+        public async Task B10_TheLastMessageOfATurn_CarriesTheSnapshotOfTheStateThatTurnLeft()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -197,12 +197,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
-            // turn 2 snapshotted the state turn 1 left behind, which is turn 1's own answer
+            // a turn that asked for a snapshot leaves it on its own answer
             var answerToTurn1 = messages.Single(m => m.Content.Contains("turn 1 - response"));
             Assert.NotNull(answerToTurn1.SnapshotToken);
+            Assert.NotNull(messages.Single(m => m.Content.Contains("turn 2 - response")).SnapshotToken);
 
-            // the third turn asked for no snapshot, so turn 2's answer carries nothing
-            Assert.Null(messages.Single(m => m.Content.Contains("turn 2 - response")).SnapshotToken);
+            // the third turn asked for none, and a question is never a point to come back to
+            Assert.Null(messages.Single(m => m.Content.Contains("turn 3 - response")).SnapshotToken);
             Assert.All(messages.Where(m => m.Role == AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
 
             // rewinding leaves the conversation looking exactly as it does at that message
@@ -214,28 +215,30 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B12_ASnapshotTakenAgainAtTheSamePoint_ReplacesTheOlderToken()
+        public async Task B12_ARewindInPlace_LeavesThePointItLandedOn_StillOnOffer()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
             var token = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
-            Assert.Equal(r2.SnapshotToken, token);
+            Assert.Equal(r1.SnapshotToken, token);
 
-            // the rewind puts the conversation back on that message, and the next turn snapshots
-            // the same point again
+            // the revision was frozen before the token was written onto the conversation, so the
+            // rewind has to put it back or the point would be gone after being used once
             await store.AI.ForkConversationAsync(token, "chats/1", GetChangeVector(store, "chats/1"));
-            var r3 = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
 
-            var afterwards = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
+            var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal(token, afterRewind[^1].SnapshotToken);
 
-            Assert.Equal(r3.SnapshotToken, afterwards);
-            Assert.NotEqual(token, afterwards);
+            // and it still leads back to the same place
+            await store.AI.ForkConversationAsync(afterRewind[^1].SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+
+            var afterSecondRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal("turn 1 - response", JObject.Parse(afterSecondRewind[^1].Content)["Answer"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -387,7 +390,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             if (copy["Messages"] is JArray messages)
             {
                 foreach (var message in messages.OfType<JObject>())
+                {
                     message.Remove("date");
+
+                    // a rewind in place keeps the point it landed on; a copy under another id cannot
+                    message.Remove("snapshotToken");
+                }
             }
 
             // Forking rewrites ids, and rewritten properties are re-serialised at the end

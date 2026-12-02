@@ -147,7 +147,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             var messages = await GetDetailedMessagesAsync(store, "forked/1");
-            AssertExactMessageCount(messages, 1, "forked from the snapshot taken before turn 2");
+            AssertExactMessageCount(messages, 2, "forked from the snapshot turn 2 left");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -229,7 +229,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K18_ASnapshotHoldsTheSubConversationsAsTheyWereBeforeTheTurn()
+        public async Task K18_ASnapshotHoldsTheSubConversationsAsTheTurnLeftThem()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -245,7 +245,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var forkedSub = GetDocumentAsJObject(store, "forked/1/sub1");
             Assert.NotNull(forkedSub);
-            Assert.Equal("sub-agent", forkedSub["Agent"]?.ToString());
+            Assert.Equal("changed-during-turn", forkedSub["Agent"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]

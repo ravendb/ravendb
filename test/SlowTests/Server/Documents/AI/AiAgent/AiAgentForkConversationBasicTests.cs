@@ -14,29 +14,30 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task A1_SnapshotToken_IsNull_OnFirstTurn()
+        public async Task A1_SnapshotToken_IsPopulated_OnTheFirstTurn()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var result = await RunTurnAsync(database, "chats/1", "Hello", snapshotBeforeRunning: true);
-            Assert.Null(result.SnapshotToken);
+            Assert.NotNull(result.SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task A2_SnapshotToken_IsPopulated_OnSubsequentTurns()
+        public async Task A2_EveryTurn_ReturnsASnapshotOfItsOwn()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            Assert.Null(r1.SnapshotToken);
+            Assert.NotNull(r1.SnapshotToken);
 
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
             Assert.NotNull(r2.SnapshotToken);
 
             var r3 = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
             Assert.NotNull(r3.SnapshotToken);
+            Assert.NotEqual(r1.SnapshotToken, r2.SnapshotToken);
             Assert.NotEqual(r2.SnapshotToken, r3.SnapshotToken);
         }
 
@@ -61,8 +62,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(forkedMessages);
             Assert.NotNull(originalMessages);
 
-            // Snapshot was taken before turn 2, so forked has 1 turn: system + 1*2 = 3 messages
-            AssertExactMessageCount(forkedMessages, 1, "forked from snapshot before turn 2");
+            // the snapshot is of the state turn 2 left, so the fork has 2 turns: system + 2*2 = 5 messages
+            AssertExactMessageCount(forkedMessages, 2, "forked from the snapshot turn 2 left");
             // Original has 3 turns: system + 3*2 = 7 messages
             AssertExactMessageCount(originalMessages, 3, "original after 3 turns");
         }

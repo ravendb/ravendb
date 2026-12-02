@@ -31,6 +31,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     private readonly string _newConversationId;
     private readonly List<SnapshotRevisionEntry> _revisions;
     private readonly string _expectedChangeVector;
+    private readonly string _snapshotToken;
 
     public string ResultConversationId { get; private set; }
     public string ResultChangeVector { get; private set; }
@@ -40,13 +41,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         string sourceConversationId,
         string newConversationId,
         List<SnapshotRevisionEntry> revisions,
-        string expectedChangeVector = null)
+        string expectedChangeVector = null,
+        string snapshotToken = null)
     {
         _database = database;
         _sourceConversationId = sourceConversationId;
         _newConversationId = newConversationId;
         _revisions = revisions;
         _expectedChangeVector = expectedChangeVector;
+        _snapshotToken = snapshotToken;
     }
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
@@ -135,6 +138,12 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             // Update @expires metadata if the document has an Expires field
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
+            if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(targetId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
+            {
+                adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
+            }
+
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
@@ -153,6 +162,37 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         return revisionDocs.Count;
+    }
+
+    /// <summary>
+    /// The token is built from the revision, so the revision itself was frozen before the token was
+    /// written onto the conversation. A rewind in place puts it back, or the message the conversation
+    /// has just landed on would no longer offer the point it is standing at. A copy under another id
+    /// gets nothing: the token names revisions of the source.
+    /// </summary>
+    private BlittableJsonReaderObject PutTheTokenBackOnTheLastMessage(DocumentsOperationContext context, BlittableJsonReaderObject data)
+    {
+        if (_snapshotToken == null)
+            return data;
+
+        if (data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false ||
+            messages is not { Length: > 0 } ||
+            messages[messages.Length - 1] is not BlittableJsonReaderObject lastMessage)
+        {
+            return data;
+        }
+
+        lastMessage.Modifications ??= new DynamicJsonValue(lastMessage);
+        lastMessage.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
+
+        var withTheToken = new DynamicJsonArray();
+        foreach (var message in messages)
+            withTheToken.Add(message);
+
+        data.Modifications ??= new DynamicJsonValue(data);
+        data.Modifications[nameof(ConversationDocument.Messages)] = withTheToken;
+
+        return context.ReadObject(data, "rewound-conversation");
     }
 
     private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
@@ -443,7 +483,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             SourceConversationId = _sourceConversationId,
             NewConversationId = _newConversationId,
             Revisions = _revisions,
-            ExpectedChangeVector = _expectedChangeVector
+            ExpectedChangeVector = _expectedChangeVector,
+            SnapshotToken = _snapshotToken
         };
     }
 
@@ -453,10 +494,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         public string NewConversationId;
         public List<SnapshotRevisionEntry> Revisions;
         public string ExpectedChangeVector;
+        public string SnapshotToken;
 
         public ForkConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
         {
-            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector);
+            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector, SnapshotToken);
         }
     }
 }

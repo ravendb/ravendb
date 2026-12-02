@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
@@ -122,16 +123,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true); // snapshot after turn 1
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true); // snapshot of what turn 2 left
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
 
             var current = await store.AI.GetConversationMessagesAsync("chats/1");
-            Assert.Contains(current.Messages, m => m.Content?.Contains("turn 2") == true);
+            Assert.Contains(current.Messages, m => m.Content?.Contains("turn 3") == true);
 
             // the conversation ID may be omitted: the token's conversation
             var snapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions { SnapshotToken = r2.SnapshotToken });
             Assert.Equal("chats/1", snapshot.ConversationId);
-            Assert.Contains(snapshot.Messages, m => m.Content?.Contains("turn 1") == true);
-            Assert.DoesNotContain(snapshot.Messages, m => m.Content?.Contains("turn 2") == true);
+            Assert.Contains(snapshot.Messages, m => m.Content?.Contains("turn 2") == true);
+            Assert.DoesNotContain(snapshot.Messages, m => m.Content?.Contains("turn 3") == true);
             Assert.True(snapshot.Messages.Count < current.Messages.Count);
 
             // a conversation that is not in the snapshot is not found
@@ -246,6 +248,35 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var messages = await store.AI.GetConversationMessagesAsync("forked/1");
             Assert.NotNull(messages);
             Assert.NotEmpty(messages.Messages);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F13_AMessageArchivedBeforeItsTokenWasWritten_IsShownOnceAndKeepsIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgentWithTruncation();
+
+            // trimming copies the whole conversation into an archive and only then does the turn
+            // write its token, so the archive holds the same message without it
+            for (int i = 1; i <= 4; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotBeforeRunning: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            });
+
+            var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
+            Assert.Single(answers.Where(m => m.Role == AiMessageRole.Assistant));
+            Assert.All(answers.Where(m => m.Role == AiMessageRole.Assistant), m => Assert.NotNull(m.SnapshotToken));
+
+            Assert.Empty(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}").Where(g => g.Count() > 1));
         }
     }
 }

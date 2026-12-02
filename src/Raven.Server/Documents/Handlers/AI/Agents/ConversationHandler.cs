@@ -61,7 +61,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private string _snapshotToken;
     private bool _isNewConversation;
     private bool _requireSnapshot;
-    private BlittableJsonReaderObject _lastMessageBeforeTheTurn;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -166,16 +165,9 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             // the turn writes back the conversation it read, so it is written against that version:
             // anything that commits while the model is answering is a conflict, not something to overwrite
             _document.ChangeVector = conversation.ChangeVector;
-
-            // the boundary this turn's snapshot restores to - held by the message itself, since
-            // trimming can take messages out of the list while the turn runs
-            if (_document.Messages.Count > 0)
-                _lastMessageBeforeTheTurn = _document.Messages[_document.Messages.Count - 1];
-
-            // Determined here, created later: TryHandleActionResponses has to reject an invalid
-            // request first, so that it leaves no revisions behind.
-            _requireSnapshot = IsSnapshotRequired();
         }
+
+        _requireSnapshot = IsSnapshotRequired();
 
         if (_debugOverride.HasValue)
             _document.Debug = _debugOverride.Value;
@@ -1054,7 +1046,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     private bool IsSnapshotRequired()
     {
-        if (_request.CreationOptions?.SnapshotBeforeRunning != true || _isNewConversation)
+        if (_request.CreationOptions?.SnapshotBeforeRunning != true)
             return false;
 
         return RequestBody.HasUserPrompt(_request.Content) ||
@@ -1063,52 +1055,28 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                _request.ArtificialActions is { Length: > 0 };
     }
 
-    private async Task CreateSnapshotIfRequiredAsync()
-    {
-        if (_requireSnapshot == false)
-            return;
-
-        var cmd = new CreateConversationSnapshotCommand(database, _document.Id, _document.ChangeVector);
-        await database.TxMerger.Enqueue(cmd);
-
-        _snapshotToken = cmd.SnapshotToken;
-
-        PutTheSnapshotOnTheLastMessageBeforeTheTurn();
-
-        // taking a snapshot sometimes has to write the document itself
-        if (cmd.RootChangeVector != null)
-            _document.ChangeVector = cmd.RootChangeVector;
-    }
-
+    /// <summary>
+    /// The snapshot is taken in the turn's own transaction, after the conversation is written, so it
+    /// freezes the state the turn produced and the token names that state. The token is written onto
+    /// the last message of the turn there too, which is why the conversation is written twice.
+    /// </summary>
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
-            Attachments = _request.AttachmentCommands
+            Attachments = _request.AttachmentCommands,
+            Snapshot = _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id) : null
         };
+
+        // a request that persists more than once gets its one snapshot from the first
+        _requireSnapshot = false;
+
         await database.TxMerger.Enqueue(cmd);
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
+        _snapshotToken ??= cmd.Snapshot?.SnapshotToken;
         return cmd.PutResult.Id;
-    }
-
-    /// <summary>
-    /// The snapshot froze the conversation with the previous turn written and this one not yet started,
-    /// so the point it restores sits right after the last message of the previous turn, and that message
-    /// carries the token. Written here rather than when the turn is persisted: trimming happens in
-    /// between, and it copies the messages into a history document - a token added after that copy
-    /// would be missing from it, which both loses the token when the message is trimmed away and
-    /// leaves two different copies of a message that stays, which the transcript then shows twice.
-    /// A later snapshot of the same point replaces an earlier one: it is the more accurate of the two.
-    /// </summary>
-    private void PutTheSnapshotOnTheLastMessageBeforeTheTurn()
-    {
-        if (_snapshotToken == null || _lastMessageBeforeTheTurn == null)
-            return;
-
-        _lastMessageBeforeTheTurn.Modifications ??= new DynamicJsonValue(_lastMessageBeforeTheTurn);
-        _lastMessageBeforeTheTurn.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
     }
 
     private async Task<string> GetDocumentIdAsync()
@@ -1511,8 +1479,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
 
-        await CreateSnapshotIfRequiredAsync();
-
         return await TalkAsync(context, token: token);
     }
 
@@ -1526,8 +1492,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
-
-        await CreateSnapshotIfRequiredAsync();
 
         await using var writer = new AsyncBlittableJsonTextWriter(context, outputStream);
         return await StreamingTalkAsync(context, streamPropertyPath, async (data) =>

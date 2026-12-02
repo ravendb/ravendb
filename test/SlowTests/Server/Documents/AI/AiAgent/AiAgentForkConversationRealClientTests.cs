@@ -53,14 +53,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var chat = store.AI.Conversation(agentId, "chats/",
                 new AiConversationCreationOptions { SnapshotBeforeRunning = true });
 
-            // Turn 1: brand-new conversation, there is nothing prior to snapshot.
+            // Turn 1: the snapshot is of the state this turn leaves behind.
             chat.SetUserPrompt("Say hello.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
             Assert.NotNull(r1.Answer);
-            Assert.Null(r1.SnapshotToken);
+            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
-            // Turn 2: the state before this turn (i.e. after turn 1) is snapshotted.
+            // Turn 2: another snapshot, of the state after this turn.
             chat.SetUserPrompt("Say goodbye.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
@@ -90,14 +90,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
 
-            // The token returned on turn 2 captures the state after turn 1.
+            // The token returned on turn 1 captures the state turn 1 left behind.
             chat.SetUserPrompt("And the capital of Italy?");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
-            Assert.False(string.IsNullOrEmpty(r2.SnapshotToken));
+            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
             // Fork that point into a brand-new conversation id.
-            var fork = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+            var fork = await store.AI.ForkConversationAsync(r1.SnapshotToken, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
 
@@ -327,25 +327,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var agentId = await CreateAssistantAgentAsync(store, config);
 
-            // Snapshots on: each turn's answer yields the fork point for the state before that turn.
+            // Snapshots on: each turn's answer carries the fork point for the state that turn left.
             var chat = store.AI.Conversation(agentId, "chats/",
                 new AiConversationCreationOptions { SnapshotBeforeRunning = true });
 
-            // Turn 1 — the point we will rewind back to. A brand-new conversation has no prior state,
-            // so its answer carries no snapshot token.
+            // Turn 1 - the point we will rewind back to.
             chat.SetUserPrompt("The secret word is 'apple'.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
-            Assert.Null(r1.SnapshotToken);
+            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
             var messagesAfterTurn1 = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages.Count;
 
-            // Turn 2 — its token captures the state BEFORE turn 2 (i.e. right after turn 1): our rewind target.
+            // Turn 2 - advances past the rewind target.
             chat.SetUserPrompt("Change the secret word to 'banana'.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
             Assert.False(string.IsNullOrEmpty(r2.SnapshotToken));
-            var rewindPointToken = r2.SnapshotToken;
+            var rewindPointToken = r1.SnapshotToken;
 
             // Turn 3 — advance further, so the rewind has something to discard.
             chat.SetUserPrompt("Change the secret word to 'cherry'.");
@@ -356,7 +355,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(messagesAfterTurn3 > messagesAfterTurn1,
                 $"Expected 3 turns ({messagesAfterTurn3}) to have more messages than 1 turn ({messagesAfterTurn1}).");
 
-            // Rewind to the chosen message: fork turn 2's token onto the same id, dropping turns 2 and 3.
+            // Rewind to the chosen message: fork turn 1's token onto the same id, dropping turns 2 and 3.
             var rewind = await store.AI.ForkConversationAsync(rewindPointToken, chat.Id, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));

@@ -51,8 +51,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var messages = await GetDetailedMessagesAsync(store, "chats/existing");
             Assert.NotNull(messages);
             Assert.NotEmpty(messages.Messages);
-            // Forked from before turn 2 = 1 turn: system + 2 = 3 messages
-            AssertExactMessageCount(messages, 1, "overwritten with fork from snapshot before turn 2");
+            // The snapshot is of the state turn 2 left = 2 turns: system + 4 = 5 messages
+            AssertExactMessageCount(messages, 2, "overwritten with the fork from the snapshot turn 2 left");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -93,7 +93,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/existing");
 
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
-            AssertExactMessageCount(after, 1, "the fork replaced what was there");
+            AssertExactMessageCount(after, 2, "the fork replaced what was there");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -133,7 +133,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             foreach (var id in new[] { "chats/1", "chats/2" })
             {
                 var messages = await GetDetailedMessagesAsync(store, id);
-                AssertExactMessageCount(messages, 1, $"{id}: snapshot was taken before turn 2");
+                AssertExactMessageCount(messages, 2, $"{id}: the snapshot is of the state turn 2 left");
             }
         }
 
@@ -152,7 +152,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.EndsWith($"-{database.ServerStore.NodeTag}", forkResult.ConversationId);
 
             var messages = await GetDetailedMessagesAsync(store, forkResult.ConversationId);
-            AssertExactMessageCount(messages, 1, "snapshot was taken before turn 2");
+            AssertExactMessageCount(messages, 2, "the snapshot is of the state turn 2 left");
         }
     }
 }

@@ -7,6 +7,7 @@ using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -31,6 +32,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
         private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
+        private readonly Dictionary<(long TimestampTicks, int Hash), AiConversationMessage> _collected = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -239,23 +241,42 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private static (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
+        private (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
         {
             // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
             // Add a hash of the serialized blittable message so identical messages dedup correctly,
             // while distinct messages sharing the same timestamp do not collide.
+            // The snapshot token is left out: it is written onto the live message after the archived
+            // copy was taken, and a message is not a different message for carrying it.
 
             msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-            var hash = msg.GetHashCode();
+
+            var hash = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
+                ? WithoutTheSnapshotToken(msg).GetHashCode()
+                : msg.GetHashCode();
+
             return (timestamp.Ticks, hash);
+        }
+
+        private BlittableJsonReaderObject WithoutTheSnapshotToken(BlittableJsonReaderObject msg)
+        {
+            var copy = msg.Clone(_context);
+            copy.Modifications = new DynamicJsonValue(copy);
+            copy.Modifications.Remove(ChatCompletionClient.Constants.ResponseFields.SnapshotToken);
+
+            return _context.ReadObject(copy, "message-identity");
         }
 
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            if (_seenMessageKeys.Add(CreateDeduplicationKey(msg)) == false) // already seen this message - skip
+            var key = CreateDeduplicationKey(msg);
+            if (_seenMessageKeys.Add(key) == false) // already seen this message - skip
+            {
+                TakeTheSnapshotTokenFromThisCopy(key, msg);
                 return;
+            }
 
             if (TryCollectToolResponse(msg))
                 return;
@@ -282,7 +303,23 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
+            _collected[key] = converted;
             _results.Add(converted);
+        }
+
+        /// <summary>
+        /// A message is archived with the rest of the conversation before the turn's snapshot token is
+        /// written onto it, so the two copies of the same message differ by that field alone. The
+        /// deduplication key leaves the token out, and whichever copy is read second hands over the
+        /// token it has - the point it names is the same either way.
+        /// </summary>
+        private void TakeTheSnapshotTokenFromThisCopy((long TimestampTicks, int Hash) key, BlittableJsonReaderObject msg)
+        {
+            if (_collected.TryGetValue(key, out var collected) == false || collected.SnapshotToken != null)
+                return;
+
+            if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken))
+                collected.SnapshotToken = snapshotToken;
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)

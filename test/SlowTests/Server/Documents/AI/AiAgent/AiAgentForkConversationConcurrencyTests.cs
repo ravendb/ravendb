@@ -26,8 +26,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var msgsA = await GetDetailedMessagesAsync(store, "fork-a");
             var msgsB = await GetDetailedMessagesAsync(store, "fork-b");
-            AssertExactMessageCount(msgsA, 1, "fork-a from the snapshot before turn 2");
-            AssertExactMessageCount(msgsB, 1, "fork-b from the same snapshot");
+            AssertExactMessageCount(msgsA, 2, "fork-a from the snapshot turn 2 left");
+            AssertExactMessageCount(msgsB, 2, "fork-b from the same snapshot");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -49,7 +49,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "same-target");
 
             var msgs = await GetDetailedMessagesAsync(store, "same-target");
-            AssertExactMessageCount(msgs, 1, "both forks restore the same snapshot");
+            AssertExactMessageCount(msgs, 2, "both forks restore the same snapshot");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -93,14 +93,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
 
-            // Fork from the old token (before turn 2)
+            // Fork from the old token (the state turn 2 left)
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
 
-            // Fork should have turn 1 only (3 messages), original should have 4 turns (9 messages)
+            // Fork should have 2 turns (5 messages), original should have 4 turns (9 messages)
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
             var originalMessages = await GetDetailedMessagesAsync(store, "chats/1");
 
-            AssertExactMessageCount(forkedMessages, 1, "fork from snapshot before turn 2");
+            AssertExactMessageCount(forkedMessages, 2, "fork from the snapshot turn 2 left");
             AssertExactMessageCount(originalMessages, 4, "original after 4 turns");
         }
 
@@ -132,9 +132,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(forkedMessages);
             Assert.NotEmpty(forkedMessages.Messages);
 
-            // Original has 3 turns, fork has 1 (from snapshot) + 1 new = 2 turns
+            // Original has 3 turns, fork has 2 (from the snapshot) + 1 new = 3 turns
             AssertExactMessageCount(originalMessages, 3, "original after 3 turns");
-            AssertExactMessageCount(forkedMessages, 2, "forked with 1 restored + 1 new turn");
+            AssertExactMessageCount(forkedMessages, 3, "forked with 2 restored + 1 new turn");
         }
     }
 }

@@ -83,8 +83,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Verify message counts via client API
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
-            // Forked from before turn 2 = 1 turn, then ran 1 more turn = 2 turns total
-            AssertExactMessageCount(forkedMessages, 2, "forked from turn 1 snapshot + 1 new turn");
+            // the snapshot is of the state turn 2 left = 2 turns, then 1 more turn = 3
+            AssertExactMessageCount(forkedMessages, 3, "forked from the snapshot turn 2 left + 1 new turn");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -279,9 +279,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // B and C from same snapshot point should have same count
             Assert.Equal(msgsB.Messages.Count, msgsC.Messages.Count);
-            // B from turn 2 snapshot = 1 turn, D from turn 4 snapshot = 3 turns
-            AssertExactMessageCount(msgsB, 1, "fork from before turn 2");
-            AssertExactMessageCount(msgsD, 3, "fork from before turn 4");
+            // B from turn 2 snapshot = 2 turns, D from turn 4 snapshot = 4 turns
+            AssertExactMessageCount(msgsB, 2, "fork from the snapshot turn 2 left");
+            AssertExactMessageCount(msgsD, 4, "fork from the snapshot turn 4 left");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
