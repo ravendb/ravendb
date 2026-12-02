@@ -192,11 +192,14 @@ public sealed class GoogleCloudMultiPartUploader : IMultiPartUploader
         if (_uploadTask.IsCompleted == false || _partTask is { IsCompleted: false })
             await _uploadCts.CancelAsync().ConfigureAwait(false);
 
+        // the writer of the pipe isn't thread safe: the part might still be copying into a buffer of the pipe, and completing
+        // the pipe returns its buffers to the shared pool. the cancellation stops the part at its next flush.
+        // expected to fail, the upload was aborted or it has already failed
+        await IgnoreFailureAsync(_partTask).ConfigureAwait(false);
+
         // the reader must never see a clean end of the stream, otherwise the SDK would create a truncated object
         await _pipe.Writer.CompleteAsync(new OperationCanceledException("The upload to Google Cloud was aborted")).ConfigureAwait(false);
 
-        // expected to fail, the upload was aborted or it has already failed
-        await IgnoreFailureAsync(_partTask).ConfigureAwait(false);
         await IgnoreFailureAsync(_uploadTask).ConfigureAwait(false);
 
         _uploadCts.Dispose();

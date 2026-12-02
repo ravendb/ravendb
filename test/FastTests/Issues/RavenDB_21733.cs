@@ -187,6 +187,36 @@ namespace FastTests.Issues
             Assert.False(client.Finalized);
         }
 
+        // the part that is in flight when the DirectUploadStream aborts might be in the middle of copying into a buffer of the pipe.
+        // completing the pipe under it returns that buffer to the shared pool, so the abort must wait for the part first
+        [RavenFact(RavenTestCategory.BackupExportImport)]
+        public async Task Abort_does_not_complete_the_pipe_while_a_part_is_copying_into_it()
+        {
+            var client = new FakeStorageClient { IgnoreCancellation = true };
+            var uploader = new GoogleCloudMultiPartUploader(client, "bucket", "key", new Dictionary<string, string>(), ChunkSize, progress: null, CancellationToken.None);
+
+            uploader.Initialize();
+
+            using var part = new GatedStream(size: 1024, onRelease: () => client.ReadFailure == null);
+            var partTask = uploader.UploadPartAsync(part);
+
+            // the part got a buffer of the pipe and is copying into it
+            await part.ReadStarted.WaitAsync(Timeout);
+
+            var abortTask = uploader.AbortAsync();
+
+            await Task.Delay(100);
+            Assert.False(abortTask.IsCompleted, "the abort must wait for the part that is in flight");
+
+            part.Release();
+            await abortTask.WaitAsync(Timeout);
+
+            Assert.True(part.ObservedOnRelease, "the pipe was completed while the part was still copying into its buffer");
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => partTask.WaitAsync(Timeout));
+            Assert.False(client.SawEndOfStream);
+            Assert.False(client.Finalized);
+        }
+
         // cancelling the backup task cancels the upload: the waiting part fails instead of hanging, and the abort that follows is clean
         [RavenFact(RavenTestCategory.BackupExportImport)]
         public async Task Cancelling_the_backup_fails_the_part_upload_and_does_not_create_the_object()
@@ -530,6 +560,9 @@ namespace FastTests.Issues
             // the time a single read of the source stream takes on the simulated network
             public int ReadDelayMs = 1;
 
+            // keeps reading the source until it ends or fails, so a completion of the pipe is observed as a read failure
+            public bool IgnoreCancellation;
+
             public override async Task<Object> UploadObjectAsync(Object destination, Stream source, UploadObjectOptions options = null,
                 CancellationToken cancellationToken = default, IProgress<IUploadProgress> progress = null)
             {
@@ -538,6 +571,10 @@ namespace FastTests.Issues
                 Options = options;
 
                 var buffer = new byte[64 * 1024];
+
+                if (IgnoreCancellation)
+                    cancellationToken = CancellationToken.None;
+
                 try
                 {
                     if (StallUntilCancelled)
@@ -584,6 +621,69 @@ namespace FastTests.Issues
                 progress?.Report(new FakeUploadProgress(UploadStatus.Completed, Received.Length));
 
                 return new Object { Bucket = destination.Bucket, Name = destination.Name, Size = (ulong)Received.Length };
+            }
+        }
+
+        // a part whose first read waits until it is released before it fills the buffer, it then evaluates a condition at that moment
+        private sealed class GatedStream : Stream
+        {
+            private readonly int _size;
+            private readonly Func<bool> _onRelease;
+            private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private bool _done;
+
+            public GatedStream(int size, Func<bool> onRelease)
+            {
+                _size = size;
+                _onRelease = onRelease;
+            }
+
+            public Task ReadStarted => _readStarted.Task;
+
+            public bool ObservedOnRelease { get; private set; }
+
+            public void Release() => _gate.TrySetResult();
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                if (_done)
+                    return 0;
+
+                _done = true;
+                _readStarted.TrySetResult();
+
+                await _gate.Task.ConfigureAwait(false);
+
+                ObservedOnRelease = _onRelease();
+
+                var count = Math.Min(_size, buffer.Length);
+                buffer.Span[..count].Fill(0xAB);
+                return count;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override void Flush() => throw new NotSupportedException();
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
             }
         }
 
