@@ -374,6 +374,7 @@ public class ServerBackupRunner : IDisposable
             backupState.BackupStatus = backupState.GetMostUpdatedLocalBackupStatus(backupState.BackupStatus);
             backupState.BackupStatus.Version++;
             backupState.BackupStatus.Error = new Error { Exception = e.ToString(), At = DateTime.UtcNow };
+            backupState.BackupStatus.BackupType = backupState.Configuration.BackupType;
             backupState.BackupStatus.IsFull = isFullBackup;
             backupState.BackupStatus.NodeTag = _serverStore.NodeTag;
             backupState.BackupStatus.DurationInMs = 0;
