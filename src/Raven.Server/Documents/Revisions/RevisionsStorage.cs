@@ -1841,10 +1841,29 @@ namespace Raven.Server.Documents.Revisions
 
         public Document GetRevisionBefore(DocumentsOperationContext context, string id, DateTime max)
         {
-            // 'max' is included here, GetRevisionsByDate excludes its bound, and LastModified is kept in ticks
-            var before = max == DateTime.MaxValue ? (DateTime?)null : max.AddTicks(1);
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
+            using (GetKeyPrefix(context, lowerId, out Slice prefixSlice))
+            using (GetLastKey(context, lowerId, out Slice lastKey))
+            {
+                // Here we assume a reasonable number of revisions and scan the entire history
+                // This is because we want to handle out of order revisions from multiple nodes so the local etag
+                // order is different than the last modified order
+                Document result = null;
+                var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
+                foreach (var tvr in table.SeekBackwardFrom(RevisionsSchema.Indexes[IdAndEtagSlice], prefixSlice, lastKey, 0))
+                {
+                    var lastModified = TableValueToDateTime((int)RevisionsTable.LastModified, ref tvr.Result.Reader);
+                    if (lastModified > max)
+                        continue;
 
-            return GetRevisionsByDate(context, id, take: 1, before: before).FirstOrDefault();
+                    if (result == null ||
+                        result.LastModified < lastModified)
+                    {
+                        result = TableValueToRevision(context, ref tvr.Result.Reader);
+                    }
+                }
+                return result;
+            }
         }
 
         private unsafe Document GetRevisionBefore(DocumentsOperationContext context,
@@ -2767,21 +2786,6 @@ namespace Raven.Server.Documents.Revisions
             return count;
         }
 
-        /// <summary>
-        /// Lazily returns every revision of a document, newest etag first. Paging is left to the caller,
-        /// which needs to count what it keeps rather than what it reads.
-        /// </summary>
-        public IEnumerable<Document> GetRevisionsInReverseEtagOrder(DocumentsOperationContext context, string id)
-        {
-            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
-            using (GetKeyPrefix(context, lowerId, out Slice prefixSlice))
-            using (GetLastKey(context, lowerId, out Slice lastKey))
-            {
-                foreach (var revision in GetRevisions(context, prefixSlice, lastKey, start: 0, take: long.MaxValue))
-                    yield return revision;
-            }
-        }
-
         public (Document[] Revisions, long Count) GetRevisions(DocumentsOperationContext context, string id, long start, long take)
         {
             using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
@@ -2791,69 +2795,6 @@ namespace Raven.Server.Documents.Revisions
                 var revisions = GetRevisions(context, prefixSlice, lastKey, start, take).ToArray();
                 var count = CountOfRevisions(context, prefixSlice);
                 return (revisions, count);
-            }
-        }
-
-        /// <summary>
-        /// Returns revisions for a document ordered by LastModified descending (newest first).
-        /// When <paramref name="before"/> is specified, only returns revisions with LastModified &lt; before.
-        ///
-        /// Revisions replicated in from another node arrive in an etag order that does not follow their
-        /// dates, so the newest by date cannot be found by walking the index backwards. This scans every
-        /// revision of the document (reading only LastModified from each table entry, without materializing
-        /// Documents), keeps the newest <paramref name="take"/> of them in a PriorityQueue, and materializes
-        /// only those.
-        /// </summary>
-        public IEnumerable<Document> GetRevisionsByDate(DocumentsOperationContext context, string id, int take = int.MaxValue, DateTime? before = null)
-        {
-            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out Slice lowerId))
-            using (GetKeyPrefix(context, lowerId, out Slice prefixSlice))
-            using (GetLastKey(context, lowerId, out Slice lastKey))
-            {
-                var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
-
-                // Collect the top 'take' revisions by LastModified (newest first).
-                // We use a min-heap (PriorityQueue) so the smallest (oldest) date is always
-                // at the top. When the queue exceeds 'take', we dequeue the oldest, keeping
-                // only the newest 'take' entries. We store the change vector string to
-                // re-fetch the full Document only for the entries that made it through.
-                // The etag breaks ties, or revisions sharing a LastModified come back in an
-                // arbitrary order. They share it whenever one transaction writes a document twice.
-                var heap = new PriorityQueue<string, (DateTime LastModified, long Etag)>();
-
-                foreach (var tvr in table.SeekBackwardFrom(RevisionsSchema.Indexes[IdAndEtagSlice], prefixSlice, lastKey, 0))
-                {
-                    var lastModified = TableValueToDateTime((int)RevisionsTable.LastModified, ref tvr.Result.Reader);
-
-                    if (before.HasValue && lastModified >= before.Value)
-                        continue;
-
-                    var etag = TableValueToEtag((int)RevisionsTable.Etag, ref tvr.Result.Reader);
-                    var cv = ReadChangeVectorFromTvr(context, ref tvr.Result.Reader);
-
-                    if (heap.Count < take)
-                    {
-                        heap.Enqueue(cv, (lastModified, etag));
-                    }
-                    else
-                    {
-                        heap.EnqueueDequeue(cv, (lastModified, etag));
-                    }
-                }
-
-                // Dequeue min-first into an array, filling from the end for newest-first order
-                var results = new string[heap.Count];
-                var idx = results.Length - 1;
-                while (heap.TryDequeue(out var cv, out _))
-                    results[idx--] = cv;
-
-                // Materialize only the selected revisions
-                foreach (var cv in results)
-                {
-                    var revision = GetRevision(context, cv);
-                    if (revision != null)
-                        yield return revision;
-                }
             }
         }
 
@@ -2898,14 +2839,12 @@ namespace Raven.Server.Documents.Revisions
         /// if it is missing. Returns the document, or <c>null</c> if it does not exist;
         /// <paramref name="revisionCreated"/> is false when a revision is already stored for the document's
         /// current change vector, which is what the put dedupes on - not the content.
-        /// <paramref name="additionalField"/> is written into the revision only.
         /// The returned document's <see cref="Document.Data"/> points at memory the put replaced - read only its metadata.
         /// <paramref name="keepDocumentLastModified"/> is false only for the batch command, which has
         /// always re-dated the document when adding the flag.
         /// </summary>
         public Document ForceCreateRevision(DocumentsOperationContext context, string documentId,
-            out bool revisionCreated, string additionalField = null, object additionalValue = null,
-            bool keepDocumentLastModified = true)
+            out bool revisionCreated, bool keepDocumentLastModified = true)
         {
             revisionCreated = false;
 
@@ -2928,16 +2867,6 @@ namespace Raven.Server.Documents.Revisions
 
                 document.ChangeVector = putResult.ChangeVector;
                 document.LastModified = putResult.LastModified;
-            }
-
-            if (additionalField != null)
-            {
-                clonedData.Modifications = new DynamicJsonValue(clonedData)
-                {
-                    [additionalField] = additionalValue
-                };
-
-                clonedData = context.ReadObject(clonedData, documentId);
             }
 
             revisionCreated = Put(context, document.Id,

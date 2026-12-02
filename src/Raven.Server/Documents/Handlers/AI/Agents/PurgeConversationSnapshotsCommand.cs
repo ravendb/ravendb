@@ -104,10 +104,17 @@ internal sealed class PurgeConversationSnapshotsCommand : MergedTransactionComma
     {
         var changeVectorsToDelete = new List<string>();
 
-        foreach (var revision in _database.DocumentsStorage.RevisionsStorage.GetRevisionsByDate(context, documentId, before: _before))
+        var (revisions, _) = _database.DocumentsStorage.RevisionsStorage.GetRevisions(context, documentId, start: 0, take: long.MaxValue);
+
+        foreach (var revision in revisions)
         {
-            if (revision.Flags.Contain(DocumentFlags.ForceCreated))
-                changeVectorsToDelete.Add(revision.ChangeVector);
+            if (revision.Flags.Contain(DocumentFlags.ForceCreated) == false)
+                continue;
+
+            if (_before.HasValue && revision.LastModified >= _before.Value)
+                continue;
+
+            changeVectorsToDelete.Add(revision.ChangeVector);
         }
 
         if (changeVectorsToDelete.Count == 0)

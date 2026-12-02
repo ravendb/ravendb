@@ -8,7 +8,6 @@ using Raven.Server.Documents.Revisions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
-using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -39,8 +38,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         _expectedChangeVector = expectedChangeVector;
     }
 
-    internal const string SubConversationRevisionsField = "SubConversationRevisions";
-
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
         AssertExpectedChangeVector(context);
@@ -48,13 +45,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions);
 
-        var recorded = new DynamicJsonValue();
-        foreach (var (id, cv) in subRevisions)
-            recorded[id] = cv;
-
-        // The record marks the revision as a snapshot
-        var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId,
-            out _, SubConversationRevisionsField, recorded);
+        var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId, out _);
 
         if (rootDocument == null)
             return 0;

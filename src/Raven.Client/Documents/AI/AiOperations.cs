@@ -222,9 +222,8 @@ public class AiOperations
     /// </para>
     /// </summary>
     /// <param name="snapshotToken">
-    /// The opaque token obtained from <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, from
-    /// <see cref="GetConversationSnapshotsAsync"/>, or from the message it belongs to -
-    /// <see cref="AiConversationMessage.SnapshotToken"/>.
+    /// The opaque token obtained from <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, or from the
+    /// message it belongs to - <see cref="AiConversationMessage.SnapshotToken"/>.
     /// </param>
     /// <param name="newConversationId">
     /// The document ID for the forked conversation. Follows the same conventions as
@@ -294,54 +293,6 @@ public class AiOperations
     public AiConversationSnapshot CreateSnapshot(string conversationId)
     {
         return AsyncHelpers.RunSync(() => CreateSnapshotAsync(conversationId));
-    }
-
-    /// <summary>
-    /// Returns the snapshots taken for a conversation, newest first, paging with
-    /// <paramref name="start"/> and <paramref name="pageSize"/>. Each entry contains a snapshot
-    /// token and the date it was captured.
-    ///
-    /// <para>
-    /// Only the revisions a snapshot created are listed, and only while they are still there -
-    /// a snapshot whose revisions were purged is gone from the list. A revision the collection's
-    /// revisions policy made is not a snapshot, so a conversation whose collection has a policy
-    /// lists no fork points at all; the token a turn returned still forks.
-    /// </para>
-    ///
-    /// <para>
-    /// The order is the one the revisions are stored in, which is the order they were taken in
-    /// locally. Revisions replicated in from another node can carry an older
-    /// <see cref="AiConversationSnapshot.CreatedAt"/> than the entry above them; sort by it
-    /// if the dates themselves have to be in order.
-    /// </para>
-    /// </summary>
-    /// <param name="conversationId">The conversation document ID.</param>
-    /// <param name="start">
-    /// How many snapshots to skip. Add the size of the page just read to reach the next one.
-    /// Snapshots taken while paging appear at the top and shift the pages below them.
-    /// </param>
-    /// <param name="pageSize">Maximum number of snapshots to return. Default is 25.</param>
-    /// <param name="token">A cancellation token.</param>
-    /// <returns>
-    /// A list of available snapshots; empty when the conversation exists but has none, and
-    /// <c>null</c> when the conversation was never there and left no revisions behind.
-    /// </returns>
-    public Task<List<AiConversationSnapshot>> GetConversationSnapshotsAsync(
-        string conversationId,
-        int start = 0,
-        int pageSize = 25,
-        CancellationToken token = default)
-    {
-        return _executor.SendAsync(new GetConversationSnapshotsOperation(conversationId, start, pageSize), token);
-    }
-
-    /// <inheritdoc cref="GetConversationSnapshotsAsync"/>
-    public List<AiConversationSnapshot> GetConversationSnapshots(
-        string conversationId,
-        int start = 0,
-        int pageSize = 25)
-    {
-        return AsyncHelpers.RunSync(() => GetConversationSnapshotsAsync(conversationId, start, pageSize));
     }
 
     /// <summary>

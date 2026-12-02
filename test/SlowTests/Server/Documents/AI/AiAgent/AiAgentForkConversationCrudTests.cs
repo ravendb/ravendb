@@ -43,59 +43,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K2_GetConversationSnapshots_ReturnsAll()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-
-            Assert.True(snapshots.Count >= 2, $"Expected at least 2 snapshots, got {snapshots.Count}");
-
-            foreach (var snapshot in snapshots)
-            {
-                Assert.NotNull(snapshot.Token);
-                Assert.True(snapshot.CreatedAt > DateTime.MinValue);
-            }
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K3_GetConversationSnapshots_ExcludesPurgedRevisions()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-
-            var snapshotsBefore = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.True(snapshotsBefore.Count > 0, "Should have snapshots before purge");
-
-            await store.AI.PurgeConversationSnapshotsAsync("chats/1");
-
-            var snapshotsAfter = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Equal(0, snapshotsAfter.Count);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K4_GetConversationSnapshots_EmptyForNoSnapshots()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: false);
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Empty(snapshots);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task K5_PurgeConversationSnapshots_ConversationStillWorks()
         {
             using var store = GetDocumentStore();
@@ -173,109 +120,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K25_GetConversationSnapshots_DeleteRevisionDoesNotShortenThePage()
+        public async Task K9_WithARevisionsPolicy_TheTurnsTokenStillForks()
         {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-
-            // the delete leaves a delete revision, the newest one, which the list skips
-            DeleteDocument(store, "chats/1");
-
-            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.True(all.Count >= 2, $"expected at least 2 snapshots, got {all.Count}");
-
-            var page = await store.AI.GetConversationSnapshotsAsync("chats/1", pageSize: 2);
-            Assert.Equal(2, page.Count);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K26_GetConversationSnapshots_PagingDoesNotSkipSnapshotsWithTheSameTime()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            // every revision gets the same LastModified, as when one transaction writes a document twice
-            var now = DateTime.UtcNow;
-            database.Time.UtcDateTime = () => now;
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-
-            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.True(all.Count >= 2, $"expected at least 2 snapshots, got {all.Count}");
-
-            var paged = new List<string>();
-            for (int i = 0; i <= all.Count; i++)
-            {
-                var page = await store.AI.GetConversationSnapshotsAsync("chats/1", paged.Count, pageSize: 1);
-                if (page.Count == 0)
-                    break;
-
-                paged.AddRange(page.Select(s => s.Token));
-            }
-
-            Assert.Equal(all.Select(s => s.Token), paged);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K21_GetConversationSnapshots_ASnapshotThatCannotBeTokenised_DoesNotShiftThePages()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            // a snapshot taken before the sub-conversation exists records nothing, so its token always builds
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-
-            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
-
-            // the sub-conversation's own snapshots go and the root's stay, so the records above name nothing
-            await store.AI.PurgeConversationSnapshotsAsync("chats/1/sub1");
-
-            var all = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.NotEmpty(all);
-
-            var paged = new List<string>();
-            for (int i = 0; i <= all.Count; i++)
-            {
-                var page = await store.AI.GetConversationSnapshotsAsync("chats/1", paged.Count, pageSize: 1);
-                if (page.Count == 0)
-                    break;
-
-                paged.AddRange(page.Select(s => s.Token));
-            }
-
-            Assert.Equal(all.Select(s => s.Token), paged);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K22_GetConversationSnapshots_WithAPageSizeOfZero_ReturnsNothing()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-
-            Assert.NotEmpty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
-            Assert.Empty(await store.AI.GetConversationSnapshotsAsync("chats/1", pageSize: 0));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K9_WithARevisionsPolicy_NothingIsListed_AndTheTurnsTokenStillForks()
-        {
-            // The policy makes the revision for the root's change vector first, so the snapshot's
-            // force-created revision is deduped away and the record never reaches the history.
-            // Without the record the list has nothing to recognise, and a conversation under a
-            // policy offers no fork points - only the token the turn itself returned.
+            // the policy makes the revision for the root's change vector first, so the snapshot
+            // force-creates none of its own - the token names the revision the policy made
 
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -294,9 +142,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Empty(snapshots);
 
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -330,7 +175,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K11_GetConversationSnapshots_TokenCoversSubConversations()
+        public async Task K11_TheTurnsToken_CoversSubConversations()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -343,15 +188,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var live = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
             var liveToken = ParseToken(store, live.SnapshotToken);
             Assert.Contains(liveToken.Revisions, r => r.Id == "chats/1/sub1");
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            var listedToken = ParseToken(store, snapshots[0].Token);
-
-            Assert.Contains(listedToken.Revisions, r => r.Id == "chats/1/sub1");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K12_Fork_FromListedSnapshot_RestoresSubConversations()
+        public async Task K12_Fork_FromATurnsSnapshot_RestoresSubConversations()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -361,62 +201,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+            var live = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
 
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-
-            var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "chats/forked");
+            var forkResult = await store.AI.ForkConversationAsync(live.SnapshotToken, "chats/forked");
             Assert.Equal("chats/forked", forkResult.ConversationId);
 
             Assert.Contains("chats/forked/sub1", GetSubConversationIds(store, "chats/forked"));
             Assert.True(DocumentExists(store, "chats/forked/sub1"),
                 "the forked conversation lists a sub-conversation that was not restored");
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K13_GetConversationSnapshots_ForAConversationThatNeverExisted_IsNotFound()
-        {
-            using var store = GetDocumentStore();
-
-            // null rather than an empty list, the same way GetConversationMessages reports a 404
-            Assert.Null(await store.AI.GetConversationSnapshotsAsync("chats/no-such-thing"));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K14_GetConversationSnapshots_ForAConversationWithoutSnapshots_IsEmpty()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Empty(snapshots);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K15_GetConversationSnapshots_ForADeletedConversation_StillLists()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-
-            using (var session = store.OpenAsyncSession())
-            {
-                session.Delete("chats/1");
-                await session.SaveChangesAsync();
-            }
-
-            var snapshots = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.NotEmpty(snapshots);
-
-            var forkResult = await store.AI.ForkConversationAsync(snapshots[0].Token, "restored/1");
-            Assert.Equal("restored/1", forkResult.ConversationId);
-
-            var messages = await GetDetailedMessagesAsync(store, "restored/1");
-            AssertExactMessageCount(messages, 1, "restored from the snapshot taken before turn 2");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -454,30 +246,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forkedSub = GetDocumentAsJObject(store, "forked/1/sub1");
             Assert.NotNull(forkedSub);
             Assert.Equal("sub-agent", forkedSub["Agent"]?.ToString());
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task K16_ATurnThatFails_LeavesASnapshotOfTheStateBeforeIt()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-
-            var before = await store.AI.GetConversationSnapshotsAsync("chats/1");
-
-            await Assert.ThrowsAnyAsync<Exception>(() =>
-                RunFailingTurnAsync(database, "chats/1", "turn 3"));
-
-            // the whole tree is frozen before the turn, so the snapshot is already there when the
-            // turn fails. It names the state the turn started from, which is a real fork point.
-            var after = await store.AI.GetConversationSnapshotsAsync("chats/1");
-            Assert.Equal(before.Count + 1, after.Count);
-
-            var forked = await store.AI.ForkConversationAsync(after[0].Token, "forked/1");
-            var messages = await GetDetailedMessagesAsync(store, forked.ConversationId);
-            AssertExactMessageCount(messages, 2, "the failing turn left nothing behind");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -559,7 +327,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            Assert.NotEmpty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
+            Assert.NotEqual(0, CountRevisions(store, "chats/1"));
 
             // SubConversationIds is an ordinary field, so anyone with write access can name
             // a document that is not a sub-conversation at all
@@ -573,7 +341,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.PurgeConversationSnapshotsAsync("chats/1");
 
             Assert.Equal(1, CountRevisions(store, "companies/1"));
-            Assert.Empty(await store.AI.GetConversationSnapshotsAsync("chats/1"));
+            Assert.Equal(0, CountRevisions(store, "chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
