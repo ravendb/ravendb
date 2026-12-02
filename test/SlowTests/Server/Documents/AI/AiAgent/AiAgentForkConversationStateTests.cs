@@ -167,6 +167,55 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task H2d_AFirstSnapshotOfAConversationThatAlreadyHasAttachments_KeepsThem()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // no snapshot yet, so the conversation carries neither revisions nor the HasRevisions flag
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "original.txt",
+                    new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("original")), "text/plain");
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession())
+            {
+                Assert.Empty(await session.Advanced.Revisions.GetMetadataForAsync("chats/1"));
+            }
+
+            // the first snapshot has to write the document itself to add the flag, and this one has attachments
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                Assert.NotEmpty(await session.Advanced.Revisions.GetMetadataForAsync("chats/1"));
+
+                var entity = await session.LoadAsync<object>("chats/1");
+                var names = session.Advanced.Attachments.GetNames(entity);
+                Assert.Single(names);
+                Assert.Equal("original.txt", names[0].Name);
+            }
+
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var entity = await session.LoadAsync<object>("forked/1");
+                var names = session.Advanced.Attachments.GetNames(entity);
+                Assert.Single(names);
+                Assert.Equal("original.txt", names[0].Name);
+
+                using var attachment = await session.Advanced.Attachments.GetAsync("forked/1", "original.txt");
+                using var reader = new System.IO.StreamReader(attachment.Stream);
+                Assert.Equal("original", await reader.ReadToEndAsync());
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task H3_Fork_ChainForking_ForkOfAFork()
         {
             using var store = GetDocumentStore();
