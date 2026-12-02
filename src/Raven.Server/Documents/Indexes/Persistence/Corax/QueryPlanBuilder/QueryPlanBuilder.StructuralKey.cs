@@ -81,7 +81,7 @@ internal static partial class QueryPlanBuilder
     {
         var builder = new PlanCacheKeyBuilder();
 
-        AppendCanonicalExpression(ref builder, WhereAsWritten(planParams.Metadata), planParams.IndexSearcher);
+        AppendCanonicalExpression(ref builder, WhereToPlan(planParams), planParams.IndexSearcher);
         AppendCanonicalOrderBy(ref builder, planParams.Metadata.OrderBy, planParams.IndexSearcher);
         builder.Append(planParams.HasBoost.ToInt32(), 1);
 
@@ -147,6 +147,9 @@ internal static partial class QueryPlanBuilder
                 AppendCanonicalValue(ref builder, bw.Max.Value, bw.Max.Token.Value, exactValues);
                 builder.Append(bw.MinInclusive.ToInt32(), 1);
                 builder.Append(bw.MaxInclusive.ToInt32(), 1);
+                // ClauseInfo.Fold is part of the template
+                builder.Append(bw.Folded.ToInt32(), 1);
+                builder.Append(bw.FoldedFromSiblings.ToInt32(), 1);
                 return;
 
             case InExpression ie:

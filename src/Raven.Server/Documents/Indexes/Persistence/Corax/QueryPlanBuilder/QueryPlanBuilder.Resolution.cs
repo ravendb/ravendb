@@ -58,8 +58,10 @@ internal static partial class QueryPlanBuilder
 
         PlanTemplate Finalize(PlanCache.PerQueryPlans b)
         {
-            // ExtractSlotBindings is only called on fresh metadata instances (rare, cached at db level)
-            var bindings = metadata.CachedSlotBindings ??= ExtractSlotBindings(planParams);
+            QueryExpression where = WhereToPlan(planParams);
+            if (metadata.CachedSlotBindings is not { } memo || ReferenceEquals(memo.Where, where) == false)
+                metadata.CachedSlotBindings = memo = new QueryMetadata.SlotBindingsMemo(where, ExtractSlotBindings(planParams));
+            var bindings = memo.Bindings;
             planParams.SlotBindings = bindings;
             planParams.Bucket = b;
             AssertSlotBindingsMatchTemplate(b.Template, bindings);
@@ -158,32 +160,52 @@ internal static partial class QueryPlanBuilder
         var bindings = exec.Clause.Bindings;
         switch (exec.Clause.ClauseType)
         {
-            case ClauseType.Between: // BETWEEN: open-range "*"/"NULL" sentinel bounds (literal or parameter-bound) are detected here and rewritten to the equivalent half-open range / exists leaf.
+            case ClauseType.Between: // a null, "*" or "NULL" bound leaves that end open: a half-open range, or exists when both are open
             {
+                var clause = exec.Clause;
                 var (low, lowType) = ResolveBindingScalar(bindings[BindingIndex.BetweenLow], slotBindings, queryParameters, builderParameters);
                 var (high, highType) = ResolveBindingScalar(bindings[BindingIndex.BetweenHigh], slotBindings, queryParameters, builderParameters);
+                bool lowIsOpen = low is null or RavenConstants.Documents.Querying.Terms.LeftNullValueOfBetweenQuery;
+                bool highIsOpen = high is null or RavenConstants.Documents.Querying.Terms.RightNullValueOfBetweenQuery;
+
+                // decided on the kinds as written: before dates become ticks, with "*" and "NULL" as strings
+                if (low is not null && high is not null && MustUnfold(clause, lowType, highType, builderParameters?.IndexSearcher))
+                {
+                    exec.UnfoldBetween = true;
+                    return;
+                }
+
+                bool sameKindAsWritten = lowType == highType;
                 (low, lowType) = ToTicksIfFieldHasTimeValues(exec, low, lowType, builderParameters);
                 (high, highType) = ToTicksIfFieldHasTimeValues(exec, high, highType, builderParameters);
-                bool lowIsSentinel = low is RavenConstants.Documents.Querying.Terms.LeftNullValueOfBetweenQuery;
-                bool highIsSentinel = high is RavenConstants.Documents.Querying.Terms.RightNullValueOfBetweenQuery;
-                switch (lowIsSentinel, highIsSentinel)
+                switch (lowIsOpen, highIsOpen)
                 {
                     case (true, true):
                         exec.SentinelRewriteType = ClauseType.Exists;
                         return;
                     case (true, false):
-                        exec.SentinelRewriteType = ClauseType.LessThanOrEqual;
+                        exec.SentinelRewriteType = clause.MaxExclusive ? ClauseType.LessThan : ClauseType.LessThanOrEqual;
                         exec.TermValueType = highType;
                         exec.PackedParamValue = writer.Add(high, highType);
                         return;
                     case (false, true):
-                        exec.SentinelRewriteType = ClauseType.GreaterThanOrEqual;
+                        exec.SentinelRewriteType = clause.MinExclusive ? ClauseType.GreaterThan : ClauseType.GreaterThanOrEqual;
                         exec.TermValueType = lowType;
                         exec.PackedParamValue = writer.Add(low, lowType);
                         return;
                     case (false, false):
-                        exec.TermValueType = lowType;
-                        exec.PackedParamValue = writer.AddPair(low, high, lowType);
+                        if (sameKindAsWritten && lowType != highType)
+                        {
+                            // only one bound is a date: each of the two comparisons converts its own bound
+                            exec.UnfoldBetween = true;
+                            return;
+                        }
+
+                        // a long and a double bound compare as doubles
+                        exec.BoundsAsDoubles = IsLongAndDouble(lowType, highType);
+                        var pairType = exec.BoundsAsDoubles ? ParamValueType.Double : lowType;
+                        exec.TermValueType = pairType;
+                        exec.PackedParamValue = writer.AddPair(low, high, pairType);
                         return;
                 }
             }
@@ -205,6 +227,19 @@ internal static partial class QueryPlanBuilder
                 break;
         }
     }
+
+    // RavenDB-27571: A folded Between runs as its two comparisons when one range would change the meaning:
+    // - the bounds differ in kind (a sibling long/double pair is the exception: it compares as doubles)
+    // - the bounds were written apart on a field with several values: each comparison may match a different value
+    private static bool MustUnfold(ClauseInfo between, ParamValueType min, ParamValueType max, IndexSearcher searcher) => between.Fold switch
+    {
+        BetweenFold.Siblings => min != max && IsLongAndDouble(min, max) == false,
+        BetweenFold.Apart => min != max || (searcher?.HasMultipleTermsInField(between.FieldName) ?? true),
+        _ => false
+    };
+
+    private static bool IsLongAndDouble(ParamValueType first, ParamValueType second) =>
+        first == ParamValueType.Long && second == ParamValueType.Double || first == ParamValueType.Double && second == ParamValueType.Long;
 
 
     private static void EmitInTerms(ClauseExecution exec, ValueWriter writer, ParamValueType dominantType, List<object> values, bool hasNullTerm)
@@ -481,7 +516,11 @@ internal static partial class QueryPlanBuilder
             subQuery.Where = expression;
             subQuery.WhereAsWritten = expression;
             subQuery.OrderBy = null;
-            return new QueryMetadata(subQuery, builderParams.QueryParameters, cacheKey: 0, addSpatialProperties: false);
+            var metadata = new QueryMetadata(subQuery, builderParams.QueryParameters, cacheKey: 0, addSpatialProperties: false);
+            // the base-document query is planned as written: the constructor folded its range pairs
+            subQuery.Where = expression;
+            subQuery.WhereForScoreOrder = null;
+            return metadata;
         }
     }
 
@@ -835,11 +874,11 @@ internal static partial class QueryPlanBuilder
     {
         if (exec.SentinelRewriteType == ClauseType.Exists)
             return indexSearcher.ExistsQuery(fieldMeta, forward);
-        if (exec.SentinelRewriteType == ClauseType.LessThanOrEqual)
-            return exec.PackedParamValue.RangeQuery(ClauseType.LessThanOrEqual, fieldMeta, indexSearcher, queryExec, forward, token);
+        if (exec.SentinelRewriteType is ClauseType.LessThan or ClauseType.LessThanOrEqual)
+            return exec.PackedParamValue.RangeQuery(exec.SentinelRewriteType.Value, fieldMeta, indexSearcher, queryExec, forward, token);
 
-        Debug.Assert(exec.SentinelRewriteType == ClauseType.GreaterThanOrEqual);
-        IQueryMatch rangeMatch = exec.PackedParamValue.RangeQuery(ClauseType.GreaterThanOrEqual, fieldMeta, indexSearcher, queryExec, forward, token);
+        Debug.Assert(exec.SentinelRewriteType is ClauseType.GreaterThan or ClauseType.GreaterThanOrEqual);
+        IQueryMatch rangeMatch = exec.PackedParamValue.RangeQuery(exec.SentinelRewriteType.Value, fieldMeta, indexSearcher, queryExec, forward, token);
         if (indexSearcher.TryGetPostingListForNull(in fieldMeta, out _) is false) // no null in this field, we can do a tree scan directly
             return rangeMatch;
         

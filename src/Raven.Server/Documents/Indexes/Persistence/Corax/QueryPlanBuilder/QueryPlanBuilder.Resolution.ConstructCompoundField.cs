@@ -5,7 +5,6 @@ using Corax.Querying.Planning;
 using Corax.Querying.Primitives;
 using Voron;
 using Constants = Corax.Constants;
-using Range = Corax.Querying.Matches.Meta.Range;
 
 namespace Raven.Server.Documents.Indexes.Persistence.Corax.QueryPlanBuilder;
 
@@ -92,12 +91,9 @@ internal static partial class QueryPlanBuilder
 
         IQueryMatch BuildCompositeRangeMatch(Slice low, Slice high)
         {
-            return field2Range.Clause.ClauseType switch
-            {
-                ClauseType.GreaterThan => indexSearcher.RangeBuilder<Range.Exclusive, Range.Inclusive>(compoundFieldMeta, low, high, forward),
-                ClauseType.LessThan => indexSearcher.RangeBuilder<Range.Inclusive, Range.Exclusive>(compoundFieldMeta, low, high, forward),
-                _ => indexSearcher.RangeBuilder<Range.Inclusive, Range.Inclusive>(compoundFieldMeta, low, high, forward)
-            };
+            return indexSearcher.BetweenQuerySlice(compoundFieldMeta, low, high,
+                minExclusive: field2Range.Clause is { ClauseType: ClauseType.GreaterThan } or { MinExclusive: true },
+                maxExclusive: field2Range.Clause is { ClauseType: ClauseType.LessThan } or { MaxExclusive: true }, forward);
         }
 
         long TryResolveCompoundKnownTotal(ref InstantiateContext context)

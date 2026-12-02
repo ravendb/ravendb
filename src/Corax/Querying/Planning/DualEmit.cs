@@ -397,6 +397,24 @@ internal ref partial struct DualEmit(ILGenerator il, StringBuilder cs)
         CsLine($"if ({a} > {b}) goto {l.Name};");
     }
 
+    public void BranchLe(LabelPair l) => Branch(OpCodes.Ble, "<=", l);
+
+    /// <summary>Unordered: also taken when an operand is NaN.</summary>
+    public void BranchLeDouble(LabelPair l) => Branch(OpCodes.Ble_Un, "<=", l);
+
+    public void BranchGe(LabelPair l) => Branch(OpCodes.Bge, ">=", l);
+
+    /// <summary>Unordered: also taken when an operand is NaN.</summary>
+    public void BranchGeDouble(LabelPair l) => Branch(OpCodes.Bge_Un, ">=", l);
+
+    private void Branch(OpCode opCode, string op, LabelPair l)
+    {
+        Il.Emit(opCode, l.Il);
+        var b = CsStack.Pop();
+        var a = CsStack.Pop();
+        CsLine($"if ({a} {op} {b}) goto {l.Name};");
+    }
+
     public void GotoAlways(LabelPair l)
     {
         Il.Emit(OpCodes.Br, l.Il);

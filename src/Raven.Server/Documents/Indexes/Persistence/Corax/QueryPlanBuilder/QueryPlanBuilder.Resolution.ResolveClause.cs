@@ -43,7 +43,7 @@ internal static partial class QueryPlanBuilder
             case ClauseType.Between:
                 if (cur.SentinelRewriteType != null)
                     return ResolveSentinelRewrittenBetween(cur, fieldMeta, indexSearcher, root, forward: true, builderParams.Token);
-                return packed.BetweenQuery(fieldMeta, indexSearcher, root, token: builderParams.Token);
+                return packed.BetweenQuery(fieldMeta, indexSearcher, root, clause.MinExclusive, clause.MaxExclusive, token: builderParams.Token);
 
             case ClauseType.In:
             case ClauseType.AllIn:

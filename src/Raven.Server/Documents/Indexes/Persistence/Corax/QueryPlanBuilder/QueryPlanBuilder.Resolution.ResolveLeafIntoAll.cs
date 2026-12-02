@@ -127,6 +127,8 @@ internal static partial class QueryPlanBuilder
                     {
                         Kind = LeafResolveKind.TreeScan,
                         ClauseType = leafType,
+                        MinExclusive = clauseExec.Clause.MinExclusive,
+                        MaxExclusive = clauseExec.Clause.MaxExclusive,
                         Packed = clauseExec.PackedParamValue,
                         FieldMeta = ResolveFieldMetadata(clauseExec.Clause, walkerCtx),
                         RangeCalibration = calibrated ? clauseExec.Clause.RangeEstimateCalibration : null,

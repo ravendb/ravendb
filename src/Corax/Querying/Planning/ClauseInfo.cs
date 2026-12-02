@@ -31,6 +31,15 @@ public sealed class ClauseInfo
 
     public ClauseType ClauseType { get; init; }
 
+    public bool MinExclusive { get; init; }
+
+    public bool MaxExclusive { get; init; }
+
+    public BetweenFold Fold { get; init; }
+
+    /// <summary>The two comparisons of a Between taken apart, kept so their range calibration persists across executions.</summary>
+    public ClauseInfo Unfolded;
+
     public bool IsNegated { get; set; }
 
     public bool IsExact { get; set; }
@@ -83,4 +92,13 @@ public sealed class ClauseInfo
 
     /// <summary>Shared by every CompiledPlan derived from this template and by every concurrent execution of them. Help steer range estimations over time.</summary>
     public readonly InflationEwma RangeEstimateCalibration = new();
+}
+
+/// <summary>How a Between was written: by hand (None), or as two comparisons the query metadata folded, the two sides of
+/// one <c>and</c> (Siblings) or apart in an <c>and</c> chain (Apart).</summary>
+public enum BetweenFold : byte
+{
+    None,
+    Siblings,
+    Apart
 }
