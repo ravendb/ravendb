@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Json.Serialization;
@@ -295,14 +296,12 @@ namespace Raven.Server.Documents
 
         internal static BlittableJsonReaderObject Serialize(JsonOperationContext context, object value)
         {
-            using (SystemTextJsonBlittable.EnterContext(context))
-            using (IJsonWriter writer = RecordingSerialization.CreateWriter(context))
-            {
-                RecordingSerialization.CreateSerializer().Serialize(writer, value);
-                writer.FinalizeDocument();
+            var serializer = (SystemTextJsonJsonSerializer)RecordingSerialization.CreateSerializer();
+            JsonReaderOptions readerOptions = ((SystemTextJsonSerializationConventions)RecordingSerialization).GetReaderOptions(serializer.Options);
 
-                return writer.CreateReader();
-            }
+            using (SystemTextJsonBlittable.EnterContext(context))
+            using (ContextMemoryBufferWriter json = serializer.SerializeEscapedToBuffer(value, value.GetType(), context))
+                return SystemTextJsonBlittable.ReadObject(json.WrittenSpan, readerOptions);
         }
 
         internal static T Deserialize<T>(JsonOperationContext context, BlittableJsonReaderObject json)
