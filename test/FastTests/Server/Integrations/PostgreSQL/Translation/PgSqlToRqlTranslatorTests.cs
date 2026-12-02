@@ -130,10 +130,20 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void ProjectionSelectingJson_SetsIncludeJsonFlag()
         {
-            var sql = "SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"";
+            var sql = "SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"";
             Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
                 sql, Array.Empty<int>(), null, out _, out _, out var includeJson));
             Assert.True(includeJson);
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"")]
+        [InlineData("SELECT \"t\".\"json\", \"t\".\"Name\" FROM \"public\".\"Companies\" \"t\"")]
+        [InlineData("SELECT \"t\".\"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"doc\" FROM \"public\".\"Companies\" \"t\"")]
+        public void ProjectionPlacingJsonWhereTheResultCannotPutIt_DoesNotTranslate(string sql)
+        {
+            Assert.False(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
+                sql, Array.Empty<int>(), null, out _, out _, out _));
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]

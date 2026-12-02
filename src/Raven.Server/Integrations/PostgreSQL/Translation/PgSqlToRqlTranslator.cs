@@ -1089,16 +1089,24 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             var projectionAliases = new List<string>(capacity: targetList.Count);
             var aliasToField = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var t in targetList)
+            for (int i = 0; i < targetList.Count; i++)
             {
-                var resTarget = t.ResTarget;
+                var resTarget = targetList[i].ResTarget;
                 var val = resTarget?.Val;
                 if (val == null)
                     throw UnsupportedSelectProjection();
 
                 var fieldName = TranslateSelectTargetValue(val, fromAlias);
                 if (fieldName == null)
+                {
+                    if (i != targetList.Count - 1 || (string.IsNullOrWhiteSpace(resTarget.Name) == false && PgSyntheticColumns.IsJsonColumn(resTarget.Name) == false))
+                        throw new NotSupportedException("The json column is supported only as the last SELECT item, under its own name");
+
+                    if (projectionFields.Count == 0)
+                        throw new NotSupportedException("The json column is supported only next to at least one document field");
+
                     continue; // e.g. PowerBI pseudo-column json()
+                }
 
                 projectionFields.Add(fieldName);
 
