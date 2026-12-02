@@ -348,6 +348,99 @@ namespace FastTests.Issues
             Assert.Equal(UploadState.Aborted, status.UploadProgress.UploadState);
         }
 
+        // when the network is slower than the backup, every part waits for the previous one. each progress message is kept in the
+        // backup result, so the wait is reported at most every 10 seconds instead of once per part
+        [RavenTheory(RavenTestCategory.BackupExportImport)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Waiting_for_the_previous_part_is_reported_at_most_every_10_seconds(bool async)
+        {
+            const string waitingMessage = "Waiting for previous upload task to finish";
+            const int parts = 30;
+
+            // every 64 KiB read takes 20 ms, so once the pipe is full every part waits for the previous one to be consumed
+            var client = new FakeStorageClient { ReadDelayMs = 20 };
+            var messages = new ConcurrentQueue<string>();
+            var parameters = CreateParameters(client, new UploadToGoogleCloud(), onProgress: messages.Enqueue);
+            var waitsReportedWhileWriting = -1;
+
+            // one byte over the part size, so every write starts a part
+            var partSize = TestGoogleCloudDirectUploadStream.PartSize + 1;
+
+            if (async)
+            {
+                RunInsidePump(async () =>
+                {
+                    var stream = new TestGoogleCloudDirectUploadStream(parameters);
+                    for (var i = 0; i < parts; i++)
+                    {
+                        var data = RandomBytes(partSize);
+                        await stream.WriteAsync(data, 0, data.Length, CancellationToken.None);
+                    }
+
+                    waitsReportedWhileWriting = CountWaitingMessages();
+                    await stream.DisposeAsync();
+                });
+            }
+            else
+            {
+                RunWithTimeout(() =>
+                {
+                    var stream = new TestGoogleCloudDirectUploadStream(parameters);
+                    for (var i = 0; i < parts; i++)
+                    {
+                        var data = RandomBytes(partSize);
+                        stream.Write(data, 0, data.Length);
+                    }
+
+                    waitsReportedWhileWriting = CountWaitingMessages();
+                    stream.Dispose();
+                });
+            }
+
+            Assert.True(client.Finalized);
+            Assert.Equal(parts * (long)partSize, client.Received.Length);
+
+            // the whole backup takes ~1 second, well within a single reporting interval
+            Assert.Equal(1, waitsReportedWhileWriting);
+
+            int CountWaitingMessages()
+            {
+                var count = 0;
+                foreach (var message in messages)
+                {
+                    if (message == waitingMessage)
+                        count++;
+                }
+
+                return count;
+            }
+        }
+
+        // the DirectUploadStream marks the upload as aborted, but the SDK may still report progress while it winds down.
+        // a report that arrives after the abort must not switch the state back to Uploading
+        [RavenFact(RavenTestCategory.BackupExportImport)]
+        public async Task Progress_reported_after_the_abort_does_not_override_the_aborted_state()
+        {
+            var client = new FakeStorageClient { StallUntilCancelled = true, ReportProgressWhenCancelled = true };
+            var progress = new Progress();
+            var uploader = new GoogleCloudMultiPartUploader(client, "bucket", "key", new Dictionary<string, string>(), ChunkSize, progress, CancellationToken.None);
+
+            uploader.Initialize();
+
+            using var part = new MemoryStream(RandomBytes(16 * ChunkSize));
+            var partTask = uploader.UploadPartAsync(part);
+
+            await Task.Delay(100);
+            Assert.False(partTask.IsCompleted, "the part should wait for the stalled upload to consume the pipe");
+
+            await uploader.AbortAsync().WaitAsync(Timeout);
+
+            Assert.True(client.ReportedProgressAfterCancellation, "the fake should have reported progress after the abort cancelled the upload");
+            Assert.Equal(UploadState.Aborted, progress.UploadProgress.UploadState);
+            Assert.Equal(0, progress.UploadProgress.UploadedInBytes);
+        }
+
         [RavenFact(RavenTestCategory.BackupExportImport)]
         public void Google_Cloud_is_a_supported_direct_upload_destination()
         {
@@ -378,7 +471,7 @@ namespace FastTests.Issues
         }
 
         private static DirectUploadStream<FakeGoogleCloudDirectUploader>.Parameters CreateParameters(FakeStorageClient client, CloudUploadStatus status,
-            Action<Action> registerOnBackupException = null) =>
+            Action<Action> registerOnBackupException = null, Action<string> onProgress = null) =>
             new()
             {
                 ClientFactory = progress => new FakeGoogleCloudDirectUploader(client, progress),
@@ -388,7 +481,7 @@ namespace FastTests.Issues
                 RetentionPolicyParameters = null,
                 CloudUploadStatus = status,
                 RegisterOnBackupException = registerOnBackupException,
-                OnProgress = _ => { }
+                OnProgress = onProgress ?? (_ => { })
             };
 
         private static byte[] RandomBytes(int size)
@@ -430,6 +523,13 @@ namespace FastTests.Issues
             // a stalled network: nothing is consumed until the upload is cancelled
             public bool StallUntilCancelled;
 
+            // the SDK may still report progress while a cancelled upload winds down
+            public bool ReportProgressWhenCancelled;
+            public bool ReportedProgressAfterCancellation;
+
+            // the time a single read of the source stream takes on the simulated network
+            public int ReadDelayMs = 1;
+
             public override async Task<Object> UploadObjectAsync(Object destination, Stream source, UploadObjectOptions options = null,
                 CancellationToken cancellationToken = default, IProgress<IUploadProgress> progress = null)
             {
@@ -459,12 +559,19 @@ namespace FastTests.Issues
                             throw Failure;
 
                         // simulate the network
-                        await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+                        await Task.Delay(ReadDelayMs, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 catch (Exception e) when (e != Failure)
                 {
                     ReadFailure = e;
+
+                    if (ReportProgressWhenCancelled && cancellationToken.IsCancellationRequested)
+                    {
+                        progress?.Report(new FakeUploadProgress(UploadStatus.Uploading, Received.Length + 1));
+                        ReportedProgressAfterCancellation = true;
+                    }
+
                     throw;
                 }
 
@@ -521,7 +628,9 @@ namespace FastTests.Issues
             }
 
             // small enough to upload many parts
-            protected override long MinOnePartUploadSizeInBytes => 64 * 1024;
+            public const int PartSize = 64 * 1024;
+
+            protected override long MinOnePartUploadSizeInBytes => PartSize;
 
             protected override void OnCompleteUploadInternal()
             {
