@@ -88,7 +88,10 @@ rvn_open_journal_for_writes(const char *file_name, int32_t transaction_mode, int
 
     if (fs.st_size < initial_file_size)
     {
-        rc = _resize_file(file_name, jfh->fd, initial_file_size, detailed_error_code);
+        if (jfh->delete_on_close)
+            rc = _allocate_file_space(jfh->fd, fs.st_size, initial_file_size, detailed_error_code);
+        else
+            rc = _resize_file(file_name, jfh->fd, initial_file_size, detailed_error_code);
         if (rc != SUCCESS)
             goto error_clean_With_error;
 
