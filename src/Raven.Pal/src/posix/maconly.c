@@ -33,6 +33,15 @@ _flush_file(int32_t fd)
 PRIVATE int32_t
 _sync_directory_allowed(int32_t dir_fd)
 {
+    struct statfs buf;
+    if (fstatfs(dir_fd, &buf) == -1)
+        return FAIL;
+
+    /* as on Linux: network file systems have no stable directory sync */
+    if (strcmp(buf.f_fstypename, "smbfs") == 0 || strcmp(buf.f_fstypename, "nfs") == 0 ||
+        strcmp(buf.f_fstypename, "afpfs") == 0 || strcmp(buf.f_fstypename, "webdav") == 0)
+        return SYNC_DIR_NOT_ALLOWED;
+
     return SYNC_DIR_ALLOWED;
 }
 

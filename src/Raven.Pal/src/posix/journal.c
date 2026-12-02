@@ -103,7 +103,15 @@ rvn_open_journal_for_writes(const char *file_name, int32_t transaction_mode, int
     else
     {
         *actual_size = fs.st_size;
-    }    
+    }
+
+    /* a new journal is a new directory entry; a journal deleted on close needs no sync */
+    if (fs.st_size == 0 && jfh->delete_on_close == false)
+    {
+        rc = _sync_directory_for(jfh->path, detailed_error_code);
+        if (rc != SUCCESS)
+            goto error_clean_With_error;
+    }
     return SUCCESS;
 
 error_cleanup:
@@ -233,7 +241,14 @@ rvn_truncate_journal(void *handle, int64_t size, int32_t *detailed_error_code)
     if(rc != SUCCESS)
         return rc;
 
-    return _sync_directory_for(jfh->path, detailed_error_code);
+    /* the size is file metadata: sync the file, the directory entry does not change */
+    if (_flush_file(jfh->fd) == -1)
+    {
+        rc = FAIL_SYNC_FILE;
+        goto error_cleanup;
+    }
+
+    return SUCCESS;
 
 error_cleanup:
     *detailed_error_code = errno;

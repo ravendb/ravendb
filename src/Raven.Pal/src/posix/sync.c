@@ -53,6 +53,13 @@ _sync_directory_for_internal(char *dir_path, int32_t *detailed_error_code)
 
     if (_flush_file(fd) == -1)
     {
+        /* no stable directory sync on this file system (F_FULLFSYNC on a directory of a file system we did not detect): skip it, as for network file systems */
+        if (errno == ENOTSUP)
+        {
+            rc = SUCCESS;
+            goto cleanup;
+        }
+
         rc = FAIL_FLUSH_FILE;
         goto error_cleanup;
     }
