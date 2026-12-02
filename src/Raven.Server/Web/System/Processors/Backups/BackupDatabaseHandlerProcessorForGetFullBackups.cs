@@ -1,17 +1,15 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
-using Raven.Client.Http;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
-using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
-using Sparrow.Json;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
 internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : AbstractBackupHistoryHandlerProcessor
 {
-    public BackupDatabaseHandlerProcessorForGetFullBackups([NotNull] RequestHandler requestHandler) : base(requestHandler)
+    public BackupDatabaseHandlerProcessorForGetFullBackups([NotNull] RequestHandler requestHandler, [NotNull] BackupHistoryRequest request) : base(requestHandler, request ?? throw new ArgumentNullException(nameof(request)))
     {
     }
 
@@ -21,8 +19,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : Abstract
     {
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         {
-            var request = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "backup-history/full-backups");
-            var groups = JsonDeserializationServer.BackupHistory(request).Groups.Where(group => IsRequestedDatabase(group.DatabaseName)).ToList();
+            var groups = (RequestedGroups ?? []).Where(group => IsRequestedDatabase(group.DatabaseName)).ToList();
 
             using (context.OpenReadTransaction())
                 BackupHistoryStorage.CompleteGroups(context, groups);
@@ -31,12 +28,5 @@ internal sealed class BackupDatabaseHandlerProcessorForGetFullBackups : Abstract
 
             await WriteResultAsync(context, nameof(BackupHistory), fullBackups.ToJson());
         }
-    }
-
-    protected override async ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context)
-    {
-        var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "backup-history/full-backups");
-
-        return new GetBackupHistoryFromNodeCommand(nodeTag, GetPathAndQueryForNode(), body);
     }
 }

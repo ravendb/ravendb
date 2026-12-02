@@ -67,8 +67,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         {
             var json = await context.ReadForMemoryAsync(requestHandler.RequestBodyStream(), "backup-history/request");
             var request = JsonDeserializationServer.BackupHistoryRequest(json);
-            if (request.Groups.Any(group => group.DatabaseName == null || group.FullBackup == null))
-                throw new BadRequestException($"Every group in '{nameof(BackupHistoryRequest.Groups)}' must have a '{nameof(BackupGroup.DatabaseName)}' and a '{nameof(BackupGroup.FullBackup)}'");
+            request.Validate();
 
             return request;
         }
@@ -102,7 +101,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         var databasesParameterName = DatabaseNamesInBody ? DatabasesProperty : DatabaseParameter;
         _oneDatabaseInRequest = requestedNames.Count == 1;
 
-        if (TryGetShardNumber(out _) && _oneDatabaseInRequest == false)
+        if (GetOptionalShardNumber().HasValue && _oneDatabaseInRequest == false)
             throw new BadRequestException($"'shardNumber' can be specified only with a single database in '{databasesParameterName}'");
 
         if (requestedNames.Count > 0)
@@ -194,7 +193,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected override Task HandleRemoteNodeAsync(ProxyCommand<BlittableJsonReaderObject> command, JsonOperationContext context, OperationCancelToken token) =>
         ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token.Token);
 
-    protected int? GetOptionalShardNumber() => TryGetShardNumber(out var shardNumber) ? shardNumber : null;
+    protected int? GetOptionalShardNumber() => GetQueryStringValue(() => RequestHandler.GetIntValueQueryString(Constants.QueryString.ShardNumber, required: false));
 
     protected DatabaseRecords ReadDatabaseRecords(TransactionOperationContext context, int? shardNumber)
     {
@@ -236,7 +235,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected BackupHistoryQuery GetQuery(int? shardNumber)
     {
-        var requestedTaskId = RequestHandler.GetLongQueryString("taskId", required: false);
+        var requestedTaskId = GetQueryStringValue(() => RequestHandler.GetLongQueryString("taskId", required: false));
         var fullBackupCreatedAt = GetUtcDateTimeQueryString("fullBackupCreatedAt", required: false);
 
         if (fullBackupCreatedAt.HasValue && requestedTaskId.HasValue == false)
@@ -254,27 +253,31 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
             RunTypes = RequestHandler.GetEnumValuesQueryString<BackupRunType>("runType"),
             NodeTags = new HashSet<string>(RequestHandler.GetStringValuesQueryString("node", required: false), StringComparer.OrdinalIgnoreCase),
             Statuses = RequestHandler.GetEnumValuesQueryString<BackupRunStatus>("status"),
-            Start = RequestHandler.GetStart(),
-            PageSize = RequestHandler.GetPageSize(DefaultPageSize),
+            Start = GetQueryStringValue(() => RequestHandler.GetStart()),
+            PageSize = GetQueryStringValue(() => RequestHandler.GetPageSize(DefaultPageSize)),
             SortBy = RequestHandler.GetSingleEnumValueQueryString<BackupHistorySortBy>("sortBy"),
-            Descending = RequestHandler.GetBoolValueQueryString("descending", required: false) ?? true,
+            Descending = GetQueryStringValue(() => RequestHandler.GetBoolValueQueryString("descending", required: false)) ?? true,
             GroupBy = RequestHandler.GetSingleEnumValueQueryString<BackupHistoryGroupBy>("groupBy")
         };
     }
 
     protected DateTime? GetUtcDateTimeQueryString(string name, bool required)
     {
-        DateTime? value;
+        var value = GetQueryStringValue(() => RequestHandler.GetDateTimeQueryString(name, required));
+
+        return value?.Kind == DateTimeKind.Local ? value.Value.ToUniversalTime() : value;
+    }
+
+    protected static T GetQueryStringValue<T>(Func<T> getValue)
+    {
         try
         {
-            value = RequestHandler.GetDateTimeQueryString(name, required);
+            return getValue();
         }
         catch (ArgumentException e)
         {
             throw new BadRequestException(e.Message);
         }
-
-        return value?.Kind == DateTimeKind.Local ? value.Value.ToUniversalTime() : value;
     }
 
     protected bool IsNodeRequest() => GetNodeTag(required: false) != null;
