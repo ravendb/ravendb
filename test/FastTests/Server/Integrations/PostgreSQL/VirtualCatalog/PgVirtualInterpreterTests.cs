@@ -1622,6 +1622,22 @@ ORDER BY ord";
             Assert.Equal("3", DecodeCell(table, row: 2, column: 1));
         }
 
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Row_number_window_keeps_a_null_partition_apart_from_a_blank_one()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select nspname, row_number() over (partition by case when nspname = 'pg_catalog' then null else ' ' end order by nspname) as rn from pg_catalog.pg_namespace order by nspname",
+                EmptyCtx(), out var table));
+
+            Assert.Equal(3, table.Data.Count);
+            Assert.Equal("information_schema", DecodeCell(table, row: 0, column: 0));
+            Assert.Equal("1", DecodeCell(table, row: 0, column: 1));
+            Assert.Equal("pg_catalog", DecodeCell(table, row: 1, column: 0));
+            Assert.Equal("1", DecodeCell(table, row: 1, column: 1));
+            Assert.Equal("public", DecodeCell(table, row: 2, column: 0));
+            Assert.Equal("2", DecodeCell(table, row: 2, column: 1));
+        }
+
         [RavenTheory(RavenTestCategory.PostgreSql)]
         [InlineData("select nullif('a','a') as x", true)]
         [InlineData("select nullif('a','b') as x", false)]

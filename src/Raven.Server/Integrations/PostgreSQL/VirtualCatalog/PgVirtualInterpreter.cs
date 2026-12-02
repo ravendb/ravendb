@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using PgSqlParser;
 using Raven.Server.Integrations.PostgreSQL.Messages;
 using Raven.Server.Integrations.PostgreSQL.Types;
@@ -1107,10 +1108,21 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
         {
             if (key == null || key.Length == 0)
                 return string.Empty;
-            var parts = new string[key.Length];
-            for (int i = 0; i < key.Length; i++)
-                parts[i] = key[i]?.ToString() ?? " ";
-            return string.Join("", parts);
+
+            var builder = new StringBuilder();
+            foreach (var part in key)
+            {
+                if (part == null)
+                {
+                    builder.Append('N');
+                    continue;
+                }
+
+                var text = part.ToString();
+                builder.Append('V').Append(text.Length).Append(':').Append(text);
+            }
+
+            return builder.ToString();
         }
 
         private static int CompareOrderKeys(object[] a, object[] b, bool[] desc)
