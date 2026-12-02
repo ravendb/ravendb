@@ -14,7 +14,6 @@ using Voron.Data.Graphs;
 namespace Raven.Server.Documents.Indexes;
 
 public record IndexStateRecord(
-    ImmutableDictionary<string, string> PrefixesOfReduceOutputDocumentsToDelete,
     HandleReferencesBase.State Documents,
     HandleReferencesBase.State Tombstones,
     ImmutableDictionary<string, IndexStateRecord.CollectionEtags> Collections,
@@ -27,7 +26,6 @@ public record IndexStateRecord(
     /// Cannot use a shared instance here, since <see cref="HandleReferencesBase.State"/> have a mutable builder, we create a new value each time
     /// </summary>
     public static IndexStateRecord CreateEmpty() => new IndexStateRecord(
-        ImmutableDictionary<string, string>.Empty,
         HandleReferencesBase.State.CreateEmpty(),
         HandleReferencesBase.State.CreateEmpty(),
         ImmutableDictionary<string, CollectionEtags>.Empty,

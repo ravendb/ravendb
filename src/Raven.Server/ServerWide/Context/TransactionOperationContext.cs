@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Raven.Server.Documents.Indexes;
@@ -40,12 +39,6 @@ namespace Raven.Server.ServerWide.Context
         protected override RavenTransaction CreateWriteTransaction(TimeSpan? timeout = null)
         {
             return new RavenTransaction(Environment.WriteTransaction(PersistentContext, Allocator, timeout));
-        }
-
-        public void UpdatePrefixesOfReduceOutputDocumentsToDelete(ImmutableDictionary<string, string> prefixes)
-        {
-            var llt = Transaction.InnerTransaction.LowLevelTransaction;
-            llt.UpdateClientState(GetIndexStateFrom(llt) with { PrefixesOfReduceOutputDocumentsToDelete = prefixes });
         }
 
         private static IndexStateRecord GetIndexStateFrom(LowLevelTransaction llt)
