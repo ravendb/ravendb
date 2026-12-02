@@ -319,7 +319,6 @@ public unsafe class RavenDB_27533_Tree(ITestOutputHelper output) : StorageTest(o
             Assert.True(tree.GetReadOnlyTreePage(rootChildren[0]).IsBranch);
             Assert.Equal(1, tree.GetReadOnlyTreePage(rootChildren[1]).CollapsedLevels);
 
-            markedPage = ChildrenOf(tree, rootChildren[0])[0];
             tx.Commit();
         }
 
@@ -332,7 +331,8 @@ public unsafe class RavenDB_27533_Tree(ITestOutputHelper output) : StorageTest(o
                 model.Remove(model.Min);
             }
 
-            Assert.Equal(markedPage, RootChildren(tree)[0]);
+            // the leaf that replaced the branch, the first leaf is emptied and freed rather than merged (RavenDB-28142)
+            markedPage = RootChildren(tree)[0];
             Assert.Equal(1, tree.GetReadOnlyTreePage(markedPage).CollapsedLevels);
 
             while (tree.GetReadOnlyTreePage(tree.State.Header.RootPageNumber).IsBranch)
@@ -384,15 +384,22 @@ public unsafe class RavenDB_27533_Tree(ITestOutputHelper output) : StorageTest(o
             Assert.Equal(promotedBranch, RootChildren(tree)[1]);
             Assert.Equal(1, tree.GetReadOnlyTreePage(promotedBranch).CollapsedLevels);
 
+            // delete under the promoted branch only, a branch of the left subtree would take its children until both are even,
+            // or merge it away (RavenDB-28142)
+            long firstKeyOfPromoted = KeyOf(tree.GetReadOnlyTreePage(tree.State.Header.RootPageNumber), 1);
             while (ChildrenOf(tree, promotedBranch).Length > 2)
             {
-                tree.Delete(PaddedKey(model.Min));
-                model.Remove(model.Min);
+                long key = model.GetViewBetween(firstKeyOfPromoted, long.MaxValue).Min;
+                tree.Delete(PaddedKey(key));
+                model.Remove(key);
             }
 
             long survivor = ChildrenOf(tree, promotedBranch)[0];
-            tree.Delete(PaddedKey(model.Max));
-            model.Remove(model.Max);
+            while (RootChildren(tree)[1] == promotedBranch)
+            {
+                tree.Delete(PaddedKey(model.Max));
+                model.Remove(model.Max);
+            }
 
             Assert.Equal(survivor, RootChildren(tree)[1]);
             var page = tree.GetReadOnlyTreePage(survivor);

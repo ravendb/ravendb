@@ -795,7 +795,7 @@ namespace Voron.Data.BTrees
 
         internal TreePage FindPageFor(Slice key, out TreeNodeHeader* node, bool allowCompressed = false, bool backward = false, TreePage leafInstance = null)
         {
-            if (TryUseRecentTransactionPage(key, out TreePage p, out node, backward, leafInstance))
+            if (TryUseRecentTransactionPage(key, out TreePage p, out node, backward, leafInstance, out _))
             {
                 if (allowCompressed == false && p.IsCompressed)
                     ThrowOnCompressedPage(p);
@@ -842,7 +842,14 @@ namespace Voron.Data.BTrees
         private TreePage SearchForPage(Slice key, bool allowCompressed, out TreeNodeHeader* node, ITreeDescentPath branches = null, bool addToRecentlyFoundPages = true,
             bool backward = false, TreePage leafInstance = null)
         {
+            return SearchForPage(key, allowCompressed, out node, out _, branches, addToRecentlyFoundPages, backward, leafInstance);
+        }
+
+        private TreePage SearchForPage(Slice key, bool allowCompressed, out TreeNodeHeader* node, out bool edgePage, ITreeDescentPath branches = null,
+            bool addToRecentlyFoundPages = true, bool backward = false, TreePage leafInstance = null)
+        {
             var leaf = DescendToLeaf(key, branches, out bool leftmostPage, out bool rightmostPage);
+            edgePage = leftmostPage || rightmostPage;
             var p = UseInstance(leafInstance, leaf);
 
             if (p.IsLeaf == false)
@@ -983,10 +990,11 @@ namespace Voron.Data.BTrees
             _recentlyFoundPages->Initialize();
         }
 
-        private bool TryUseRecentTransactionPage(Slice key, out TreePage page, out TreeNodeHeader* node, bool backward, TreePage leafInstance)
+        private bool TryUseRecentTransactionPage(Slice key, out TreePage page, out TreeNodeHeader* node, bool backward, TreePage leafInstance, out bool edgePage)
         {
-            if (_recentlyFoundPages == null || _recentlyFoundPages->TryFind(key, out byte* pagePointer) == false)
+            if (_recentlyFoundPages == null || _recentlyFoundPages->TryFind(key, out byte* pagePointer, out edgePage) == false)
             {
+                edgePage = false;
                 page = null;
                 node = null;
                 return false;
@@ -1109,7 +1117,9 @@ namespace Voron.Data.BTrees
             if (_llt.Flags == (TransactionFlags.ReadWrite) == false)
                 throw new ArgumentException("Cannot delete a value in a read only transaction");
 
-            var page = FindPageFor(key, node: out TreeNodeHeader* _, allowCompressed: true, leafInstance: leafInstance);
+            if (TryUseRecentTransactionPage(key, out TreePage page, out _, backward: false, leafInstance, out bool edgeLeaf) == false)
+                page = SearchForPage(key, allowCompressed: true, out _, out edgeLeaf, leafInstance: leafInstance);
+
             if (page.IsCompressed)
             {
                 DeleteOnCompressedPage(page, key);
@@ -1126,8 +1136,10 @@ namespace Voron.Data.BTrees
 
             RemoveLeafNode(page);
 
-            // a leaf above the fill threshold needs no rebalancing, saving the TreeRebalancer work
-            if (page.NumberOfEntries > 0 && page.UseMoreSizeThan(_llt.DataPager.PageMinSpace))
+            if (page.NumberOfEntries > 0 &&                          // an empty leaf is always removed
+                ((edgeLeaf &&                                        // the first or the last leaf waits until it is empty, so deletes in key order rebalance once per leaf
+                  State.Header.LeafPages > 2) ||                     // except the last two leaves, both would be edges and never merge
+                 page.UseMoreSizeThan(_llt.DataPager.PageMinSpace))) // above the fill threshold, no TreeRebalancer work
             {
                 page.DebugValidate(this, State.Header.RootPageNumber);
                 return;

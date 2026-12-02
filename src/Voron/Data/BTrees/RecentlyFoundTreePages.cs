@@ -65,12 +65,13 @@ namespace Voron.Data.BTrees
         private Span<byte> LastKey(int slot) =>
             MemoryMarshal.CreateSpan(ref _keys[slot * MaxKeyStorage + _slots[slot].FirstKeyLength], _slots[slot].LastKeyLength);
 
-        public bool TryFind(Slice key, out byte* pagePointer)
+        /// <param name="edgePage">The page is the first or the last leaf of the tree.</param>
+        public bool TryFind(Slice key, out byte* pagePointer, out bool edgePage)
         {
-            return TryFind(key.Options, key.AsReadOnlySpan(), out pagePointer);
+            return TryFind(key.Options, key.AsReadOnlySpan(), out pagePointer, out edgePage);
         }
 
-        public bool TryFind(SliceOptions keyOption, ReadOnlySpan<byte> key, out byte* pagePointer)
+        public bool TryFind(SliceOptions keyOption, ReadOnlySpan<byte> key, out byte* pagePointer, out bool edgePage)
         {
             uint location = FindUsedSlots();
             while (location != 0)
@@ -89,11 +90,13 @@ namespace Voron.Data.BTrees
                             break;
 
                         pagePointer = current.PagePointer;
+                        edgePage = current.FirstKeyOptions == SliceOptions.BeforeAllKeys || current.LastKeyOptions == SliceOptions.AfterAllKeys;
                         return true;
                     case SliceOptions.BeforeAllKeys:
                         if (current.FirstKeyOptions == SliceOptions.BeforeAllKeys)
                         {
                             pagePointer = current.PagePointer;
+                            edgePage = true;
                             return true;
                         }
                         break;
@@ -101,6 +104,7 @@ namespace Voron.Data.BTrees
                         if (current.LastKeyOptions == SliceOptions.AfterAllKeys)
                         {
                             pagePointer = current.PagePointer;
+                            edgePage = true;
                             return true;
                         }
 
@@ -111,6 +115,7 @@ namespace Voron.Data.BTrees
             }
 
             pagePointer = null;
+            edgePage = false;
             return false;
         }
 
