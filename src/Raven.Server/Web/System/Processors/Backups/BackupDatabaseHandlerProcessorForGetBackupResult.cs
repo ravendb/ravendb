@@ -24,7 +24,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupResult : Abstrac
     protected override async ValueTask HandleCurrentNodeAsync()
     {
         var shardNumber = GetOptionalShardNumber();
-        var taskId = RequestHandler.GetLongQueryString("taskId");
+        var taskId = GetQueryStringValue(() => RequestHandler.GetLongQueryString("taskId"));
         var createdAt = GetUtcDateTimeQueryString("createdAt", required: true).Value;
 
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))

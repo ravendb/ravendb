@@ -779,8 +779,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         using var history = await PostToEndpointAsync(userStore, "history", [otherDatabase], "");
         using var result = await GetFromEndpointAsync(userStore, "result", $"database={otherDatabase}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
-        using var fullBackups = await userStore.GetRequestExecutor().HttpClient.PostAsync($"{userStore.Urls.First()}/periodic-backup/history/full-backups?database={otherDatabase}",
-            new StringContent("{\"Groups\":[]}"));
+        using var fullBackups = await PostToFullBackupsAsync(userStore, new { Databases = new[] { otherDatabase }, Groups = Array.Empty<object>() });
 
         Assert.Equal(HttpStatusCode.Forbidden, history.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
@@ -946,8 +945,13 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
 
-        using var groupWithoutFullBackup = await PostJsonAsync(store, "history", new { Databases = new[] { store.Database }, Groups = new[] { new { DatabaseName = store.Database, TaskId = 1 } } }, "");
+        var body = new { Databases = new[] { store.Database }, Groups = new[] { new { DatabaseName = store.Database, TaskId = 1 } } };
+
+        using var groupWithoutFullBackup = await PostJsonAsync(store, "history", body, "");
         Assert.Equal(HttpStatusCode.BadRequest, groupWithoutFullBackup.StatusCode);
+
+        using var fullBackupsOfGroupWithoutFullBackup = await PostToFullBackupsAsync(store, body);
+        Assert.Equal(HttpStatusCode.BadRequest, fullBackupsOfGroupWithoutFullBackup.StatusCode);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Cluster)]
@@ -1491,14 +1495,24 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldRejectABadSortGroupOrDate()
+    public async Task BackupHistory_ShouldRejectABadQueryValue()
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
 
-        foreach (var query in new[] { "sortBy=NotASort", "groupBy=7", "sortBy=Date&sortBy=Node", "from=not-a-date" })
+        foreach (var query in new[]
+                 {
+                     "sortBy=NotASort", "groupBy=7", "sortBy=Date&sortBy=Node", "from=not-a-date",
+                     "taskId=abc", "start=abc", "pageSize=abc", "descending=maybe", "shardNumber=abc"
+                 })
         {
             using var response = await PostToEndpointAsync(store, "history", [store.Database], query);
             Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{query} returned {(int)response.StatusCode}");
+        }
+
+        foreach (var query in new[] { "createdAt=2026-01-01T00:00:00.0000000Z", "taskId=abc&createdAt=2026-01-01T00:00:00.0000000Z" })
+        {
+            using var response = await GetFromEndpointAsync(store, "result", $"database={store.Database}&{query}");
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"result?{query} returned {(int)response.StatusCode}");
         }
     }
 
@@ -1953,6 +1967,7 @@ public class BackupHistoryTests : ClusterTestBase
                      "bucketSizeInMs=60000",
                      fromQuery,
                      $"{fromQuery}&bucketSizeInMs=0",
+                     $"{fromQuery}&bucketSizeInMs=abc",
                      $"{fromQuery}&bucketSizeInMs=1",
                      $"{fromQuery}&bucketSizeInMs=60000&bucketsStart={laterBucketsStart}",
                      $"{fromQuery}&bucketSizeInMs=60000&to={Uri.EscapeDataString(from.AddDays(-1).ToString("O"))}",
@@ -2776,6 +2791,9 @@ public class BackupHistoryTests : ClusterTestBase
 
     private static Task<HttpResponseMessage> PostJsonAsync(DocumentStore store, string endpoint, object body, string query) =>
         store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}", CreateJsonBody(body));
+
+    private static Task<HttpResponseMessage> PostToFullBackupsAsync(DocumentStore store, object body) =>
+        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/admin/periodic-backup/history/full-backups", CreateJsonBody(body));
 
     private static StringContent CreateJsonBody(object body) =>
         new(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
