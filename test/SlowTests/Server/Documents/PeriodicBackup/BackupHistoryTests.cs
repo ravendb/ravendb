@@ -627,6 +627,33 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreTheNewBackupTypeOfABackupThatFailedToStartAfterTheTypeChanged()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = false });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true);
+
+        config.TaskId = result.TaskId;
+        config.BackupType = BackupType.Snapshot;
+        var update = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(update.RaftCommandIndex, nodes: [Server]);
+
+        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup: true);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var runs = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database, GroupBy = BackupHistoryGroupBy.None }).Runs;
+
+            Assert.Equal(BackupType.Backup, Assert.Single(runs, run => run.Error == null).BackupType);
+            Assert.Equal(BackupType.Snapshot, Assert.Single(runs, run => run.Error != null).BackupType);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldStoreAScheduledBackupOfADatabaseThatFailsToLoad()
     {
         const string loadError = "RavenDB-19358 database load failure";
