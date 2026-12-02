@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using Corax.Mappings;
@@ -162,6 +163,7 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
             if (exec.IsSentinel == false)
             {
                 QueryPlanBuilder.PopulateClauseValues(exec, planParams.SlotBindings, planParams.QueryParameters, _writer, builderParameters);
+                exec = UnfoldBetweens(exec);
                 QueryPlanBuilder.PropagateBetweenContradiction(exec, _writer, _indexSearcher.NumberOfEntries); // a contradictory BETWEEN collapses to MatchNothing
                 if (IsEmptyIn(exec))
                     exec.MarkAsResolvedSentinel(ClauseType.MatchNothing, _indexSearcher.NumberOfEntries); // an empty IN matches nothing
@@ -179,6 +181,59 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
         queryExecution.Executions = execList;
         queryExecution.IsAllEntries = execList.Count is 0;
         return queryExecution;
+    }
+
+    // RavenDB-27571: replaces each Between marked UnfoldBetween with the group of its two comparisons
+    private ClauseExecution UnfoldBetweens(ClauseExecution exec)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (exec.IsSentinel)
+            return exec; // a when() guard already decided it
+
+        if (exec.UnfoldBetween)
+        {
+            Debug.Assert(exec.SubExecutions is null);
+            var group = QueryPlanBuilder.CreateExecution(exec.Clause.Unfolded ??= UnfoldedForm(exec.Clause));
+            QueryPlanBuilder.PopulateClauseValues(group, planParams.SlotBindings, planParams.QueryParameters, _writer, builderParameters);
+            return group;
+        }
+
+        if (exec.SubExecutions is { } subs)
+        {
+            for (int i = 0; i < subs.Count; i++)
+                subs[i] = UnfoldBetweens(subs[i]);
+        }
+
+        return exec;
+    }
+
+    // not (A and B) is (not A) or (not B)
+    private static ClauseInfo UnfoldedForm(ClauseInfo between)
+    {
+        bool negated = between.IsNegated;
+        return new ClauseInfo
+        {
+            ClauseType = negated ? ClauseType.OrGroup : ClauseType.AndGroup,
+            SubClauses =
+            [
+                Side(between.MinExclusive ? ClauseType.GreaterThan : ClauseType.GreaterThanOrEqual, between.Bindings[BindingIndex.BetweenLow]),
+                Side(between.MaxExclusive ? ClauseType.LessThan : ClauseType.LessThanOrEqual, between.Bindings[BindingIndex.BetweenHigh])
+            ]
+        };
+
+        ClauseInfo Side(ClauseType type, ParameterBinding binding) => new()
+        {
+            FieldName = between.FieldName,
+            ResolvedFieldName = between.ResolvedFieldName,
+            IsExact = between.IsExact,
+            ClauseType = type,
+            Bindings = [binding],
+            IsNegated = negated,
+            IsOrChainNotEquals = negated,
+            BoostBinding = between.BoostBinding,
+            HasBoost = between.HasBoost,
+            IsBoostedThroughOr = between.IsBoostedThroughOr
+        };
     }
 
     private void AppendSentinelCodes(ClauseExecution exec)
@@ -397,14 +452,14 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
                     IsSingleValued = singleValued
                 };
 
-            // A BETWEEN with one or both bounds set to the client's open-range sentinel ("*"/"NULL") is
+            // A BETWEEN with one or both bounds set to null or the client's open-range sentinel ("*"/"NULL") is
             // rewritten upstream (QueryPlanBuilder.PopulateClauseValues) to SentinelRewriteType Exists /
-            // LessThanOrEqual / GreaterThanOrEqual, but ClauseType stays Between and, for the Exists case,
+            // LessThan[OrEqual] / GreaterThan[OrEqual], but ClauseType stays Between and, for the Exists case,
             // PackedParamValue stays PackedParam.None (Param1 = Param2 = NoParamValue). The bitmap/IQueryMatch
             // path already special-cases this via SentinelRewriteType (see ResolveClause / ResolveSentinelRewrittenBetween);
             // mirror that here instead of falling into the generic tail's ScanCompareOp.Between, which would bake
             // the sentinel's NoParamValue indices into the residual and crash at scan time (AnalyzedSlices[0x7FFF]).
-            case ClauseType.Between when exec.SentinelRewriteType == ClauseType.LessThanOrEqual:
+            case ClauseType.Between when exec.SentinelRewriteType is ClauseType.LessThan or ClauseType.LessThanOrEqual:
                 return new ScanPredicateInfo
                 {
                     FieldName = clause.FieldName,
@@ -414,11 +469,11 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
                         ParamValueType.Double => ScanValueType.Double,
                         _ => ScanValueType.Slice
                     },
-                    CompareOp = ScanCompareOp.LessThanOrEqual,
+                    CompareOp = exec.SentinelRewriteType == ClauseType.LessThan ? ScanCompareOp.LessThan : ScanCompareOp.LessThanOrEqual,
                     ParamIndex = exec.PackedParamValue.Param1,
                     IsSingleValued = singleValued
                 };
-            case ClauseType.Between when exec.SentinelRewriteType == ClauseType.GreaterThanOrEqual:
+            case ClauseType.Between when exec.SentinelRewriteType is ClauseType.GreaterThan or ClauseType.GreaterThanOrEqual:
                 return new ScanPredicateInfo
                 {
                     FieldName = clause.FieldName,
@@ -428,7 +483,7 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
                         ParamValueType.Double => ScanValueType.Double,
                         _ => ScanValueType.Slice
                     },
-                    CompareOp = ScanCompareOp.GreaterThanOrEqual,
+                    CompareOp = exec.SentinelRewriteType == ClauseType.GreaterThan ? ScanCompareOp.GreaterThan : ScanCompareOp.GreaterThanOrEqual,
                     ParamIndex = exec.PackedParamValue.Param1,
                     IsSingleValued = singleValued,
                     IncludeNull = true // BETWEEN low AND * must also return null-valued docs 
@@ -483,7 +538,9 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
             },
             ParamIndex = exec.PackedParamValue.Param1,
             ParamIndex2 = exec.PackedParamValue.Param2 != PackedParam.NoParamValue ? exec.PackedParamValue.Param2 : -1,
-            IsSingleValued = singleValued
+            IsSingleValued = singleValued,
+            LowExclusive = clause.MinExclusive,
+            HighExclusive = clause.MaxExclusive
         };
     }
 
@@ -573,8 +630,10 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
         bool singleValued = (e.Clause.ResolvedFieldName ?? e.Clause.FieldName) is { } fieldName && _indexSearcher.HasMultipleTermsInField(fieldName) == false;
         int bits = (e.IsNegated ? 0b0001 : 0b0000)
                    | (singleValued ? 0b0010 : 0b0000)
-                   | (e.PackedParamValue.ValueType << 2); // value-type dispatch: Long/Double/String/None
-        _builder.Append(bits, 4);
+                   | (e.PackedParamValue.ValueType << 2) // value-type dispatch: Long/Double/String/None
+                   | (e.Clause.MinExclusive ? 0b01_0000 : 0) // the compiled residual scan bakes in whether each Between bound is exclusive
+                   | (e.Clause.MaxExclusive ? 0b10_0000 : 0);
+        _builder.Append(bits, 6);
 
         _builder.Append(e.SubExecutions?.Count ?? 0, 8);
         foreach (var sub in e.SubExecutions ?? [])

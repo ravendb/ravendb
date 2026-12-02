@@ -157,7 +157,7 @@ internal static partial class QueryPlanBuilder
             ClauseType.Between when drivingExec.SentinelRewriteType == ClauseType.Exists => null, // exists() also matches null, which ExistsQuery yields first in either direction
             ClauseType.Between when drivingExec.SentinelRewriteType != null =>
                 ResolveSentinelRewrittenBetween(drivingExec, fieldMeta, indexSearcher, queryExec, forward),
-            ClauseType.Between => packed.BetweenQuery(fieldMeta, indexSearcher, queryExec, forward),
+            ClauseType.Between => packed.BetweenQuery(fieldMeta, indexSearcher, queryExec, drivingExec.Clause.MinExclusive, drivingExec.Clause.MaxExclusive, forward),
             _ => ResolveClause(drivingExec, queryExec, walkerCtx) // fallback
         };
     }

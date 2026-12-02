@@ -19,4 +19,7 @@ public struct ScanPredicateInfo
     /// <summary>If we _know_ that the field has a single value, we can avoid a while loop to read mutliple values</summary>
     public bool IsSingleValued;
     public bool IncludeNull;
+    /// <summary>Between: the bound itself does not match.</summary>
+    public bool LowExclusive;
+    public bool HighExclusive;
 }

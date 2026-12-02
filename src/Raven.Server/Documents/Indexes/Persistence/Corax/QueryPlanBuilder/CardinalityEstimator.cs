@@ -140,7 +140,8 @@ internal static class CardinalityEstimator
             {
                 var (low, high, left, right) = type switch
                 {
-                    ClauseType.Between            => (value1, value2, ComparisonOperator.GreaterThanOrEqual, ComparisonOperator.LessThanOrEqual),
+                    ClauseType.Between            => (value1, value2, e.Clause.MinExclusive ? ComparisonOperator.GreaterThan : ComparisonOperator.GreaterThanOrEqual,
+                                                                      e.Clause.MaxExclusive ? ComparisonOperator.LessThan : ComparisonOperator.LessThanOrEqual),
                     ClauseType.GreaterThan        => (value1, max,    ComparisonOperator.GreaterThan,        ComparisonOperator.LessThanOrEqual),
                     ClauseType.GreaterThanOrEqual => (value1, max,    ComparisonOperator.GreaterThanOrEqual, ComparisonOperator.LessThanOrEqual),
                     ClauseType.LessThan           => (min,    value1, ComparisonOperator.GreaterThanOrEqual, ComparisonOperator.LessThan),
