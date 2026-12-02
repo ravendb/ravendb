@@ -1,7 +1,5 @@
-using System.Collections.Generic;
 using Sparrow;
 using Voron;
-using Voron.Data;
 using Voron.Data.BTrees;
 using Voron.Data.Tables;
 using Voron.Exceptions;
@@ -94,40 +92,6 @@ namespace Raven.Server.Storage.Schema.Updates.Documents
             llt.FreePage(pageNumber);
             tree.ClearPagesCache();
             return newPageNumber;
-        }
-
-        /// <summary>The trees of the global indexes of all the tables in the storage, as their stored schemas define them.</summary>
-        internal static unsafe HashSet<string> GetGlobalIndexTreeNames(Transaction tx)
-        {
-            var names = new HashSet<string>();
-            using (var it = tx.LowLevelTransaction.RootObjects.Iterate(prefetch: false))
-            {
-                if (it.Seek(Slices.BeforeAllKeys) == false)
-                    return names;
-
-                do
-                {
-                    if (tx.GetRootObjectType(it.CurrentKey) != RootObjectType.Table)
-                        continue;
-
-                    var tableTree = tx.ReadTree(it.CurrentKey.ToString(), RootObjectType.Table);
-                    var schema = TableSchema.ReadFrom(tx.Allocator, tableTree.DirectRead(TableSchema.SchemasSlice), tableTree.GetDataSize(TableSchema.SchemasSlice));
-                    if (schema.Key is { IsGlobal: true })
-                        names.Add(schema.Key.Name.ToString());
-                    foreach (var index in schema.Indexes.Values)
-                    {
-                        if (index.IsGlobal)
-                            names.Add(index.Name.ToString());
-                    }
-                    foreach (var index in schema.DynamicKeyIndexes.Values)
-                    {
-                        if (index.IsGlobal)
-                            names.Add(index.Name.ToString());
-                    }
-                } while (it.MoveNext());
-            }
-
-            return names;
         }
     }
 }
