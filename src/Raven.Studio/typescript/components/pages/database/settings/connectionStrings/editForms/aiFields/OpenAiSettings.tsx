@@ -113,7 +113,7 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 <FormSelectAutocomplete
                     control={control}
                     name="openAiSettings.endpoint"
-                    placeholder="Select an endpoint (or enter new one)"
+                    placeholder="Select an endpoint (or enter a new one)"
                     options={endpointOptions}
                 />
             </div>
@@ -190,8 +190,8 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 baseName="openAiSettings"
                 defaultDescription={
                     <>
-                        Responses when no endpoint is set or the endpoint is <code>api.openai.com</code>, Chat
-                        Completions for any other endpoint.
+                        Uses Responses if the Endpoint field is empty or the URL has <code>api.openai.com</code> as its
+                        host. Uses Chat Completions for all other endpoints.
                     </>
                 }
             />

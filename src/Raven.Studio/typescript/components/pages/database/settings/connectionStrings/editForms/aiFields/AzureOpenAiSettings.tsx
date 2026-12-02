@@ -140,7 +140,7 @@ export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTa
                 </FormLabel>
                 <FormInput control={control} name="azureOpenAiSettings.deploymentName" type="text" />
             </div>
-            <ChatApiField baseName="azureOpenAiSettings" defaultDescription="Responses." />
+            <ChatApiField baseName="azureOpenAiSettings" defaultDescription="Uses Responses." />
             <ReasoningEffortField baseName="azureOpenAiSettings" />
             {formValues.modelType === "TextEmbeddings" && (
                 <div className="mb-2">

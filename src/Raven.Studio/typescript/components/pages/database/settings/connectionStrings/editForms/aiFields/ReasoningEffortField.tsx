@@ -38,23 +38,26 @@ export default function ReasoningEffortField({ baseName }: ReasoningEffortFieldP
                     message={
                         <>
                             <p>
-                                The reasoning effort to send to the provider, controlling the reasoning depth of
-                                supported models (such as the GPT-5 family). Lower values reduce internal reasoning,
-                                which may improve latency and reduce variability in responses.
+                                Controls how much reasoning a supported model performs. Lower effort can speed up
+                                responses. Higher effort can improve results on complex tasks.
                             </p>
                             <p>
-                                Typical values are <code>none</code>, <code>minimal</code>, <code>low</code>,{" "}
-                                <code>medium</code>, <code>high</code>, <code>xhigh</code> and <code>max</code>. Model
-                                families accept different subsets, for example <code>minimal</code> is rejected by{" "}
-                                <code>gpt-5.1</code> and later, which take <code>none</code> instead.
+                                Supported values depend on the provider and model. RavenDB does not validate the value.
                             </p>
                             {baseName === "azureOpenAiSettings" && (
-                                <p>Azure OpenAI receives the reasoning effort only through the Responses API.</p>
+                                <p>
+                                    For Azure OpenAI, RavenDB sends the reasoning effort only when using the Responses
+                                    API.
+                                </p>
                             )}
                             <p className="mb-0">
-                                The value is sent as supplied and is not validated by RavenDB. Providers match it
-                                exactly, e.g. OpenAI accepts lowercase values only. If not set, the field is omitted and
-                                the model applies its own default.
+                                If you leave this field empty, RavenDB omits the reasoning effort from the request.{" "}
+                                {baseName === "openAiSettings" && (
+                                    <>
+                                        However, with Chat Completions and GPT-5.4 or later, RavenDB always sends{" "}
+                                        <code>none</code>, regardless of this field.
+                                    </>
+                                )}
                             </p>
                         </>
                     }
@@ -66,13 +69,13 @@ export default function ReasoningEffortField({ baseName }: ReasoningEffortFieldP
                 className="w-100"
                 conditions={{
                     isActive: isIgnoredByAzureChatCompletions,
-                    message: "Azure OpenAI receives the reasoning effort only through the Responses API.",
+                    message: "For Azure OpenAI, RavenDB sends the reasoning effort only when using the Responses API.",
                 }}
             >
                 <FormSelectAutocomplete
                     control={control}
                     name={fieldName}
-                    placeholder="Select a reasoning effort or enter a new one (leave empty for model default)"
+                    placeholder="Select or enter a reasoning effort"
                     options={REASONING_EFFORT_OPTIONS}
                     isClearable
                     isDisabled={isIgnoredByAzureChatCompletions}
