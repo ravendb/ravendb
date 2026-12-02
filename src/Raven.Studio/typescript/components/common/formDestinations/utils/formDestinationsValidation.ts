@@ -216,9 +216,9 @@ const googleCloudSchema = yupObjectSchema<WithoutBase<GoogleCloudDestination>>({
             then: (schema) =>
                 schema
                     .required()
-                    .matches(/"type"/, "Google credentials json is missing 'type' field")
-                    .matches(/"private_key"/, "Google credentials json is missing 'private_key' field")
-                    .matches(/"client_email"/, "Google credentials json is missing 'client_email' field"),
+                    .matches(/"type"/, "Google credentials JSON is missing 'type' field")
+                    .matches(/"private_key"/, "Google credentials JSON is missing 'private_key' field")
+                    .matches(/"client_email"/, "Google credentials JSON is missing 'client_email' field"),
         }),
 }).concat(destinationBaseSchema);
 
