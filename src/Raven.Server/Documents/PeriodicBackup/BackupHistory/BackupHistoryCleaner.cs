@@ -30,6 +30,8 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
 
     protected override async Task DoWork()
     {
+        await WaitOrThrowOperationCanceled(_serverStore.Configuration.Backup.BackupHistoryCleanupInterval.AsTimeSpan);
+
         try
         {
             await CleanupAsync(DateTime.UtcNow);
@@ -39,8 +41,6 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
             if (Logger.IsWarnEnabled)
                 Logger.Warn("Failed to remove the expired backup history.", e);
         }
-
-        await WaitOrThrowOperationCanceled(_serverStore.Configuration.Backup.BackupHistoryCleanupInterval.AsTimeSpan);
     }
 
     internal long DeleteDatabaseHistory(string databaseName) =>
@@ -104,12 +104,12 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
                         var topology = GetTopology(databaseName, databaseRecord);
                         var cutoffTime = topology == null ? DateTime.MaxValue : GetCutoffTime(utcNow, GetRetentionPeriod(_serverStore, databaseRecord));
 
-                        if (BackupHistoryStorage.HasExpiredEntries(context, databaseName, cutoffTime) == false)
-                            continue;
-
                         var tasksToKeepNewestFullBackup = topology?.RelevantFor(_serverStore.NodeTag) == true
                             ? databaseRecord.PeriodicBackupsTaskIds.ToHashSet()
                             : [];
+
+                        if (BackupHistoryStorage.HasExpiredEntries(context, databaseName, cutoffTime, tasksToKeepNewestFullBackup) == false)
+                            continue;
 
                         databasesToClean.Add(new DatabaseToClean(databaseName, cutoffTime, tasksToKeepNewestFullBackup));
                     }
