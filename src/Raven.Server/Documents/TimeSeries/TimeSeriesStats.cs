@@ -71,7 +71,7 @@ namespace Raven.Server.Documents.TimeSeries
         public TimeSeriesStats(TimeSeriesStorage timeSeriesStorage, Transaction tx)
         {
             _timeSeriesStorage = timeSeriesStorage;
-            tx.CreateTree(TimeSeriesStatsKey);
+            TableSchema.CreateGlobalIndexTree(tx, TimeSeriesStatsKey);
         }
 
         internal static Table GetOrCreateTable(Transaction tx, CollectionName collection)

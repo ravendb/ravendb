@@ -310,7 +310,7 @@ namespace Raven.Server.Documents
                         tx.LowLevelTransaction);
 
                     tx.CreateTree(TableSchema.CompressionDictionariesSlice);
-                    tx.CreateTree(DocsSlice);
+                    TableSchema.CreateGlobalIndexTree(tx, DocsSlice);
                     tx.CreateTree(LastReplicatedEtagsSlice);
                     tx.CreateTree(GlobalTreeSlice);
                     tx.CreateTree(ShardedDocumentsStorage.BucketStatsSlice);

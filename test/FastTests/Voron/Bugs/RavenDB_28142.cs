@@ -4,6 +4,10 @@ using System.Linq;
 using Tests.Infrastructure;
 using Voron;
 using Voron.Data.BTrees;
+using Voron.Data.Tables;
+using Raven.Server.Storage.Schema.Updates.Documents;
+using Sparrow.Server;
+using Voron.Impl;
 using Xunit;
 
 namespace FastTests.Voron.Bugs;
@@ -172,6 +176,154 @@ public unsafe class RavenDB_28142(ITestOutputHelper output) : StorageTest(output
             model[id] = (keySize, valueSize);
             tree.Add(Key(id, keySize), Value(id, valueSize));
         }
+    }
+
+    // An older version created some global index trees (Docs, CounterGroupKeys and five more) with CreateTree(name), so their first
+    // page is outside the global page allocator. Splits keep that page on the left edge: the root, then the first leaf.
+    [RavenTheory(RavenTestCategory.Voron)]
+    [InlineData(10, 1)]
+    [InlineData(5_000, 2)]
+    [InlineData(150_000, 3)]
+    public void SchemaUpgradeMovesTheFirstPageOfALegacyTreeIntoTheAllocator(int count, int depth)
+    {
+        var legacyPage = CreateLegacyGlobalIndexTree(count);
+
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = tx.ReadTree(Name(TreeName), isIndexTree: true, newPageAllocator: GlobalAllocator(tx));
+            From72003.MoveLeftEdgePagesIntoAllocator(tree, GlobalAllocator(tx));
+
+            Assert.Equal(depth, tree.State.Header.Depth);
+            Assert.NotEqual(legacyPage, FirstLeaf(tree));
+            AssertLeftEdgeInAllocator(tree, GlobalAllocator(tx));
+
+            tx.Commit();
+        }
+
+        // deletes in key order drain the first leaf, and every freed page goes back to the allocator
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = tx.ReadTree(Name(TreeName), isIndexTree: true, newPageAllocator: GlobalAllocator(tx));
+            for (var i = 0; i < count; i++)
+                tree.Delete(Key(i, 10));
+
+            Assert.Equal(0, tree.State.Header.NumberOfEntries);
+            tx.Commit();
+        }
+    }
+
+    [RavenFact(RavenTestCategory.Voron)]
+    public void DrainingTheFirstLeafOfALegacyGlobalIndexTreeWithoutTheRepairThrows()
+    {
+        const int count = 5_000;
+        CreateLegacyGlobalIndexTree(count);
+
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = tx.ReadTree(Name(TreeName), isIndexTree: true, newPageAllocator: GlobalAllocator(tx));
+            var e = Assert.Throws<InvalidOperationException>(() =>
+            {
+                for (var i = 0; i < count; i++)
+                    tree.Delete(Key(i, 10));
+            });
+            Assert.Contains("allocation section", e.Message);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.Voron)]
+    public void SchemaUpgradeLeavesATreeWithAllItsPagesInTheAllocatorAsItIs()
+    {
+        const int count = 5_000;
+        long root, firstLeaf;
+
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = TableSchema.CreateGlobalIndexTree(tx, Name(TreeName));
+            for (var i = 0; i < count; i++)
+                tree.Add(Key(i, 10), Value(i, 64));
+
+            root = tree.State.Header.RootPageNumber;
+            firstLeaf = FirstLeaf(tree);
+            AssertLeftEdgeInAllocator(tree, GlobalAllocator(tx));
+            tx.Commit();
+        }
+
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = tx.ReadTree(Name(TreeName), isIndexTree: true, newPageAllocator: GlobalAllocator(tx));
+            From72003.MoveLeftEdgePagesIntoAllocator(tree, GlobalAllocator(tx));
+            Assert.Equal(root, tree.State.Header.RootPageNumber);
+            Assert.Equal(firstLeaf, FirstLeaf(tree));
+        }
+    }
+
+    // returns the first page of the tree, which is outside the allocator
+    private long CreateLegacyGlobalIndexTree(int count)
+    {
+        long firstPage;
+        using (var tx = Env.WriteTransaction())
+        {
+            firstPage = tx.CreateTree(TreeName).State.Header.RootPageNumber; // what an older version did
+            tx.Commit();
+        }
+
+        // the table adds the entries with the global page allocator
+        using (var tx = Env.WriteTransaction())
+        {
+            var tree = tx.ReadTree(Name(TreeName), isIndexTree: true, newPageAllocator: GlobalAllocator(tx));
+            for (var i = 0; i < count; i++)
+                tree.Add(Key(i, 10), Value(i, 64));
+
+            var allocator = GlobalAllocator(tx);
+            Assert.Equal(firstPage, FirstLeaf(tree));
+            Assert.False(allocator.IsInSection(firstPage));
+            tx.Commit();
+        }
+
+        return firstPage;
+    }
+
+    private static NewPageAllocator GlobalAllocator(Transaction tx)
+    {
+        var allocator = new NewPageAllocator(tx.LowLevelTransaction, tx.LowLevelTransaction.RootObjects);
+        allocator.Create();
+        return allocator;
+    }
+
+    private static void AssertLeftEdgeInAllocator(Tree tree, NewPageAllocator allocator)
+    {
+        Assert.True(IsLeftEdgeInAllocator(tree, allocator), "a page on the left edge is outside the allocator");
+    }
+
+    // whether the allocator holds every page from the root down to the first leaf
+    public static bool IsLeftEdgeInAllocator(Tree tree, NewPageAllocator allocator)
+    {
+        var pageNumber = tree.State.Header.RootPageNumber;
+        while (true)
+        {
+            if (allocator.IsInSection(pageNumber) == false)
+                return false;
+
+            var page = tree.GetReadOnlyTreePage(pageNumber);
+            if (page.IsLeaf)
+                return true;
+
+            pageNumber = page.GetNode(0)->PageNumber;
+        }
+    }
+
+    private static long FirstLeaf(Tree tree)
+    {
+        var page = tree.GetReadOnlyTreePage(tree.State.Header.RootPageNumber);
+        while (page.IsLeaf == false)
+            page = tree.GetReadOnlyTreePage(page.GetNode(0)->PageNumber);
+        return page.PageNumber;
+    }
+
+    private Slice Name(string name)
+    {
+        Slice.From(Allocator, name, ByteStringType.Immutable, out Slice slice);
+        return slice;
     }
 
     private void CreateTwoLevelTree(int count)

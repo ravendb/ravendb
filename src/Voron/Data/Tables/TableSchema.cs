@@ -141,6 +141,21 @@ namespace Voron.Data.Tables
             Create(tx, nameSlice, sizeInPages);
         }
         
+        internal static NewPageAllocator CreateGlobalPageAllocator(Transaction tx)
+        {
+            var globalPageAllocator = new NewPageAllocator(tx.LowLevelTransaction, tx.LowLevelTransaction.RootObjects);
+            globalPageAllocator.Create();
+            return globalPageAllocator;
+        }
+
+        /// <summary>
+        /// Creates (or opens) the tree of a global index before its table exists, so that all its pages come from the global page allocator.
+        /// </summary>
+        public static Tree CreateGlobalIndexTree(Transaction tx, Slice name)
+        {
+            return tx.CreateTree(name, isIndexTree: true, newPageAllocator: CreateGlobalPageAllocator(tx));
+        }
+
         /// <summary>
         /// A table is stored inside a tree, and has the following keys in it
         /// 
@@ -191,9 +206,7 @@ namespace Voron.Data.Tables
             var tablePageAllocator = new NewPageAllocator(tx.LowLevelTransaction, tableTree);
             tablePageAllocator.Create();
 
-            var globalPageAllocator = new NewPageAllocator(tx.LowLevelTransaction,
-                tx.LowLevelTransaction.RootObjects);
-            globalPageAllocator.Create();
+            var globalPageAllocator = CreateGlobalPageAllocator(tx);
                 
             if (_primaryKey != null)
             {
