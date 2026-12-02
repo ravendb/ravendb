@@ -547,6 +547,34 @@ namespace FastTests.Server.Integrations.PostgreSQL
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [RavenData("ASC", "9,10,11", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("DESC", "11,10,9", SearchEngineMode = RavenSearchEngineMode.All)]
+        public async Task Integer_group_key_sorts_numerically(Options options, string direction, string expected)
+        {
+            using var store = GetDocumentStore(options);
+            await SeedItems(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (_, rows) = await RunWarm(
+                $"SELECT \"Items\".\"Units\" AS \"Units\", COUNT(1) AS \"cnt\" FROM \"public\".\"Items\" \"Items\" GROUP BY 1 ORDER BY 1 {direction}",
+                store, database);
+
+            Assert.Equal(expected, string.Join(",", rows.Select(r => r[0])));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Units\", COUNT(1) FROM \"public\".\"Items\" GROUP BY 1 ORDER BY 1 ASC NULLS FIRST")]
+        [InlineData("SELECT \"Units\", COUNT(1) FROM \"public\".\"Items\" GROUP BY 1 ORDER BY 1 DESC NULLS LAST")]
+        public async Task Explicit_nulls_placement_on_an_integer_group_key_does_not_translate(string sql)
+        {
+            using var store = GetDocumentStore();
+            await SeedItems(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out _, out _));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
         [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" ASC NULLS FIRST", "NULL,NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.All)]
         [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" DESC NULLS LAST", "c,b,a,NULL,NULL", SearchEngineMode = RavenSearchEngineMode.All)]
         [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 ASC NULLS FIRST", "NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.All)]

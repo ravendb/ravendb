@@ -285,7 +285,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
             if (isGroupBy)
             {
-                ApplyGroupBy(q, selectStmt, fromAlias);
+                ApplyGroupBy(q, selectStmt, fromAlias, isIndex ? null : documentDatabase, relname);
             }
             else if (asScalarCount)
             {
@@ -662,7 +662,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return string.IsNullOrWhiteSpace(alias) == false && string.IsNullOrWhiteSpace(path) == false;
         }
 
-        private static void ApplyGroupBy(AsyncDocumentQuery<JObject> q, SelectStmt selectStmt, string fromAlias)
+        private static void ApplyGroupBy(AsyncDocumentQuery<JObject> q, SelectStmt selectStmt, string fromAlias, DocumentDatabase documentDatabase, string collection)
         {
             if (selectStmt.GroupClause is not { Count: > 0 })
                 throw UnsupportedGroupBy();
@@ -790,7 +790,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 TranslateHavingClause(q, selectStmt.HavingClause, groupKeys, aggregates, fromAlias);
 
             if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
-                TranslateOrderByForGroupBy(q, selectStmt.SortClause, groupKeys, projectedKeys, aggregates, fromAlias);
+            {
+                var keyOrderings = SampleFieldOrderingTypes(documentDatabase, collection, new HashSet<string>(groupFieldNames, StringComparer.Ordinal));
+                TranslateOrderByForGroupBy(q, selectStmt.SortClause, selectStmt.TargetList, groupKeys, projectedKeys, keyOrderings, aggregates, fromAlias);
+            }
         }
 
         private static void TranslateHavingClause(
@@ -907,8 +910,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         private static void TranslateOrderByForGroupBy(
             AsyncDocumentQuery<JObject> q,
             Google.Protobuf.Collections.RepeatedField<Node> sortClause,
+            IReadOnlyList<Node> targetList,
             HashSet<string> groupKeys,
             HashSet<string> projectedKeys,
+            IReadOnlyDictionary<string, OrderingType> keyOrderings,
             IReadOnlyList<GroupByAggregate> aggregates,
             string fromAlias = null)
         {
@@ -938,6 +943,11 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                         // RQL sorts by the reduced field, so the key's SELECT alias is irrelevant here.
                         orderField = groupKey;
                         ordering = OrderingType.String;
+                        if (IsTextCastSortKey(sortBy.Node, targetList) == false && keyOrderings != null && keyOrderings.TryGetValue(groupKey, out var keyOrdering))
+                            ordering = keyOrdering;
+
+                        if (ordering != OrderingType.String && sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
+                            throw UnsupportedNullsPlacement();
                     }
                     else
                     {
