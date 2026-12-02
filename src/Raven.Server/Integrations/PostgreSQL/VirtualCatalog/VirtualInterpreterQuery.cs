@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Server.Documents;
+using Raven.Server.Integrations.PostgreSQL.Exceptions;
 using Raven.Server.Integrations.PostgreSQL.Messages;
 
 namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
@@ -38,11 +39,14 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
         {
             var table = _result;
 
-            if (Parameters is { Count: > 0 } && _database != null)
+            if (Parameters is { Count: > 0 })
             {
                 var ctx = new VirtualQueryContext { Database = _database, Username = _username, Parameters = Parameters };
-                if (PgVirtualInterpreter.TryExecute(QueryString, ctx, out var recomputed))
-                    table = recomputed;
+                if (PgVirtualInterpreter.TryExecute(QueryString, ctx, out var recomputed) == false)
+                    throw new PgErrorException(PgErrorCodes.FeatureNotSupported,
+                        $"The catalog query could not be evaluated with its bound parameter values: {QueryString}");
+
+                table = recomputed;
             }
 
             if (table?.Data != null)

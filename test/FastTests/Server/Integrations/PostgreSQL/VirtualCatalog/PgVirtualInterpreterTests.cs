@@ -66,6 +66,20 @@ namespace FastTests.Server.Integrations.PostgreSQL.VirtualCatalog
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Catalog_query_that_fails_with_its_bound_parameters_reports_an_error()
+        {
+            const string sql = "select nspname from pg_catalog.pg_namespace where nspname ~ $1";
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+
+            using var query = new VirtualInterpreterQuery(sql, new[] { PgTypeOIDs.Text }, table);
+            await query.Init();
+            query.Bind(new[] { Encoding.UTF8.GetBytes("(") }, Array.Empty<short>(), Array.Empty<short>());
+
+            var error = await Assert.ThrowsAsync<PgErrorException>(() => ExecuteToWireAsync(query, TestContext.Current.CancellationToken));
+            Assert.Equal(PgErrorCodes.FeatureNotSupported, error.ErrorCode);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
         public void Current_setting_unknown_setting_falls_through()
         {
             Assert.False(PgVirtualInterpreter.TryExecute("select current_setting('not_a_real_setting')", EmptyCtx(), out var table));
