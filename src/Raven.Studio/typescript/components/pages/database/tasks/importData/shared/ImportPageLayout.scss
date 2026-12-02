@@ -22,6 +22,10 @@
     overflow-y: auto;
 }
 
+.import-page .react-select-container {
+    min-width: 0;
+}
+
 // same look as .gather-debug-info-scope-btn (Gather Debug Info - select databases)
 // scoped under .import-page so specificity (0,2,0) beats the bootstrap reboot rule
 // `.bs5 button { border-radius: 0 }` (0,1,1) — otherwise the corners render square

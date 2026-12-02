@@ -92,7 +92,7 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                         <Form.Control
                             readOnly
                             className="panel-bg-2 border-color-light"
-                            value={isLoading ? "" : formatServerVersion(version)}
+                            value={isLoading && !version ? "" : formatServerVersion(version)}
                         />
                         {isLoading && (
                             <span className="position-absolute top-50 end-0 translate-middle-y me-2 d-flex">

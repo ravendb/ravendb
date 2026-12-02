@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useIsMounted } from "components/hooks/useIsMounted";
 import useBoolean from "components/hooks/useBoolean";
+import { useServices } from "components/hooks/useServices";
 import notificationCenter from "common/notifications/notificationCenter";
 
 type SmugglerResult = Raven.Client.Documents.Smuggler.SmugglerResult;
@@ -15,9 +16,17 @@ export interface OperationState {
     endTime: Date | null;
 }
 
+interface MonitoredOperation {
+    databaseName: string;
+    operationId: number;
+    isAbortRequested: boolean;
+}
+
 export function useImportOperationMonitor() {
+    const { databasesService } = useServices();
     const [operationState, setOperationState] = useState<OperationState | null>(null);
     const { value: isResultModalOpen, setTrue: openResultModal, setFalse: closeResultModal } = useBoolean(false);
+    const monitoredOperation = useRef<MonitoredOperation | null>(null);
     const isMounted = useIsMounted();
 
     const updateState = (update: (state: OperationState) => OperationState) => {
@@ -27,6 +36,8 @@ export function useImportOperationMonitor() {
     };
 
     const monitorOperation = (databaseName: string, operationId: number): JQueryPromise<SmugglerResult> => {
+        const operation: MonitoredOperation = { databaseName, operationId, isAbortRequested: false };
+        monitoredOperation.current = operation;
         setOperationState({
             progress: null,
             error: null,
@@ -44,8 +55,27 @@ export function useImportOperationMonitor() {
                 updateState((state) => ({ ...state, progress: result, status: "Completed", endTime: new Date() }))
             )
             .fail((error: OperationExceptionResult) =>
-                updateState((state) => ({ ...state, error, status: "Faulted", endTime: new Date() }))
+                updateState((state) => ({
+                    ...state,
+                    error,
+                    status: operation.isAbortRequested ? "Canceled" : "Faulted",
+                    endTime: new Date(),
+                }))
             );
+    };
+
+    const abortOperation = async () => {
+        const operation = monitoredOperation.current;
+        if (!operation) {
+            return;
+        }
+
+        operation.isAbortRequested = true;
+        try {
+            await databasesService.killOperation(operation.databaseName, operation.operationId);
+        } catch {
+            operation.isAbortRequested = false;
+        }
     };
 
     const markFaultedWhenNoProgress = () =>
@@ -55,5 +85,12 @@ export function useImportOperationMonitor() {
                 : state
         );
 
-    return { operationState, isResultModalOpen, closeResultModal, monitorOperation, markFaultedWhenNoProgress };
+    return {
+        operationState,
+        isResultModalOpen,
+        closeResultModal,
+        monitorOperation,
+        abortOperation,
+        markFaultedWhenNoProgress,
+    };
 }

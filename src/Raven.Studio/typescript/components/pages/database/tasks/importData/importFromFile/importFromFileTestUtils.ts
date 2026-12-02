@@ -28,6 +28,17 @@ export const allSettingTokens = Object.values(databaseSettingTokens);
 export const allOngoingTaskTokens = Object.values(ongoingTaskTokens);
 export const allConnectionStringTokens = Object.values(connectionStringTokens);
 
+type DatabaseRecordItemType = Raven.Client.Documents.Smuggler.DatabaseRecordItemType;
+
+export const adminDefaultRecordTypes: DatabaseRecordItemType[] = [
+    ...allSettingTokens,
+    ...allOngoingTaskTokens,
+    ...allConnectionStringTokens,
+    "LockMode",
+    "QueueSinks",
+    "IndexesHistory",
+];
+
 export const adminDefaultDto: Partial<Record<keyof ImportOptions, unknown>> = {
     IncludeExpired: true,
     IncludeArtificial: false,
