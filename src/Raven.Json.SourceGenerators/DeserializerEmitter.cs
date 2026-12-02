@@ -265,9 +265,9 @@ namespace Raven.Json.SourceGenerators
                     if (HasAttribute(field, "Sparrow.Json", "JsonDeserializationIgnoreAttribute"))
                         continue;
 
-                    if (isPublic && field.IsReadOnly)
+                    if (field.IsReadOnly)
                     {
-                        Report(field, $"{type.ToDisplayString()}.{field.Name}", "public readonly fields cannot be deserialized");
+                        Report(field, $"{type.ToDisplayString()}.{field.Name}", "readonly fields cannot be deserialized");
                         continue;
                     }
 
@@ -287,11 +287,12 @@ namespace Raven.Json.SourceGenerators
                     if (seen.Add(property.MetadataName) == false)
                         continue;
 
-                    if (property.GetMethod != null && property.GetMethod.DeclaredAccessibility != Accessibility.Public &&
+                    var getter = VisibleAccessor(property.GetMethod, declaredOnType);
+                    if (getter != null && getter.DeclaredAccessibility != Accessibility.Public &&
                         HasAttribute(property, "Sparrow.Json", "ForceJsonSerializationAttribute") == false)
                         continue;
 
-                    if (property.SetMethod == null || HasAttribute(property, "Sparrow.Json", "JsonDeserializationIgnoreAttribute"))
+                    if (VisibleAccessor(property.SetMethod, declaredOnType) == null || HasAttribute(property, "Sparrow.Json", "JsonDeserializationIgnoreAttribute"))
                         continue;
 
                     if (property.IsIndexer || property.IsStatic)
@@ -305,6 +306,11 @@ namespace Raven.Json.SourceGenerators
             }
 
             return members;
+        }
+
+        private static IMethodSymbol VisibleAccessor(IMethodSymbol accessor, bool declaredOnType)
+        {
+            return declaredOnType || accessor?.DeclaredAccessibility != Accessibility.Private ? accessor : null;
         }
 
         private void EmitMember(StringBuilder body, ITypeSymbol owner, Member member)
