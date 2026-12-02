@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -11,8 +12,11 @@ using Raven.Server.Documents;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Storage.Schema.Updates.Documents;
 using Tests.Infrastructure;
+using Voron;
+using Voron.Data;
 using Voron.Data.BTrees;
 using Voron.Data.Tables;
+using Voron.Impl;
 using Xunit;
 
 namespace SlowTests.Issues
@@ -54,7 +58,7 @@ namespace SlowTests.Issues
                 var database = await GetDatabase(store.Database);
                 using (var tx = database.DocumentsStorage.Environment.ReadTransaction())
                 {
-                    var names = From72003.GetGlobalIndexTreeNames(tx);
+                    var names = GetGlobalIndexTreeNames(tx);
                     foreach (var name in From72003.LegacyGlobalIndexTrees.Except(["CounterKeys"]))
                         Assert.Contains(name, names);
 
@@ -118,6 +122,40 @@ namespace SlowTests.Issues
                     tx.Commit();
                 }
             }
+        }
+
+        /// <summary>The trees of the global indexes of all the tables in the storage, as their stored schemas define them.</summary>
+        private static unsafe HashSet<string> GetGlobalIndexTreeNames(Transaction tx)
+        {
+            var names = new HashSet<string>();
+            using (var it = tx.LowLevelTransaction.RootObjects.Iterate(prefetch: false))
+            {
+                if (it.Seek(Slices.BeforeAllKeys) == false)
+                    return names;
+
+                do
+                {
+                    if (tx.GetRootObjectType(it.CurrentKey) != RootObjectType.Table)
+                        continue;
+
+                    var tableTree = tx.ReadTree(it.CurrentKey.ToString(), RootObjectType.Table);
+                    var schema = TableSchema.ReadFrom(tx.Allocator, tableTree.DirectRead(TableSchema.SchemasSlice), tableTree.GetDataSize(TableSchema.SchemasSlice));
+                    if (schema.Key is { IsGlobal: true })
+                        names.Add(schema.Key.Name.ToString());
+                    foreach (var index in schema.Indexes.Values)
+                    {
+                        if (index.IsGlobal)
+                            names.Add(index.Name.ToString());
+                    }
+                    foreach (var index in schema.DynamicKeyIndexes.Values)
+                    {
+                        if (index.IsGlobal)
+                            names.Add(index.Name.ToString());
+                    }
+                } while (it.MoveNext());
+            }
+
+            return names;
         }
 
         private static void AssertLeftEdgeInAllocator(Tree tree, NewPageAllocator allocator)
