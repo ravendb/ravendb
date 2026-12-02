@@ -160,10 +160,12 @@ void close_ring_with_error(HRESULT hr, struct workitem *built, UINT32 built_coun
         submitted = 0; // not documented on failure, and a wrong count would skip failing built entries
     IoRing.inflight += submitted;
     // entries are submitted in the order they were built; the rest never complete, so their callers would wait forever
-    for (UINT32 i = 0; i < built_count; i++, built = built->next)
+    for (UINT32 i = 0; i < built_count; i++)
     {
+        struct workitem *next = built->next; // a failed item may be gone once its owner is signaled
         if (i >= submitted)
             fail_work_item(built, hr);
+        built = next;
     }
     // closing the ring with operations in flight would leave their callers waiting forever
     IORING_CQE cqe;
