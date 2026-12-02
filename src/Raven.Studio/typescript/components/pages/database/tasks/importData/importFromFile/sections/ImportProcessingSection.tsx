@@ -16,7 +16,7 @@ export default function ImportProcessingSection() {
     const isEncrypted = useWatch({ control, name: "processing.isEncrypted" });
 
     return (
-        <ImportSection
+        <ImportSection<ImportFromFileFormData>
             id="import-processing"
             title={t("sections.importProcessingAndSecurity")}
             errorPaths={["processing.transformScript", "processing.maxReadOpsPerSecond", "processing.encryptionKey"]}

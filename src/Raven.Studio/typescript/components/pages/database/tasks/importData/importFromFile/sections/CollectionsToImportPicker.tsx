@@ -130,7 +130,7 @@ export default function CollectionsToImportPicker() {
             <div className="import-list-header mb-2">
                 <span className="flex-grow-1 fw-semibold">{t("importFile.collections.collectionName")}</span>
                 <div className="d-flex align-items-center gap-2">
-                    <span>{t("selectAll")}</span>
+                    <span>{t("toggleAll", { context: "select" })}</span>
                     <Switch
                         id="select-all-collections"
                         className="m-0"

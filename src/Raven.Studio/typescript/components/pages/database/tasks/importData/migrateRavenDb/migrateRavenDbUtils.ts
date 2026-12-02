@@ -14,6 +14,7 @@ import {
     getEffectiveAuthenticationMethod,
     getMigratableDocumentToggles,
     isLegacyVersion,
+    isRecordItemSupported,
 } from "components/pages/database/tasks/importData/migrateRavenDb/migrateVersionSupport";
 
 type DatabaseItemType = Raven.Client.Documents.Smuggler.DatabaseItemType;
@@ -47,7 +48,9 @@ function getMigrateRecordTypes(
     if (isLegacyVersion(version)) {
         return [];
     }
-    return getDatabaseRecordTypes(data, restricted.settings, restricted.tasks, restricted.connectionStrings);
+    return getDatabaseRecordTypes(data, restricted.settings, restricted.tasks, restricted.connectionStrings).filter(
+        (type) => isRecordItemSupported(version, type)
+    );
 }
 
 export function getDefaultMigrateFormData(isAdminAccessOrAbove: boolean): MigrateRavenDbFormData {
@@ -55,6 +58,7 @@ export function getDefaultMigrateFormData(isAdminAccessOrAbove: boolean): Migrat
     return {
         ...importOptions,
         documents: { ...importOptions.documents, isIncludeLegacyAttachments: true },
+        configuration: { ...importOptions.configuration, isIncludeIndexHistory: false },
         server: {
             serverUrl: "",
             isSkipServerCertificateValidation: false,

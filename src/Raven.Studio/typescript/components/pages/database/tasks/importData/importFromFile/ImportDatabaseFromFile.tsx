@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { FieldErrors, FormProvider, useWatch } from "react-hook-form";
 import { useAsync } from "react-async-hook";
 import Alert from "react-bootstrap/Alert";
@@ -11,6 +11,7 @@ import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { useServices } from "components/hooks/useServices";
 import { useDirtyFlag } from "components/hooks/useDirtyFlag";
+import useBoolean from "components/hooks/useBoolean";
 import { useStudioTranslation } from "components/hooks/useStudioTranslation";
 import { createTranslator } from "common/i18n/i18n";
 import viewHelpers = require("common/helpers/view/viewHelpers");
@@ -59,7 +60,7 @@ function ImportDatabaseFromFileContent() {
     const { startImport, uploadPercent, isUploading, operationState, isResultModalOpen, closeResultModal } =
         useImportOperation();
 
-    const [isCommandModalOpen, setIsCommandModalOpen] = useState(false);
+    const { value: isCommandModalOpen, setTrue: openCommandModal, setFalse: closeCommandModal } = useBoolean(false);
 
     useDirtyFlag(isUploading, uploadInProgressDialog);
 
@@ -130,7 +131,7 @@ function ImportDatabaseFromFileContent() {
                             variant="secondary"
                             className="rounded-pill"
                             disabled={!file}
-                            onClick={() => setIsCommandModalOpen(true)}
+                            onClick={openCommandModal}
                         >
                             <Icon icon="code" /> {t("importFile.commandButton")}
                         </Button>
@@ -163,7 +164,7 @@ function ImportDatabaseFromFileContent() {
                     <ImportProcessingSection />
                 </fieldset>
             </ImportPageLayout>
-            {isCommandModalOpen && <ImportCommandModal onClose={() => setIsCommandModalOpen(false)} />}
+            {isCommandModalOpen && <ImportCommandModal onClose={closeCommandModal} />}
             {isResultModalOpen && operationState && (
                 <ImportResultModal
                     progress={operationState.progress}

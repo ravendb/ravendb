@@ -37,9 +37,11 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
         databaseSettings: settingRestrictions,
         ongoingTasks: ongoingTaskRestrictions,
         connectionStrings: connectionStringRestrictions,
+        indexHistory: indexHistoryRestriction,
         restrictedOngoingTaskKeys,
         restrictedConnectionStringKeys,
     } = useImportRestrictions();
+    const canSelectIndexHistory = !indexHistoryRestriction;
     const licenseStatus = useAppSelector(licenseSelectors.status);
     const settingLimitWarnings: Partial<Record<DatabaseSettingKey, string>> = {
         sorters: getLicenseLimitWarning(licenseStatus, "customSorters"),
@@ -70,7 +72,9 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
     };
 
     const areAllEntitiesSelected =
-        isIncludeIndexes && isIncludeIndexHistory && (isUnsupported || (isIncludeIdentities && isIncludeTasks));
+        isIncludeIndexes &&
+        (!canSelectIndexHistory || isIncludeIndexHistory) &&
+        (isUnsupported || (isIncludeIdentities && isIncludeTasks));
 
     const ongoingTasks = useWatch({ control, name: "configuration.ongoingTasks" });
     const connectionStrings = useWatch({ control, name: "configuration.connectionStrings" });
@@ -115,7 +119,9 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
 
     const setAllEntities = (value: boolean) => {
         setValue("configuration.isIncludeIndexes", value, { shouldDirty: true });
-        setValue("configuration.isIncludeIndexHistory", value, { shouldDirty: true });
+        if (canSelectIndexHistory) {
+            setValue("configuration.isIncludeIndexHistory", value, { shouldDirty: true });
+        }
         if (!isUnsupported) {
             setValue("configuration.isIncludeIdentities", value, { shouldDirty: true });
             setValue("configuration.isIncludeConnectionStringsAndOngoingTasks", value, { shouldDirty: true });
@@ -148,13 +154,14 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
                     {t("configuration.includeIndexes")}
                 </FormSwitch>
                 <div className="ms-4 d-flex flex-column gap-1">
-                    <FormSwitch
+                    <RestrictedSwitch
                         control={control}
                         name="configuration.isIncludeIndexHistory"
+                        restriction={indexHistoryRestriction}
                         afterChange={forceIndexesOn}
                     >
                         {t("configuration.includeIndexHistory")}
-                    </FormSwitch>
+                    </RestrictedSwitch>
                     <FormSwitch control={control} name="configuration.isRemoveAnalyzers" afterChange={forceIndexesOn}>
                         {t("configuration.removeAnalyzers")}
                     </FormSwitch>
@@ -200,7 +207,7 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
                                                 {t("configuration.ongoingTasks")}
                                             </span>
                                             <div className="d-flex align-items-center gap-2">
-                                                <span>{t("selectAll")}</span>
+                                                <span>{t("toggleAll", { context: "select" })}</span>
                                                 <Form.Check
                                                     type="switch"
                                                     id="select-all-ongoing-tasks"
@@ -238,7 +245,7 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
                                                 {t("configuration.connectionStrings")}
                                             </span>
                                             <div className="d-flex align-items-center gap-2">
-                                                <span>{t("selectAll")}</span>
+                                                <span>{t("toggleAll", { context: "select" })}</span>
                                                 <Form.Check
                                                     type="switch"
                                                     id="select-all-connection-strings"
@@ -307,7 +314,7 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
                             <div className="import-list-header mb-1">
                                 <span className="flex-grow-1 fw-semibold">{t("configuration.settingName")}</span>
                                 <div className="d-flex align-items-center gap-2">
-                                    <span>{t("selectAll")}</span>
+                                    <span>{t("toggleAll", { context: "select" })}</span>
                                     <Form.Check
                                         type="switch"
                                         id="select-all-database-settings"
