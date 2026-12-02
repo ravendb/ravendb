@@ -95,7 +95,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         // BackupHistory fields assertions
         var backupGroup = backupHistory.Groups.SingleOrDefault();
-        Assert.True(backupGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{backupHistory.ToString(Server.ServerStore.ContextPool)}");
+        Assert.True(backupGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
         Assert.Equal(store.Database, backupGroup.DatabaseName);
 
         // Backup results should be stored
@@ -194,7 +194,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         // Group fields assertions
         var singleGroup = backupHistory.Groups.SingleOrDefault();
-        Assert.True(singleGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{backupHistory.ToString(Server.ServerStore.ContextPool)}");
+        Assert.True(singleGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
         Assert.Equal(taskId, singleGroup.TaskId);
         Assert.Equal(taskName, singleGroup.TaskName);
 
@@ -412,7 +412,7 @@ public class BackupHistoryTests : ClusterTestBase
             var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
 
             var successfulGroup = backupHistory.Groups.SingleOrDefault(group => group.FullBackup?.CreatedAt == successfulBackupCreatedAt);
-            Assert.True(successfulGroup != null, $"The successful full backup created at `{successfulBackupCreatedAt:O}` is gone{Environment.NewLine}{backupHistory.ToString(Server.ServerStore.ContextPool)}");
+            Assert.True(successfulGroup != null, $"The successful full backup created at `{successfulBackupCreatedAt:O}` is gone{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
             Assert.Null(successfulGroup.FullBackup.Error);
             Assert.Contains(backupHistory.Groups, group => group.FullBackup?.Error != null);
 
@@ -2577,7 +2577,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         Assert.True(actualBackupHistory.Groups.Count == expectedBackupHistory.Groups.Count,
             userMessage: $"Expected backup history groups count is `{expectedBackupHistory.Groups.Count}`, " +
-                         $"but got `{actualBackupHistory.Groups.Count}`{Environment.NewLine}{actualBackupHistory.ToString(server.ServerStore.ContextPool)}");
+                         $"but got `{actualBackupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(actualBackupHistory)}");
 
         for (int i = 0; i < actualBackupHistory.Groups.Count; i++)
         {
@@ -2586,7 +2586,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             Assert.True(actualBackupGroup.IncrementalBackupsCount == expectedBackupGroup.IncrementalBackupsCount,
                 userMessage: $"Expected incremental backups count on backup group with index `{i}` is `{expectedBackupGroup.IncrementalBackupsCount}`, " +
-                             $"but got `{actualBackupGroup.IncrementalBackupsCount}`{Environment.NewLine}{actualBackupHistory.ToString(server.ServerStore.ContextPool)}");
+                             $"but got `{actualBackupGroup.IncrementalBackupsCount}`{Environment.NewLine}{JsonConvert.SerializeObject(actualBackupHistory)}");
         }
 
         return actualBackupHistory;
@@ -2643,7 +2643,7 @@ public class BackupHistoryTests : ClusterTestBase
         var resultBjro = context.Sync.ReadForMemory(result, "Result");
         resultBjro.TryGet(nameof(BackupResult), out BlittableJsonReaderObject backupResultBjro);
 
-        return backupResultBjro == null ? null : JsonDeserializationServer.BackupResult(backupResultBjro);
+        return backupResultBjro == null ? null : store.Conventions.Serialization.DefaultConverter.FromBlittable<BackupResult>(backupResultBjro);
     }
 
     private async Task<BackupHistory> RunBackupsAccordingPlan(BackupKind[] backupPlan, RavenServer server, long taskId, DocumentStore store, BackupHistory existingBackupHistory = null)
@@ -2662,8 +2662,9 @@ public class BackupHistoryTests : ClusterTestBase
             switch (backupKind)
             {
                 case BackupKind.Full:
-                    backupGroup = new BackupGroup(taskId)
+                    backupGroup = new BackupGroup
                     {
+                        TaskId = taskId,
                         FullBackup = new BackupHistoryEntry { NodeTag = server.ServerStore.NodeTag, BackupKind = BackupKind.Full }
                     };
 
@@ -2673,7 +2674,7 @@ public class BackupHistoryTests : ClusterTestBase
                 case BackupKind.Incremental:
                     if (backupGroup == null)
                     {
-                        backupGroup = new BackupGroup(taskId);
+                        backupGroup = new BackupGroup { TaskId = taskId };
                         existingBackupHistory.Groups.Add(backupGroup);
                     }
                     backupGroup.IncrementalBackupsCount++;
