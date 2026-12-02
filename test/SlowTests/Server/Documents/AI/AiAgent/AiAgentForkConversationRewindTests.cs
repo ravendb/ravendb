@@ -214,6 +214,54 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B12_ASnapshotTakenAgainAtTheSamePoint_ReplacesTheOlderToken()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            var token = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
+            Assert.Equal(r2.SnapshotToken, token);
+
+            // the rewind puts the conversation back on that message, and the next turn snapshots
+            // the same point again
+            await store.AI.ForkConversationAsync(token, "chats/1", GetChangeVector(store, "chats/1"));
+            var r3 = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            var afterwards = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
+
+            Assert.Equal(r3.SnapshotToken, afterwards);
+            Assert.NotEqual(token, afterwards);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B13_Fork_DoesNotCarryTheSourcesSnapshots()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+
+            // the copy's messages name revisions of chats/1, which are not its own to offer
+            var forked = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
+            Assert.All(forked, m => Assert.Null(m.SnapshotToken));
+
+            // its own turns give it its own
+            var r3 = await RunTurnAsync(database, "forked/1", "turn 3", snapshotBeforeRunning: true);
+
+            var afterwards = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
+            Assert.Equal(r3.SnapshotToken, afterwards.Single(m => m.SnapshotToken != null).SnapshotToken);
+            Assert.StartsWith("forked/1.", r3.SnapshotToken);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B4_RewindInPlace_PreservesHistoryDocuments()
         {
             using var store = GetDocumentStore();
@@ -226,7 +274,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // After 3 turns: 1 + 6 = 7 messages => exceeds 5 => truncation triggered => LinkedConversations populated
             for (int i = 1; i <= 3; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotBeforeRunning: true, agent: agent);
             }
             var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true, agent: agent);
 

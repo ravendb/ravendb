@@ -98,10 +98,10 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
-    /// The snapshot taken before the turn this message started, when the turn asked for one.
-    /// Forking it restores the conversation as it was before this message, so this is the token
-    /// to use to rewind back to here. Null on every other message, and on a turn that took no
-    /// snapshot. The revisions behind it can be purged, after which forking it is refused.
+    /// The snapshot a later turn took, which froze the conversation exactly as it stands at this
+    /// message. Forking it rewinds to here: afterwards the conversation ends with this message.
+    /// Null unless a turn that asked for a snapshot followed this one. The revisions behind it
+    /// can be purged, after which forking it is refused.
     /// </summary>
     public string SnapshotToken { get; set; }
 

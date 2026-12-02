@@ -865,7 +865,7 @@ public class ChatCompletionClient : IDisposable
             public const string SubConversationId = "subConversationId";
             public const string ToolName = "toolName";
 
-            // the snapshot a turn took before it ran, carried by the message that started that turn
+            // the snapshot a turn took before it ran, put on the last message written before it
             public const string SnapshotToken = "snapshotToken";
         }
 

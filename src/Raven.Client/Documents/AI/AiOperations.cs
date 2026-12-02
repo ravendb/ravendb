@@ -222,8 +222,9 @@ public class AiOperations
     /// </para>
     /// </summary>
     /// <param name="snapshotToken">
-    /// The opaque token obtained from <see cref="AiAnswer{TAnswer}.SnapshotToken"/>
-    /// or <see cref="GetConversationSnapshotsAsync"/>.
+    /// The opaque token obtained from <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, from
+    /// <see cref="GetConversationSnapshotsAsync"/>, or from the message it belongs to -
+    /// <see cref="AiConversationMessage.SnapshotToken"/>.
     /// </param>
     /// <param name="newConversationId">
     /// The document ID for the forked conversation. Follows the same conventions as

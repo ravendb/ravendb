@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using FastTests.Utils;
 using Newtonsoft.Json.Linq;
 using Raven.Client;
 using Raven.Client.Documents;

@@ -356,17 +356,25 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             foreach (var item in messages)
             {
-                if (item is BlittableJsonReaderObject message &&
-                    message.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out string messageSubId) &&
-                    string.IsNullOrEmpty(messageSubId) == false)
+                if (item is BlittableJsonReaderObject message)
                 {
-                    var adjustedMessageSubId = AdjustId(messageSubId, sourcePrefix, targetPrefix);
-                    if (adjustedMessageSubId != messageSubId)
+                    if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out string messageSubId) &&
+                        string.IsNullOrEmpty(messageSubId) == false)
                     {
-                        message.Modifications = new DynamicJsonValue(message)
+                        var adjustedMessageSubId = AdjustId(messageSubId, sourcePrefix, targetPrefix);
+                        if (adjustedMessageSubId != messageSubId)
                         {
-                            [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = adjustedMessageSubId
-                        };
+                            message.Modifications ??= new DynamicJsonValue(message);
+                            message.Modifications[ChatCompletionClient.Constants.ResponseFields.SubConversationId] = adjustedMessageSubId;
+                            messagesModified = true;
+                        }
+                    }
+
+                    // the token names revisions of the source tree, as the record on the root does
+                    if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _))
+                    {
+                        message.Modifications ??= new DynamicJsonValue(message);
+                        message.Modifications.Remove(ChatCompletionClient.Constants.ResponseFields.SnapshotToken);
                         messagesModified = true;
                     }
                 }

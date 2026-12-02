@@ -1073,6 +1073,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         _snapshotToken = cmd.SnapshotToken;
 
+        PutTheSnapshotOnTheLastMessageBeforeTheTurn();
+
         // taking a snapshot sometimes has to write the document itself
         if (cmd.RootChangeVector != null)
             _document.ChangeVector = cmd.RootChangeVector;
@@ -1080,8 +1082,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
-        StampTheSnapshotOnTheLastMessageBeforeTheTurn();
-
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
         {
@@ -1095,17 +1095,16 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     /// <summary>
     /// The snapshot froze the conversation with the previous turn written and this one not yet started,
-    /// so the point it restores sits right after the last message of the previous turn. That message
-    /// carries the token: rewinding to it leaves the conversation looking exactly as it does there.
-    /// Stamped when the turn is persisted - the snapshot is taken after this turn's first message is
-    /// already in, so the boundary has to be remembered from before that.
+    /// so the point it restores sits right after the last message of the previous turn, and that message
+    /// carries the token. Written here rather than when the turn is persisted: trimming happens in
+    /// between, and it copies the messages into a history document - a token added after that copy
+    /// would be missing from it, which both loses the token when the message is trimmed away and
+    /// leaves two different copies of a message that stays, which the transcript then shows twice.
+    /// A later snapshot of the same point replaces an earlier one: it is the more accurate of the two.
     /// </summary>
-    private void StampTheSnapshotOnTheLastMessageBeforeTheTurn()
+    private void PutTheSnapshotOnTheLastMessageBeforeTheTurn()
     {
         if (_snapshotToken == null || _lastMessageBeforeTheTurn == null)
-            return;
-
-        if (_lastMessageBeforeTheTurn.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string stamped) && stamped != null)
             return;
 
         _lastMessageBeforeTheTurn.Modifications ??= new DynamicJsonValue(_lastMessageBeforeTheTurn);

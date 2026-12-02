@@ -29,9 +29,10 @@ public class AiConversationCreationOptions : IDynamicJson
     /// <summary>
     /// When set to <c>true</c>, the server creates a snapshot of the conversation document
     /// and all sub-conversation documents <em>before</em> processing each user prompt.
-    /// The snapshot is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/>,
-    /// which can later be passed to <see cref="AiOperations.ForkConversationAsync"/> to create
-    /// a new conversation that starts from that earlier state.
+    /// The snapshot is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, and is also kept
+    /// on the last message written before that turn, so a conversation read back carries its own
+    /// rewind points. Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to
+    /// create a new conversation that starts from that earlier state, or to rewind this one.
     ///
     /// <para>
     /// This does not apply when handling action responses — only for user prompts and attachments.
