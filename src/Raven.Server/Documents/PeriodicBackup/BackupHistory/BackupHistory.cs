@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Raven.Server.ServerWide.Context;
-using Sparrow.Json;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -132,12 +130,4 @@ public class BackupHistory
             [nameof(TotalResults)] = TotalResults,
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
         };
-
-    internal string ToString(TransactionContextPool contextPool)
-    {
-        using (contextPool.AllocateOperationContext(out JsonOperationContext ctx))
-        {
-            return ctx.ReadObject(ToJson(), nameof(BackupHistory)).ToString();
-        }
-    }
 }
