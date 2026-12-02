@@ -157,7 +157,7 @@ namespace Raven.Server.Config.Categories
         public TimeSetting BackupHistoryRetentionPeriod { get; set; }
 
         [Description("How often the server removes backup history entries that are older than the backup history retention period.")]
-        [DefaultValue(1440)]
+        [DefaultValue(10)]
         [MinValue(1)]
         [TimeUnit(TimeUnit.Minutes)]
         [ConfigurationEntry("Backup.BackupHistoryCleanupIntervalInMin", ConfigurationEntryScope.ServerWideOnly)]
