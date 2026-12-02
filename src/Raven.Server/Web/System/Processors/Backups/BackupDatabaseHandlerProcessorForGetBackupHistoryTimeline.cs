@@ -63,15 +63,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         if (query.From.HasValue == false)
             throw new BadRequestException("'from' must be specified");
 
-        long? bucketSizeInMs;
-        try
-        {
-            bucketSizeInMs = RequestHandler.GetLongQueryString("bucketSizeInMs", required: false);
-        }
-        catch (ArgumentException e)
-        {
-            throw new BadRequestException(e.Message);
-        }
+        var bucketSizeInMs = GetQueryStringValue(() => RequestHandler.GetLongQueryString("bucketSizeInMs", required: false));
 
         if (bucketSizeInMs is null or <= 0 or > MaxBucketSizeInMs)
             throw new BadRequestException($"'bucketSizeInMs' must be specified, between 1 and {MaxBucketSizeInMs}");

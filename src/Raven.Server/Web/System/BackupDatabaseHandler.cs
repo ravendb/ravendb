@@ -48,10 +48,12 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
-        [RavenAction("/periodic-backup/history/full-backups", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        [RavenAction("/admin/periodic-backup/history/full-backups", "POST", AuthorizationStatus.ClusterAdmin)]
         public async Task GetFullBackupsOfBackupHistoryGroups()
         {
-            using (var processor = new BackupDatabaseHandlerProcessorForGetFullBackups(this))
+            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
+
+            using (var processor = new BackupDatabaseHandlerProcessorForGetFullBackups(this, request))
                 await processor.ExecuteAsync();
         }
 

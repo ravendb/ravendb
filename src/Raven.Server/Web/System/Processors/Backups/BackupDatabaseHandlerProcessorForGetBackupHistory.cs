@@ -6,11 +6,14 @@ using JetBrains.Annotations;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
+using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
 internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : AbstractBackupHistoryHandlerProcessor
 {
+    private const string FullBackupsPath = "/admin/periodic-backup/history/full-backups";
+
     public BackupDatabaseHandlerProcessorForGetBackupHistory([NotNull] RequestHandler requestHandler, [NotNull] BackupHistoryRequest request) : base(requestHandler, request ?? throw new ArgumentNullException(nameof(request)))
     {
     }
@@ -94,9 +97,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             return;
 
         var pathAndQuery = GetNodeOnlyPathAndQuery((RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, int.MaxValue.ToString()));
-        var databaseNames = groupsWithoutFullBackup.Select(group => group.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, GetRequestBody(GetGroupKeys(groupsWithoutFullBackup), databaseNames),
+        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, GetGroupsRequestBody(groupsWithoutFullBackup),
                      nameof(BackupHistory), JsonDeserializationServer.BackupHistory))
         {
             if (otherNodeHistory == null)
@@ -117,8 +119,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             return;
 
         var groupsByKey = groupsWithoutFullBackup.ToDictionary(group => group.Key);
-        var request = new BackupHistory { Groups = GetGroupKeys(groupsWithoutFullBackup) };
-        foreach (var (nodeTag, fullBackups, error) in await GetFromNodesAsync(nodeTags, $"{RequestHandler.HttpContext.Request.Path}/full-backups", request.ToJson, nameof(BackupHistory),
+        foreach (var (nodeTag, fullBackups, error) in await GetFromNodesAsync(nodeTags, FullBackupsPath, GetGroupsRequestBody(groupsWithoutFullBackup), nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))
         {
             if (fullBackups == null)
@@ -138,6 +139,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
     private static List<BackupGroup> GetGroupsWithoutFullBackup(BackupHistory backupHistory) =>
         backupHistory.Groups.Where(group => group.FullBackupInHistory == false && group.FullBackup.CreatedAt != DateTime.MinValue).ToList();
 
-    private static List<BackupGroup> GetGroupKeys(List<BackupGroup> groups) =>
-        groups.Select(group => new BackupGroup { DatabaseName = group.DatabaseName, TaskId = group.TaskId, ShardNumber = group.ShardNumber, FullBackup = group.FullBackup }).ToList();
+    private Func<DynamicJsonValue> GetGroupsRequestBody(List<BackupGroup> groups) =>
+        GetRequestBody(
+            groups.Select(group => new BackupGroup { DatabaseName = group.DatabaseName, TaskId = group.TaskId, ShardNumber = group.ShardNumber, FullBackup = group.FullBackup }).ToList(),
+            groups.Select(group => group.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 }
