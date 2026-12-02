@@ -49,9 +49,21 @@ public class RavenDB_28216 : RavenTestBase
     [InlineData(HttpCompressionAlgorithm.Gzip)]
     public async Task BulkInsert_OverHttp2_WithSlowClient_ShouldSendTheWholeRequestBody(HttpCompressionAlgorithm algorithm)
     {
-        var failedWrites = new ConcurrentQueue<Exception>();
-
         var dbName = GetDatabaseName();
+        BulkInsertRequests requests = new();
+        Assert.True(RequestsByDatabase.TryAdd(dbName, requests));
+        try
+        {
+            await BulkInsertOverHttp2WithSlowClient(dbName, algorithm, requests);
+        }
+        finally
+        {
+            RequestsByDatabase.TryRemove(dbName, out _);
+        }
+    }
+
+    private async Task BulkInsertOverHttp2WithSlowClient(string dbName, HttpCompressionAlgorithm algorithm, BulkInsertRequests requests)
+    {
         var certificates = Certificates.SetupServerAuthentication();
         var adminCert = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
             new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
@@ -68,7 +80,7 @@ public class RavenDB_28216 : RavenTestBase
                 s.Conventions.HttpVersion = HttpVersion.Version20;
                 s.Conventions.HttpCompressionAlgorithm = algorithm;
                 s.Conventions.HttpClientType = typeof(SlowClientHttpClient);
-                s.Conventions.CreateHttpClient = handler => new SlowClientHttpClient(new DelayBulkInsertBodyWritesHandler(handler, failedWrites));
+                s.Conventions.CreateHttpClient = handler => new SlowClientHttpClient(new DelayBulkInsertBodyWritesHandler(handler));
             }
         });
 
@@ -85,7 +97,20 @@ public class RavenDB_28216 : RavenTestBase
         using (var session = store.OpenAsyncSession())
             Assert.Equal(iterations * 20, await session.Query<User>().Customize(x => x.WaitForNonStaleResults()).CountAsync());
 
-        Assert.Empty(failedWrites);
+        // every bulk insert went through the slow client, so the assertion below checked something
+        Assert.Equal(iterations, Volatile.Read(ref requests.Count));
+        Assert.Empty(requests.FailedWrites);
+    }
+
+    // The HttpClient, and the handler below with it, is cached process-wide by certificate and HttpClientType, and the cache
+    // is cleared only when no other tests are running. So a test case can get the client an earlier case created: track each
+    // case's bulk insert requests by database name, not in the handler instance.
+    private static readonly ConcurrentDictionary<string, BulkInsertRequests> RequestsByDatabase = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class BulkInsertRequests
+    {
+        public readonly ConcurrentQueue<Exception> FailedWrites = new();
+        public int Count;
     }
 
     private class User
@@ -102,19 +127,38 @@ public class RavenDB_28216 : RavenTestBase
 
     private sealed class DelayBulkInsertBodyWritesHandler : DelegatingHandler
     {
-        private readonly ConcurrentQueue<Exception> _failedWrites;
+        private const string DatabasesPrefix = "/databases/";
+        private const string BulkInsertSuffix = "/bulk_insert";
 
-        public DelayBulkInsertBodyWritesHandler(HttpMessageHandler inner, ConcurrentQueue<Exception> failedWrites) : base(inner)
+        public DelayBulkInsertBodyWritesHandler(HttpMessageHandler inner) : base(inner)
         {
-            _failedWrites = failedWrites;
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/bulk_insert", StringComparison.OrdinalIgnoreCase) && request.Content != null)
-                request.Content = new DelayWritesContent(request.Content, _failedWrites);
+            if (request.Content != null &&
+                TryGetBulkInsertDatabase(request.RequestUri!.AbsolutePath, out string database) &&
+                RequestsByDatabase.TryGetValue(database, out BulkInsertRequests requests))
+            {
+                Interlocked.Increment(ref requests.Count);
+                request.Content = new DelayWritesContent(request.Content, requests.FailedWrites);
+            }
 
             return base.SendAsync(request, cancellationToken);
+        }
+
+        // bulk insert requests go to /databases/{database}/bulk_insert
+        private static bool TryGetBulkInsertDatabase(string path, out string database)
+        {
+            database = null;
+
+            if (path.Length <= DatabasesPrefix.Length + BulkInsertSuffix.Length ||
+                path.StartsWith(DatabasesPrefix, StringComparison.OrdinalIgnoreCase) == false ||
+                path.EndsWith(BulkInsertSuffix, StringComparison.OrdinalIgnoreCase) == false)
+                return false;
+
+            database = Uri.UnescapeDataString(path.Substring(DatabasesPrefix.Length, path.Length - DatabasesPrefix.Length - BulkInsertSuffix.Length));
+            return true;
         }
     }
 
