@@ -96,6 +96,48 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), out _));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Company\" FROM \"public\".\"Items\" WHERE CAST(\"Units\" AS TEXT) = '9'")]
+        [InlineData("SELECT \"Company\" FROM \"public\".\"Items\" WHERE (\"Company\" = 'A' OR CAST(\"Units\" AS TEXT) IN ('9', '10'))")]
+        [InlineData("SELECT CAST(\"Units\" AS TEXT) AS \"Units\", COUNT(1) FROM \"public\".\"Items\" WHERE CAST(\"Units\" AS TEXT) = '9' GROUP BY 1")]
+        public async Task Text_cast_of_a_numeric_field_in_where_does_not_translate(string sql)
+        {
+            using var store = GetDocumentStore();
+            await SeedItems(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out _, out _));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Text_cast_of_a_text_field_in_where_translates_with_a_sampled_collection()
+        {
+            using var store = GetDocumentStore();
+            await SeedItems(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.True(PgSqlToRqlTranslator.TryParse("SELECT \"Units\" FROM \"public\".\"Items\" WHERE CAST(\"Company\" AS TEXT) = 'A'", Array.Empty<int>(), database, out var rql, out _));
+            Assert.Contains("where Company = 'A'", rql);
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Units\" FROM \"public\".\"Items\" ORDER BY CAST(\"Units\" AS TEXT)")]
+        [InlineData("SELECT CAST(\"Units\" AS TEXT) AS \"u\" FROM \"public\".\"Items\" ORDER BY \"u\"")]
+        [InlineData("SELECT CAST(\"Units\" AS TEXT) AS \"u\" FROM \"public\".\"Items\" ORDER BY 1")]
+        public async Task Text_cast_sort_key_of_a_numeric_field_sorts_as_text(string sql)
+        {
+            using var store = GetDocumentStore();
+            await SeedItems(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.True(PgSqlToRqlTranslator.TryParse("SELECT \"Units\" FROM \"public\".\"Items\" ORDER BY \"Units\"", Array.Empty<int>(), database, out var bareRql, out _));
+            Assert.Contains("as long", bareRql);
+
+            Assert.True(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out var castRql, out _));
+            Assert.Contains("order by Units", castRql);
+            Assert.DoesNotContain("as long", castRql);
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void Text_cast_filter_on_a_non_grouped_field_does_not_translate()
         {

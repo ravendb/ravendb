@@ -273,6 +273,9 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (isIndex && (relname.Contains('\'') || relname.Contains('\\')))
                 throw new NotSupportedException("Unsupported index name");
 
+            if (isIndex == false)
+                RejectTextCastOfNonTextFieldInWhere(documentDatabase, relname, selectStmt.WhereClause, rangeVar.Alias?.Aliasname);
+
             var isGroupBy = selectStmt.GroupClause != null && selectStmt.GroupClause.Count > 0;
             var q = new AsyncDocumentQuery<JObject>(session: null, indexName: isIndex ? relname : null, collectionName: isIndex ? null : relname, isGroupBy: isGroupBy);
             var fromAlias = rangeVar.Alias?.Aliasname;
@@ -304,7 +307,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
                 {
                     var sortTypeMap = isIndex ? null : TryBuildSortTypeMap(documentDatabase, relname, selectStmt.SortClause, fromAlias, aliasToField);
-                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, sortTypeMap, aliasToField);
+                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, selectStmt.TargetList, sortTypeMap, aliasToField);
                 }
             }
 
@@ -1683,7 +1686,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 ? new PgBoundParameterReference((int)value.Raw)
                 : value.Raw;
 
-        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
+        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyList<Node> targetList, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
         {
             // Fail the translation rather than silently dropping a sort key we can't map to a column -
             // a missing ORDER BY term returns mis-ordered rows with no error (caller falls through to the diagnoser).
@@ -1706,7 +1709,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 // Pick the right ordering: type-inferred from the sampled doc when we have it,
                 // otherwise PG-style default (String / alphabetic).
                 var ordering = OrderingType.String;
-                if (sortTypeMap != null && sortTypeMap.TryGetValue(fieldName, out var inferred))
+                if (IsTextCastSortKey(sortBy.Node, targetList) == false && sortTypeMap != null && sortTypeMap.TryGetValue(fieldName, out var inferred))
                     ordering = inferred;
 
                 if (ordering == OrderingType.String)
@@ -1786,7 +1789,12 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 fieldNames.Add(resolved);
             }
 
-            if (fieldNames.Count == 0)
+            return SampleFieldOrderingTypes(documentDatabase, collection, fieldNames);
+        }
+
+        private static Dictionary<string, OrderingType> SampleFieldOrderingTypes(DocumentDatabase documentDatabase, string collection, HashSet<string> fieldNames)
+        {
+            if (documentDatabase == null || string.IsNullOrWhiteSpace(collection) || fieldNames.Count == 0)
                 return null;
 
             BlittableJsonReaderObject sample = null;
@@ -1822,6 +1830,76 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 // Best-effort. Any failure (storage error, collection vanished, etc.) just falls
                 // back to default String ordering — never block translation on the type probe.
                 return null;
+            }
+        }
+
+        private static bool IsTextCastSortKey(Node sortKey, IReadOnlyList<Node> targetList)
+        {
+            if (sortKey == null)
+                return false;
+
+            if (ReferenceEquals(PgSqlAstHelpers.UnwrapTextCastOfColumn(sortKey), sortKey) == false)
+                return true;
+
+            if (sortKey.ColumnRef?.Fields is not [{ String.Sval: { } name }] || targetList == null)
+                return false;
+
+            foreach (var target in targetList)
+            {
+                var resTarget = target?.ResTarget;
+                if (resTarget?.Val != null && string.Equals(resTarget.Name, name, StringComparison.Ordinal))
+                    return ReferenceEquals(PgSqlAstHelpers.UnwrapTextCastOfColumn(resTarget.Val), resTarget.Val) == false;
+            }
+
+            return false;
+        }
+
+        private static void RejectTextCastOfNonTextFieldInWhere(DocumentDatabase documentDatabase, string collection, Node whereClause, string fromAlias)
+        {
+            if (documentDatabase == null || whereClause == null)
+                return;
+
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            CollectTextCastComparisonFields(whereClause, fields, fromAlias);
+
+            var types = SampleFieldOrderingTypes(documentDatabase, collection, fields);
+            if (types == null)
+                return;
+
+            foreach (var (field, ordering) in types)
+            {
+                if (ordering != OrderingType.String)
+                    throw new NotSupportedException($"Unsupported WHERE clause (CAST(\"{field}\" AS TEXT) compares the text form of a non-text field)");
+            }
+        }
+
+        private static void CollectTextCastComparisonFields(Node node, HashSet<string> fields, string fromAlias)
+        {
+            if (node == null)
+                return;
+
+            var column = PgSqlAstHelpers.UnwrapTextCastOfColumn(node);
+            if (ReferenceEquals(column, node) == false)
+            {
+                if (ExtractFieldName(column, fromAlias) is { } field)
+                    fields.Add(field);
+                return;
+            }
+
+            if (node.AExpr is { } aExpr)
+            {
+                CollectTextCastComparisonFields(aExpr.Lexpr, fields, fromAlias);
+                CollectTextCastComparisonFields(aExpr.Rexpr, fields, fromAlias);
+            }
+            else if (node.BoolExpr?.Args is { } args)
+            {
+                foreach (var arg in args)
+                    CollectTextCastComparisonFields(arg, fields, fromAlias);
+            }
+            else if (node.List?.Items is { } items)
+            {
+                foreach (var item in items)
+                    CollectTextCastComparisonFields(item, fields, fromAlias);
             }
         }
 
