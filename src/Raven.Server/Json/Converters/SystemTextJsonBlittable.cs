@@ -115,6 +115,13 @@ namespace Raven.Server.Json.Converters
             writer.WriteRawValue(new ReadOnlySpan<byte>(blob.Address, blob.Length), skipInputValidation: true);
         }
 
+        public static BlittableJsonReaderObject ReadObject(ReadOnlySpan<byte> utf8Json, JsonReaderOptions options)
+        {
+            var reader = new Utf8JsonReader(utf8Json, options);
+            reader.Read();
+            return ReadObject(ref reader);
+        }
+
         public static BlittableJsonReaderObject ReadObject(ref Utf8JsonReader reader)
         {
             using (var writer = new SystemTextJsonBlittableWriter(Context))
