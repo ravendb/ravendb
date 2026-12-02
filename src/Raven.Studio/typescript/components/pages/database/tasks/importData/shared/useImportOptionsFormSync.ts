@@ -11,6 +11,7 @@ import {
 } from "components/pages/database/tasks/importData/shared/importOptionsValidation";
 import {
     ImportRestrictions,
+    isSourceVersionRestriction,
     useImportRestrictions,
 } from "components/pages/database/tasks/importData/shared/useImportRestrictions";
 
@@ -87,6 +88,10 @@ function useRestrictionsFormSync(
 ) {
     const isAdminAccessOrAbove = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
     const {
+        databaseSettings: settingRestrictions,
+        ongoingTasks: ongoingTaskRestrictions,
+        connectionStrings: connectionStringRestrictions,
+        indexHistory: indexHistoryRestriction,
         restrictedSettingKeys,
         restrictedOngoingTaskKeys,
         restrictedConnectionStringKeys,
@@ -98,6 +103,7 @@ function useRestrictionsFormSync(
         tasks: Set<OngoingTaskKey>;
         connectionStrings: Set<ConnectionStringKey>;
         toggles: Set<DocumentToggleKey>;
+        isIndexHistoryRestricted: boolean;
     } | null>(null);
 
     // restrictions can change after mount (license, access, source version), so the affected fields follow them
@@ -107,6 +113,7 @@ function useRestrictionsFormSync(
             tasks: new Set(restrictedOngoingTaskKeys),
             connectionStrings: new Set(restrictedConnectionStringKeys),
             toggles: new Set(restrictedDocumentToggleKeys),
+            isIndexHistoryRestricted: !!indexHistoryRestriction,
         };
         const prev = prevRestricted.current;
         prevRestricted.current = current;
@@ -116,9 +123,16 @@ function useRestrictionsFormSync(
 
         const baseDefaults = getDefaultImportOptions(isAdminAccessOrAbove);
         const hasNewConfigurationRestriction =
-            [...current.settings].some((key) => !prev.settings.has(key)) ||
-            [...current.tasks].some((key) => !prev.tasks.has(key)) ||
-            [...current.connectionStrings].some((key) => !prev.connectionStrings.has(key));
+            [...current.settings].some(
+                (key) => !prev.settings.has(key) && !isSourceVersionRestriction(settingRestrictions[key])
+            ) ||
+            [...current.tasks].some(
+                (key) => !prev.tasks.has(key) && !isSourceVersionRestriction(ongoingTaskRestrictions[key])
+            ) ||
+            [...current.connectionStrings].some(
+                (key) =>
+                    !prev.connectionStrings.has(key) && !isSourceVersionRestriction(connectionStringRestrictions[key])
+            );
         current.settings.forEach((settingKey) => {
             if (!prev.settings.has(settingKey)) {
                 setValue(`configuration.databaseSettings.${settingKey}`, false);
@@ -162,12 +176,22 @@ function useRestrictionsFormSync(
                 setValue(`documents.${toggleKey}`, baseDefaults.documents[toggleKey]);
             }
         });
+        if (current.isIndexHistoryRestricted !== prev.isIndexHistoryRestricted) {
+            setValue(
+                "configuration.isIncludeIndexHistory",
+                !current.isIndexHistoryRestricted && baseDefaults.configuration.isIncludeIndexHistory
+            );
+        }
 
         if (hasNewConfigurationRestriction) {
             setValue("configuration.isCustomizeOngoingTasks", true);
             setValue("configuration.isImportAllSettings", false);
         }
     }, [
+        settingRestrictions,
+        ongoingTaskRestrictions,
+        connectionStringRestrictions,
+        indexHistoryRestriction,
         restrictedSettingKeys,
         restrictedOngoingTaskKeys,
         restrictedConnectionStringKeys,

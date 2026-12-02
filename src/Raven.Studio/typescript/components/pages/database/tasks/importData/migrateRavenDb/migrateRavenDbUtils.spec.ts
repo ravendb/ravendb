@@ -8,11 +8,14 @@ import {
     SourceServerVersion,
     formatServerVersion,
     getUnsupportedDocumentToggles,
+    getVersionRestrictions,
 } from "components/pages/database/tasks/importData/migrateRavenDb/migrateVersionSupport";
 import { MigrateRavenDbFormData } from "components/pages/database/tasks/importData/migrateRavenDb/migrateRavenDbValidation";
 import {
+    connectionStringKeys,
     databaseSettingKeys,
     documentToggleKeys,
+    ongoingTaskKeys,
 } from "components/pages/database/tasks/importData/shared/importOptionsValidation";
 
 type MajorVersion = Raven.Server.Smuggler.Migration.MajorVersion;
@@ -97,6 +100,52 @@ describe("getUnsupportedDocumentToggles", () => {
     });
 });
 
+describe("getVersionRestrictions", () => {
+    const restrictedKeys = (restrictions: Partial<Record<string, unknown>> = {}) => Object.keys(restrictions).sort();
+
+    it("marks the configuration items a 5.4.116 source cannot have", () => {
+        const restrictions = getVersionRestrictions(version("V5", 54109, "5.4.116"));
+
+        expect(restrictedKeys(restrictions.ongoingTasks)).toEqual(
+            ["aiAgents", "cdcSinks", "embeddingsGeneration", "genAi", "remoteAttachments", "snowflakeEtls"].sort()
+        );
+        expect(restrictedKeys(restrictions.connectionStrings)).toEqual(
+            ["aiConnectionStrings", "snowflakeConnectionStrings"].sort()
+        );
+        expect(restrictedKeys(restrictions.databaseSettings)).toEqual(["dataArchival", "schemaValidation"].sort());
+    });
+
+    it("checks the patch version", () => {
+        expect(restrictedKeys(getVersionRestrictions(version("V5", 54100, "5.4.107")).databaseSettings)).toContain(
+            "refresh"
+        );
+        expect(restrictedKeys(getVersionRestrictions(version("V7", 71001, "7.1.1")).ongoingTasks)).toContain(
+            "aiAgents"
+        );
+        expect(restrictedKeys(getVersionRestrictions(version("V7", 71002, "7.1.2")).ongoingTasks)).not.toContain(
+            "aiAgents"
+        );
+    });
+
+    it("keeps patch-level items available when the patch is unknown", () => {
+        const restrictions = getVersionRestrictions({ ...version("V7", 71000), productVersion: "7.1" });
+
+        expect(restrictedKeys(restrictions.ongoingTasks)).toEqual(["cdcSinks", "remoteAttachments"]);
+    });
+
+    it("marks nothing for 7.2.5", () => {
+        const restrictions = getVersionRestrictions(version("V7", 72005, "7.2.5-custom-72"));
+
+        expect(restrictions.ongoingTasks).toEqual({});
+        expect(restrictions.connectionStrings).toEqual({});
+        expect(restrictions.databaseSettings).toEqual({});
+    });
+
+    it("leaves the configuration of a legacy source to the section that disables it", () => {
+        expect(Object.keys(getVersionRestrictions(version("V35", 35000)))).toEqual(["documentToggles", "indexHistory"]);
+    });
+});
+
 describe("toMigrateDto", () => {
     it("skips toggles the source does not support", () => {
         const dto = toMigrateDto(createFormData(), version("V5", 54000), noRestrictions);
@@ -150,6 +199,59 @@ describe("toMigrateDto", () => {
 
         expect(dto.MigrationSettings.OperateOnTypes).toBe("None");
         expect(dto.MigrationSettings.ImportRavenFs).toBe(true);
+    });
+});
+
+describe("toMigrateDto database record types", () => {
+    const recordTypes = (data: MigrateRavenDbFormData, sourceVersion: SourceServerVersion) =>
+        toMigrateDto(data, sourceVersion, noRestrictions).MigrationSettings.OperateOnDatabaseRecordTypes.split(",");
+
+    it("sends only the record types a 5.4.116 source knows", () => {
+        const types = recordTypes(createFormData(), version("V5", 54109, "5.4.116"));
+
+        expect(types).toEqual(
+            expect.arrayContaining(["Settings", "Revisions", "Refresh", "QueueEtls", "PeriodicBackups", "LockMode"])
+        );
+        [
+            "SchemaValidation",
+            "DataArchival",
+            "SnowflakeEtls",
+            "GenAiEtls",
+            "AiAgents",
+            "CdcSinks",
+            "QueueSinks",
+        ].forEach((type) => expect(types).not.toContain(type));
+    });
+
+    it("sends None for the defaults with index history when the source restricts nothing", () => {
+        const data = createFormData();
+        const sourceVersion = version("V7", 72005, "7.2.5");
+
+        expect(recordTypes(data, sourceVersion)).not.toContain("IndexesHistory");
+
+        data.configuration.isIncludeIndexHistory = true;
+        expect(recordTypes(data, sourceVersion)).toEqual(["None"]);
+    });
+
+    it("drops index history a source older than 5.4.101 cannot export and keeps the rest", () => {
+        const data = createFormData();
+        data.configuration.isIncludeIndexHistory = true;
+        const sourceVersion = version("V5", 54100, "5.4.100");
+        const restrictions = getVersionRestrictions(sourceVersion);
+        const restrictedKeys: RestrictedKeys = {
+            settings: databaseSettingKeys.filter((key) => restrictions.databaseSettings?.[key]),
+            tasks: ongoingTaskKeys.filter((key) => restrictions.ongoingTasks?.[key]),
+            connectionStrings: connectionStringKeys.filter((key) => restrictions.connectionStrings?.[key]),
+        };
+
+        const types = toMigrateDto(
+            data,
+            sourceVersion,
+            restrictedKeys
+        ).MigrationSettings.OperateOnDatabaseRecordTypes.split(",");
+
+        expect(types).not.toContain("IndexesHistory");
+        expect(types).toContain("Settings");
     });
 });
 

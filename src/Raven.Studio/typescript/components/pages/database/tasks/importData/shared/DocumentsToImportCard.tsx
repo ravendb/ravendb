@@ -18,6 +18,7 @@ import { useImportRestrictions } from "components/pages/database/tasks/importDat
 
 interface DocumentsToImportCardProps {
     visibleToggles?: readonly DocumentToggleKey[];
+    children?: ReactNode;
 }
 
 interface ToggleExtras {
@@ -27,7 +28,10 @@ interface ToggleExtras {
     className?: string;
 }
 
-export default function DocumentsToImportCard({ visibleToggles = documentToggleKeys }: DocumentsToImportCardProps) {
+export default function DocumentsToImportCard({
+    visibleToggles = documentToggleKeys,
+    children,
+}: DocumentsToImportCardProps) {
     const t = useStudioTranslation("importData");
     const { control, setValue } = useFormContext<ImportOptionsFormData>();
     const documents = useWatch({ control, name: "documents" });
@@ -118,6 +122,7 @@ export default function DocumentsToImportCard({ visibleToggles = documentToggleK
                         {group}
                     </React.Fragment>
                 ))}
+                {children}
             </Card>
         </>
     );

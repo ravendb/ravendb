@@ -44,7 +44,7 @@ import {
 import {
     getEffectiveAuthenticationMethod,
     getUnsupportedVersionReason,
-    getVersionToggleRestrictions,
+    getVersionRestrictions,
     getVisibleDocumentToggles,
     isLegacyVersion,
 } from "components/pages/database/tasks/importData/migrateRavenDb/migrateVersionSupport";
@@ -121,11 +121,11 @@ function MigrateRavenDbForm() {
         setValidationContext({ isRavenFsImport, effectiveAuthenticationMethod });
     }
 
-    const versionRestrictions = useMemo(() => getVersionToggleRestrictions(version), [version]);
+    const versionRestrictions = useMemo(() => getVersionRestrictions(version), [version]);
 
     return (
         <FormProvider {...form}>
-            <ImportRestrictionsProvider documentToggleOverrides={versionRestrictions}>
+            <ImportRestrictionsProvider overrides={versionRestrictions}>
                 <MigrateRavenDbContent
                     serverInfo={serverInfo}
                     canDetect={canDetect}
@@ -148,7 +148,7 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
     const form = useFormContext<MigrateRavenDbFormData>();
     const { control, handleSubmit, formState } = form;
     const restrictedKeys = useMigrateRestrictedKeys();
-    const { migrate, operationState, isResultModalOpen, closeResultModal } = useMigrateOperation();
+    const { migrate, operationState, isResultModalOpen, closeResultModal, abortOperation } = useMigrateOperation();
 
     useImportOptionsFormSync(form, getDefaultMigrateFormData);
 
@@ -180,8 +180,8 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
                 navItems={navItems}
                 scroll={scroll}
                 alert={
-                    <Alert variant="info" className="w-50">
-                        <Icon icon="info" color="info" /> {t("migrate.overwriteNote")}
+                    <Alert variant="warning" className="w-50">
+                        <Icon icon="warning" color="warning" /> {t("migrate.overwriteNote")}
                     </Alert>
                 }
                 actions={
@@ -208,13 +208,14 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
                 {!isRavenFsImport && (
                     <fieldset disabled={!version} className={classNames({ "item-disabled": !version })}>
                         <ImportSection<MigrateRavenDbFormData> id="data-to-import" title={t("sections.dataToImport")}>
-                            <DocumentsToImportCard visibleToggles={getVisibleDocumentToggles(version)} />
-                            {itemsToWarnAbout.length > 0 && (
-                                <Alert variant="warning" className="mt-3 mb-0">
-                                    <Icon icon="warning" color="warning" />{" "}
-                                    {t("migrate.itemsWithoutDocuments", { items: itemsToWarnAbout.join(", ") })}
-                                </Alert>
-                            )}
+                            <DocumentsToImportCard visibleToggles={getVisibleDocumentToggles(version)}>
+                                {itemsToWarnAbout.length > 0 && (
+                                    <Alert variant="warning" className="mt-3 mb-0">
+                                        <Icon icon="warning" color="warning" />{" "}
+                                        {t("migrate.itemsWithoutDocuments", { items: itemsToWarnAbout.join(", ") })}
+                                    </Alert>
+                                )}
+                            </DocumentsToImportCard>
                         </ImportSection>
                         <ConfigurationToImportSection
                             unsupportedReason={isLegacy ? getUnsupportedVersionReason(version) : undefined}
@@ -238,6 +239,7 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
                     startTime={operationState.startTime}
                     endTime={operationState.endTime}
                     onClose={closeResultModal}
+                    onAbort={abortOperation}
                 />
             )}
         </>

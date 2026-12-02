@@ -13,6 +13,7 @@ import { ImportFromFileFormData, importFromFileSchema } from "./importFromFileVa
 import {
     adminDefaultDto,
     adminDefaultOperateOnTypes,
+    adminDefaultRecordTypes,
     allConnectionStringTokens,
     allOngoingTaskTokens,
     allSettingTokens,
@@ -23,8 +24,7 @@ import {
 type ImportOptions = Raven.Client.Documents.Smuggler.DatabaseSmugglerImportOptions;
 type DatabaseItemType = Raven.Client.Documents.Smuggler.DatabaseItemType;
 
-// Knockout defaults (importDatabaseModel + smugglerDatabaseRecord) with admin access — all
-// admin-gated toggles on.
+// Default form data with admin access: all admin-gated toggles on.
 const createDefaultFormData = () => getDefaultFormData(true);
 
 function setAllDatabaseSettings(data: ImportFromFileFormData, value: boolean) {
@@ -65,21 +65,21 @@ function createAllOffFormData(): ImportFromFileFormData {
 
 describe("importFromFileUtils", () => {
     describe("getDatabaseRecordTypes", () => {
-        it("returns ['None'] in non-customized mode without index history", () => {
+        it("sends None in non-customized mode with index history", () => {
             expect(getDatabaseRecordTypes(createDefaultFormData())).toEqual(["None"]);
         });
 
-        it("returns ['IndexesHistory'] in non-customized mode with index history", () => {
+        it("drops IndexesHistory from the full list when index history is unchecked", () => {
             const data = createDefaultFormData();
-            data.configuration.isIncludeIndexHistory = true;
-            expect(getDatabaseRecordTypes(data)).toEqual(["IndexesHistory"]);
+            data.configuration.isIncludeIndexHistory = false;
+            expect(getDatabaseRecordTypes(data)).toEqual(without(adminDefaultRecordTypes, "IndexesHistory"));
         });
 
         it("emits explicit tokens without tasks when connection strings & ongoing tasks are excluded", () => {
             const data = createDefaultFormData();
             data.configuration.isIncludeConnectionStringsAndOngoingTasks = false;
             const types = getDatabaseRecordTypes(data);
-            // must NOT collapse to ["None"] — the server expands "None" to ALL record types,
+            // must NOT collapse to ["None"]: the server expands "None" to ALL record types,
             // which would silently import the tasks the user excluded
             expect(types).not.toEqual(["None"]);
             expect(types).toContain("Settings");
@@ -100,13 +100,13 @@ describe("importFromFileUtils", () => {
             expect(types).not.toContain("RavenConnectionStrings");
         });
 
-        it("emits server-default-equivalent tokens minus restricted keys when only restrictions exist", () => {
+        it("emits every record type minus restricted keys when only restrictions exist", () => {
             const types = getDatabaseRecordTypes(createDefaultFormData(), ["documentsCompression", "dataArchival"]);
             expect(types).not.toContain("DocumentsCompression");
             expect(types).not.toContain("DataArchival");
             expect(types).toContain("Settings");
             expect(types).toContain("RavenConnectionStrings");
-            // parity with the server's expansion of "None" — tokens Studio has no toggle for
+            // tokens Studio has no toggle for
             expect(types).toContain("LockMode");
             expect(types).toContain("QueueSinks");
             expect(types).toContain("IndexesHistory");
@@ -329,22 +329,24 @@ describe("importFromFileUtils", () => {
             data.configuration.isImportAllSettings = false;
             setAllDatabaseSettings(data, false);
             data.configuration.isIncludeConnectionStringsAndOngoingTasks = false;
+            data.configuration.isIncludeIndexHistory = false;
 
             const dto = toImportDto(data);
             expect(dto.OperateOnDatabaseRecordTypes).toBeUndefined();
             expect(dto.OperateOnTypes).toBe(without(adminDefaultOperateOnTypes, "DatabaseRecord").join(","));
         });
 
-        it("emits the exact server-default-equivalent list for a restrictions-only bypass", () => {
+        it("emits the exact full list minus restricted keys when only restrictions exist", () => {
             const types = getDatabaseRecordTypes(createDefaultFormData(), ["documentsCompression"], ["genAi"]);
 
             expect(types).toEqual([
                 ...without(allSettingTokens, "DocumentsCompression"),
                 ...without(allOngoingTaskTokens, "GenAiEtls"),
                 ...allConnectionStringTokens,
-                // parity with the server's expansion of "None" - tokens Studio has no toggle for
+                // tokens Studio has no toggle for
                 "LockMode",
                 "QueueSinks",
+                // checked by default
                 "IndexesHistory",
             ]);
         });

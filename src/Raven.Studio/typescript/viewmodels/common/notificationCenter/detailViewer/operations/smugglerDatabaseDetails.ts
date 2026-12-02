@@ -6,6 +6,7 @@ import abstractOperationDetails = require("viewmodels/common/notificationCenter/
 import generalUtils = require("common/generalUtils");
 import genericProgress = require("common/helpers/database/genericProgress");
 import delayBackupCommand = require("commands/database/tasks/delayBackupCommand");
+import killOperationCommand = require("commands/operations/killOperationCommand");
 import viewHelpers = require("common/helpers/view/viewHelpers");
 import copyToClipboard = require("common/copyToClipboard");
 import ShardedSmugglerResult = Raven.Client.Documents.Smuggler.ShardedSmugglerResult;
@@ -622,6 +623,12 @@ class smugglerDatabaseDetails extends abstractOperationDetails {
                     startTime: (op.startTime() ?? op.createdAt()).toDate(),
                     endTime: op.endTime()?.toDate() ?? null,
                     onClose,
+                    onAbort:
+                        op.taskType() === "DatabaseMigrationRavenDb"
+                            ? async () => {
+                                  await new killOperationCommand(op.databaseName, op.operationId()).execute();
+                              }
+                            : undefined,
                 },
             };
         });

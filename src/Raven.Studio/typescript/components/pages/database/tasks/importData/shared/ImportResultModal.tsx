@@ -11,6 +11,8 @@ import Modal from "components/common/Modal";
 import Code from "components/common/Code";
 import { Icon } from "components/common/Icon";
 import useBoolean from "components/hooks/useBoolean";
+import useConfirm from "components/common/ConfirmDialog";
+import { useAsyncCallback } from "react-async-hook";
 import { useStudioTranslation } from "components/hooks/useStudioTranslation";
 import { StudioTranslate } from "common/i18n/resources";
 import genUtils from "common/generalUtils";
@@ -41,6 +43,7 @@ interface ImportResultModalProps {
     startTime: Date;
     endTime: Date | null;
     onClose: () => void;
+    onAbort?: () => Promise<void>;
 }
 
 export default function ImportResultModal({
@@ -51,6 +54,7 @@ export default function ImportResultModal({
     startTime,
     endTime,
     onClose,
+    onAbort,
 }: ImportResultModalProps) {
     const t = useStudioTranslation("importData");
     const rows = buildRows(progress, t);
@@ -60,6 +64,22 @@ export default function ImportResultModal({
     const { value: isLogPinnedToBottom, setValue: setIsLogPinnedToBottom } = useBoolean(true);
     const logRef = useRef<HTMLDivElement>(null);
     const messages = [...(progress?.Messages ?? []), ...[error?.Message, error?.Error].filter(Boolean)];
+    const confirm = useConfirm();
+
+    const asyncAbort = useAsyncCallback(async () => {
+        const isConfirmed = await confirm({
+            title: t("resultModal.abortConfirm"),
+            icon: "stop",
+            actionColor: "danger",
+            confirmText: t("resultModal.abort"),
+            confirmIcon: "stop",
+        });
+        if (isConfirmed) {
+            await onAbort();
+        }
+        return isConfirmed;
+    });
+    const isAbortDisabled = asyncAbort.loading || asyncAbort.result === true;
 
     useEffect(() => {
         if (status === "Faulted") {
@@ -138,6 +158,11 @@ export default function ImportResultModal({
                 <Button onClick={onClose} variant="link" className="link-muted">
                     {t("close")}
                 </Button>
+                {onAbort && status === "InProgress" && (
+                    <Button variant="danger" onClick={() => asyncAbort.execute()} disabled={isAbortDisabled}>
+                        <Icon icon="stop" /> {t("resultModal.abort")}
+                    </Button>
+                )}
                 <Button variant="secondary" onClick={toggleDetails}>
                     <Icon icon="preview" /> {t("resultModal.details", { context: isDetailsVisible ? "hide" : "show" })}
                 </Button>

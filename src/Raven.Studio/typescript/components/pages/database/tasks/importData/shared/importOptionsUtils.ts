@@ -83,27 +83,23 @@ export function getDatabaseRecordTypes(
     restrictedConnectionStringKeys: ConnectionStringKey[] = []
 ): DatabaseRecordItemType[] {
     const { configuration } = formData;
+    const isImportAllTasks =
+        configuration.isIncludeConnectionStringsAndOngoingTasks && !configuration.isCustomizeOngoingTasks;
 
     const hasRestrictions =
         restrictedSettingKeys.length > 0 ||
         restrictedOngoingTaskKeys.length > 0 ||
         restrictedConnectionStringKeys.length > 0;
 
-    const isCustomized =
-        !configuration.isImportAllSettings ||
-        configuration.isCustomizeOngoingTasks ||
-        !configuration.isIncludeConnectionStringsAndOngoingTasks ||
-        hasRestrictions;
-
-    if (!isCustomized) {
-        return configuration.isIncludeIndexHistory ? ["IndexesHistory"] : ["None"];
-    }
-
-    const isRestrictionsOnlyBypass =
+    // the server expands "None" to its default record types, which include the index history (RavenDB-19923)
+    if (
         configuration.isImportAllSettings &&
-        !configuration.isCustomizeOngoingTasks &&
-        configuration.isIncludeConnectionStringsAndOngoingTasks &&
-        hasRestrictions;
+        isImportAllTasks &&
+        !hasRestrictions &&
+        configuration.isIncludeIndexHistory
+    ) {
+        return ["None"];
+    }
 
     const result: DatabaseRecordItemType[] = [];
 
@@ -117,12 +113,11 @@ export function getDatabaseRecordTypes(
     );
 
     if (configuration.isIncludeConnectionStringsAndOngoingTasks) {
-        const includeAll = !configuration.isCustomizeOngoingTasks;
         pushGroupTokens(
             ongoingTaskKeys,
             ongoingTaskTokens,
             configuration.ongoingTasks,
-            includeAll,
+            isImportAllTasks,
             result,
             restrictedOngoingTaskKeys
         );
@@ -130,16 +125,20 @@ export function getDatabaseRecordTypes(
             connectionStringKeys,
             connectionStringTokens,
             configuration.connectionStrings,
-            includeAll,
+            isImportAllTasks,
             result,
             restrictedConnectionStringKeys
         );
     }
 
-    if (isRestrictionsOnlyBypass) {
-        // the server expands "None" to these too, and Studio has no toggle for them
-        result.push("LockMode", "QueueSinks", "IndexesHistory");
-    } else if (configuration.isIncludeIndexHistory) {
+    // Studio has no toggles for these, so they follow the "import all" choices
+    if (configuration.isImportAllSettings) {
+        result.push("LockMode");
+    }
+    if (isImportAllTasks) {
+        result.push("QueueSinks");
+    }
+    if (configuration.isIncludeIndexHistory) {
         result.push("IndexesHistory");
     }
 
@@ -225,7 +224,7 @@ export function getDefaultImportOptions(isAdminAccessOrAbove: boolean): ImportOp
         },
         configuration: {
             isIncludeIndexes: isAdminAccessOrAbove,
-            isIncludeIndexHistory: false,
+            isIncludeIndexHistory: isAdminAccessOrAbove,
             isRemoveAnalyzers: false,
             isIncludeIdentities: true,
             isIncludeConnectionStringsAndOngoingTasks: true,

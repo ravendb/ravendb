@@ -37,7 +37,7 @@ export default function SelectFileSection() {
     const fileError = formState.errors.file?.message;
 
     return (
-        <ImportSection id="select-file" title={t("sections.selectFile")} errorPaths={["file"]}>
+        <ImportSection<ImportFromFileFormData> id="select-file" title={t("sections.selectFile")} errorPaths={["file"]}>
             <div className="card p-4">
                 <FileDropzone
                     onChange={(files) =>

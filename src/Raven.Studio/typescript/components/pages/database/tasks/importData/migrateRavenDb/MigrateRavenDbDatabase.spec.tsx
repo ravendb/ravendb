@@ -82,6 +82,33 @@ describe("MigrateRavenDbDatabase", () => {
         expect(await screen.findByRole("heading", { name: /Database migration/ })).toBeInTheDocument();
     });
 
+    it("aborts a running migration and shows it as canceled", async () => {
+        const operation = $.Deferred();
+        monitorOperation.mockImplementation(() => operation);
+        const killOperation = jest.mocked(mockServices.databasesService.mock.killOperation);
+        const rendered = rtlRender(<Default />);
+        const { screen, fillInput, fireClick } = rendered;
+
+        await detectVersion(rendered);
+        await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
+        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        await waitFor(() => expect(migrateButton).toBeEnabled());
+        await fireClick(migrateButton);
+
+        await fireClick(await screen.findByRole("button", { name: /Abort/ }));
+        const abortButtons = await screen.findAllByRole("button", { name: /Abort/ });
+        await fireClick(abortButtons[abortButtons.length - 1]);
+
+        const [databaseName] = tasksMocks().migrateRavenDbDatabase.mock.calls[0];
+        await waitFor(() => expect(killOperation).toHaveBeenCalledWith(databaseName, 1234));
+
+        act(() => {
+            operation.reject({ Message: "The operation was canceled" });
+        });
+        expect(await screen.findByText("Canceled")).toBeInTheDocument();
+        expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    });
+
     it("disables the toggles the source version does not support", async () => {
         const rendered = rtlRender(<Default sourceVersion="V54" />);
 
@@ -90,6 +117,43 @@ describe("MigrateRavenDbDatabase", () => {
         expect(await rendered.screen.findByDisplayValue("5.4.121")).toBeInTheDocument();
         expect(getSwitch(rendered, "Include Time Series")).toBeEnabled();
         expect(getSwitch(rendered, "Include Time Series Deleted Ranges")).toBeDisabled();
+    });
+
+    it("disables Index History on a source without index history", async () => {
+        const rendered = rtlRender(<Default sourceVersion="V41" />);
+
+        await detectVersion(rendered);
+
+        expect(await rendered.screen.findByDisplayValue("4.1.10")).toBeInTheDocument();
+        expect(getSwitch(rendered, "Include Index History")).toBeDisabled();
+        expect(getSwitch(rendered, "Include Index History")).not.toBeChecked();
+    });
+
+    it("marks the tasks a 5.4 source cannot have and migrates the record types it knows", async () => {
+        const rendered = rtlRender(<Default sourceVersion="V54" />);
+        const { screen, fillInput, fireClick } = rendered;
+        await detectVersion(rendered);
+        expect(await screen.findByDisplayValue("5.4.121")).toBeInTheDocument();
+
+        const [customizeTasksButton] = screen.getAllByRole("button", { name: "Customize" });
+        await fireClick(customizeTasksButton);
+
+        expect(getSwitch(rendered, "GenAI")).toBeDisabled();
+        expect(getSwitch(rendered, "Queue ETLs (Kafka, RabbitMQ, Azure Queue Storage, Amazon SQS)")).toBeEnabled();
+
+        await fireClick(screen.getByRole("button", { name: "Reset to default" }));
+        await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
+        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        await waitFor(() => expect(migrateButton).toBeEnabled());
+        await fireClick(migrateButton);
+
+        const { migrateRavenDbDatabase } = tasksMocks();
+        await waitFor(() => expect(migrateRavenDbDatabase).toHaveBeenCalledTimes(1));
+        const [, dto] = migrateRavenDbDatabase.mock.calls[0];
+        const recordTypes = dto.MigrationSettings.OperateOnDatabaseRecordTypes.split(",");
+        expect(recordTypes).toEqual(expect.arrayContaining(["Settings", "Revisions", "QueueEtls"]));
+        expect(recordTypes).not.toContain("GenAiEtls");
+        expect(recordTypes).not.toContain("IndexesHistory");
     });
 
     it("warns when document extensions are migrated without the documents", async () => {

@@ -47,13 +47,14 @@ export default function DataToImportSection() {
                 {!isImportAll && <CollectionsToImportPicker />}
             </Card>
 
-            <DocumentsToImportCard />
-            {itemsToWarnAbout.length > 0 && (
-                <Alert variant="warning" className="mt-3 mb-0">
-                    <Icon icon="warning" color="warning" />{" "}
-                    {t("importFile.itemsWithoutDocuments", { items: itemsToWarnAbout.join(", ") })}
-                </Alert>
-            )}
+            <DocumentsToImportCard>
+                {itemsToWarnAbout.length > 0 && (
+                    <Alert variant="warning" className="mt-3 mb-0">
+                        <Icon icon="warning" color="warning" />{" "}
+                        {t("importFile.itemsWithoutDocuments", { items: itemsToWarnAbout.join(", ") })}
+                    </Alert>
+                )}
+            </DocumentsToImportCard>
         </ImportSection>
     );
 }

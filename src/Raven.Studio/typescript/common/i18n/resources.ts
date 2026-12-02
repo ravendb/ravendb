@@ -8,9 +8,9 @@ import durationPicker from "./locales/en/durationPicker";
 import editBackupTask from "./locales/en/editBackupTask";
 import editCustomSorter from "./locales/en/editCustomSorter";
 import featureAvailabilitySummary from "./locales/en/featureAvailabilitySummary";
-import importData from "./locales/en/importData";
 import fieldWithDefault from "./locales/en/fieldWithDefault";
 import formDestinations from "./locales/en/formDestinations";
+import importData from "./locales/en/importData";
 import licenseLimitedFrequencyField from "./locales/en/licenseLimitedFrequencyField";
 import maxItemsToProcessField from "./locales/en/maxItemsToProcessField";
 import revisionsBin from "./locales/en/revisionsBin";
@@ -40,9 +40,9 @@ export const en = {
     editBackupTask,
     editCustomSorter,
     featureAvailabilitySummary,
-    importData,
     fieldWithDefault,
     formDestinations,
+    importData,
     licenseLimitedFrequencyField,
     maxItemsToProcessField,
     revisionsBin,

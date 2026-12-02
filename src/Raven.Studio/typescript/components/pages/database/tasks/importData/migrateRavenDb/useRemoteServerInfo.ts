@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Control, useWatch } from "react-hook-form";
 import { debounce } from "lodash";
 import { useServices } from "components/hooks/useServices";
+import { createTranslator } from "common/i18n/i18n";
 import recentError = require("common/notifications/models/recentError");
 import generalUtils = require("common/generalUtils");
 import getRemoteServerVersionWithDatabasesCommand = require("commands/database/studio/getRemoteServerVersionWithDatabasesCommand");
@@ -13,6 +14,8 @@ import {
     SourceServerVersion,
     getEffectiveAuthenticationMethod,
 } from "components/pages/database/tasks/importData/migrateRavenDb/migrateVersionSupport";
+
+const t = createTranslator("importData");
 
 type BuildInfoWithResourceNames = Raven.Server.Smuggler.Migration.BuildInfoWithResourceNames;
 type RemoteServerBuildInfoArgs = ConstructorParameters<typeof getRemoteServerVersionWithDatabasesCommand>[0];
@@ -123,7 +126,7 @@ export function useRemoteServerInfo(control: Control<MigrateRavenDbFormData>, ca
                 } catch (e) {
                     if (isLatest()) {
                         const { message } = recentError.tryExtractMessageAndException(e.responseText);
-                        const error = generalUtils.trimMessage(message, 1024);
+                        const error = generalUtils.trimMessage(message, 1024) || t("migrate.detectionFailed");
                         // a failed credential refetch keeps the detected version, so the credential inputs stay
                         setResult((prev) => ({ args, url, info: prev?.url === url ? prev.info : null, error }));
                     }

@@ -16,7 +16,8 @@ export function useMigrateOperation() {
     const { tasksService } = useServices();
     const { reportEvent } = useEventsCollector();
     const restrictedKeys = useMigrateRestrictedKeys();
-    const { operationState, isResultModalOpen, closeResultModal, monitorOperation } = useImportOperationMonitor();
+    const { operationState, isResultModalOpen, closeResultModal, monitorOperation, abortOperation } =
+        useImportOperationMonitor();
 
     const migrate = async (data: MigrateRavenDbFormData, version: SourceServerVersion) => {
         reportEvent("database", "migrate");
@@ -29,7 +30,7 @@ export function useMigrateOperation() {
         }
     };
 
-    return { migrate, operationState, isResultModalOpen, closeResultModal };
+    return { migrate, operationState, isResultModalOpen, closeResultModal, abortOperation };
 }
 
 export function useMigrateRestrictedKeys(): RestrictedKeys {
