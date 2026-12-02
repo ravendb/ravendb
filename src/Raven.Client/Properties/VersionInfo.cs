@@ -4,7 +4,7 @@ using System.Reflection;
 using Raven.Client.Extensions;
 using Raven.Client.Properties;
 
-[assembly: RavenVersion(Build = "72", CommitHash = "a377982", Version = "7.2", FullVersion = "7.2.10-custom-72", ReleaseDateString = "2026-11-27")]
+[assembly: RavenVersion(Build = "72", CommitHash = "a377982", Version = "7.2", FullVersion = "7.2.11-custom-72", ReleaseDateString = "2026-12-02")]
 
 namespace Raven.Client.Properties
 {
