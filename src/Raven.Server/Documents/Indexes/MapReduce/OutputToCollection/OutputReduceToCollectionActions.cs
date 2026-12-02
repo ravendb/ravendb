@@ -1,7 +1,5 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Diagnostics;
 using Raven.Client.Documents.Indexes;
 using Raven.Server.Documents.Indexes.MapReduce.Static;
@@ -25,7 +23,6 @@ namespace Raven.Server.Documents.Indexes.MapReduce.OutputToCollection
 
         internal static Slice ReduceOutputsIdsToPatternReferenceIdsTree;
 
-        private ImmutableDictionary<string, string>.Builder _prefixesOfReduceOutputDocumentsToDelete;
         private readonly string _collectionOfReduceOutputs;
         private readonly long? _reduceOutputVersion;
         private readonly OutputReferencesPattern _patternForOutputReduceToCollectionReferences;
@@ -70,26 +67,10 @@ namespace Raven.Server.Documents.Indexes.MapReduce.OutputToCollection
 
         public void Initialize(RavenTransaction tx)
         {
-            var tree = tx.InnerTransaction.CreateTree(PrefixesOfReduceOutputDocumentsToDeleteTree);
+            tx.InnerTransaction.CreateTree(PrefixesOfReduceOutputDocumentsToDeleteTree);
 
             if (tx.InnerTransaction.ReadTree(Legacy.LegacyReduceOutputsTreeName) != null)
                 Legacy.ConvertLegacyPrefixesToDeleteTree(tx);
-
-            _prefixesOfReduceOutputDocumentsToDelete = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            using (var it = tree.Iterate(false))
-            {
-                if (it.Seek(Slices.BeforeAllKeys))
-                {
-                    do
-                    {
-                        var toDelete = GetPrefixToDeleteAndOriginalPatternFromCurrent(it);
-
-                        if (_prefixesOfReduceOutputDocumentsToDelete.TryAdd(toDelete.Prefix, toDelete.OriginalPattern) == false)
-                            throw new InvalidOperationException($"Could not add '{toDelete.Prefix}' prefix to list of items to delete (pattern - '{toDelete.OriginalPattern}')");
-                    } while (it.MoveNext());
-                }
-            }
         }
 
         public void AddPatternGeneratedIdForReduceOutput(Transaction tx, string reduceResultId, string referenceDocumentId)
@@ -136,24 +117,38 @@ namespace Raven.Server.Documents.Indexes.MapReduce.OutputToCollection
 
                 foreach (var prefix in prefixes)
                 {
-                    if (_prefixesOfReduceOutputDocumentsToDelete.TryAdd(prefix.Key, prefix.Value) is false)
+                    if (prefixesToDeleteTree.Read(prefix.Key) != null)
                         continue;
 
                     prefixesToDeleteTree.Add(prefix.Key, prefix.Value ?? string.Empty);
                 }
-                context.UpdatePrefixesOfReduceOutputDocumentsToDelete(_prefixesOfReduceOutputDocumentsToDelete.ToImmutable());
                 tx.Commit();
             }
-
         }
 
-        public ImmutableDictionary<string, string> GetPrefixesOfDocumentsToDelete()
+        public Dictionary<string, string> GetPrefixesOfDocumentsToDelete()
         {
-            using var _ = _index._contextPool.AllocateOperationContext(out TransactionOperationContext context);
-            context.OpenReadTransaction();
-            if (context.Transaction.InnerTransaction.LowLevelTransaction.TryGetClientState(out IndexStateRecord rec))
-                return rec.PrefixesOfReduceOutputDocumentsToDelete;
-            return ImmutableDictionary<string, string>.Empty;
+            var prefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            using (_index._contextPool.AllocateOperationContext(out TransactionOperationContext context))
+            using (var tx = context.OpenReadTransaction())
+            {
+                var tree = tx.InnerTransaction.ReadTree(PrefixesOfReduceOutputDocumentsToDeleteTree);
+
+                using (var it = tree.Iterate(false))
+                {
+                    if (it.Seek(Slices.BeforeAllKeys))
+                    {
+                        do
+                        {
+                            var toDelete = GetPrefixToDeleteAndOriginalPatternFromCurrent(it);
+                            prefixes[toDelete.Prefix] = toDelete.OriginalPattern;
+                        } while (it.MoveNext());
+                    }
+                }
+            }
+
+            return prefixes;
         }
 
         public bool HasDocumentsToDelete(TransactionOperationContext indexContext)
@@ -237,12 +232,7 @@ namespace Raven.Server.Documents.Indexes.MapReduce.OutputToCollection
             var reduceOutputsTree = indexContext.Transaction.InnerTransaction.ReadTree(PrefixesOfReduceOutputDocumentsToDeleteTree);
 
             foreach (var prefix in prefixesToDelete)
-            {
                 reduceOutputsTree.Delete(prefix);
-                _prefixesOfReduceOutputDocumentsToDelete.Remove(prefix);
-            }
-
-            indexContext.UpdatePrefixesOfReduceOutputDocumentsToDelete(_prefixesOfReduceOutputDocumentsToDelete.ToImmutable());
         }
 
         private static (string Prefix, string OriginalPattern) GetPrefixToDeleteAndOriginalPatternFromCurrent(TreeIterator it)
