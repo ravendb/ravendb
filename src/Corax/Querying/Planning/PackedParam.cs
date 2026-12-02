@@ -108,16 +108,20 @@ public readonly struct PackedParam
         };
     }
 
-    public IQueryMatch BetweenQuery(FieldMetadata fieldMeta, IndexSearcher indexSearcher, QueryExecution exec, bool forward = true, CancellationToken token = default)
+    public IQueryMatch BetweenQuery(FieldMetadata fieldMeta, IndexSearcher indexSearcher, QueryExecution exec, bool minExclusive, bool maxExclusive, bool forward = true, CancellationToken token = default)
     {
+        var left = minExclusive ? ComparisonOperator.GreaterThan : ComparisonOperator.GreaterThanOrEqual;
+        var right = maxExclusive ? ComparisonOperator.LessThan : ComparisonOperator.LessThanOrEqual;
         return ValueType switch
         {
-            TypeLong => indexSearcher.BetweenQuery(fieldMeta, exec.LongValues[Param1], exec.LongValues[Param2], forward: forward, token: token),
-            TypeDouble => indexSearcher.BetweenQuery(fieldMeta, exec.DoubleValues[Param1], exec.DoubleValues[Param2], forward: forward, token: token),
+            TypeLong => indexSearcher.BetweenQuery(fieldMeta, exec.LongValues[Param1], exec.LongValues[Param2], left, right, forward, token),
+            TypeDouble => indexSearcher.BetweenQuery(fieldMeta, exec.DoubleValues[Param1], exec.DoubleValues[Param2], left, right, forward, token),
             _ => indexSearcher.BetweenQuerySlice(
                 fieldMeta,
                 exec.GetAnalyzedSlice(indexSearcher, fieldMeta, Param1),
                 exec.GetAnalyzedSlice(indexSearcher, fieldMeta, Param2),
+                minExclusive,
+                maxExclusive,
                 forward,
                 token)
         };

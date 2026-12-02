@@ -90,6 +90,12 @@ internal static partial class QueryPlanBuilder
                 var term2 = FormatValueFromPlan(packed, exec, packed.Param2);
                 if (term2 != null) parameters["Term2"] = term2;
 
+                if (clauseExec.Clause.ClauseType == ClauseType.Between && clauseExec.SentinelRewriteType is null)
+                {
+                    parameters["LowOption"] = clauseExec.Clause.MinExclusive ? "Exclusive" : "Inclusive";
+                    parameters["HighOption"] = clauseExec.Clause.MaxExclusive ? "Exclusive" : "Inclusive";
+                }
+
                 if (clauseExec.Clause.ClauseType == ClauseType.Search && term != null)
                 {
                     var searchTerms = QueryBuilderHelper.SplitSearchValue(term).ToList();
@@ -288,6 +294,11 @@ internal static partial class QueryPlanBuilder
         };
         if (predicate.Negated)
             parameters["Negated"] = "true";
+        if (predicate.CompareOp == ScanCompareOp.Between)
+        {
+            parameters["LowOption"] = predicate.LowExclusive ? "Exclusive" : "Inclusive";
+            parameters["HighOption"] = predicate.HighExclusive ? "Exclusive" : "Inclusive";
+        }
         return new QueryInspectionNode(QueryPlanGraph.ResidualOp, parameters: parameters);
     }
 

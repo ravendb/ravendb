@@ -23,6 +23,8 @@ public class RavenDB_27813 : RavenTestBase
         Assert.Equal(Names(150, 151, 152, 153, 154), StreamedNames(store, "from index 'Items/Index' where Name between 'n150' and 'NULL' order by Name limit 5"));
         Assert.Equal(Names(199, 198, 197, 196, 195), StreamedNames(store, "from index 'Items/Index' where Name between 'n150' and 'NULL' order by Name desc limit 5"));
         Assert.Equal(Names(0, 1, 2, 3, 4), StreamedNames(store, "from index 'Items/Index' where Name between '*' and 'n020' order by Name limit 5"));
+        Assert.Equal(Names(151, 152, 153, 154, 155), StreamedNames(store, "from index 'Items/Index' where Name > 'n150' and Name < 'NULL' order by Name limit 5"));
+        Assert.Equal(Names(19, 18, 17, 16, 15), StreamedNames(store, "from index 'Items/Index' where Name > '*' and Name < 'n020' order by Name desc limit 5"));
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]

@@ -38,8 +38,8 @@ internal static partial class QueryPlanBuilder
         {
             null => useParam2 ? packed.Param2 : packed.Param1,
             // an open BETWEEN keeps its one bound in Param1, and it starts only the walk that it opens
-            ClauseType.LessThanOrEqual when useParam2 => packed.Param1,
-            ClauseType.GreaterThanOrEqual when useParam2 == false => packed.Param1,
+            ClauseType.LessThan or ClauseType.LessThanOrEqual when useParam2 => packed.Param1,
+            ClauseType.GreaterThan or ClauseType.GreaterThanOrEqual when useParam2 == false => packed.Param1,
             _ => -1
         };
         if (paramIdx == -1)

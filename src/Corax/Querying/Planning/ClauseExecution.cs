@@ -24,6 +24,12 @@ public sealed class ClauseExecution : IComparable<ClauseExecution>
 
     public ClauseType? SentinelRewriteType;
 
+    /// <summary>The Between runs as its two comparisons in this execution.</summary>
+    public bool UnfoldBetween;
+
+    /// <summary>The Between compares its long and double bounds as doubles.</summary>
+    public bool BoundsAsDoubles;
+
     public ClauseType ClauseType { get; private set; }
     
     public bool IsNegated;
