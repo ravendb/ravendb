@@ -9,11 +9,6 @@ public class BackupGroup
 {
     public BackupGroup() { }
 
-    public BackupGroup(long taskId)
-    {
-        TaskId = taskId;
-    }
-    
     internal BackupGroup(BackupHistoryEntry entry, BackupHistoryTask task, string taskName)
     {
         DatabaseName = task.DatabaseName;
