@@ -249,7 +249,7 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Equal(21L, BinaryPrimitives.ReadInt64BigEndian(cell));
         }
 
-        [RavenFact(RavenTestCategory.PostgreSql)]
+        [RavenFact(RavenTestCategory.PostgreSql, LicenseRequired = true)]
         public async Task Projection_bound_per_column_before_describe_mixes_binary_and_text_cells()
         {
             using var store = GetDocumentStore();
@@ -272,7 +272,7 @@ namespace FastTests.Server.Integrations.PostgreSQL
             });
         }
 
-        [RavenFact(RavenTestCategory.PostgreSql)]
+        [RavenFact(RavenTestCategory.PostgreSql, LicenseRequired = true)]
         public async Task Describing_a_prepared_statement_again_keeps_every_column_in_place()
         {
             using var store = GetDocumentStore();
