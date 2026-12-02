@@ -209,17 +209,7 @@ public class BackupHistoryStorage
         var historyTable = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
         var detailsTable = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
 
-        var expiredEntries = new List<(long TaskId, long CreatedAtTicks)>();
-        foreach (var taskId in GetTaskIds(context.Allocator, historyTable, databaseName))
-        {
-            var keptFullBackupTicks = tasksToKeepNewestFullBackup.Contains(taskId)
-                ? GetNewestSuccessfulFullBackupTicks(context, historyTable, databaseName, taskId)
-                : null;
-
-            CollectExpiredEntries(context.Allocator, historyTable, databaseName, taskId, cutoffTime.Ticks, keptFullBackupTicks, maxEntriesToDelete, expiredEntries);
-            if (expiredEntries.Count == maxEntriesToDelete)
-                break;
-        }
+        var expiredEntries = GetExpiredEntries(context, historyTable, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntriesToDelete);
 
         foreach (var (taskId, createdAtTicks) in expiredEntries)
         {
@@ -233,22 +223,40 @@ public class BackupHistoryStorage
         return expiredEntries.Count;
     }
 
-    internal static bool HasExpiredEntries(TransactionOperationContext context, string databaseName, DateTime cutoffTime)
+    internal static bool HasExpiredEntries(TransactionOperationContext context, string databaseName, DateTime cutoffTime, HashSet<long> tasksToKeepNewestFullBackup)
     {
         var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
 
+        return GetExpiredEntries(context, table, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntries: 1).Count > 0;
+    }
+
+    private static List<(long TaskId, long CreatedAtTicks)> GetExpiredEntries<T>(TransactionOperationContext<T> context, Table table, string databaseName, DateTime cutoffTime,
+        HashSet<long> tasksToKeepNewestFullBackup, int maxEntries) where T : RavenTransaction
+    {
+        var expiredEntries = new List<(long TaskId, long CreatedAtTicks)>();
         foreach (var taskId in GetTaskIds(context.Allocator, table, databaseName))
         {
-            using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
-            {
-                foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
-                {
-                    if (BackupHistorySchema.ReadValue(key, positionFromEnd: 0) < cutoffTime.Ticks)
-                        return true;
+            if (HasEntryOlderThan(context.Allocator, table, databaseName, taskId, cutoffTime.Ticks) == false)
+                continue;
 
-                    break;
-                }
-            }
+            var keptFullBackupTicks = tasksToKeepNewestFullBackup.Contains(taskId)
+                ? GetNewestSuccessfulFullBackupTicks(context, table, databaseName, taskId)
+                : null;
+
+            CollectExpiredEntries(context.Allocator, table, databaseName, taskId, cutoffTime.Ticks, keptFullBackupTicks, maxEntries, expiredEntries);
+            if (expiredEntries.Count == maxEntries)
+                break;
+        }
+
+        return expiredEntries;
+    }
+
+    private static bool HasEntryOlderThan(ByteStringContext allocator, Table table, string databaseName, long taskId, long cutoffTicks)
+    {
+        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
+        {
+            foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
+                return BackupHistorySchema.ReadValue(key, positionFromEnd: 0) < cutoffTicks;
         }
 
         return false;
