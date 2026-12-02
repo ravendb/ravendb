@@ -102,7 +102,7 @@ export default function OllamaSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             {formValues.modelType === "Chat" && (
                 <div className="mb-2">
                     <FormLabel>
-                        API Key <OptionalLabel />
+                        API key <OptionalLabel />
                         <PopoverWithHoverWrapper
                             message={
                                 "Enter an API key if your Ollama endpoint requires authentication. " +

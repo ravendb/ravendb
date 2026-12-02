@@ -24,7 +24,7 @@ interface PromptCacheFieldProps {
 export default function PromptCacheField({
     baseName,
     serverDefaultValue,
-    label = "Prompt Cache Key",
+    label = "Prompt cache key",
     description,
 }: PromptCacheFieldProps) {
     const { control } = useFormContext<FormData>();

@@ -20,7 +20,7 @@ export default function EmbeddingsMaxConcurrentBatches({
     return (
         <div className="mb-2">
             <FormLabel>
-                Max Concurrent Embedding Batches <OptionalLabel />
+                Max concurrent embedding batches <OptionalLabel />
                 <PopoverWithHoverWrapper
                     message={
                         <>

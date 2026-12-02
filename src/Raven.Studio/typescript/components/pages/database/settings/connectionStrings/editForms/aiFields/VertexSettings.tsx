@@ -62,7 +62,7 @@ export default function VertexSettings({ isUsedByAnyTask, isForNewConnection }: 
 
             <div className="mb-2">
                 <FormLabel className="col-form-label">
-                    AI Version <OptionalLabel />
+                    AI version <OptionalLabel />
                     <PopoverWithHoverWrapper message="The Vertex AI version to use.">
                         <Icon icon="info" color="info" margin="ms-1" />
                     </PopoverWithHoverWrapper>
@@ -78,7 +78,7 @@ export default function VertexSettings({ isUsedByAnyTask, isForNewConnection }: 
 
             <div className="mb-2">
                 <FormLabel>
-                    Google Credentials Json
+                    Google credentials JSON
                     <PopoverWithHoverWrapper message="Google credentials used to authenticate requests to Vertex AI services.">
                         <Icon icon="info" color="info" margin="ms-1" />
                     </PopoverWithHoverWrapper>
