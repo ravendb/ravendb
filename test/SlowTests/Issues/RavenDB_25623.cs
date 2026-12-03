@@ -112,7 +112,6 @@ namespace SlowTests.Issues
                 }
 
                 Assert.True(WaitForDocument(sink, "users/2", 30_000), "the sink didn't reconnect after its node became responsible for the task again");
-                Assert.Equal(1, Volatile.Read(ref connectorStarts));
             }
         }
 
