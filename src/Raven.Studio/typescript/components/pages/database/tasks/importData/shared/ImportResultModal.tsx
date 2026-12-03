@@ -43,7 +43,7 @@ interface ImportResultModalProps {
     startTime: Date;
     endTime: Date | null;
     onClose: () => void;
-    onAbort?: () => Promise<void>;
+    onAbort?: () => Promise<boolean>;
 }
 
 export default function ImportResultModal({
@@ -74,10 +74,7 @@ export default function ImportResultModal({
             confirmText: t("resultModal.abort"),
             confirmIcon: "stop",
         });
-        if (isConfirmed) {
-            await onAbort();
-        }
-        return isConfirmed;
+        return isConfirmed && onAbort();
     });
     const isAbortDisabled = asyncAbort.loading || asyncAbort.result === true;
 

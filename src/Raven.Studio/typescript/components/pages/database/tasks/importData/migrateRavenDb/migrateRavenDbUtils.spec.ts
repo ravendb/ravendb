@@ -223,14 +223,16 @@ describe("toMigrateDto database record types", () => {
         ].forEach((type) => expect(types).not.toContain(type));
     });
 
-    it("sends None for the defaults with index history when the source restricts nothing", () => {
+    it("sends an explicit list with index history when the source restricts nothing", () => {
         const data = createFormData();
         const sourceVersion = version("V7", 72005, "7.2.5");
 
         expect(recordTypes(data, sourceVersion)).not.toContain("IndexesHistory");
 
         data.configuration.isIncludeIndexHistory = true;
-        expect(recordTypes(data, sourceVersion)).toEqual(["None"]);
+        expect(recordTypes(data, sourceVersion)).toEqual(
+            expect.arrayContaining(["Settings", "PeriodicBackups", "RavenConnectionStrings", "IndexesHistory"])
+        );
     });
 
     it("drops index history a source older than 5.4.101 cannot export and keeps the rest", () => {

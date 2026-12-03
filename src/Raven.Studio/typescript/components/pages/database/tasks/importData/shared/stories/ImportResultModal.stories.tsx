@@ -73,9 +73,7 @@ function render(progress: SmugglerResult, status: OperationStatus, ended: Date |
             onClose={() => {
                 /* noop in stories */
             }}
-            onAbort={async () => {
-                /* noop in stories */
-            }}
+            onAbort={async () => true}
         />
     );
 }

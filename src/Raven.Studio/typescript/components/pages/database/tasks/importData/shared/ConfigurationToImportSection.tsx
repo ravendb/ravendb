@@ -275,7 +275,7 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
                                 </div>
                             </div>
                         </Collapse>
-                        {isIncludeTasks && (
+                        {isIncludeTasks && !isUnsupported && (
                             <Alert variant="info" className="mt-3 mb-0">
                                 <Icon icon="info" color="info" /> {t("configuration.tasksDisabledInfo")}
                             </Alert>

@@ -27,6 +27,7 @@ interface MigrateRavenDbStoryArgs {
     hasServerError: boolean;
     isSharded: boolean;
     hasLongValues: boolean;
+    isEmptyDatabase: boolean;
 }
 
 const SOURCE_BUILD_INFOS: Record<SourceVersion, Partial<BuildInfoWithResourceNames>> = {
@@ -67,9 +68,10 @@ function init({
     hasServerError,
     isSharded,
     hasLongValues,
+    isEmptyDatabase,
 }: MigrateRavenDbStoryArgs) {
     const { accessManager, databases, license } = mockStore;
-    const { tasksService } = mockServices;
+    const { tasksService, databasesService } = mockServices;
 
     const db = isSharded
         ? databases.withActiveDatabase_Sharded()
@@ -82,6 +84,14 @@ function init({
     } else {
         license.with_LicenseLimited({ Type: licenseType });
     }
+
+    databasesService.withEssentialStats((dto) => {
+        if (isEmptyDatabase) {
+            dto.CountOfDocuments = 0;
+            dto.CountOfIndexes = 0;
+            dto.Indexes = [];
+        }
+    });
 
     tasksService.withMigrateRavenDb({
         buildInfo: {
@@ -111,6 +121,7 @@ export default {
         hasServerError: false,
         isSharded: false,
         hasLongValues: false,
+        isEmptyDatabase: false,
     },
     render: (args) => {
         init(args);
@@ -148,6 +159,18 @@ export const NoOperator: Story = {
 
 export const LegacyServer: Story = {
     args: { sourceVersion: "V35" },
+};
+
+export const OlderSource54: Story = {
+    args: { sourceVersion: "V54" },
+};
+
+export const OlderSource41: Story = {
+    args: { sourceVersion: "V41" },
+};
+
+export const EmptyDatabase: Story = {
+    args: { isEmptyDatabase: true },
 };
 
 export const ServerError: Story = {
