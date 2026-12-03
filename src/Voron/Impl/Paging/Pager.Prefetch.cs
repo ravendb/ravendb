@@ -25,8 +25,8 @@ public unsafe partial class Pager
     internal const int IteratorReadAheadPages = 8;
 
     private static readonly PerCoreValue<PerCoreSum> PagesHintedCount = new();
-    private static readonly PerCoreValue<PerCoreSum> PagesReadAheadCount = new();
-    private static readonly PerCoreValue<PerCoreSum> ReadAheadPagesSkippedCount = new();
+    private static readonly PerCoreValue<PerCoreSum> PagesReadAheadCount = PagesHintedCount.CreateShared<PerCoreSum>();
+    private static readonly PerCoreValue<PerCoreSum> ReadAheadPagesSkippedCount = PagesReadAheadCount.CreateShared<PerCoreSum>();
 
     /// <summary>Data file pages hinted on a read since the process started.</summary>
     public static long PagesHinted => PagesHintedCount.Value;
