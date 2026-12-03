@@ -73,7 +73,6 @@ namespace Voron.Debugging
     public sealed unsafe class StorageReportGenerator
     {
         private readonly LowLevelTransaction _tx;
-        private StreamDetails _skippedStreamsDetailsEntry;
 
         public const string SkippedStreamsDetailsName = "Stream details summary info";
 
@@ -106,7 +105,6 @@ namespace Voron.Debugging
         {
             var dataFile = GenerateDataFileReport(input.NumberOfAllocatedPages, input.NumberOfFreePages, input.NextPageNumber);
 
-            long streamsAllocatedSpaceInBytes = 0;
             long treesAllocatedSpaceInBytes = 0;
             var trees = new List<TreeReport>();
             foreach (var tree in input.Trees)
@@ -174,13 +172,10 @@ namespace Voron.Debugging
                     }
                 }
 
-                if (input.IncludeDetails)
-                    continue;
-
-                if (treeReport.Streams == null)
-                    treesAllocatedSpaceInBytes += treeReport.AllocatedSpaceInBytes;
-                else
-                    streamsAllocatedSpaceInBytes += treeReport.Streams.AllocatedSpaceInBytes;
+                // the detailed report estimates stream sizes, the counters are exact in both modes
+                treesAllocatedSpaceInBytes += treeReport.Streams == null
+                    ? treeReport.AllocatedSpaceInBytes
+                    : PagesToBytes(treeReport.PageCount + treeReport.OverflowPages);
             }
 
             foreach (PostingList postingList in input.PostingLists)
@@ -252,25 +247,9 @@ namespace Voron.Debugging
             var tempBuffers = GenerateTempBuffersReport(input.TempPath, input.JournalPath);
             var preAllocatedBuffers = GetReport(new NewPageAllocator(_tx, _tx.RootObjects), input.IncludeDetails);
 
-            if (input.IncludeDetails == false && _skippedStreamsDetailsEntry != null)
-            {
-                // we don't have the actual trees' streams size at this point
-                // so we calculate the original size as if we read the streams by:
-                // [DataFile allocated space] - [DataFile free space] - [Tables allocated space] - [FixedTrees allocated space] - [pre allocated buffers space] 
-
-                var treesCalculatedSpaceInBytes = dataFile.UsedSpaceInBytes - _tablesAllocatedSpaceInBytes - preAllocatedBuffers.AllocatedSpaceInBytes - treesAllocatedSpaceInBytes;
-
-                foreach (var tree in trees)
-                {
-                    if (tree.Streams?.Streams != null && tree.Streams.Streams.Count > 0 && tree.Streams.Streams[0].Name == SkippedStreamsDetailsName)
-                    {
-                        _skippedStreamsDetailsEntry.AllocatedSpaceInBytes = treesCalculatedSpaceInBytes;
-                        _skippedStreamsDetailsEntry.Length = treesCalculatedSpaceInBytes;
-                        tree.AllocatedSpaceInBytes = treesCalculatedSpaceInBytes - streamsAllocatedSpaceInBytes;
-                        break;
-                    }
-                }
-            }
+            long? unaccountedSpaceInBytes = trees.Any(x => x.Streams != null)
+                ? dataFile.UsedSpaceInBytes - _tablesAllocatedSpaceInBytes - preAllocatedBuffers.AllocatedSpaceInBytes - treesAllocatedSpaceInBytes
+                : null;
 
             return new DetailedStorageReport
             {
@@ -281,7 +260,8 @@ namespace Voron.Debugging
                 Journals = journals,
                 PreAllocatedBuffers = preAllocatedBuffers,
                 TempBuffers = tempBuffers,
-                TotalEncryptionBufferSize = input.TotalEncryptionBufferSize.ToString()
+                TotalEncryptionBufferSize = input.TotalEncryptionBufferSize.ToString(),
+                UnaccountedSpaceInBytes = unaccountedSpaceInBytes
             };
         }
 
@@ -598,7 +578,7 @@ namespace Voron.Debugging
                 OverflowPages = state.OverflowPages,
                 PageCount = state.PageCount,
                 Density = density,
-                AllocatedSpaceInBytes = PagesToBytes(state.PageCount) + (streams?.AllocatedSpaceInBytes ?? 0),
+                AllocatedSpaceInBytes = PagesToBytes(state.PageCount + (multiValues?.PageCount ?? 0)) + (streams?.AllocatedSpaceInBytes ?? 0),
                 UsedSpaceInBytes = includeDetails ? (long)(PagesToBytes(state.PageCount) * density) : -1,
                 MultiValues = multiValues,
                 Streams = streams,
@@ -612,30 +592,27 @@ namespace Voron.Debugging
         {
             if (includeDetails == false)
             {
-                // there are cases we don't need/want to pull the entire data for the report
-                // so we create a report that includes the metadata info
-                // without reading the actual data 
-
-                // we may have multiple such entries, in theory. We intentionally 
-                // override it and will use the last one. RavenDB at the time of writing
-                // this used just one
-
-                _skippedStreamsDetailsEntry = new StreamDetails
-                {
-                    Name = SkippedStreamsDetailsName,
-                    AllocatedSpaceInBytes = 0,
-                    ChunksTree = new TreeReport(),
-                    Length = 0,
-                    NumberOfAllocatedPages = 0,
-                    Version = 1
-                };
+                // chunked streams are counted in OverflowPages, inline streams (stored in leaf pages) in PageCount
+                var numberOfAllocatedPages = tree.State.Header.OverflowPages;
+                var allocatedSpaceInBytes = PagesToBytes(numberOfAllocatedPages);
 
                 return new StreamsReport
                 {
-                    AllocatedSpaceInBytes = -1,
+                    AllocatedSpaceInBytes = allocatedSpaceInBytes,
                     NumberOfStreams = tree.State.Header.NumberOfEntries,
-                    Streams = [_skippedStreamsDetailsEntry],
-                    TotalNumberOfAllocatedPages = -1
+                    Streams =
+                    [
+                        new StreamDetails
+                        {
+                            Name = SkippedStreamsDetailsName,
+                            AllocatedSpaceInBytes = allocatedSpaceInBytes,
+                            ChunksTree = new TreeReport(),
+                            Length = allocatedSpaceInBytes,
+                            NumberOfAllocatedPages = numberOfAllocatedPages,
+                            Version = 1
+                        }
+                    ],
+                    TotalNumberOfAllocatedPages = numberOfAllocatedPages
                 };
             }
 

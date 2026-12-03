@@ -73,6 +73,10 @@ export function getProviderOptions(modelType: AiModelType): FormSelectOption<Pro
 
 const AI_VERSION_VALUES = ["", "V1", "V1_Beta"] as const;
 
+// No field edits the chat API yet (nor the Azure and Ollama reasoning effort, nor the Ollama API key);
+// they are kept so that saving does not clear a value set outside Quill.
+const chatApiSchema = z.enum(["Responses", "ChatCompletions"]).nullable();
+
 const connectionStringObject = z.object({
     name: z.string().trim().min(1, "Name is required"),
     provider: z.enum(PROVIDER_KEYS),
@@ -85,6 +89,7 @@ const connectionStringObject = z.object({
         dimensions: z.number().nullable(),
         embeddingsMaxConcurrentBatches: z.number().nullable(),
         enablePromptCache: z.boolean(),
+        chatApi: chatApiSchema,
         reasoningEffort: z.string(),
         isSetTemperature: z.boolean(),
         temperature: z.number().nullable(),
@@ -97,13 +102,18 @@ const connectionStringObject = z.object({
         dimensions: z.number().nullable(),
         embeddingsMaxConcurrentBatches: z.number().nullable(),
         enablePromptCache: z.boolean(),
+        chatApi: chatApiSchema,
+        reasoningEffort: z.string(),
         isSetTemperature: z.boolean(),
         temperature: z.number().nullable(),
     }),
     ollamaSettings: z.object({
         uri: z.string(),
+        apiKey: z.string(),
         model: z.string(),
         think: z.enum(["default", "enabled", "disabled"]),
+        chatApi: chatApiSchema,
+        reasoningEffort: z.string(),
         embeddingsMaxConcurrentBatches: z.number().nullable(),
         isSetTemperature: z.boolean(),
         temperature: z.number().nullable(),
@@ -229,6 +239,7 @@ export function getDefaultValues(): ConnectionStringFormData {
             dimensions: null,
             embeddingsMaxConcurrentBatches: null,
             enablePromptCache: true,
+            chatApi: null,
             reasoningEffort: "",
             isSetTemperature: false,
             temperature: null,
@@ -241,13 +252,18 @@ export function getDefaultValues(): ConnectionStringFormData {
             dimensions: null,
             embeddingsMaxConcurrentBatches: null,
             enablePromptCache: true,
+            chatApi: null,
+            reasoningEffort: "",
             isSetTemperature: false,
             temperature: null,
         },
         ollamaSettings: {
             uri: "http://localhost:11434/",
+            apiKey: "",
             model: "",
             think: "default",
+            chatApi: null,
+            reasoningEffort: "",
             embeddingsMaxConcurrentBatches: null,
             isSetTemperature: false,
             temperature: null,
@@ -319,6 +335,7 @@ export function mapFormDataToDto(values: ConnectionStringFormData, modelType: Ai
                     ...(isChat
                         ? {
                               enablePromptCache: settings.enablePromptCache,
+                              chatApi: settings.chatApi,
                               reasoningEffort: trimOrNull(settings.reasoningEffort),
                               temperature: settings.isSetTemperature ? settings.temperature : null,
                           }
@@ -341,6 +358,8 @@ export function mapFormDataToDto(values: ConnectionStringFormData, modelType: Ai
                     ...(isChat
                         ? {
                               enablePromptCache: settings.enablePromptCache,
+                              chatApi: settings.chatApi,
+                              reasoningEffort: trimOrNull(settings.reasoningEffort),
                               temperature: settings.isSetTemperature ? settings.temperature : null,
                           }
                         : {
@@ -356,10 +375,13 @@ export function mapFormDataToDto(values: ConnectionStringFormData, modelType: Ai
                 ...base,
                 ollamaSettings: {
                     uri: settings.uri.trim(),
+                    apiKey: trimOrNull(settings.apiKey),
                     model: settings.model.trim(),
                     ...(isChat
                         ? {
                               think: THINK_VALUES[settings.think],
+                              chatApi: settings.chatApi,
+                              reasoningEffort: trimOrNull(settings.reasoningEffort),
                               temperature: settings.isSetTemperature ? settings.temperature : null,
                           }
                         : { embeddingsMaxConcurrentBatches: settings.embeddingsMaxConcurrentBatches }),
@@ -477,6 +499,7 @@ export function mapDtoToFormData(dto: AiConnectionString): ConnectionStringFormD
                 dimensions: settings.dimensions ?? null,
                 embeddingsMaxConcurrentBatches: settings.embeddingsMaxConcurrentBatches ?? null,
                 enablePromptCache: settings.enablePromptCache ?? true,
+                chatApi: settings.chatApi ?? null,
                 reasoningEffort: text(settings.reasoningEffort),
                 isSetTemperature: settings.temperature != null,
                 temperature: settings.temperature ?? null,
@@ -497,6 +520,8 @@ export function mapDtoToFormData(dto: AiConnectionString): ConnectionStringFormD
                 dimensions: settings.dimensions ?? null,
                 embeddingsMaxConcurrentBatches: settings.embeddingsMaxConcurrentBatches ?? null,
                 enablePromptCache: settings.enablePromptCache ?? true,
+                chatApi: settings.chatApi ?? null,
+                reasoningEffort: text(settings.reasoningEffort),
                 isSetTemperature: settings.temperature != null,
                 temperature: settings.temperature ?? null,
             },
@@ -510,8 +535,11 @@ export function mapDtoToFormData(dto: AiConnectionString): ConnectionStringFormD
             provider: "ollamaSettings",
             ollamaSettings: {
                 uri: text(settings.uri),
+                apiKey: text(settings.apiKey),
                 model: text(settings.model),
                 think: settings.think === true ? "enabled" : settings.think === false ? "disabled" : "default",
+                chatApi: settings.chatApi ?? null,
+                reasoningEffort: text(settings.reasoningEffort),
                 embeddingsMaxConcurrentBatches: settings.embeddingsMaxConcurrentBatches ?? null,
                 isSetTemperature: settings.temperature != null,
                 temperature: settings.temperature ?? null,
