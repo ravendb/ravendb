@@ -70,6 +70,10 @@ internal class MockLlm : ChatCompletionClient
         _onToolResult = onToolResult;
     }
 
+    // without this the streaming path leaves the mock and reaches the network
+    protected override Task<HttpResponseMessage> SendStreamingRequestAsync(HttpRequestMessage request, CancellationToken token) =>
+        SendRequestAsync(request, token);
+
     protected override async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken token)
     {
         var body = await request.Content!.ReadAsStringAsync(token);

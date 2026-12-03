@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FastTests;
@@ -213,6 +215,62 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }, changeVector);
 
                 return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
+        /// <summary>
+        /// Runs a turn the way the streaming endpoint does, with another writer committing to the
+        /// conversation while the model is answering. Returns what reached the client's stream and
+        /// whatever the turn threw.
+        /// </summary>
+        protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotBeforeRunning)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = snapshotBeforeRunning };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        using (var session = store.OpenSession())
+                        {
+                            var document = session.Load<JObject>(conversationId);
+                            document["Debug"] = document["Debug"]?.Value<bool>() != true;
+                            session.SaveChanges();
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(
+                                Wire.Stream(Wire.ContentDelta($"{{\"Answer\":\"{prompt} - response\"}}"), Wire.FinishChunk("stop")),
+                                Encoding.UTF8, "text/event-stream")
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                using var clientStream = new MemoryStream();
+
+                try
+                {
+                    await handler.HandleStreamingRequestAsync(context, clientStream, "Answer", CancellationToken.None);
+                    return (Encoding.UTF8.GetString(clientStream.ToArray()), null);
+                }
+                catch (Exception e)
+                {
+                    return (Encoding.UTF8.GetString(clientStream.ToArray()), e);
+                }
             }
         }
 

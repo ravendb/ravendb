@@ -105,6 +105,25 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task G6_AStreamingTurn_RefusesAConcurrentWrite_AfterItHasAlreadyStreamed()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            var (streamed, error) = await RunStreamingTurnWithConcurrentWriteAsync(
+                database, store, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            // the answer reached the client before the turn found out it could not be written
+            Assert.Contains("turn 2 - response", streamed);
+            Assert.IsType<ConcurrencyException>(error);
+
+            // and the turn left nothing behind: the conversation is as the other writer left it
+            var messages = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(messages, 1, "the refused turn was not written");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task G4_Fork_ThenContinueOriginal()
         {
             using var store = GetDocumentStore();
