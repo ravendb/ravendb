@@ -307,7 +307,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             _results.Add(converted);
         }
 
-        // whichever copy is read second hands over the token it has - they name the same point
+        // either copy's token names the same point
         private void TakeTheSnapshotTokenFromThisCopy((long TimestampTicks, int Hash) key, BlittableJsonReaderObject msg)
         {
             if (_collected.TryGetValue(key, out var collected) == false || collected.SnapshotToken != null)

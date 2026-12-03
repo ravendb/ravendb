@@ -171,7 +171,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     /// <summary>
     /// A rewind in place puts the token back, or the message it lands on would no longer offer the
-    /// point it is standing at. A copy under another id gets nothing: the token names revisions of the source.
+    /// point it is standing at.
     /// </summary>
     private BlittableJsonReaderObject PutTheTokenBackOnTheLastMessage(DocumentsOperationContext context, BlittableJsonReaderObject data)
     {

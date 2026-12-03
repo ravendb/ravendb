@@ -23,7 +23,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         /// <summary>
         /// Taken here rather than in a transaction of its own: the turn is written first, so the snapshot
-        /// freezes the state this turn produced - which is why the conversation is written a second time below.
+        /// freezes the state this turn produced.
         /// </summary>
         public CreateConversationSnapshotCommand Snapshot { get; set; }
 
@@ -96,8 +96,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// Trimming can take the whole turn into the archive and leave only the system prompt, which is
-        /// the one message a conversation never comes back to.
+        /// Trimming can archive the whole turn and leave only the system prompt - the one message a
+        /// conversation never comes back to.
         /// </summary>
         private bool TheTurnLeftNoMessageToCarryTheToken()
         {

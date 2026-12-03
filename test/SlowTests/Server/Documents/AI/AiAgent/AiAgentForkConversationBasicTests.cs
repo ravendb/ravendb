@@ -63,7 +63,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(originalMessages);
 
             AssertExactMessageCount(forkedMessages, 2, "forked from the snapshot turn 2 left");
-            // Original has 3 turns: system + 3*2 = 7 messages
             AssertExactMessageCount(originalMessages, 3, "original after 3 turns");
         }
 

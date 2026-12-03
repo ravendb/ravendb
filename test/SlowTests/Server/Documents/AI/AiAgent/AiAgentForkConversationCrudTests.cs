@@ -387,12 +387,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
-            // the open call is the user's to answer, so this request stops without a turn of its own
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
 
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 
-            // and the point the previous turn left is still the one on offer
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.Equal(r1.SnapshotToken, messages[^1].SnapshotToken);
         }

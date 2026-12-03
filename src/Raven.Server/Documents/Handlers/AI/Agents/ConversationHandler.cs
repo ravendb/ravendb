@@ -1196,8 +1196,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     // skip reduction - persist the document now without history,
                     // ensuring we can recover if TalkAsync fails.
 
-                    // this request stops here without a turn of its own, and a snapshot belongs to
-                    // the turn that produced the message it sits on
+                    // a snapshot belongs to the turn that produced the message it sits on
                     _requireSnapshot = false;
 
                     await TryPersistAsync(context, historyDocs: null);

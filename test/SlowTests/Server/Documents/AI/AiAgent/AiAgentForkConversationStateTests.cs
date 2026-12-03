@@ -171,7 +171,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // no snapshot yet, so no revisions and no HasRevisions flag
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
 
             using (var session = store.OpenAsyncSession())

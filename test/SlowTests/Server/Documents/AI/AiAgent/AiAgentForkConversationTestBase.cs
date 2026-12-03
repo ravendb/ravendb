@@ -223,9 +223,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        /// <summary>
-        /// Runs a streaming turn with another writer committing while the model is answering.
-        /// </summary>
         protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
             DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotBeforeRunning)
         {
@@ -317,9 +314,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        /// <summary>
-        /// Runs a turn while a second, complete turn commits during the model call.
-        /// </summary>
         protected async Task<AiInternalConversationResult> RunTurnWhileAnotherTurnCommitsAsync(
             DocumentDatabase database, string conversationId, string prompt, Action duringTheCall = null)
         {

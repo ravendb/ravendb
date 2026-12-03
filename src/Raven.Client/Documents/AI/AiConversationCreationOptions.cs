@@ -30,7 +30,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// When set to <c>true</c>, the server snapshots the conversation document and all
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
     /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
-    /// on the last message of that turn, so a conversation read back carries its own rewind points.
+    /// on the last message of that turn, so a conversation read back carries its own rewind points -
+    /// unless chat trimming archived the whole turn, which leaves the token in the answer alone.
     /// Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to copy the
     /// conversation as it was at that point, or to rewind it there.
     ///

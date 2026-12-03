@@ -64,7 +64,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(AiConversationResult.Done, r2.Status);
             Assert.False(string.IsNullOrEmpty(r2.SnapshotToken));
 
-            // Turn 3: another snapshot, distinct from the previous one.
             chat.SetUserPrompt("Say thanks.");
             var r3 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r3.Status);
