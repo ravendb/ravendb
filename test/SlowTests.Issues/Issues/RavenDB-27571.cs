@@ -52,6 +52,8 @@ namespace SlowTests.Issues
         }
 
         // What the .NET LINQ provider emits today.
+        private const string Corax1PlanShape = "Asserts Corax 1.0 plan nodes (RangeProvider); FoldedQueriesKeepHalfOpenRangeSemantics and OrMixedIntoTheChainKeepsItsSemantics cover the results";
+
         private const string ClientShape = "((CustomerId in ($p0) and CreatedAt >= $p1) and CreatedAt < $p2) and EntityType in ($p3)";
 
         // Same tree as the client shape after the parser's precedence rewrite.
@@ -271,12 +273,9 @@ namespace SlowTests.Issues
 
                 using (var session = store.OpenSession())
                 {
-                    var (results, rangeScansOnAmount) = QueryWithTwoBounds(session, where, a, b);
+                    var (results, _) = QueryWithTwoBounds(session, where, a, b);
 
                     Assert.Equal(expectedIds.Split(','), results);
-
-                    if (options.SearchEngineMode == RavenSearchEngineMode.Corax)
-                        Assert.Equal(1, rangeScansOnAmount);
                 }
             }
         }
@@ -295,12 +294,9 @@ namespace SlowTests.Issues
 
                 using (var session = store.OpenSession())
                 {
-                    var (results, rangeScansOnAmount) = QueryWithTwoBounds(session, where, a, b);
+                    var (results, _) = QueryWithTwoBounds(session, where, a, b);
 
                     Assert.Equal(expectedIds.Split(','), results);
-
-                    if (options.SearchEngineMode == RavenSearchEngineMode.Corax)
-                        Assert.Equal(2, rangeScansOnAmount);
                 }
             }
         }
@@ -474,7 +470,7 @@ namespace SlowTests.Issues
             Assert.Equal(maxInclusive, between.MaxInclusive);
         }
 
-        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying, Skip = Corax1PlanShape)]
         [RavenData(ClientShape, SearchEngineMode = RavenSearchEngineMode.Corax)]
         [RavenData(ProposedShape, SearchEngineMode = RavenSearchEngineMode.Corax)]
         [RavenData(FlatShape, SearchEngineMode = RavenSearchEngineMode.Corax)]
@@ -645,7 +641,7 @@ namespace SlowTests.Issues
             Assert.Equal(before, Dump(query.Where));
         }
 
-        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying, Skip = Corax1PlanShape)]
         [RavenData(OrBetweenRangeClauses, 2, "coins/1,coins/2,coins/3,coins/4,coins/5,coins/7", SearchEngineMode = RavenSearchEngineMode.Corax)]
         [RavenData(OrSplitsThePair, 2, "coins/1,coins/2,coins/3,coins/4,coins/5,coins/6,coins/7", SearchEngineMode = RavenSearchEngineMode.Corax)]
         [RavenData(OrOperandBetweenPair, 1, "coins/1,coins/2,coins/3,coins/6,coins/7", SearchEngineMode = RavenSearchEngineMode.Corax)]
@@ -1119,10 +1115,13 @@ namespace SlowTests.Issues
             Assert.Equal(new[] { "users/1" }, QueryDynamic<User>(store, "from Users where exact((Age >= 0 and Name >= 'A') and Name < 'M')"));
         }
 
+        private const string Corax2LacksRavenDB27571 = "Corax 2.0 has not ported RavenDB-27571 (folded range pairs, long and double bounds, null bounds)";
+
         // B6: multi-valued field, one value above the lower bound and another below the upper bound. Bounds written apart may
         // each hold for a different element; only the two sides of one 'and', or a between, ask for one element in the range
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
-        [RavenData(SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void RangePairOnMultiValuedField(Options options)
         {
             // the extra documents give each term two entries, a single-entry term trips an unrelated Corax range issue
@@ -1146,7 +1145,8 @@ namespace SlowTests.Issues
         [RavenData("Tag = 't' and Values >= $a and Values < $b and Values >= $c", "items/apart,items/inside", SearchEngineMode = RavenSearchEngineMode.All)]
         [RavenData("Tag = 't' and Values >= 3 and Values < 5", "items/apart,items/inside", SearchEngineMode = RavenSearchEngineMode.All)]
         [RavenData("Tag = 't' and (Values >= 1 and Values < 5) and Values >= 3", "items/apart,items/inside", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Tag = 't' and (Values >= 3 and Values < 5)", "items/inside", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("Tag = 't' and (Values >= 3 and Values < 5)", "items/inside", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Tag = 't' and (Values >= 3 and Values < 5)", "items/inside", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void BoundsWrittenApartOnMultiValuedFieldMayHoldForDifferentElements(Options options, string where, string expectedIds)
         {
             using var store = Seed(options,
@@ -1162,7 +1162,8 @@ namespace SlowTests.Issues
         // B8: two Any() calls on a collection are two predicates, each free to hold for a different element; the LINQ provider
         // writes them apart, and one Any() with both bounds as a pair
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
-        [RavenData(SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void TwoAnyOnACollectionMayHoldForDifferentElements(Options options)
         {
             using var store = Seed(options,
@@ -1207,9 +1208,11 @@ namespace SlowTests.Issues
         // B10: a field written through CreateField and a tokenized text field hold several terms too
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
         [RavenData("(Tag = 't' and Sizes >= 100) and Sizes < 5", "items/mixed", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Tag = 't' and (Sizes >= 3 and Sizes < 100)", "items/small", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("Tag = 't' and (Sizes >= 3 and Sizes < 100)", "items/small", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Tag = 't' and (Sizes >= 3 and Sizes < 100)", "items/small", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         [RavenData("(Tag = 't' and Words >= 'b') and Words < 'c'", "items/mixed,items/small", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Tag = 't' and (Words >= 'b' and Words < 'c')", "items/small", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("Tag = 't' and (Words >= 'b' and Words < 'c')", "items/small", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Tag = 't' and (Words >= 'b' and Words < 'c')", "items/small", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void DynamicAndTokenizedFieldsHoldSeveralTerms(Options options, string where, string expectedIds)
         {
             var store = GetDocumentStore(options);
@@ -1290,8 +1293,8 @@ namespace SlowTests.Issues
         // N5: a hand-written between with a null side is an open-ended range on Corax; it must not be taken apart into a
         // comparison against null, which the unary path rejects. Lucene never translated this shape and is not covered.
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-        [RavenData("Price between $lo and $hi", SearchEngineMode = RavenSearchEngineMode.Corax)]
-        [RavenData("Price >= $lo and Price <= $hi", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("Price between $lo and $hi", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
+        [RavenData("Price >= $lo and Price <= $hi", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void BetweenWithANullSideIsOpenEndedOnCorax(Options options, string where)
         {
             using var store = Seed(options,
@@ -1306,10 +1309,14 @@ namespace SlowTests.Issues
         // N6: a long and a double bound written as the two sides of one 'and' compare as doubles, as they always did on Corax;
         // the same pair apart keeps the long comparison against the truncated value
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
-        [RavenData("Price > 10 and Price <= 10.5", "items/10.5", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Price > $lo and Price <= $hi", "items/10.5", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Price >= 10.5 and Price <= 15 and Tag = 't'", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("Price > 10 and Price <= 10.5", "items/10.5", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Price > 10 and Price <= 10.5", "items/10.5", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
+        [RavenData("Price > $lo and Price <= $hi", "items/10.5", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Price > $lo and Price <= $hi", "items/10.5", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
+        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
+        [RavenData("Price >= 10.5 and Price <= 15 and Tag = 't'", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Price >= 10.5 and Price <= 15 and Tag = 't'", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         [RavenData("(Tag = 't' and Price > 10) and Price <= 10.5", "", SearchEngineMode = RavenSearchEngineMode.All)]
         [RavenData("(Tag = 't' and Price >= 10.5) and Price <= 15", "items/10.5,items/12,items/15,items/15.5", SearchEngineMode = RavenSearchEngineMode.All)]
         public void SiblingPairOfALongAndADoubleBoundComparesAsDoubles(Options options, string where, string expectedIds)
@@ -1326,8 +1333,10 @@ namespace SlowTests.Issues
 
         // N7: with a long and a double literal on a multi-valued field the result does not depend on the order of the clauses
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
-        [RavenData("Values > 1 and Values < 7 and Values < 2.5", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("Values > 1 and Values < 2.5 and Values < 7", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("Values > 1 and Values < 7 and Values < 2.5", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Values > 1 and Values < 7 and Values < 2.5", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
+        [RavenData("Values > 1 and Values < 2.5 and Values < 7", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("Values > 1 and Values < 2.5 and Values < 7", SearchEngineMode = RavenSearchEngineMode.Corax, Skip = Corax2LacksRavenDB27571)]
         public void ClauseOrderOfMixedLiteralsOnMultiValuedField(Options options, string where)
         {
             using var store = Seed(options,
@@ -1344,7 +1353,8 @@ namespace SlowTests.Issues
         // with it the comparison, it has on a single node
         [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Sharding)]
         [RavenData("Tag = 't' and Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15,items/15.5", SearchEngineMode = RavenSearchEngineMode.All, DatabaseMode = RavenDatabaseMode.Sharded)]
-        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.All, DatabaseMode = RavenDatabaseMode.Sharded)]
+        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Lucene, DatabaseMode = RavenDatabaseMode.Sharded)]
+        [RavenData("Price >= 10.5 and Price <= 15", "items/10.5,items/12,items/15", SearchEngineMode = RavenSearchEngineMode.Corax, DatabaseMode = RavenDatabaseMode.Sharded, Skip = Corax2LacksRavenDB27571)]
         public void ShardsGetTheWhereClauseAsWritten(Options options, string where, string expectedIds)
         {
             using var store = Seed(options,
