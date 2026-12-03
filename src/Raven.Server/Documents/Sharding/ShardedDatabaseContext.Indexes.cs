@@ -87,7 +87,17 @@ public partial class ShardedDatabaseContext
                         indexInformationHolder = existingIndex;
                 }
 
-                indexInformationHolder ??= CreateContext(definition);
+                try
+                {
+                    indexInformationHolder ??= CreateContext(definition);
+                }
+                catch (Exception e)
+                {
+                    if (_logger.IsOperationsEnabled)
+                        _logger.Operations($"Could not create static index '{indexName}', it will not be available", e);
+
+                    continue;
+                }
 
                 indexes[indexName] = indexInformationHolder;
             }
