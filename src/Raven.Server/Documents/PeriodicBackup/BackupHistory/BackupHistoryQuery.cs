@@ -25,6 +25,9 @@ public sealed class BackupHistoryQuery
 
     internal bool SortNeedsFullBackups => GroupBy != BackupHistoryGroupBy.None && SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration or BackupHistorySortBy.TaskName;
 
+    internal bool HasFilters =>
+        string.IsNullOrEmpty(TaskName) == false || Triggers.Count > 0 || RunTypes.Count > 0 || NodeTags.Count > 0 || Statuses.Count > 0;
+
     internal bool MatchesTaskName(string taskName) =>
         string.IsNullOrEmpty(TaskName) || (taskName?.Contains(TaskName, StringComparison.OrdinalIgnoreCase) ?? false);
 
@@ -37,7 +40,10 @@ public sealed class BackupHistoryQuery
         (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || shardNumber.HasValue == false || ShardNumber == shardNumber);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
-        MatchesTrigger(entry.Trigger) && MatchesRunType(entry.GetRunType()) && MatchesNode(entry.NodeTag) && MatchesStatus(entry.Status);
+        MatchesValues(entry.Trigger, entry.GetRunType(), entry.Status) && MatchesNode(entry.NodeTag);
+
+    internal bool MatchesValues(BackupTrigger? trigger, BackupRunType runType, BackupRunStatus? status) =>
+        MatchesTrigger(trigger) && MatchesRunType(runType) && MatchesStatus(status);
 
     internal bool MatchesTrigger(BackupTrigger? trigger) =>
         Triggers.Count == 0 || (trigger.HasValue && Triggers.Contains(trigger.Value));
