@@ -168,10 +168,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// The token is built from the revision, so the revision itself was frozen before the token was
-    /// written onto the conversation. A rewind in place puts it back, or the message the conversation
-    /// has just landed on would no longer offer the point it is standing at. A copy under another id
-    /// gets nothing: the token names revisions of the source.
+    /// A rewind in place puts the token back, or the message it lands on would no longer offer the
+    /// point it is standing at. A copy under another id gets nothing: the token names revisions of the source.
     /// </summary>
     private BlittableJsonReaderObject PutTheTokenBackOnTheLastMessage(DocumentsOperationContext context, BlittableJsonReaderObject data)
     {

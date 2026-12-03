@@ -122,8 +122,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         [RavenFact(RavenTestCategory.Ai)]
         public async Task K9_WithARevisionsPolicy_TheTurnsTokenStillForks()
         {
-            // the policy makes the revision for the root's change vector first, so the snapshot
-            // force-creates none of its own - the token names the revision the policy made
+            // under a policy the snapshot force-creates nothing: its token names the policy's revision
 
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);

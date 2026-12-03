@@ -28,10 +28,9 @@ public class AiConversationCreationOptions : IDynamicJson
 
     /// <summary>
     /// When set to <c>true</c>, the server snapshots the conversation document and all
-    /// sub-conversation documents at the end of each turn, in the turn's own transaction, so the
-    /// snapshot holds the state that turn left behind. It is returned as
-    /// <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept on the last message of that turn, so
-    /// a conversation read back carries its own rewind points and the caller need not store them.
+    /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
+    /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
+    /// on the last message of that turn, so a conversation read back carries its own rewind points.
     /// Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to copy the
     /// conversation as it was at that point, or to rewind it there.
     ///

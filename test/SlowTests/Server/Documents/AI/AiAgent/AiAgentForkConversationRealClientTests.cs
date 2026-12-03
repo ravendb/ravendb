@@ -53,14 +53,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var chat = store.AI.Conversation(agentId, "chats/",
                 new AiConversationCreationOptions { SnapshotBeforeRunning = true });
 
-            // Turn 1: the snapshot is of the state this turn leaves behind.
             chat.SetUserPrompt("Say hello.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
             Assert.NotNull(r1.Answer);
             Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
-            // Turn 2: another snapshot, of the state after this turn.
             chat.SetUserPrompt("Say goodbye.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
@@ -90,7 +88,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
 
-            // The token returned on turn 1 captures the state turn 1 left behind.
             chat.SetUserPrompt("And the capital of Italy?");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
@@ -314,10 +311,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 $"Expected the continued conversation ({messagesAfterContinue}) to have more messages than the rewound checkpoint ({messagesAfterRewind}).");
         }
 
-        // The natural "pick a past message and rewind to it" flow: with SnapshotBeforeRunning on,
-        // every turn's answer carries the fork point for the state BEFORE that turn. To rewind to
-        // an earlier message, fork that turn's token back onto the same conversation id — dropping
-        // that turn and everything after it — then keep chatting.
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
         public async Task SnapshotBeforeRunning_RewindToChosenTurn_ThenContinue_RealClient(Options options, GenAiConfiguration config)
@@ -327,7 +320,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var agentId = await CreateAssistantAgentAsync(store, config);
 
-            // Snapshots on: each turn's answer carries the fork point for the state that turn left.
             var chat = store.AI.Conversation(agentId, "chats/",
                 new AiConversationCreationOptions { SnapshotBeforeRunning = true });
 
@@ -339,7 +331,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messagesAfterTurn1 = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages.Count;
 
-            // Turn 2 - advances past the rewind target.
             chat.SetUserPrompt("Change the secret word to 'banana'.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
@@ -355,7 +346,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(messagesAfterTurn3 > messagesAfterTurn1,
                 $"Expected 3 turns ({messagesAfterTurn3}) to have more messages than 1 turn ({messagesAfterTurn1}).");
 
-            // Rewind to the chosen message: fork turn 1's token onto the same id, dropping turns 2 and 3.
             var rewind = await store.AI.ForkConversationAsync(rewindPointToken, chat.Id, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));

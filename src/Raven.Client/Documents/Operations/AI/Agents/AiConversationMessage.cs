@@ -100,8 +100,8 @@ public class AiConversationMessage : IDynamicJson
     /// <summary>
     /// The snapshot the turn that produced this message took, which froze the conversation exactly
     /// as it stands here. Forking it rewinds to this point: afterwards the conversation ends with
-    /// this message. Only the last message of a turn that asked for a snapshot carries one, so a
-    /// question never does. The revisions behind it can be purged, after which forking it is refused.
+    /// this message. Only the last message of a turn that asked for a snapshot carries one. The
+    /// revisions behind it can be purged, after which forking it is refused.
     /// </summary>
     public string SnapshotToken { get; set; }
 

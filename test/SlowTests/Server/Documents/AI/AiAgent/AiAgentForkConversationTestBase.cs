@@ -219,9 +219,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
-        /// Runs a turn the way the streaming endpoint does, with another writer committing to the
-        /// conversation while the model is answering. Returns what reached the client's stream and
-        /// whatever the turn threw.
+        /// Runs a streaming turn with another writer committing while the model is answering.
         /// </summary>
         protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
             DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotBeforeRunning)

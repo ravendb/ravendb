@@ -22,9 +22,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         public MergedBatchCommand Attachments { get; set; }
 
         /// <summary>
-        /// Taken here rather than in a transaction of its own: the turn is written first, so the
-        /// snapshot freezes the state this turn produced, and its token goes on the last message
-        /// of that turn - which is why the conversation is written a second time below.
+        /// Taken here rather than in a transaction of its own: the turn is written first, so the snapshot
+        /// freezes the state this turn produced - which is why the conversation is written a second time below.
         /// </summary>
         public CreateConversationSnapshotCommand Snapshot { get; set; }
 
@@ -73,8 +72,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// The revision the snapshot just froze is of the conversation without this token - the token
-        /// is built from that revision - so the fork writes it back when it rewinds in place.
+        /// The frozen revision has no token on it - the token is built from it; the fork puts it back.
         /// </summary>
         private void PutTheSnapshotOnTheLastMessageOfTheTurn(DocumentsOperationContext context)
         {
@@ -92,8 +90,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
             _conversationDoc = _conversation.ToBlittable(context);
 
-            // the turn's state was written above and the snapshot froze it; this write only records
-            // where to come back to, so under a revisions policy it is not a version of its own
+            // this write only records where to come back to, so it is not a version of its own
             PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, null, _conversationDoc,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
         }

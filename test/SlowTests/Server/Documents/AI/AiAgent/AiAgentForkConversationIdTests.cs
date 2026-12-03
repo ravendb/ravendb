@@ -51,7 +51,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var messages = await GetDetailedMessagesAsync(store, "chats/existing");
             Assert.NotNull(messages);
             Assert.NotEmpty(messages.Messages);
-            // The snapshot is of the state turn 2 left = 2 turns: system + 4 = 5 messages
             AssertExactMessageCount(messages, 2, "overwritten with the fork from the snapshot turn 2 left");
         }
 

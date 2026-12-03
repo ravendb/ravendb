@@ -83,7 +83,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Verify message counts via client API
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
-            // the snapshot is of the state turn 2 left = 2 turns, then 1 more turn = 3
             AssertExactMessageCount(forkedMessages, 3, "forked from the snapshot turn 2 left + 1 new turn");
         }
 
@@ -172,7 +171,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // no snapshot yet, so the conversation carries neither revisions nor the HasRevisions flag
+            // no snapshot yet, so no revisions and no HasRevisions flag
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
 
             using (var session = store.OpenAsyncSession())
@@ -279,7 +278,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // B and C from same snapshot point should have same count
             Assert.Equal(msgsB.Messages.Count, msgsC.Messages.Count);
-            // B from turn 2 snapshot = 2 turns, D from turn 4 snapshot = 4 turns
             AssertExactMessageCount(msgsB, 2, "fork from the snapshot turn 2 left");
             AssertExactMessageCount(msgsD, 4, "fork from the snapshot turn 4 left");
         }

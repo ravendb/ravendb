@@ -59,7 +59,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
     private string _snapshotToken;
-    private bool _isNewConversation;
     private bool _requireSnapshot;
     private string _schema;
     public string Schema => _schema;
@@ -125,7 +124,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             }
 
             ValidateParameterValues(_request.Parameters);
-            _isNewConversation = true;
             _document = new ConversationDocument(agentId, _request.Parameters);
             _document.Id = await GetDocumentIdAsync();
 

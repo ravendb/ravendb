@@ -61,8 +61,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
-            // the snapshot freezes the whole tree before the turn and anchors the turn's put to it,
-            // so a turn that commits while the model is answering is no longer silently overwritten
+            // the turn's put is anchored to the version it read, so a concurrent commit is a conflict
             await Assert.ThrowsAsync<ConcurrencyException>(() =>
                 RunTurnWhileAnotherTurnCommitsAsync(database, "chats/1", "turn 2",
                     duringTheCall: () =>
@@ -93,10 +92,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
 
-            // Fork from the old token (the state turn 2 left)
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
 
-            // Fork should have 2 turns (5 messages), original should have 4 turns (9 messages)
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
             var originalMessages = await GetDetailedMessagesAsync(store, "chats/1");
 
@@ -118,7 +115,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("turn 2 - response", streamed);
             Assert.IsType<ConcurrencyException>(error);
 
-            // and the turn left nothing behind: the conversation is as the other writer left it
             var messages = await GetDetailedMessagesAsync(store, "chats/1");
             AssertExactMessageCount(messages, 1, "the refused turn was not written");
         }
@@ -151,7 +147,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(forkedMessages);
             Assert.NotEmpty(forkedMessages.Messages);
 
-            // Original has 3 turns, fork has 2 (from the snapshot) + 1 new = 3 turns
             AssertExactMessageCount(originalMessages, 3, "original after 3 turns");
             AssertExactMessageCount(forkedMessages, 3, "forked with 2 restored + 1 new turn");
         }

@@ -258,8 +258,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var agent = CreateTestAgentWithTruncation();
 
-            // trimming copies the whole conversation into an archive and only then does the turn
-            // write its token, so the archive holds the same message without it
+            // trimming archives the conversation before the turn writes its token, so the archive copy lacks it
             for (int i = 1; i <= 4; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotBeforeRunning: true, agent: agent);
 

@@ -37,7 +37,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             var afterRewind = await GetDetailedMessagesAsync(store, "chats/1");
-            // the snapshot is of the state turn 2 left, so the rewound conversation has 2 turns
             AssertExactMessageCount(afterRewind, 2, "after rewind to the state turn 2 left");
         }
 
@@ -234,7 +233,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.Equal(token, afterRewind[^1].SnapshotToken);
 
-            // and it still leads back to the same place
             await store.AI.ForkConversationAsync(afterRewind[^1].SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
 
             var afterSecondRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;

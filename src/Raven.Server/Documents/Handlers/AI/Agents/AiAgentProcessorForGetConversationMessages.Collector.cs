@@ -307,12 +307,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             _results.Add(converted);
         }
 
-        /// <summary>
-        /// A message is archived with the rest of the conversation before the turn's snapshot token is
-        /// written onto it, so the two copies of the same message differ by that field alone. The
-        /// deduplication key leaves the token out, and whichever copy is read second hands over the
-        /// token it has - the point it names is the same either way.
-        /// </summary>
+        // whichever copy is read second hands over the token it has - they name the same point
         private void TakeTheSnapshotTokenFromThisCopy((long TimestampTicks, int Hash) key, BlittableJsonReaderObject msg)
         {
             if (_collected.TryGetValue(key, out var collected) == false || collected.SnapshotToken != null)
