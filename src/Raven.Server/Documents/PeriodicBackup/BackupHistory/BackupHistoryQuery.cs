@@ -23,6 +23,8 @@ public sealed class BackupHistoryQuery
     public BackupHistoryGroupBy GroupBy { get; init; }
     public bool CountTotal { get; init; } = true;
 
+    internal bool SortNeedsFullBackups => GroupBy != BackupHistoryGroupBy.None && SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration or BackupHistorySortBy.TaskName;
+
     internal bool MatchesTaskName(string taskName) =>
         string.IsNullOrEmpty(TaskName) || (taskName?.Contains(TaskName, StringComparison.OrdinalIgnoreCase) ?? false);
 

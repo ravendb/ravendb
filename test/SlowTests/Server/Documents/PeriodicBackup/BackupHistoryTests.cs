@@ -2658,6 +2658,34 @@ public class BackupHistoryTests : ClusterTestBase
             (await GetHistoryGroupsAsync(context, store, [store.Database], query)).Select(group => GetString(group, "TaskName")).ToList();
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreAndSortTheRunsOfTasksWithVeryLongNames()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var longTaskName = new string('a', 3_000);
+        var otherLongTaskName = new string('a', 2_999) + "b";
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: longTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(1), lastFullBackup: start.AddMinutes(1), taskName: otherLongTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(2), lastFullBackup: start.AddMinutes(2), taskName: longTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(3), lastFullBackup: start.AddMinutes(3), taskName: "b");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var countTotal in new[] { true, false })
+            {
+                var groups = await GetHistoryGroupsAsync(context, store, [store.Database], $"sortBy=TaskName&descending=false&countTotal={countTotal}");
+                var taskNames = groups.Select(group => GetString(group, "TaskName")).ToList();
+
+                Assert.Equal([longTaskName, longTaskName, otherLongTaskName], taskNames.Take(3).Order(StringComparer.Ordinal).ToList());
+                Assert.NotEqual(otherLongTaskName, taskNames[1]);
+                Assert.Equal("b", taskNames[3]);
+            }
+        }
+    }
+
     // #36: every run can't be shown as its own row, the history is always grouped by full backup
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldListEveryRunWhenNotGrouped()

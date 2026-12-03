@@ -53,9 +53,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             }
 
             var otherNodeTags = IsNodeRequest() ? [] : GetOtherNodeTags();
-            var sortNeedsFullBackups = query.GroupBy != BackupHistoryGroupBy.None && query.SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration or BackupHistorySortBy.TaskName;
             var (answeredNodeTags, nodeTagsWithResultsNotReturned) =
-                await JoinOtherNodesHistoryAsync(backupHistory, query, sortNeedsFullBackups, otherNodeTags.Where(query.MatchesNode).ToList());
+                await JoinOtherNodesHistoryAsync(backupHistory, query, otherNodeTags.Where(query.MatchesNode).ToList());
             var fullBackupNodeTags = answeredNodeTags.Concat(otherNodeTags.Where(nodeTag => query.MatchesNode(nodeTag) == false)).ToList();
 
             if (answeredNodeTags.Count > 0)
@@ -63,16 +62,16 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
                 using (context.OpenReadTransaction())
                     BackupHistoryStorage.CompleteGroups(context, backupHistory.Groups.Where(group => group.FullBackupInHistory == false));
 
-                if (sortNeedsFullBackups == false && nodeTagsWithResultsNotReturned.Count > 0)
+                if (query.SortNeedsFullBackups == false && nodeTagsWithResultsNotReturned.Count > 0)
                     await JoinGroupsNotReturnedByOtherNodesAsync(backupHistory, nodeTagsWithResultsNotReturned);
             }
 
-            if (sortNeedsFullBackups)
+            if (query.SortNeedsFullBackups)
                 await CompleteFullBackupsFromOtherNodesAsync(backupHistory, fullBackupNodeTags);
 
             backupHistory.SortAndPage(query, keepGroupsWithoutFullBackup: IsNodeRequest());
 
-            if (sortNeedsFullBackups == false)
+            if (query.SortNeedsFullBackups == false)
                 await CompleteFullBackupsFromOtherNodesAsync(backupHistory, fullBackupNodeTags);
 
             await WriteResultAsync(context, nameof(BackupHistory), backupHistory.ToJson());
@@ -80,7 +79,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
     }
 
     private async Task<(List<string> AnsweredNodeTags, List<string> NodeTagsWithResultsNotReturned)> JoinOtherNodesHistoryAsync(BackupHistory backupHistory,
-        BackupHistoryQuery query, bool sortNeedsFullBackups, List<string> nodeTags)
+        BackupHistoryQuery query, List<string> nodeTags)
     {
         var answeredNodeTags = new List<string>();
         var nodeTagsWithResultsNotReturned = new List<string>();
@@ -88,7 +87,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
         if (nodeTags.Count == 0)
             return (answeredNodeTags, nodeTagsWithResultsNotReturned);
 
-        var pageSize = sortNeedsFullBackups && query.CountTotal
+        var pageSize = query.SortNeedsFullBackups && query.CountTotal
             ? int.MaxValue
             : (int)Math.Min((long)query.Start + query.PageSize, int.MaxValue);
 
