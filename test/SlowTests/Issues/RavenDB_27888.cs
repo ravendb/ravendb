@@ -96,6 +96,22 @@ public class RavenDB_27888 : RavenTestBase
         AssertSameError(expected, actual);
     }
 
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public async Task Request_accepted_early_with_incomplete_upload_times_out_like_a_request_that_gets_no_response()
+    {
+        await using var destination = await FakeDestination.StartAsync();
+
+        destination.Behavior = BatchBehavior.NeverRespond;
+        var expected = await SaveLargeBatchAndGetErrorAsync(destination, RequestTimeout);
+
+        destination.Behavior = BatchBehavior.AcceptEarlyAndCompleteResponse;
+        var actual = await SaveLargeBatchAndGetErrorAsync(destination, RequestTimeout);
+
+        AssertRespondedBeforeTheRequestFailed(destination);
+
+        AssertSameError(expected, actual);
+    }
+
     [RavenFact(RavenTestCategory.Etl)]
     public async Task Load_rejected_early_by_destination_fails_within_load_request_timeout()
     {
@@ -181,8 +197,9 @@ public class RavenDB_27888 : RavenTestBase
         Assert.True(Describe(expected).SequenceEqual(Describe(actual)),
             $"Expected:{Environment.NewLine}{expected}{Environment.NewLine}{Environment.NewLine}Actual:{Environment.NewLine}{actual}");
 
-        // The type and the first message line of each exception down to the cancellation, if any. Error messages embed the stack traces
-        // of their inner exceptions, and the inner exceptions of a cancellation are internal to the HTTP handler.
+        // The type and the first message line of each exception down to the cancellation, if any, and whether the cancellation wraps the
+        // exception that caused it, as HttpClient's does. Error messages embed the stack traces of their inner exceptions, and the inner
+        // exceptions of a cancellation are internal to the HTTP handler.
         static IEnumerable<string> Describe(Exception e)
         {
             for (; e != null; e = e.InnerException)
@@ -190,7 +207,10 @@ public class RavenDB_27888 : RavenTestBase
                 yield return $"{e.GetType()}: {e.Message.Split(Environment.NewLine)[0]}";
 
                 if (e is OperationCanceledException)
+                {
+                    yield return $"has inner exception: {e.InnerException != null}";
                     yield break;
+                }
             }
         }
     }
@@ -290,6 +310,10 @@ public class RavenDB_27888 : RavenTestBase
         // like RejectEarlyAndKeepResponseOpen, but the response is complete (END_STREAM), while the request stream stays open and half-read
         RejectEarlyAndCompleteResponse,
 
+        // like RejectEarlyAndCompleteResponse, but the response is a success with an empty body, so the client has nothing to buffer and
+        // disposing the response does not abort the upload
+        AcceptEarlyAndCompleteResponse,
+
         // a well-behaved server rejecting the batch
         ReadWholeBodyThenReject,
 
@@ -357,15 +381,21 @@ public class RavenDB_27888 : RavenTestBase
 
                 case BatchBehavior.RejectEarlyAndKeepResponseOpen:
                 case BatchBehavior.RejectEarlyAndCompleteResponse:
+                case BatchBehavior.AcceptEarlyAndCompleteResponse:
+                    var behavior = Behavior;
+
                     var start = new byte[16];
                     _ = await ctx.Request.Body.ReadAsync(start);
 
-                    await WriteErrorAsync(ctx);
-
-                    if (Behavior == BatchBehavior.RejectEarlyAndCompleteResponse)
-                        await ctx.Response.CompleteAsync();
+                    if (behavior == BatchBehavior.AcceptEarlyAndCompleteResponse)
+                        ctx.Response.StatusCode = StatusCodes.Status201Created;
                     else
+                        await WriteErrorAsync(ctx);
+
+                    if (behavior == BatchBehavior.RejectEarlyAndKeepResponseOpen)
                         await ctx.Response.Body.FlushAsync();
+                    else
+                        await ctx.Response.CompleteAsync();
 
                     RespondedEarly = true;
                     BatchReceived.Set();
