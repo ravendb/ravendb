@@ -8,6 +8,9 @@ using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Context;
+using Sparrow.Json.Parsing;
+
+using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
@@ -17,17 +20,47 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
 
     private const long MaxBucketSizeInMs = 366L * 24 * 60 * 60 * 1000;
 
-    public BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline([NotNull] RequestHandler requestHandler, [NotNull] BackupHistoryRequest request) : base(requestHandler, request ?? throw new ArgumentNullException(nameof(request)))
+    private BackupHistoryTimelineRequest _request;
+
+    private HashSet<string> _overlapDatabaseNames;
+
+    public BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline([NotNull] RequestHandler requestHandler) : base(requestHandler)
     {
     }
 
-    protected override bool ShardNumberRequired => false;
+    public override async ValueTask ExecuteAsync()
+    {
+        _request = await ReadRequestAsync(RequestHandler, JsonDeserializationServer.BackupHistoryTimelineRequest);
 
-    protected override bool ReadsOverlapDatabases => true;
+        await base.ExecuteAsync();
+    }
+
+    protected override List<string> RequestedDatabaseNames => _request.Databases;
+
+    protected override Func<DynamicJsonValue> GetRequestBodyForNode() =>
+        () => new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToList() ?? [] }.ToJson();
+
+    protected override async Task<bool> TryResolveDatabaseNamesAsync()
+    {
+        if (await base.TryResolveDatabaseNamesAsync() == false)
+            return false;
+
+        if (_request.OverlapDatabases.Count == 0)
+        {
+            (_, _overlapDatabaseNames) = await GetAllowedDatabaseNamesAsync();
+            return true;
+        }
+
+        _overlapDatabaseNames = new HashSet<string>(_request.OverlapDatabases, StringComparer.OrdinalIgnoreCase);
+        return await CanAccessDatabasesAsync(_overlapDatabaseNames, nameof(BackupHistoryTimelineRequest.OverlapDatabases));
+    }
+
+    protected override IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context) =>
+        (_overlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(DatabaseNames ?? [], StringComparer.OrdinalIgnoreCase);
 
     protected override async ValueTask HandleCurrentNodeAsync()
     {
-        var shardNumber = GetOptionalShardNumber();
+        var shardNumber = GetOptionalShardNumber(RequestHandler);
         var query = GetQuery(shardNumber);
         var buckets = GetBuckets(query);
 
@@ -63,12 +96,12 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         if (query.From.HasValue == false)
             throw new BadRequestException("'from' must be specified");
 
-        var bucketSizeInMs = GetQueryStringValue(() => RequestHandler.GetLongQueryString("bucketSizeInMs", required: false));
+        var bucketSizeInMs = RequestHandler.GetLongQueryString("bucketSizeInMs", required: false);
 
         if (bucketSizeInMs is null or <= 0 or > MaxBucketSizeInMs)
             throw new BadRequestException($"'bucketSizeInMs' must be specified, between 1 and {MaxBucketSizeInMs}");
 
-        var bucketsStart = GetUtcDateTimeQueryString("bucketsStart", required: false) ?? query.From.Value;
+        var bucketsStart = GetUtcDateTimeQueryString(RequestHandler, "bucketsStart", required: false) ?? query.From.Value;
         if (bucketsStart > query.From.Value)
             throw new BadRequestException("'bucketsStart' must not be later than 'from'");
 
@@ -88,7 +121,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
     {
         var retentionPeriod = databaseRecords.Count == 0
             ? ServerRetentionPeriod
-            : databaseRecords.Max(GetRetentionPeriod);
+            : databaseRecords.Max(databaseRecord => BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord));
 
         return ToDays(retentionPeriod);
     }
@@ -97,28 +130,13 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
 
     private TimeSpan ServerRetentionPeriod => ServerStore.Configuration.Backup.BackupHistoryRetentionPeriod.AsTimeSpan;
 
-    private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord)
-    {
-        try
-        {
-            return BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
-        }
-        catch (Exception e)
-        {
-            if (Logger.IsWarnEnabled)
-                Logger.Warn($"Failed to read the backup history retention period of '{databaseRecord.DatabaseName}', using the server setting instead.", e);
-
-            return ServerRetentionPeriod;
-        }
-    }
-
     private async Task JoinOtherNodesTimelineAsync(BackupHistoryTimeline timeline)
     {
         var otherNodeTags = GetOtherNodeTags();
         if (otherNodeTags.Count == 0)
             return;
 
-        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetNodeOnlyPathAndQuery(), GetRequestBody(groups: null, databaseNames: null), nameof(BackupHistoryTimeline),
+        foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetPathAndQueryForNode(RequestHandler, HttpContext.Request.Path), GetRequestBodyForNode(), nameof(BackupHistoryTimeline),
                      JsonDeserializationServer.BackupHistoryTimeline))
         {
             if (otherNodeTimeline == null)
