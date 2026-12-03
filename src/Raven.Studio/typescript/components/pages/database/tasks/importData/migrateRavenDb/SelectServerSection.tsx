@@ -2,7 +2,7 @@ import React from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useAsync } from "react-async-hook";
 import Card from "react-bootstrap/Card";
-import Form from "react-bootstrap/Form";
+import InputGroupText from "react-bootstrap/InputGroupText";
 import Spinner from "react-bootstrap/Spinner";
 import {
     FormGroup,
@@ -88,18 +88,14 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                 )}
                 <FormGroup>
                     <FormLabel>{t("migrate.serverVersion")}</FormLabel>
-                    <div className="position-relative">
-                        <Form.Control
-                            readOnly
-                            className="panel-bg-2 border-color-light"
-                            value={isLoading && !version ? "" : formatServerVersion(version)}
-                        />
-                        {isLoading && (
-                            <span className="position-absolute top-50 end-0 translate-middle-y me-2 d-flex">
-                                <Spinner size="sm" role="status" aria-label={t("migrate.detectingVersion")} />
-                            </span>
+                    <InputGroupText className="justify-content-between gap-2">
+                        {isLoading && !version ? (
+                            <span className="text-muted">{t("migrate.detectingVersion")}</span>
+                        ) : (
+                            <span>{formatServerVersion(version)}</span>
                         )}
-                    </div>
+                        {isLoading && <Spinner size="sm" role="status" aria-label={t("migrate.detectingVersion")} />}
+                    </InputGroupText>
                     {error && !isLoading && <div className="text-danger mt-1 text-break">{error}</div>}
                 </FormGroup>
                 {isLegacy && (
