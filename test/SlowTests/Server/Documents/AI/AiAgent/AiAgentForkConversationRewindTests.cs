@@ -26,9 +26,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var beforeRewind = await GetDetailedMessagesAsync(store, "chats/1");
             AssertExactMessageCount(beforeRewind, 3, "before rewind: 3 turns");
@@ -46,8 +46,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
@@ -83,7 +83,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             }));
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
             using (var session = store.OpenSession())
@@ -136,7 +136,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             }));
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var withoutTheSub = await store.AI.CreateSnapshotAsync("chats/1");
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
@@ -165,8 +165,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             Assert.Contains("chats/1/sub1", GetSubConversationIds(store, "chats/1"));
@@ -190,9 +190,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: false);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
@@ -219,8 +219,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var token = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
@@ -256,9 +256,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             }));
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
 
@@ -283,7 +283,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
             Assert.NotNull(r1.SnapshotToken);
 
             var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
@@ -304,8 +304,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -339,7 +339,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             // B15 says the turn leaves no point on the system prompt; the rewind must not put one there either
             await store.AI.ForkConversationAsync(r1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
@@ -369,7 +369,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // taking the first snapshot writes the document again to add HasRevisions, so the version
             // the turn reports is not the one its own put returned
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             Assert.Equal(GetChangeVector(store, "chats/1"), LastReportedChangeVector);
         }
@@ -391,7 +391,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             }));
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             // a rewind skips versioning its own write, because that could evict the revision its token
             // names - a copy names the source's revisions and has nothing to protect
@@ -407,8 +407,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
 
@@ -417,7 +417,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.All(forked, m => Assert.Null(m.SnapshotToken));
 
             // its own turns give it its own
-            var r3 = await RunTurnAsync(database, "forked/1", "turn 3", snapshotBeforeRunning: true);
+            var r3 = await RunTurnAsync(database, "forked/1", "turn 3", snapshotEachTurn: true);
 
             var afterwards = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
             Assert.Equal(r3.SnapshotToken, afterwards.Single(m => m.SnapshotToken != null).SnapshotToken);
@@ -437,9 +437,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // After 3 turns: 1 + 6 = 7 messages => exceeds 5 => truncation triggered => LinkedConversations populated
             for (int i = 1; i <= 3; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
             }
-            var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true, agent: agent);
+            var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true, agent: agent);
 
             List<string> historyIds = GetLinkedConversations(store, "chats/1");
             Assert.NotEmpty(historyIds);
@@ -470,7 +470,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             for (var i = 1; i <= subsInSnapshot; i++)
                 CreateSubConversationDoc(store, "chats/1", "chats/1/sub" + i);
@@ -481,7 +481,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/later");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
@@ -498,14 +498,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/ab");
             CreateSubConversationDoc(store, "chats/1", "chats/1/Summarize/cd");
 
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Lookup/ef");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync(snapshot.Token, "chats/copy");
             await store.AI.ForkConversationAsync(snapshot.Token, "chats/1", GetChangeVector(store, "chats/1"));

@@ -51,7 +51,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agentId = await CreateAssistantAgentAsync(store, config);
 
             var chat = store.AI.Conversation(agentId, "chats/",
-                new AiConversationCreationOptions { SnapshotBeforeRunning = true });
+                new AiConversationCreationOptions { SnapshotEachTurn = true });
 
             chat.SetUserPrompt("Say hello.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
@@ -81,7 +81,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agentId = await CreateAssistantAgentAsync(store, config);
 
             var chat = store.AI.Conversation(agentId, "chats/",
-                new AiConversationCreationOptions { SnapshotBeforeRunning = true });
+                new AiConversationCreationOptions { SnapshotEachTurn = true });
 
             chat.SetUserPrompt("What is the capital of France?");
             var r1 = await chat.RunAsync<AssistantAnswer>();
@@ -106,7 +106,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // The fork is a real, independent conversation that can continue on its own.
             var forkedChat = store.AI.Conversation(agentId, fork.ConversationId,
-                new AiConversationCreationOptions { SnapshotBeforeRunning = true }, fork.ChangeVector);
+                new AiConversationCreationOptions { SnapshotEachTurn = true }, fork.ChangeVector);
             forkedChat.SetUserPrompt("What did I ask you first?");
             var rf = await forkedChat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, rf.Status);
@@ -312,7 +312,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
-        public async Task SnapshotBeforeRunning_RewindToChosenTurn_ThenContinue_RealClient(Options options, GenAiConfiguration config)
+        public async Task SnapshotEachTurn_RewindToChosenTurn_ThenContinue_RealClient(Options options, GenAiConfiguration config)
         {
             using var store = GetDocumentStore(options);
             await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
@@ -320,7 +320,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agentId = await CreateAssistantAgentAsync(store, config);
 
             var chat = store.AI.Conversation(agentId, "chats/",
-                new AiConversationCreationOptions { SnapshotBeforeRunning = true });
+                new AiConversationCreationOptions { SnapshotEachTurn = true });
 
             // Turn 1 - the point we will rewind back to.
             chat.SetUserPrompt("The secret word is 'apple'.");
@@ -355,7 +355,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Continue from the rewound point through the real client.
             var rewound = store.AI.Conversation(agentId, chat.Id,
-                new AiConversationCreationOptions { SnapshotBeforeRunning = true }, rewind.ChangeVector);
+                new AiConversationCreationOptions { SnapshotEachTurn = true }, rewind.ChangeVector);
             rewound.SetUserPrompt("What is the secret word?");
             var r4 = await rewound.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r4.Status);

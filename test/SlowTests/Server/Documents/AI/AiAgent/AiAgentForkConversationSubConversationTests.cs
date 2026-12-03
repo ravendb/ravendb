@@ -20,8 +20,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
@@ -59,7 +59,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
             // the message a sub-agent's action call leaves in its parent (ConversationHandler, "sub-agent-action-call")
@@ -93,8 +93,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // Create a rogue document not tracked in SubConversationIds
             PutRogueDocument(store, "chats/1/Rogue/xyz");
@@ -117,8 +117,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/A");
 
@@ -145,8 +145,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 

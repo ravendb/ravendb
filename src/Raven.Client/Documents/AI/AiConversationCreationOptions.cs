@@ -58,7 +58,7 @@ public class AiConversationCreationOptions : IDynamicJson
     ///
     /// Default is <c>false</c>.
     /// </summary>
-    public bool SnapshotBeforeRunning { get; set; }
+    public bool SnapshotEachTurn { get; set; }
 
     public AiConversationCreationOptions()
     {
@@ -98,7 +98,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
-            [nameof(SnapshotBeforeRunning)] = SnapshotBeforeRunning,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

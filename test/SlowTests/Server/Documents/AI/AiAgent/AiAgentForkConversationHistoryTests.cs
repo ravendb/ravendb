@@ -22,7 +22,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // Run enough turns to trigger truncation and populate LinkedConversations
             for (int i = 1; i <= 4; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
             // Take a snapshot after history docs have been created
@@ -55,7 +55,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             for (int i = 1; i <= 4; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
@@ -89,7 +89,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             for (int i = 1; i <= 4; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
@@ -119,7 +119,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // Run enough turns to trigger truncation and create history documents
             for (int i = 1; i <= 6; i++)
             {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotBeforeRunning: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
             var snapshot = await store.AI.CreateSnapshotAsync("chats/1");

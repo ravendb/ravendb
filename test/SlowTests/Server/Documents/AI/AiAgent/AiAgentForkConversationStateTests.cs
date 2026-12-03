@@ -19,8 +19,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
@@ -40,8 +40,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             InjectOpenActionCallWithSubConversation(store, "chats/1",
                 "call_sub", "SubAgentTool", "{}", "chats/1/SubAgent/hash123");
@@ -70,15 +70,15 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "first question", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "follow-up question", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "third question", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "first question", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "follow-up question", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "third question", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Fork should work and the conversation should be usable
-            var r = await RunTurnAsync(database, "forked/1", "new direction", snapshotBeforeRunning: false);
+            var r = await RunTurnAsync(database, "forked/1", "new direction", snapshotEachTurn: false);
             Assert.NotNull(r.Response);
 
             // Verify message counts via client API
@@ -92,7 +92,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -101,7 +101,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -123,7 +123,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             // Add an attachment BEFORE the snapshot
             using (var session = store.OpenAsyncSession())
@@ -133,7 +133,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // Add a SECOND attachment AFTER the snapshot
             using (var session = store.OpenAsyncSession())
@@ -171,7 +171,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -186,7 +186,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
 
             // the first snapshot has to write the document itself to add the flag, and this one has attachments
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -219,14 +219,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkB = await store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-b");
             Assert.Equal("fork-b", forkB.ConversationId);
 
-            await RunTurnAsync(database, "fork-b", "turn on B", snapshotBeforeRunning: true);
-            var rB2 = await RunTurnAsync(database, "fork-b", "turn 2 on B", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "fork-b", "turn on B", snapshotEachTurn: true);
+            var rB2 = await RunTurnAsync(database, "fork-b", "turn 2 on B", snapshotEachTurn: true);
 
             var forkC = await store.AI.ForkConversationAsync(rB2.SnapshotToken, "fork-c");
             Assert.Equal("fork-c", forkC.ConversationId);
@@ -249,11 +249,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-            var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 5", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 5", snapshotEachTurn: true);
 
             var forkB = await store.AI.ForkConversationAsync(r2.SnapshotToken, "fork-b");
             Assert.Equal("fork-b", forkB.ConversationId);
@@ -287,11 +287,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
-            await RunTurnAsync(database, "chats/1", "turn 4", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -311,7 +311,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             {
                 // Use RunTurnAsync for the first turn, then set expiration on the doc via session
-                await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+                await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
                 // Set Expires on the conversation document
                 using (var session = store.OpenSession())
@@ -321,7 +321,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     session.SaveChanges();
                 }
 
-                var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+                var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
                 var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
                 Assert.Equal("forked/1", forkResult.ConversationId);

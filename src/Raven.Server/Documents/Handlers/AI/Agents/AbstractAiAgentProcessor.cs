@@ -129,13 +129,13 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             optionsBlittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject parameters);
             optionsBlittable.TryGet(nameof(AiConversationCreationOptions.ExpirationInSec), out int? conversationExpirationInSec);
             optionsBlittable.TryGet(nameof(AiConversationCreationOptions.MaxModelIterationsPerCall), out int? maxModelIterationsPerCall);
-            optionsBlittable.TryGet(nameof(AiConversationCreationOptions.SnapshotBeforeRunning), out bool snapshotBeforeRunning);
+            optionsBlittable.TryGet(nameof(AiConversationCreationOptions.SnapshotEachTurn), out bool snapshotEachTurn);
 
             var options = new AiConversationCreationOptions
             {
                 ExpirationInSec = conversationExpirationInSec,
                 MaxModelIterationsPerCall = maxModelIterationsPerCall,
-                SnapshotBeforeRunning = snapshotBeforeRunning
+                SnapshotEachTurn = snapshotEachTurn
             };
 
             var request = new RequestBody

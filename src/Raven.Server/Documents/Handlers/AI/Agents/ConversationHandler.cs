@@ -1044,7 +1044,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     private bool IsSnapshotRequired()
     {
-        if (_request.CreationOptions?.SnapshotBeforeRunning != true)
+        if (_request.CreationOptions?.SnapshotEachTurn != true)
             return false;
 
         return RequestBody.HasUserPrompt(_request.Content) ||

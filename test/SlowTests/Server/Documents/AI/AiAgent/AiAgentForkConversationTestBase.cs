@@ -139,14 +139,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         protected async Task<AiInternalConversationResult> RunTurnAsync(
             DocumentDatabase database, string conversationId, string prompt,
-            bool snapshotBeforeRunning = false,
+            bool snapshotEachTurn = false,
             AiAgentConfiguration agent = null,
             Dictionary<string, object> parameters = null,
             Action duringTheCall = null)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = snapshotBeforeRunning };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
                 if (parameters != null)
                 {
                     foreach (var (key, value) in parameters)
@@ -185,11 +185,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         protected async Task<AiInternalConversationResult> RunTurnWithConcurrentWriteAsync(
             DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
-            string changeVector, bool snapshotBeforeRunning)
+            string changeVector, bool snapshotEachTurn)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = snapshotBeforeRunning };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
                 var blittable = context.ReadObject(creation.ToJson(), "params");
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 
@@ -224,11 +224,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
-            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotBeforeRunning)
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotEachTurn)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = snapshotBeforeRunning };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
                 var blittable = context.ReadObject(creation.ToJson(), "params");
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 
@@ -280,7 +280,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = true };
                 var blittable = context.ReadObject(creation.ToJson(), "params");
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 
@@ -319,7 +319,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = true };
                 var blittable = context.ReadObject(creation.ToJson(), "params");
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 
@@ -327,7 +327,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     onRequest: _ =>
                     {
                         duringTheCall?.Invoke();
-                        RunTurnAsync(database, conversationId, "concurrent turn", snapshotBeforeRunning: false)
+                        RunTurnAsync(database, conversationId, "concurrent turn", snapshotEachTurn: false)
                             .GetAwaiter().GetResult();
 
                         return new HttpResponseMessage(HttpStatusCode.OK)
@@ -355,7 +355,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
-                var creation = new AiConversationCreationOptions { SnapshotBeforeRunning = true };
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = true };
                 var blittable = context.ReadObject(creation.ToJson(), "params");
                 blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
 

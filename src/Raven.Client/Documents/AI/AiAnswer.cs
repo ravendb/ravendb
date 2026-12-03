@@ -40,7 +40,7 @@ public class AiAnswer<TAnswer>
     ///
     /// <para>
     /// This property is only populated when the conversation was opened with
-    /// <see cref="AiConversationCreationOptions.SnapshotBeforeRunning"/> set to <c>true</c>.
+    /// <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> set to <c>true</c>.
     /// </para>
     ///
     /// <para>

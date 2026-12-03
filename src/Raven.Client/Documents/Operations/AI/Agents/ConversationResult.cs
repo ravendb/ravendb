@@ -38,7 +38,7 @@ public class ConversationResult<TAnswer>
 
     /// <summary>
     /// Opaque snapshot token returned by the server when
-    /// <see cref="AI.AiConversationCreationOptions.SnapshotBeforeRunning"/> is enabled.
+    /// <see cref="AI.AiConversationCreationOptions.SnapshotEachTurn"/> is enabled.
     /// Encodes the revision change vectors captured before this turn was processed.
     /// </summary>
     public string SnapshotToken { get; set; }
