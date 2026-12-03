@@ -1055,11 +1055,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                _request.ArtificialActions is { Length: > 0 };
     }
 
-    /// <summary>
-    /// The snapshot is taken in the turn's own transaction, after the conversation is written, so it
-    /// freezes the state the turn produced and the token names that state. The token is written onto
-    /// the last message of the turn there too, which is why the conversation is written twice.
-    /// </summary>
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
@@ -1069,13 +1064,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             Snapshot = _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id) : null
         };
 
-        // a request that persists more than once gets its one snapshot from the first
-        _requireSnapshot = false;
-
         await database.TxMerger.Enqueue(cmd);
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
-        _snapshotToken ??= cmd.Snapshot?.SnapshotToken;
+        _snapshotToken = cmd.Snapshot?.SnapshotToken;
         return cmd.PutResult.Id;
     }
 
@@ -1205,6 +1197,11 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     // We have pending tool-call results from the user;
                     // skip reduction - persist the document now without history,
                     // ensuring we can recover if TalkAsync fails.
+
+                    // this request stops here without a turn of its own, and a snapshot belongs to
+                    // the turn that produced the message it sits on
+                    _requireSnapshot = false;
+
                     await TryPersistAsync(context, historyDocs: null);
                     return false;
                 }

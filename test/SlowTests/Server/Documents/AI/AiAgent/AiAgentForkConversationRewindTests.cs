@@ -242,6 +242,65 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B14_ARewindUnderARevisionsPolicy_KeepsThePointItLandsOn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        MinimumRevisionsToKeep = 2
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+
+            var landedOn = (await GetDetailedMessagesAsync(store, "chats/1")).Messages[^1].SnapshotToken;
+            Assert.Equal(r2.SnapshotToken, landedOn);
+
+            // a write of its own here would evict the oldest revision, which is the one it just offered
+            var again = await store.AI.ForkConversationAsync(landedOn, "copy/1");
+            Assert.Equal("copy/1", again.ConversationId);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B15_TrimmingThatTakesTheWholeTurn_LeavesNoPointOnTheSystemPrompt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 2, MessagesLengthAfterTruncate = 1 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+            Assert.NotNull(r1.SnapshotToken);
+
+            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            });
+
+            // the turn's own messages went to the archive, so the live conversation has nothing that
+            // ends where the token points - and the system prompt is not it
+            Assert.All(transcript.Messages, m => Assert.Null(m.SnapshotToken));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B13_Fork_DoesNotCarryTheSourcesSnapshots()
         {
             using var store = GetDocumentStore();

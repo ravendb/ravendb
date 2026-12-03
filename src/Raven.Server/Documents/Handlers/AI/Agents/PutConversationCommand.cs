@@ -78,8 +78,9 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         /// </summary>
         private void PutTheSnapshotOnTheLastMessageOfTheTurn(DocumentsOperationContext context)
         {
-            if (Snapshot.SnapshotToken == null || _conversation.Messages.Count == 0)
+            if (Snapshot.SnapshotToken == null || TheTurnLeftNoMessageToCarryTheToken())
             {
+                // taking the snapshot writes the document itself when it adds HasRevisions
                 var afterTheSnapshot = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);
                 PutResult.ChangeVector = afterTheSnapshot.Document.ChangeVector;
                 return;
@@ -95,6 +96,20 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             // where to come back to, so under a revisions policy it is not a version of its own
             PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, null, _conversationDoc,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
+        }
+
+        /// <summary>
+        /// Trimming can take the whole turn into the archive and leave only the system prompt, which is
+        /// the one message a conversation never comes back to.
+        /// </summary>
+        private bool TheTurnLeftNoMessageToCarryTheToken()
+        {
+            if (_conversation.Messages.Count == 0)
+                return true;
+
+            var lastMessage = _conversation.Messages[_conversation.Messages.Count - 1];
+            return lastMessage.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+                   role == ChatCompletionClient.Constants.RequestFields.RoleSystemValue;
         }
 
         public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)

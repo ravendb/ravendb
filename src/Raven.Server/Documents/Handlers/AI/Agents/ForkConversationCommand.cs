@@ -144,8 +144,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
             }
 
+            // under a revisions policy this write would make a version of its own and evict the oldest -
+            // which can be the very revision the token names, so a rewind would destroy the point it
+            // restores and then offers again
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
-                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
 
             // Delete existing attachments on the target (relevant for rewind-in-place),
             // then copy attachments from the revision.
