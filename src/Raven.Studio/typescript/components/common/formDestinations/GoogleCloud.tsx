@@ -111,7 +111,7 @@ export default function GoogleCloud({ isForNewConnection }: GoogleCloudProps) {
                                     />
                                 </div>
                                 <div className="mb-2">
-                                    <FormLabel>Google Credentials Json</FormLabel>
+                                    <FormLabel>Google credentials JSON</FormLabel>
                                     <FormInput
                                         name={getName("googleCredentialsJson")}
                                         control={control}

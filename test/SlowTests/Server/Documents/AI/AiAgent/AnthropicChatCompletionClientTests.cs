@@ -202,7 +202,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var request = new AiChatRequest
                 {
                     Messages = [Msg(ctx, "user", "Hi")],
-                    Tools = client.PrepareTools(ctx, [new AiToolDescriptor("get_weather", "Get the weather", toolSchema)]),
+                    Tools = client.PrepareTools(ctx, [new AiToolDescriptor("get_weather", "Get the weather", toolSchema, strict: true)]),
                     UseTools = false,
                     Schema = EmptySchema()
                 };
@@ -814,6 +814,29 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Contains($"stop_reason='{stopReason}'", e.Message);
                 if (stopReason == "max_tokens")
                     Assert.Contains(nameof(AnthropicSettings.MaxOutputTokens), e.Message);
+            });
+        }
+
+        // an empty answer would be stored and re-sent with the history, which the provider rejects
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task PlainText_NoContent_ThrowsInsteadOfReturningAnEmptyAnswer(bool streaming)
+        {
+            var empty = streaming
+                ? Event("message_start", """{"type":"message_start","message":{"usage":{"input_tokens":3}}}""") +
+                  Event("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""") +
+                  Event("content_block_stop", """{"type":"content_block_stop","index":0}""") +
+                  Event("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0}}""") +
+                  Event("message_stop", """{"type":"message_stop"}""")
+                : """{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":""}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+
+            await WithClient(_ => streaming ? Sse(empty) : Ok(empty), async (client, ctx) =>
+            {
+                var ex = await Assert.ThrowsAsync<UnexpectedResponseException>(() =>
+                    RunAsync(client, ctx, new AiChatRequest { Messages = [Msg(ctx, "user", "hi")], Schema = null }, streaming));
+
+                Assert.Contains(streaming ? "No content in streamed response" : "No text content in response", ex.Message);
             });
         }
 
