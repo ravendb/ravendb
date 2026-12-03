@@ -145,6 +145,11 @@ export interface AzureServiceBusConnection extends ConnectionBase {
     };
 }
 
+export type OpenAiChatApiConnectorSettings = Extract<
+    AiConnection["connectorType"],
+    "openAiSettings" | "azureOpenAiSettings" | "ollamaSettings"
+>;
+
 export interface AiConnection extends ConnectionBase {
     type: Extract<StudioConnectionType, "Ai">;
     identifier?: string;
@@ -169,6 +174,8 @@ export interface AiConnection extends ConnectionBase {
         enablePromptCache?: boolean;
         isSetTemperature?: boolean;
         temperature?: number;
+        reasoningEffort?: string;
+        chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
     };
     googleSettings?: {
         aiVersion?: Raven.Client.Documents.Operations.AI.GoogleAIVersion;
@@ -192,6 +199,10 @@ export interface AiConnection extends ConnectionBase {
         embeddingsMaxConcurrentBatches?: number;
         isSetTemperature?: boolean;
         temperature?: number;
+        reasoningEffort?: string;
+        chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
+        apiKey?: string;
+        enablePromptCache?: boolean;
     };
     embeddedSettings?: {
         embeddingsMaxConcurrentBatches?: number;
@@ -208,6 +219,7 @@ export interface AiConnection extends ConnectionBase {
         enablePromptCache?: boolean;
         isSetTemperature?: boolean;
         temperature?: number;
+        chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
     };
     mistralAiSettings?: {
         apiKey?: string;

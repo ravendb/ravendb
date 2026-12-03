@@ -1240,6 +1240,9 @@ public class RavenDB_21192 : RavenTestBase
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), stats => stats.TransformationErrors >= 700);
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), stats => stats.TransformationErrors >= 50);
             
+            await WaitForPersistedItemErrorsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), 500);
+            await WaitForPersistedItemErrorsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), 50);
+            
             var database = GetDatabase(src.Database).Result;
             
             var itemErrors = database.TaskErrorsStorage.ReadAllItemErrors(TaskCategory.Etl);
@@ -1499,6 +1502,8 @@ public class RavenDB_21192 : RavenTestBase
             
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), stats => stats.LoadSuccesses == 4);
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), stats => stats.TransformationErrors == 127);
+            await WaitForEtlBatchCompletionAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), OngoingTaskHealthStatus.Failed, storedErrors: 123, hasSuccessfulBatch: true);
+            await WaitForEtlBatchCompletionAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), OngoingTaskHealthStatus.Failed, storedErrors: 127, hasSuccessfulBatch: false);
             
             var ip = new Uri(Server.WebUrl).Host;
             var endpoint = new IPEndPoint(IPAddress.Parse(ip), port);
@@ -1750,6 +1755,8 @@ public class RavenDB_21192 : RavenTestBase
             
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), stats => stats.LoadSuccesses == 123);
             await WaitForEtlStatsAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), stats => stats.TransformationErrors == 123);
+            await WaitForEtlBatchCompletionAsync(src, EtlProcess.GetProcessName(etlName1, transformationName1), OngoingTaskHealthStatus.Healthy, storedErrors: 0, hasSuccessfulBatch: true);
+            await WaitForEtlBatchCompletionAsync(src, EtlProcess.GetProcessName(etlName1, transformationName2), OngoingTaskHealthStatus.Failed, storedErrors: 123, hasSuccessfulBatch: false);
             
             using (var commands = src.Commands())
             {
@@ -1844,12 +1851,27 @@ public class RavenDB_21192 : RavenTestBase
         return etl.Statistics;
     }
 
-    private async Task WaitForPersistedItemErrorsAsync(DocumentStore store, string etlName, int expectedCount, int shardNumber = 0)
+    private async Task WaitForPersistedItemErrorsAsync(DocumentStore store, string etlName, int expectedCount, int shardNumber = 0, int timeout = 15_000)
     {
         var database = await GetEtlDatabaseAsync(store, shardNumber);
         var etl = database.EtlLoader.Processes.Single(x => x.Name == etlName);
 
-        await AssertWaitForValueAsync(() => Task.FromResult(database.TaskErrorsStorage.ReadItemErrorsOfTask(etl.TaskCategory, etlName).Count), expectedCount);
+        await AssertWaitForValueAsync(() => Task.FromResult(database.TaskErrorsStorage.ReadItemErrorsOfTask(etl.TaskCategory, etlName).Count), expectedCount, timeout);
+    }
+
+    // The counters change during a batch; the health status, the last successful batch time and the stored item errors when it completes
+    private async Task WaitForEtlBatchCompletionAsync(DocumentStore store, string etlName, OngoingTaskHealthStatus healthStatus, int storedErrors, bool hasSuccessfulBatch)
+    {
+        const int timeout = 60_000;
+
+        await WaitForEtlStatsAsync(store, etlName, stats => stats.HealthStatus == healthStatus && (hasSuccessfulBatch == false || stats.LastSuccessfulBatchTime != null), timeout: timeout);
+
+        var etlStats = await GetEtlStatsAsync(store, etlName);
+        Assert.Equal(healthStatus, etlStats.HealthStatus);
+        if (hasSuccessfulBatch)
+            Assert.NotNull(etlStats.LastSuccessfulBatchTime);
+
+        await WaitForPersistedItemErrorsAsync(store, etlName, storedErrors, timeout: timeout);
     }
 
     private async Task WaitForEtlStatsAsync(DocumentStore store, string etlName, Func<EtlProcessStatistics, bool> predicate = null, int shardNumber = 0, int timeout = 10_000, int interval = 500)

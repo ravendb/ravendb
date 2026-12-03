@@ -88,7 +88,7 @@ export default function GoogleSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             </RichAlert>
             <div className="mb-2">
                 <FormLabel className="col-form-label">
-                    AI Version <OptionalLabel />
+                    AI version <OptionalLabel />
                     <PopoverWithHoverWrapper message="The Google AI version to use.">
                         <Icon icon="info" color="info" margin="ms-1" />
                     </PopoverWithHoverWrapper>
@@ -108,7 +108,7 @@ export default function GoogleSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             </div>
             <div className="mb-2">
                 <FormLabel>
-                    API Key
+                    API key
                     <PopoverWithHoverWrapper message="The API key used to authenticate requests to Google's AI services.">
                         <Icon icon="info" color="info" margin="ms-1" />
                     </PopoverWithHoverWrapper>
