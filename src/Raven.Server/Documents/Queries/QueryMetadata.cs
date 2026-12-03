@@ -61,7 +61,10 @@ namespace Raven.Server.Documents.Queries
         /// <summary>
         /// Cached the bindings between each query clause and its relevant parameters (saved lookup time)
         /// </summary>
-        public ParameterBinding[] CachedSlotBindings { get; set; }
+        public SlotBindingsMemo CachedSlotBindings { get; set; }
+
+        /// <summary>The bindings hold only for the WHERE tree they were taken from: WhereFor(index) picks one of two trees</summary>
+        public sealed record SlotBindingsMemo(QueryExpression Where, ParameterBinding[] Bindings);
 
         public sealed class PlanMemo(long planCacheGeneration, bool hasBoost, PlanCache.PerQueryPlans bucket)
         {

@@ -38,5 +38,7 @@ public struct LeafResolveInfo
     public FieldMetadata FieldMeta;
     public LeafResolveKind Kind;
     public ClauseType ClauseType;
-    
+    public bool MinExclusive;
+    public bool MaxExclusive;
+
 }

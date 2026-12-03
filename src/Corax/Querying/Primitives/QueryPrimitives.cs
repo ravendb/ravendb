@@ -182,7 +182,7 @@ public static class QueryPrimitives
             Planning.ClauseType.GreaterThan or Planning.ClauseType.GreaterThanOrEqual
                 or Planning.ClauseType.LessThan or Planning.ClauseType.LessThanOrEqual
                 => info.Packed.RangeQuery(info.ClauseType, info.FieldMeta, searcher, exec),
-            Planning.ClauseType.Between => info.Packed.BetweenQuery(info.FieldMeta, searcher, exec),
+            Planning.ClauseType.Between => info.Packed.BetweenQuery(info.FieldMeta, searcher, exec, info.MinExclusive, info.MaxExclusive),
             _ => null
         };
 

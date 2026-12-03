@@ -521,7 +521,7 @@ public static class ResidualScanIlEmitter
             case ScanValueType.Long:
                 if (pred.CompareOp == ScanCompareOp.Between)
                 {
-                    EmitLongBetween(ref d, readerRefLocal, paramSlot);
+                    EmitLongBetween(ref d, readerRefLocal, paramSlot, pred.LowExclusive, pred.HighExclusive);
                     break;
                 }
                 d.LoadReaderCurrentLong(readerRefLocal);
@@ -532,7 +532,7 @@ public static class ResidualScanIlEmitter
             case ScanValueType.Double:
                 if (pred.CompareOp == ScanCompareOp.Between)
                 {
-                    EmitDoubleBetween(ref d, readerRefLocal, paramSlot);
+                    EmitDoubleBetween(ref d, readerRefLocal, paramSlot, pred.LowExclusive, pred.HighExclusive);
                     break;
                 }
                 d.LoadReaderCurrentDouble(readerRefLocal);
@@ -549,19 +549,25 @@ public static class ResidualScanIlEmitter
                     var fail = d.DefineLabelPair("sliceBetweenFail");
                     var done = d.DefineLabelPair("sliceBetweenDone");
 
-                    // a.SequenceCompareTo(low) < 0 → fail
+                    // a.SequenceCompareTo(low) < 0 (<= 0 when exclusive) → fail
                     d.LoadReaderDecodedSlice(readerRefLocal);
                     d.LoadSliceSpan(paramSlot);
                     d.CallStatic(IlEmitterShared.SequenceCompareTo);
                     d.PushConstInt(0);
-                    d.BranchLt(fail);
+                    if (pred.LowExclusive)
+                        d.BranchLe(fail);
+                    else
+                        d.BranchLt(fail);
 
-                    // a.SequenceCompareTo(high) > 0 → fail
+                    // a.SequenceCompareTo(high) > 0 (>= 0 when exclusive) → fail
                     d.LoadReaderDecodedSlice(readerRefLocal);
                     d.LoadSliceSpan(paramSlot, second: true);
                     d.CallStatic(IlEmitterShared.SequenceCompareTo);
                     d.PushConstInt(0);
-                    d.BranchGt(fail);
+                    if (pred.HighExclusive)
+                        d.BranchGe(fail);
+                    else
+                        d.BranchGt(fail);
 
                     EmitBetweenTail(ref d, fail, done);
                     break;
@@ -631,34 +637,46 @@ public static class ResidualScanIlEmitter
         }
     }
 
-    private static void EmitLongBetween(ref DualEmit d, LocalBuilder readerRefLocal, int paramSlot)
+    private static void EmitLongBetween(ref DualEmit d, LocalBuilder readerRefLocal, int paramSlot, bool lowExclusive, bool highExclusive)
     {
         var fail = d.DefineLabelPair("betweenFail");
         var done = d.DefineLabelPair("betweenDone");
 
         d.LoadReaderCurrentLong(readerRefLocal);
         d.LoadLongParam(paramSlot);
-        d.BranchLt(fail);
+        if (lowExclusive)
+            d.BranchLe(fail);
+        else
+            d.BranchLt(fail);
 
         d.LoadReaderCurrentLong(readerRefLocal);
         d.LoadLongParam(paramSlot, second: true);
-        d.BranchGt(fail);
+        if (highExclusive)
+            d.BranchGe(fail);
+        else
+            d.BranchGt(fail);
 
         EmitBetweenTail(ref d, fail, done);
     }
 
-    private static void EmitDoubleBetween(ref DualEmit d, LocalBuilder readerRefLocal, int paramSlot)
+    private static void EmitDoubleBetween(ref DualEmit d, LocalBuilder readerRefLocal, int paramSlot, bool lowExclusive, bool highExclusive)
     {
         var fail = d.DefineLabelPair("betweenFail");
         var done = d.DefineLabelPair("betweenDone");
 
         d.LoadReaderCurrentDouble(readerRefLocal);
         d.LoadDoubleParam(paramSlot);
-        d.BranchLtDouble(fail);
+        if (lowExclusive)
+            d.BranchLeDouble(fail);
+        else
+            d.BranchLtDouble(fail);
 
         d.LoadReaderCurrentDouble(readerRefLocal);
         d.LoadDoubleParam(paramSlot, second: true);
-        d.BranchGtUnsigned(fail);
+        if (highExclusive)
+            d.BranchGeDouble(fail);
+        else
+            d.BranchGtUnsigned(fail);
 
         EmitBetweenTail(ref d, fail, done);
     }

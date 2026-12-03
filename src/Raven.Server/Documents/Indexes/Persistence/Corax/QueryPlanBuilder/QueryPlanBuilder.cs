@@ -52,12 +52,12 @@ internal static partial class QueryPlanBuilder
         };
     }
 
-    // the metadata folds range bounds into betweens whose exclusive ends and per-element meaning the plan's between does not keep
-    private static QueryExpression WhereAsWritten(QueryMetadata metadata) => metadata.Query.WhereAsWritten ?? metadata.Query.Where;
+    // range pairs folded into betweens, only the sibling pairs when scores decide the order
+    private static QueryExpression WhereToPlan(PlanParameters p) => p.Metadata.WhereFor(p.Index);
 
     private static PlanTemplate ParseTemplate(PlanParameters p)
     {
-        QueryExpression where = WhereAsWritten(p.Metadata);
+        QueryExpression where = WhereToPlan(p);
         if (where == null)
         {
             // A bare sort with no WHERE clause is a full index scan: a direct-scan candidate.
@@ -116,7 +116,7 @@ internal static partial class QueryPlanBuilder
         int scoringGroupCount = p.HasBoost ? AssignScoringGroups(walkerCtx.Clauses, walkerCtx.IsOr, count: 0) : 0;
 
         string[] parameterSlots = slots.Keys.ToArray();
-        p.Metadata.CachedSlotBindings = walkerCtx.SlotBindings.ToArray();
+        p.Metadata.CachedSlotBindings = new QueryMetadata.SlotBindingsMemo(where, walkerCtx.SlotBindings.ToArray());
 
         return new PlanTemplate
         {
@@ -165,7 +165,7 @@ internal static partial class QueryPlanBuilder
 
     private static ParameterBinding[] ExtractSlotBindings(PlanParameters p)
     {
-        QueryExpression where = WhereAsWritten(p.Metadata);
+        QueryExpression where = WhereToPlan(p);
         if (where == null)
             return [];
 
@@ -533,7 +533,7 @@ internal static partial class QueryPlanBuilder
         bool minIsSentinel = minBinding is { LiteralType: ParamValueType.String, LiteralValue: ClientConstants.Documents.Querying.Terms.LeftNullValueOfBetweenQuery };
         bool maxIsSentinel = maxBinding is { LiteralType: ParamValueType.String, LiteralValue: ClientConstants.Documents.Querying.Terms.RightNullValueOfBetweenQuery };
         bool bothAstStrings = between is { Min.Value: ValueTokenType.String, Max.Value: ValueTokenType.String };
-        if (!minIsSentinel && !maxIsSentinel
+        if (!between.Folded && !minIsSentinel && !maxIsSentinel
                            && !bothAstStrings
                            && minBinding is { LiteralType: not ParamValueType.Parameter }
                            && maxBinding is { LiteralType: not ParamValueType.Parameter }
@@ -549,7 +549,10 @@ internal static partial class QueryPlanBuilder
         {
             FieldName = resolvedFieldName,
             ClauseType = ClauseType.Between,
-            Bindings = [minBinding, maxBinding]
+            Bindings = [minBinding, maxBinding],
+            MinExclusive = between.MinInclusive == false,
+            MaxExclusive = between.MaxInclusive == false,
+            Fold = between.Folded == false ? BetweenFold.None : between.FoldedFromSiblings ? BetweenFold.Siblings : BetweenFold.Apart
         });
     }
 

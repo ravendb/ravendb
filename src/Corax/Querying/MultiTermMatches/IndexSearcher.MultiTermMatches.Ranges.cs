@@ -163,8 +163,14 @@ public partial class IndexSearcher
         => RangeBuilder<Range.Inclusive, Range.Inclusive>(field, Slices.BeforeAllKeys, value, forward, token);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IQueryMatch BetweenQuerySlice(in FieldMetadata field, Slice low, Slice high, bool forward = true, in CancellationToken token = default)
-        => RangeBuilder<Range.Inclusive, Range.Inclusive>(field, low, high, forward, token);
+    public IQueryMatch BetweenQuerySlice(in FieldMetadata field, Slice low, Slice high, bool minExclusive, bool maxExclusive, bool forward = true, in CancellationToken token = default)
+        => (minExclusive, maxExclusive) switch
+        {
+            (false, false) => RangeBuilder<Range.Inclusive, Range.Inclusive>(field, low, high, forward, token),
+            (true, false) => RangeBuilder<Range.Exclusive, Range.Inclusive>(field, low, high, forward, token),
+            (false, true) => RangeBuilder<Range.Inclusive, Range.Exclusive>(field, low, high, forward, token),
+            (true, true) => RangeBuilder<Range.Exclusive, Range.Exclusive>(field, low, high, forward, token)
+        };
 
     public IQueryMatch RangeBuilder<TLow, THigh>(in FieldMetadata field, Slice low, Slice high, bool forward, in CancellationToken token = default)
         where TLow : struct, Range.Marker

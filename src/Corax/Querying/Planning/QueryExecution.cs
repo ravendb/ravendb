@@ -74,7 +74,10 @@ public class QueryExecution
     {
         if (exec.IsSentinel)
             return; // sentinel clause is effectively removed, cannot be a known clause
-        
+
+        if (ReferenceEquals(exec.Clause, t.Clauses[templateIndex]) == false)
+            return; // a Between taken apart is a group, no scan can drive it
+
         if (templateIndex == t.SortDrivingClauseIndex)
         {
             DrivingClauseCardinality = exec.Cardinality;
@@ -86,7 +89,8 @@ public class QueryExecution
             CompoundExactSecond = exec;
         if (templateIndex == t.CompoundFieldDrivingClause)
             CompoundFieldDrivingClause = exec;       
-        if (templateIndex == t.CompoundFieldField2Range)
+        // the composite range needs both bounds in the field's encoding: no open end, no long bounds compared as doubles
+        if (templateIndex == t.CompoundFieldField2Range && exec.SentinelRewriteType is null && exec.BoundsAsDoubles == false)
             CompoundFieldField2Range = exec;
         if (templateIndex == t.SortSeekHintTemplateIdx)
             SortSeekClause = exec;
