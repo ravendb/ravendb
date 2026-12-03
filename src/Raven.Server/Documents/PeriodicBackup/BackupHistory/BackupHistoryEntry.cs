@@ -67,12 +67,14 @@ public class BackupHistoryEntry : IDynamicJson
 
     internal long GetFullBackupTicks() => BackupKind == BackupKind.Full ? CreatedAt.Ticks : LastFullBackup?.Ticks ?? 0;
 
-    internal BackupRunType GetRunType()
+    internal BackupRunType GetRunType() => GetRunType(BackupKind, BackupType);
+
+    internal static BackupRunType GetRunType(BackupKind backupKind, BackupType backupType)
     {
-        if (BackupKind == BackupKind.Incremental)
+        if (backupKind == BackupKind.Incremental)
             return BackupRunType.Incremental;
 
-        return BackupType == BackupType.Snapshot ? BackupRunType.Snapshot : BackupRunType.Full;
+        return backupType == BackupType.Snapshot ? BackupRunType.Snapshot : BackupRunType.Full;
     }
 
     public virtual DynamicJsonValue ToJson() =>

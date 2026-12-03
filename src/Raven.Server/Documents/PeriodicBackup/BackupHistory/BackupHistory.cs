@@ -8,7 +8,7 @@ using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
-public class BackupHistory
+public sealed class BackupHistory
 {
     public List<BackupGroup> Groups { get; init; } = [];
     public List<BackupHistoryRun> Runs { get; init; } = [];
@@ -109,13 +109,13 @@ public class BackupHistory
             Groups.RemoveAll(group => group.FullBackupInHistory == false);
         }
 
-        SortAndPage(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
-        SortAndPage(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
+        SortAndPageInternal(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
+        SortAndPageInternal(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
 
         Groups.AddRange(groupsWithoutFullBackup);
     }
 
-    private static void SortAndPage<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
+    private static void SortAndPageInternal<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
         Func<T, string> getTaskName, Func<T, long> getTaskId, Func<T, int?> getShardNumber)
     {
         var page = Sort(items, query, getEntry, getDatabaseName, getTaskName, getTaskId, getShardNumber)
