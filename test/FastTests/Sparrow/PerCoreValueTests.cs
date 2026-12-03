@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Sparrow.Binary;
 using Sparrow.Server.Threading;
@@ -95,6 +96,134 @@ namespace FastTests.Sparrow
             });
 
             Assert.Equal(cores * 1000, max.Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void SlotOfACorePastTheLastOneWrapsAround()
+        {
+            var sum = new PerCoreValue<PerCoreSum>();
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            new PerCoreValue<PerCoreSum>.Slot(sum, cores).Apply(5);
+
+            Assert.Equal(5, sum.SlotOf(0));
+            Assert.Equal(5, sum.Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void EachCoreHasItsOwnAlignedCacheLine()
+        {
+            const int cacheLine = 64;
+            var sum = new PerCoreValue<PerCoreSum>();
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            nuint[] slots = AddressesOf(sum, cores);
+
+            for (int core = 0; core < cores; core++)
+            {
+                Assert.Equal((nuint)0, slots[core] % cacheLine);
+                if (core > 0)
+                    Assert.Equal(slots[core - 1] + cacheLine, slots[core]);
+            }
+
+            // the alignment is computed once, so the lines must never move
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            Assert.Equal(slots, AddressesOf(sum, cores));
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void SharedValuesTakeTheNextSlotsOfTheLineOfEachCore()
+        {
+            var shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine];
+            shared[0] = new PerCoreValue<PerCoreSum>();
+            for (int i = 1; i < shared.Length; i++)
+                shared[i] = shared[i - 1].CreateShared<PerCoreSum>();
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            nuint[] lines = AddressesOf(shared[0], cores);
+            for (int i = 1; i < shared.Length; i++)
+            {
+                nuint[] slots = AddressesOf(shared[i], cores);
+                for (int core = 0; core < cores; core++)
+                    Assert.Equal(lines[core] + (nuint)(i * sizeof(long)), slots[core]);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void NoMoreValuesThanSlotsShareTheCacheLines()
+        {
+            var shared = new PerCoreValue<PerCoreMax>[PerCoreValue<PerCoreMax>.SlotsPerCacheLine];
+            shared[0] = new PerCoreValue<PerCoreMax>();
+            // each starts at its index, so a value that took the slot of another one would show
+            for (int i = 1; i < shared.Length; i++)
+                shared[i] = shared[i - 1].CreateShared<PerCoreMax>(i);
+
+            Assert.Throws<InvalidOperationException>(() => shared[^1].CreateShared<PerCoreSum>());
+
+            for (int i = 0; i < shared.Length; i++)
+                Assert.Equal(i, shared[i].Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void ValuesThatShareTheCacheLinesAreIndependent()
+        {
+            var first = new PerCoreValue<PerCoreSum>();
+            var second = first.CreateShared<PerCoreSum>();
+            var third = second.CreateShared<PerCoreSum>();
+
+            Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 16 }, _ =>
+            {
+                for (int j = 0; j < 1000; j++)
+                {
+                    first.Apply(1);
+                    second.Apply(2);
+                    third.Apply(-1);
+                }
+            });
+
+            Assert.Equal(64_000, first.Value);
+            Assert.Equal(128_000, second.Value);
+            Assert.Equal(-64_000, third.Value);
+
+            second.Reset(0);
+            Assert.True(second.IsZero);
+            Assert.Equal(64_000, first.Value);
+            Assert.Equal(-64_000, third.Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void SumAndMaxShareTheCacheLines()
+        {
+            var sum = new PerCoreValue<PerCoreSum>();
+            var max = sum.CreateShared<PerCoreMax>(10);
+            var otherSum = max.CreateShared<PerCoreSum>();
+            Assert.Equal(10, max.Value);
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            Parallel.For(0, cores, core =>
+            {
+                // one writer per slot of max, it is racy on purpose
+                var maxSlot = new PerCoreValue<PerCoreMax>.Slot(max, core);
+                for (int j = 1; j <= 1000; j++)
+                {
+                    sum.Apply(1);
+                    maxSlot.Apply(core * 1000 + j);
+                    otherSum.Apply(-2);
+                }
+            });
+
+            Assert.Equal(cores * 1000, sum.Value);
+            Assert.Equal(cores * 1000, max.Value);
+            Assert.Equal(-2 * cores * 1000, otherSum.Value);
+        }
+
+        private static unsafe nuint[] AddressesOf<TOp>(PerCoreValue<TOp> value, int cores) where TOp : struct, IPerCoreOp
+        {
+            var addresses = new nuint[cores];
+            for (int core = 0; core < cores; core++)
+                addresses[core] = (nuint)Unsafe.AsPointer(ref value.SlotOf(core));
+
+            return addresses;
         }
     }
 }
