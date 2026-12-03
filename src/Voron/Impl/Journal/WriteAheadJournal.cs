@@ -2407,10 +2407,9 @@ namespace Voron.Impl.Journal
                 var logInfo = _waj._env.HeaderAccessor.Get((in FileHeader header) => header.Journal);
 
                 if (current.Number != logInfo.LastSyncedJournal)
-                    throw new InvalidOperationException(string.Format("Cannot delete current journal because it isn't last synced file. Current journal number: {0}, the last one which was synced {1}", _waj.CurrentFile?.Number ?? -1, _lastFlushed.JournalId));
+                    throw new InvalidOperationException(string.Format("Cannot delete current journal because it isn't last synced file. Current journal number: {0}, the last one which was synced {1}", current.Number, logInfo.LastSyncedJournal));
 
-
-                if (_waj._env.CurrentReadTransactionId < logInfo.LastSyncedTransactionId)
+                if (_waj._env.CurrentReadTransactionId != logInfo.LastSyncedTransactionId)
                     throw new InvalidOperationException("Cannot delete current journal because it hasn't synced everything up to the last write transaction");
 
                 _waj._files = _waj._files.RemoveFront(1);
