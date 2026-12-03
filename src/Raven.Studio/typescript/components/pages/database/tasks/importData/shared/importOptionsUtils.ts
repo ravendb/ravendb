@@ -76,6 +76,10 @@ function pushGroupTokens<TKey extends string>(
     });
 }
 
+function getIsImportAllTasks(configuration: ImportConfiguration): boolean {
+    return configuration.isIncludeConnectionStringsAndOngoingTasks && !configuration.isCustomizeOngoingTasks;
+}
+
 export function getDatabaseRecordTypes(
     formData: Pick<ImportOptionsFormData, "configuration">,
     restrictedSettingKeys: DatabaseSettingKey[] = [],
@@ -83,23 +87,38 @@ export function getDatabaseRecordTypes(
     restrictedConnectionStringKeys: ConnectionStringKey[] = []
 ): DatabaseRecordItemType[] {
     const { configuration } = formData;
-    const isImportAllTasks =
-        configuration.isIncludeConnectionStringsAndOngoingTasks && !configuration.isCustomizeOngoingTasks;
 
     const hasRestrictions =
         restrictedSettingKeys.length > 0 ||
         restrictedOngoingTaskKeys.length > 0 ||
         restrictedConnectionStringKeys.length > 0;
 
-    // the server expands "None" to its default record types, which include the index history (RavenDB-19923)
+    // the import endpoint expands "None" to its default record types, which include the index history (RavenDB-19923)
     if (
         configuration.isImportAllSettings &&
-        isImportAllTasks &&
+        getIsImportAllTasks(configuration) &&
         !hasRestrictions &&
         configuration.isIncludeIndexHistory
     ) {
         return ["None"];
     }
+
+    return getExplicitDatabaseRecordTypes(
+        formData,
+        restrictedSettingKeys,
+        restrictedOngoingTaskKeys,
+        restrictedConnectionStringKeys
+    );
+}
+
+export function getExplicitDatabaseRecordTypes(
+    formData: Pick<ImportOptionsFormData, "configuration">,
+    restrictedSettingKeys: DatabaseSettingKey[] = [],
+    restrictedOngoingTaskKeys: OngoingTaskKey[] = [],
+    restrictedConnectionStringKeys: ConnectionStringKey[] = []
+): DatabaseRecordItemType[] {
+    const { configuration } = formData;
+    const isImportAllTasks = getIsImportAllTasks(configuration);
 
     const result: DatabaseRecordItemType[] = [];
 

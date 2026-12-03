@@ -281,6 +281,7 @@ export default {
         datesInUtc: "All dates are in UTC",
         abort: "Abort",
         abortConfirm: "Do you want to abort the current operation?",
+        abortFailed: "Failed to abort the operation",
         details_show: "Show details",
         details_hide: "Hide details",
         operationStatus: {

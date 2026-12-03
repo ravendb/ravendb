@@ -1,15 +1,11 @@
 import React from "react";
 import { FieldErrors, FormProvider, useWatch } from "react-hook-form";
-import { useAsync } from "react-async-hook";
 import Alert from "react-bootstrap/Alert";
 import Button from "react-bootstrap/Button";
 import ProgressBar from "react-bootstrap/ProgressBar";
 import classNames from "classnames";
 import { Icon } from "components/common/Icon";
 import { useAppUrls } from "components/hooks/useAppUrls";
-import { useAppSelector } from "components/store";
-import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
-import { useServices } from "components/hooks/useServices";
 import { useDirtyFlag } from "components/hooks/useDirtyFlag";
 import useBoolean from "components/hooks/useBoolean";
 import { useStudioTranslation } from "components/hooks/useStudioTranslation";
@@ -30,6 +26,7 @@ import {
 } from "components/pages/database/tasks/importData/shared/importNav";
 import ImportPageLayout from "components/pages/database/tasks/importData/shared/ImportPageLayout";
 import { useImportPageScroll } from "components/pages/database/tasks/importData/shared/useImportPageScroll";
+import { useHasExistingData } from "components/pages/database/tasks/importData/shared/useHasExistingData";
 import SelectFileSection from "./sections/SelectFileSection";
 import DataToImportSection from "./sections/DataToImportSection";
 import ConfigurationToImportSection from "components/pages/database/tasks/importData/shared/ConfigurationToImportSection";
@@ -48,8 +45,6 @@ export default function ImportDatabaseFromFile() {
 function ImportDatabaseFromFileContent() {
     const t = useStudioTranslation("importData");
     const { forCurrentDatabase } = useAppUrls();
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
-    const { databasesService } = useServices();
     const { restrictedSettingKeys, restrictedOngoingTaskKeys, restrictedConnectionStringKeys } =
         useImportRestrictions();
 
@@ -68,13 +63,7 @@ function ImportDatabaseFromFileContent() {
 
     const importOptionsUrl = forCurrentDatabase.importDataOptionsUrl();
 
-    const asyncEssentialStats = useAsync(
-        async () => (databaseName ? databasesService.getEssentialStats(databaseName) : null),
-        [databaseName]
-    );
-
-    const hasExistingData =
-        asyncEssentialStats.result?.CountOfDocuments > 0 || asyncEssentialStats.result?.CountOfIndexes > 0;
+    const hasExistingData = useHasExistingData();
 
     const onInvalidSubmit = (errors: FieldErrors<ImportFromFileFormData>) => {
         const firstErrorPath = getFirstErrorPath(errors);
