@@ -1360,52 +1360,22 @@ namespace SlowTests.Server.Replication
                 var timeout = 3000;
                 Assert.True(WaitForDocument(sink, "foo/bar", timeout), sink.Identifier);
 
-                var now = DateTime.Now;
-                var nextNow = now + TimeSpan.FromSeconds(60);
-
                 var statistics = new IdleDatabaseStatistics
                 {
-                    Name = hub.Database.ToString()
+                    Name = hub.Database
                 };
 
-                while (now < nextNow && hubServer.ServerStore.IdleDatabases.Count < 1)
+                var until = DateTime.UtcNow + TimeSpan.FromSeconds(30); // 3 times the max idle time
+                while (DateTime.UtcNow < until)
                 {
+                    Assert.Equal(0, hubServer.ServerStore.IdleDatabases.Count);
+                    Assert.Equal(0, sinkServer.ServerStore.IdleDatabases.Count);
                     await Task.Delay(1000);
-                    var hubDb = hubServer.ServerStore.DatabasesLandlord.LastRecentlyUsed.FirstOrDefault();
-                    hubServer.ServerStore.CanUnloadDatabase(hubDb.Key, hubDb.Value, statistics, out _);
-
-                    now = DateTime.Now;
                 }
 
-                Assert.True(1 == hubServer.ServerStore.IdleDatabases.Count, string.Join(Environment.NewLine, statistics.Explanations));
-                Assert.Equal(0, sinkServer.ServerStore.IdleDatabases.Count);
-
-                var sinkDb = await GetDatabase(sinkServer, sink.Database);
-
-                await WaitAndAssertForValueAsync(() =>
-                {
-                    if (sinkDb.ReplicationLoader.OutgoingFailureInfo.Count == 0)
-                        return false;
-
-                    var outgoingFailureInfos = sinkDb.ReplicationLoader.OutgoingFailureInfo.Values.ToList();
-
-                    if (outgoingFailureInfos.Any(x => x.Errors.Count > 0) == false)
-                        return false;
-
-                    foreach (var failureInfo in outgoingFailureInfos)
-                    {
-                        foreach (var error in failureInfo.Errors)
-                        {
-                            if (error is not DatabaseIdleException idleException)
-                                continue;
-
-                            if (idleException.Message.Contains($"Raven.Client.Exceptions.Database.DatabaseIdleException: Cannot GetRemoteTaskTopology for PullReplicationAsSink connection because database '{hub.Database}' currently is idle."))
-                                return true;
-                        }
-                    }
-
-                    return false;
-                }, true, 30_000, 322);
+                var hubDb = hubServer.ServerStore.DatabasesLandlord.LastRecentlyUsed.FirstOrDefault();
+                hubServer.ServerStore.CanUnloadDatabase(hubDb.Key, hubDb.Value, statistics, out _);
+                Assert.True(1 == statistics.NumberOfLivePullReplicationHubSessions, string.Join(Environment.NewLine, statistics.Explanations));
 
                 using (var s2 = hub.OpenSession())
                 {
@@ -1540,7 +1510,8 @@ namespace SlowTests.Server.Replication
 
                 // the hub & sink should be online  
                 Assert.Equal(0, server.ServerStore.IdleDatabases.Count);
-                Assert.All(dic.Keys, x => Assert.Contains($"Cannot unload database because number of active PullReplication as Sink Connections (1) is greater than 0", x.Explanations));
+                Assert.Single(dic.Keys, x => x.NumberOfPullReplicationSinkTasksPreventingUnload == 1 && x.NumberOfLivePullReplicationHubSessions == 0);
+                Assert.Single(dic.Keys, x => x.NumberOfLivePullReplicationHubSessions == 2 && x.NumberOfPullReplicationSinkTasksPreventingUnload == 0);
 
                 using (var s2 = hub.OpenSession())
                 {
