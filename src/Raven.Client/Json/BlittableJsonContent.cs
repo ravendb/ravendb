@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Conventions;
+using Raven.Client.Extensions;
 using Raven.Client.Http;
 using Sparrow.Utils;
 
@@ -16,6 +17,8 @@ namespace Raven.Client.Json
         private static readonly TaskCompletionSource<object> Sentinel = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private TaskCompletionSource<object> _tcs;
+
+        private Stream _requestStream;
 
         private readonly Func<Stream, Task> _asyncTaskWriter;
         private readonly DocumentConventions _conventions;
@@ -37,10 +40,83 @@ namespace Raven.Client.Json
                 ? Task.CompletedTask // SerializeToStreamAsync was never called
                 : _tcs!.Task;
 
+        // Over HTTP/2 a server can respond before reading the whole body and never read the rest
+        internal async Task WaitForRequestBodyAsync(Task requestBodyTask, HttpResponseMessage response, CancellationToken token)
+        {
+            if (response == null)
+            {
+                await requestBodyTask.ConfigureAwait(false);
+                return;
+            }
+
+            Task bufferResponseTask = null;
+            try
+            {
+                if (response.IsSuccessStatusCode == false)
+                {
+                    bufferResponseTask = response.Content.LoadIntoBufferAsync();
+                    await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
+
+                    AbortUpload();
+                }
+
+                await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                AbortUpload();
+                response.Dispose();
+
+                await requestBodyTask.ConfigureAwait(false);
+
+                bufferResponseTask?.IgnoreUnobservedExceptions();
+
+                if (token.IsCancellationRequested && e is OperationCanceledException or HttpRequestException)
+                {
+#if NETSTANDARD2_0 || NETSTANDARD2_1
+                    throw new TaskCanceledException(new OperationCanceledException().Message, e);
+#else
+                    throw new TaskCanceledException(new OperationCanceledException().Message, e, token);
+#endif
+                }
+
+                throw;
+            }
+        }
+
+        // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write
+        private void AbortUpload()
+        {
+            var stream = Volatile.Read(ref _requestStream); // SerializeToStreamAsync clears the field concurrently
+            if (stream == null)
+                return; // the upload has already finished
+
+            Task abort;
+            try
+            {
+                abort = stream.WriteAsync(Array.Empty<byte>(), 0, 0, new CancellationToken(canceled: true));
+            }
+            catch
+            {
+                return; // the upload has just finished
+            }
+
+            if (abort.IsCompleted == false)
+            {
+                abort.IgnoreUnobservedExceptions();
+                return;
+            }
+
+            if (abort.IsFaulted)
+                _ = abort.Exception;
+        }
+
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context)
         {
             if (Interlocked.CompareExchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously), null) is not null)
                 throw new InvalidOperationException($"Already called previously, or called after {nameof(EnsureCompletedAsync)}");
+
+            _requestStream = stream;
 
             try
             {
@@ -91,6 +167,7 @@ namespace Raven.Client.Json
             }
             finally
             {
+                _requestStream = null;
                 _tcs!.TrySetResult(null);
             }
         }
