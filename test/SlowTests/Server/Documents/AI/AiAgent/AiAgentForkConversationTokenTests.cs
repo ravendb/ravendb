@@ -277,5 +277,33 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Empty(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}").Where(g => g.Count() > 1));
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F14_ReadingForward_AlsoKeepsTheTokenOnAnArchivedMessage()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgentWithTruncation();
+
+            for (int i = 1; i <= 4; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotBeforeRunning: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            // reading forward walks the archives first, and there the message has no token yet
+            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                After = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            });
+
+            var answer = Assert.Single(transcript.Messages.Where(m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true));
+            Assert.NotNull(answer.SnapshotToken);
+
+            Assert.Empty(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}").Where(g => g.Count() > 1));
+        }
     }
 }

@@ -395,6 +395,49 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(r1.SnapshotToken, messages[^1].SnapshotToken);
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K22_ATurnThatFails_LeavesNoSnapshotBehind()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var revisions = CountRevisions(store, "chats/1");
+
+            await Assert.ThrowsAnyAsync<Exception>(() => RunFailingTurnAsync(database, "chats/1", "turn 2"));
+
+            // the snapshot is taken in the turn's own transaction, so a turn that never finishes
+            // leaves neither a revision nor a message
+            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the failing turn left nothing behind");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K23b_PurgeConversationSnapshots_Before_TakesOnlyTheOlderOnes()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            database.Time.UtcDateTime = () => now;
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var older = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            var cutoff = now.AddMinutes(1);
+            now = now.AddMinutes(2);
+
+            var newer = await RunTurnAsync(database, "chats/1", "turn 3", snapshotBeforeRunning: true);
+
+            await store.AI.PurgeConversationSnapshotsAsync("chats/1", cutoff);
+
+            var gone = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.ForkConversationAsync(older.SnapshotToken, "forked/older"));
+            Assert.Contains("no longer exists", gone.Message);
+
+            var kept = await store.AI.ForkConversationAsync(newer.SnapshotToken, "forked/newer");
+            Assert.Equal("forked/newer", kept.ConversationId);
+        }
+
         private int CountRevisions(IDocumentStore store, string documentId)
         {
             using var session = store.OpenSession();

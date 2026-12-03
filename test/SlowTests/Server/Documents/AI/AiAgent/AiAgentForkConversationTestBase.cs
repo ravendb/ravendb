@@ -396,7 +396,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             // System prompt = 1 message, each turn = 2 messages (user + assistant)
             int expected = 1 + 2 * expectedTurnCount;
-            Assert.Equal(expected, result.Messages.Count);
+            Assert.True(expected == result.Messages.Count,
+                $"{description}: expected {expectedTurnCount} turns ({expected} messages), got {result.Messages.Count}");
         }
 
         protected List<string> GetLinkedConversations(IDocumentStore store, string conversationId)
