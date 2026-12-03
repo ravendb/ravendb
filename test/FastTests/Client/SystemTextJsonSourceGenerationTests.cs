@@ -289,6 +289,19 @@ namespace FastTests.Client
             Assert.Same(inner, exception.InnerException);
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void MissingFromSourceGenerationContextExceptionForAnonymousTypeAsksForANamedClass()
+        {
+            var projection = new { Name = "John", Age = 42 };
+
+            var exception = SystemTextJsonSerializationConventions.CreateMissingFromSourceGenerationContextException(projection.GetType(), innerException: null);
+
+            Assert.Contains(projection.GetType().FullName, exception.Message);
+            Assert.Contains("named class", exception.Message);
+            Assert.DoesNotContain($"typeof({projection.GetType().Name})", exception.Message);
+            Assert.Contains(nameof(SystemTextJsonSerializationConventions.SourceGenerationContext), exception.Message);
+        }
+
         private static DocumentConventions CreateEdgeCaseConventions()
         {
             return new DocumentConventions

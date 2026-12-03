@@ -94,7 +94,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
         /// <summary>
         ///     Set a source-generated <see cref="JsonSerializerContext"/>
         ///     to avoid runtime reflection. Types included in the context use compile-time
-        ///     generated metadata; types not in the context fall back to reflection.
+        ///     generated metadata; types not in the context fall back to reflection when dynamic code
+        ///     is available. Under NativeAOT, entity and projection types must be in the context.
         /// </summary>
         public JsonSerializerContext SourceGenerationContext
         {
@@ -141,11 +142,27 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
         internal static InvalidOperationException CreateMissingFromSourceGenerationContextException(Type type, Exception innerException)
         {
+            if (IsAnonymousType(type))
+            {
+                return new InvalidOperationException(
+                    $"Anonymous type '{type.FullName}' cannot be serialized when dynamic code is unavailable (NativeAOT), " +
+                    $"because anonymous types cannot be added to a {nameof(JsonSerializerContext)}. " +
+                    $"Project into a named class instead, add [JsonSerializable(typeof(YourClass))] to a {nameof(JsonSerializerContext)} and set it as " +
+                    $"{nameof(SystemTextJsonSerializationConventions)}.{nameof(SourceGenerationContext)}.",
+                    innerException);
+            }
+
             return new InvalidOperationException(
                 $"Type '{type.FullName}' needs source-generated metadata when dynamic code is unavailable (NativeAOT). " +
                 $"Add [JsonSerializable(typeof({type.Name}))] to a {nameof(JsonSerializerContext)} and set it as " +
                 $"{nameof(SystemTextJsonSerializationConventions)}.{nameof(SourceGenerationContext)}.",
                 innerException);
+        }
+
+        private static bool IsAnonymousType(Type type)
+        {
+            string name = type.Name;
+            return name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal) || name.StartsWith("VB$AnonymousType", StringComparison.Ordinal);
         }
 
         internal bool UnboundedReadDepth
