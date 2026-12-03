@@ -18,7 +18,7 @@ namespace Raven.Client.Json
 
         private TaskCompletionSource<object> _tcs;
 
-        private readonly CancellationTokenSource _abortUpload = new();
+        private Stream _requestStream;
 
         private readonly Func<Stream, Task> _asyncTaskWriter;
         private readonly DocumentConventions _conventions;
@@ -57,26 +57,26 @@ namespace Raven.Client.Json
                     bufferResponseTask = response.Content.LoadIntoBufferAsync();
                     await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
 
-                    _abortUpload.Cancel();
+                    AbortUpload();
                 }
 
                 await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
             }
             catch (Exception e)
             {
-                _abortUpload.Cancel();
+                AbortUpload();
                 response.Dispose();
 
                 await requestBodyTask.ConfigureAwait(false);
 
                 bufferResponseTask?.IgnoreUnobservedExceptions();
 
-                if (e is OperationCanceledException && token.IsCancellationRequested)
+                if (token.IsCancellationRequested && e is OperationCanceledException or HttpRequestException)
                 {
 #if NETSTANDARD2_0 || NETSTANDARD2_1
-                    throw new TaskCanceledException(new OperationCanceledException().Message);
+                    throw new TaskCanceledException(new OperationCanceledException().Message, e);
 #else
-                    throw new TaskCanceledException(new OperationCanceledException().Message, null, token);
+                    throw new TaskCanceledException(new OperationCanceledException().Message, e, token);
 #endif
                 }
 
@@ -84,13 +84,39 @@ namespace Raven.Client.Json
             }
         }
 
+        // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write
+        private void AbortUpload()
+        {
+            var stream = Volatile.Read(ref _requestStream); // SerializeToStreamAsync clears the field concurrently
+            if (stream == null)
+                return; // the upload has already finished
+
+            Task abort;
+            try
+            {
+                abort = stream.WriteAsync(Array.Empty<byte>(), 0, 0, new CancellationToken(canceled: true));
+            }
+            catch
+            {
+                return; // the upload has just finished
+            }
+
+            if (abort.IsCompleted == false)
+            {
+                abort.IgnoreUnobservedExceptions();
+                return;
+            }
+
+            if (abort.IsFaulted)
+                _ = abort.Exception;
+        }
+
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context)
         {
             if (Interlocked.CompareExchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously), null) is not null)
                 throw new InvalidOperationException($"Already called previously, or called after {nameof(EnsureCompletedAsync)}");
 
-            var abortableStream = new AbortableWriteStream(stream, _abortUpload.Token);
-            stream = abortableStream;
+            _requestStream = stream;
 
             try
             {
@@ -141,7 +167,7 @@ namespace Raven.Client.Json
             }
             finally
             {
-                abortableStream.Dispose();
+                _requestStream = null;
                 _tcs!.TrySetResult(null);
             }
         }
@@ -150,75 +176,6 @@ namespace Raven.Client.Json
         {
             length = -1;
             return false;
-        }
-
-        private sealed class AbortableWriteStream : Stream
-        {
-            private readonly Stream _inner;
-            private readonly CancellationToken _abort;
-            private CancellationTokenSource _linked;
-            private CancellationToken _linkedFor;
-
-            public AbortableWriteStream(Stream inner, CancellationToken abort)
-            {
-                _inner = inner;
-                _abort = abort;
-            }
-
-            public override bool CanRead => false;
-
-            public override bool CanSeek => false;
-
-            public override bool CanWrite => _inner.CanWrite;
-
-            public override long Length => throw new NotSupportedException();
-
-            public override long Position
-            {
-                get => throw new NotSupportedException();
-                set => throw new NotSupportedException();
-            }
-
-            private CancellationToken Abortable(CancellationToken token)
-            {
-                if (token.CanBeCanceled == false)
-                    return _abort;
-
-                if (_linked == null || _linkedFor != token)
-                {
-                    _linked?.Dispose();
-                    _linked = CancellationTokenSource.CreateLinkedTokenSource(token, _abort);
-                    _linkedFor = token;
-                }
-
-                return _linked.Token;
-            }
-
-            public override void Flush() => _inner.FlushAsync(_abort).GetAwaiter().GetResult();
-
-            public override Task FlushAsync(CancellationToken token) => _inner.FlushAsync(Abortable(token));
-
-            public override void Write(byte[] buffer, int offset, int count) => _inner.WriteAsync(buffer, offset, count, _abort).GetAwaiter().GetResult();
-
-            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token) => _inner.WriteAsync(buffer, offset, count, Abortable(token));
-
-#if !NETSTANDARD2_0
-            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default) => _inner.WriteAsync(buffer, Abortable(token));
-#endif
-
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing)
-                    _linked?.Dispose();
-
-                base.Dispose(disposing);
-            }
-
-            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-            public override void SetLength(long value) => throw new NotSupportedException();
         }
     }
 }
