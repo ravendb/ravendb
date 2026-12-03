@@ -14,6 +14,7 @@ namespace Raven.Server.Documents.Replication.Incoming
     public sealed class IncomingPullReplicationHandlerAsHub : IncomingPullReplicationHandler
     {
         private readonly PullReplicationBatchHistory _sinkBatchHistory;
+        private volatile bool _started;
 
         public IncomingPullReplicationHandlerAsHub(
             TcpConnectionOptions options,
@@ -24,6 +25,16 @@ namespace Raven.Server.Documents.Replication.Incoming
             ReplicationLoader.PullReplicationParams incomingPullReplicationParams) : base(options, sourceHandshakeRequest, parent, bufferToCopy, replicationType, incomingPullReplicationParams)
         {
             _sinkBatchHistory = new PullReplicationBatchHistory(parent);
+        }
+
+        public bool IsStarted => _started;
+
+        public override void Start()
+        {
+            ReplicationLoaderParent.AssertPermittedByHubDefinition(IncomingPullReplicationParams);
+
+            base.Start();
+            _started = true;
         }
 
         protected override bool PreventIncomingSinkDeletions =>

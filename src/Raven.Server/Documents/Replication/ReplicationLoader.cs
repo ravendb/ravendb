@@ -426,6 +426,7 @@ namespace Raven.Server.Documents.Replication
 
             string[] allowedPaths = default;
             string pullDefinitionName = null;
+            long pullDefinitionTaskId = 0;
             PreventDeletionsMode preventDeletionsMode = PreventDeletionsMode.None;
             switch (header.AuthorizeInfo?.AuthorizeAs)
             {
@@ -436,6 +437,9 @@ namespace Raven.Server.Documents.Replication
 
                     if (header.AuthorizeInfo.AuthorizationFor == null)
                         throw new InvalidOperationException("Pull replication requires that the AuthorizationFor field will be set, but it wasn't provided");
+
+                    if (Database.DisableOngoingTasks)
+                        throw new InvalidOperationException($"The ongoing tasks of database '{DatabaseName}' are disabled, so its replication hubs cannot be used currently");
 
                     PullReplicationDefinition pullReplicationDefinition;
                     using (_server.Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext ctx))
@@ -448,6 +452,7 @@ namespace Raven.Server.Documents.Replication
                     }
 
                     pullDefinitionName = header.AuthorizeInfo.AuthorizationFor;
+                    pullDefinitionTaskId = pullReplicationDefinition.TaskId;
 
                     switch (header.AuthorizeInfo.AuthorizeAs)
                     {
@@ -492,11 +497,27 @@ namespace Raven.Server.Documents.Replication
                     AllowedPaths = allowedPaths,
                     Mode = PullReplicationMode.SinkToHub,
                     PreventDeletionsMode = preventDeletionsMode,
-                    Type = PullReplicationParams.ConnectionType.Incoming
+                    Type = PullReplicationParams.ConnectionType.Incoming,
+                    TaskId = pullDefinitionTaskId
                 };
             }
 
             CreateIncomingInstance(tcpConnectionOptions, buffer, pullReplicationParams);
+        }
+
+        // a handshake that read the hub definition before it was disabled or deleted could register its session after the cleanup of that change,
+        // so the handlers of a hub check the definition again when they are started, which is after their registration (the sink reconnects)
+        internal void AssertPermittedByHubDefinition(PullReplicationParams hubSession)
+        {
+            PullReplicationDefinition definition;
+            using (_server.ContextPool.AllocateOperationContext(out TransactionOperationContext ctx))
+            using (ctx.OpenReadTransaction())
+            using (var record = _server.Cluster.ReadRawDatabaseRecord(ctx, DatabaseName))
+                definition = record?.GetHubPullReplicationByName(hubSession.Name);
+
+            if (IsPermittedBy(definition, hubSession) == false)
+                throw new InvalidOperationException($"The replication hub '{hubSession.Name}' was disabled, deleted or modified while the connection to it was being established, " +
+                                                    "the connection is rejected and should be retried.");
         }
 
         private void CreatePullReplicationAsHub(TcpConnectionOptions tcpConnectionOptions, ReplicationInitialRequest initialRequest,
@@ -517,7 +538,8 @@ namespace Raven.Server.Documents.Replication
                     Name = initialRequest.PullReplicationDefinitionName,
                     PreventDeletionsMode = pullReplicationDefinition.PreventDeletionsMode,
                     Mode = pullReplicationDefinition.Mode,
-                    Type = PullReplicationParams.ConnectionType.Outgoing
+                    Type = PullReplicationParams.ConnectionType.Outgoing,
+                    TaskId = taskId
                 },
 
                 PullReplicationDefinitionName = initialRequest.PullReplicationDefinitionName,
@@ -531,7 +553,7 @@ namespace Raven.Server.Documents.Replication
                 outgoingReplication.PathsToSend = DetailedReplicationHubAccess.Preferred(header.ReplicationHubAccess.AllowedHubToSinkPaths, header.ReplicationHubAccess.AllowedSinkToHubPaths);
             }
 
-            if (_outgoing.TryAdd(outgoingReplication) == false)
+            if (TryAddOutgoingHandler(outgoingReplication) == false)
             {
                 using (tcpConnectionOptions)
                 using (outgoingReplication)
@@ -545,7 +567,21 @@ namespace Raven.Server.Documents.Replication
             outgoingReplication.SuccessfulTwoWaysCommunication += OnOutgoingSendingSucceeded;
             outgoingReplication.SuccessfulReplication += ResetReplicationFailuresInfo;
 
-            outgoingReplication.StartPullReplicationAsHub();
+            try
+            {
+                outgoingReplication.StartPullReplicationAsHub();
+            }
+            catch
+            {
+                outgoingReplication.Failed -= OnOutgoingSendingFailed;
+                outgoingReplication.SuccessfulTwoWaysCommunication -= OnOutgoingSendingSucceeded;
+                outgoingReplication.SuccessfulReplication -= ResetReplicationFailuresInfo;
+
+                RemoveOutgoingInstance(outgoingReplication);
+                outgoingReplication.Dispose();
+                throw;
+            }
+
             OutgoingReplicationAdded?.Invoke(outgoingReplication);
         }
 
@@ -626,6 +662,24 @@ namespace Raven.Server.Documents.Replication
             return true;
         }
 
+        // outgoing handlers are equal by destination: removing a rejected handler could remove the one that has replaced it meanwhile
+        private readonly object _outgoingRegistration = new();
+
+        private bool TryAddOutgoingHandler(DatabaseOutgoingReplicationHandler instance)
+        {
+            lock (_outgoingRegistration)
+                return _outgoing.TryAdd(instance);
+        }
+
+        private void RemoveOutgoingInstance(DatabaseOutgoingReplicationHandler instance)
+        {
+            lock (_outgoingRegistration)
+            {
+                if (_outgoing.Any(x => ReferenceEquals(x, instance)))
+                    _outgoing.TryRemove(instance);
+            }
+        }
+
         private void RemoveOutgoingHandler(DatabaseOutgoingReplicationHandler instance)
         {
             instance.Failed -= OnOutgoingSendingFailed;
@@ -651,7 +705,17 @@ namespace Raven.Server.Documents.Replication
             // need to safeguard against two concurrent connection attempts
             if (TryRegisterIncomingInstance(newIncoming))
             {
-                newIncoming.Start();
+                try
+                {
+                    newIncoming.Start();
+                }
+                catch
+                {
+                    RemoveIncomingInstance(newIncoming);
+                    newIncoming.Dispose();
+                    throw;
+                }
+
                 ForceTryReconnectAll();
             }
             else
@@ -663,6 +727,15 @@ namespace Raven.Server.Documents.Replication
                 newIncoming.Failed -= OnIncomingReceiveFailed;
                 newIncoming.Dispose();
             }
+        }
+
+        private void RemoveIncomingInstance(IncomingReplicationHandler instance)
+        {
+            // only this instance: a new connection from the same source might have replaced it already
+            if (_incoming.TryRemove(new KeyValuePair<string, IAbstractIncomingReplicationHandler>(instance.ConnectionInfo.SourceDatabaseId, instance)))
+                IncomingReplicationRemoved?.Invoke(instance);
+
+            instance.ClearEvents();
         }
 
         internal void AddAndStartOutgoingReplication(ReplicationNode node)
@@ -688,7 +761,7 @@ namespace Raven.Server.Documents.Replication
                 if (outgoingReplication == null)
                     return;
 
-                if (_outgoing.TryAdd(outgoingReplication) == false)
+                if (TryAddOutgoingHandler(outgoingReplication) == false)
                 {
                     outgoingReplication.Dispose();
                     return;
@@ -996,7 +1069,7 @@ namespace Raven.Server.Documents.Replication
                 DropIncomingConnections(Destinations, instancesToDispose);
                 _internalDestinations.Clear();
                 _externalDestinations.Clear();
-                _destinations.Clear();
+                PublishDestinations();
                 DisposeConnections(instancesToDispose);
 
                 if (_replicationDisabledByMarker && _logger.IsDebugEnabled) 
@@ -1010,11 +1083,6 @@ namespace Raven.Server.Documents.Replication
             SetNumberOfSiblings(newRecord);
 
             HandleReplicationChanges(newRecord, instancesToDispose);
-
-            var destinations = new List<ReplicationNode>();
-            destinations.AddRange(_internalDestinations);
-            destinations.AddRange(_externalDestinations);
-            _destinations = destinations;
 
             // a promotable node isn't counted as a sibling, it is a new node that was added and doesn't hold all the data yet
             NumberOfSiblingsInInternalReplication = Math.Max(newRecord.Topology.Members.Count + newRecord.Topology.Rehabs.Count - 1, 0);
@@ -1044,7 +1112,7 @@ namespace Raven.Server.Documents.Replication
 
                 var pullReplication = newRecord.HubPullReplications.Find(x => x.Name == asHub.PullReplicationDefinitionName);
 
-                if (pullReplication != null && pullReplication.Disabled == false && Database.DisableOngoingTasks == false)
+                if (IsPermittedBy(pullReplication, asHub.OutgoingPullReplicationParams))
                 {
                     // update the destination
                     var current = (ExternalReplication)instance.Destination;
@@ -1070,6 +1138,31 @@ namespace Raven.Server.Documents.Replication
                 if (info != null)
                     _reconnectQueue.TryRemove(info);
             }
+
+            foreach (var incoming in _incoming)
+            {
+                if (incoming.Value is not IncomingPullReplicationHandlerAsHub asHub)
+                    continue;
+
+                var hubSession = asHub.IncomingPullReplicationParams;
+                if (IsPermittedBy(newRecord.HubPullReplications.Find(x => x.Name == hubSession.Name), hubSession))
+                    continue;
+
+                if (_logger.IsInfoEnabled)
+                    _logger.Info($"Stopping replication from {asHub.FromToString}");
+
+                RemoveIncomingInstance(asHub);
+                instancesToDispose.Add(asHub);
+            }
+        }
+
+        private bool IsPermittedBy(PullReplicationDefinition definition, PullReplicationParams hubSession)
+        {
+            if (definition == null || definition.TaskId != hubSession.TaskId || definition.Disabled || Database.DisableOngoingTasks)
+                return false;
+
+            var direction = hubSession.Type == PullReplicationParams.ConnectionType.Outgoing ? PullReplicationMode.HubToSink : PullReplicationMode.SinkToHub;
+            return definition.Mode.HasFlag(direction);
         }
 
         private void ForceTryReconnectAll()
@@ -1331,6 +1424,16 @@ namespace Raven.Server.Documents.Replication
 
             var newDestinations = GetMyNewDestinations(newRecord, changes.AddedDestinations);
 
+            _externalDestinations.RemoveWhere(changes.RemovedDestiantions.Contains);
+            foreach (var newDestination in newDestinations)
+            {
+                _externalDestinations.Add(newDestination);
+            }
+
+            // a failed connection is retried only while its destination is in this list (see ForceTryReconnectAll),
+            // so a new destination must be there before its connection is started
+            PublishDestinations();
+
             if (newDestinations.Count > 0 && Database.DisableOngoingTasks == false)
             {
                 Task.Run(() =>
@@ -1347,12 +1450,15 @@ namespace Raven.Server.Documents.Replication
                     }
                 });
             }
+        }
 
-            _externalDestinations.RemoveWhere(changes.RemovedDestiantions.Contains);
-            foreach (var newDestination in newDestinations)
-            {
-                _externalDestinations.Add(newDestination);
-            }
+        private void PublishDestinations()
+        {
+            _destinations =
+            [
+                .. _internalDestinations,
+                .. _externalDestinations
+            ];
         }
 
         private void SetExternalReplicationProperties(DatabaseRecord newRecord, List<ExternalReplicationBase> externalReplications)
@@ -1760,7 +1866,12 @@ namespace Raven.Server.Documents.Replication
         }
 
         private static readonly string ExternalReplicationTag = "external-replication";
-        public static readonly string PullReplicationAsSinkTag = "pull-replication-as-sink";
+        // by this tag a hub decided whether a sink may wake up its idle database:
+        // - before RavenDB-22445 (5.4.205, 6.0.108, 6.2.2): no tag, a sink always woke up an idle hub
+        // - since RavenDB-22445: "pull-replication-as-sink", an idle hub refused a sink that sent it
+        // - since RavenDB-25623: a hub ignores the tag; it is sent only for backward compatibility:
+        //   a hub of RavenDB-22445 doesn't know the new value, so it doesn't refuse and the sink wakes it up
+        public static readonly string PullReplicationAsSinkTag = "pull-replication-sink";
 
         private TcpConnectionInfo GetExternalReplicationTcpInfo(ExternalReplication exNode, X509Certificate2 certificate, string database)
         {
@@ -2231,6 +2342,44 @@ namespace Raven.Server.Documents.Replication
             }
 
             return c;
+        }
+
+        public bool IsSuppressedByMarker => Database?.DisableOngoingTasks != false || _replicationDisabledByMarker;
+
+        // only the sink can initiate a pull replication connection, so nothing wakes up an idle sink
+        public int GetNumberOfPullReplicationSinkTasksPreventingUnload()
+        {
+            if (IsSuppressedByMarker)
+                return 0;
+
+            var tasks = new HashSet<long>();
+            foreach (var destination in Destinations)
+            {
+                if (destination is PullReplicationAsSink { Disabled: false } sink)
+                    tasks.Add(sink.TaskId);
+            }
+
+            return tasks.Count;
+        }
+
+        // an idle hub is loaded by the connection of a sink, so only the sessions that it serves now keep it loaded
+        public int GetNumberOfLivePullReplicationHubSessions()
+        {
+            var count = 0;
+
+            foreach (var outgoing in _outgoing)
+            {
+                if (outgoing is OutgoingPullReplicationHandlerAsHub { IsConnectionDisposed: false, IsStarted: true })
+                    count++;
+            }
+
+            foreach (var incoming in _incoming)
+            {
+                if (incoming.Value is IncomingPullReplicationHandlerAsHub { IsDisposed: false, IsStarted: true })
+                    count++;
+            }
+
+            return count;
         }
 
         internal DynamicJsonValue GetActiveConnectionsAsJson()
