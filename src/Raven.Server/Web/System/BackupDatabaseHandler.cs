@@ -33,27 +33,28 @@ namespace Raven.Server.Web.System
         [RavenAction("/periodic-backup/history", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
         public async Task GetBackupHistory()
         {
-            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
-
-            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistory(this, request))
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistory(this))
                 await processor.ExecuteAsync();
         }
 
         [RavenAction("/periodic-backup/history/timeline", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
         public async Task GetBackupHistoryTimeline()
         {
-            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline(this))
+                await processor.ExecuteAsync();
+        }
 
-            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline(this, request))
+        [RavenAction("/admin/periodic-backup/history/groups", "POST", AuthorizationStatus.ClusterAdmin)]
+        public async Task GetBackupHistoryGroups()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryGroups(this))
                 await processor.ExecuteAsync();
         }
 
         [RavenAction("/admin/periodic-backup/history/full-backups", "POST", AuthorizationStatus.ClusterAdmin)]
         public async Task GetFullBackupsOfBackupHistoryGroups()
         {
-            var request = await AbstractBackupHistoryHandlerProcessor.ReadRequestAsync(this);
-
-            using (var processor = new BackupDatabaseHandlerProcessorForGetFullBackups(this, request))
+            using (var processor = new BackupDatabaseHandlerProcessorForGetFullBackups(this))
                 await processor.ExecuteAsync();
         }
 
