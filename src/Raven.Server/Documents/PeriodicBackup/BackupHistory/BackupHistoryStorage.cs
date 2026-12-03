@@ -403,7 +403,7 @@ public class BackupHistoryStorage
         var sources = GetHistorySources(databaseRecords, query.ShardNumber).Select(source => new PageSource(source.DatabaseRecord, source.Source)).ToList();
         var descendingByDate = query.SortBy == BackupHistorySortBy.Node || query.Descending;
 
-        if (query.GroupBy != BackupHistoryGroupBy.None && query.SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.TaskName or BackupHistorySortBy.Duration)
+        if (query.SortNeedsFullBackups)
         {
             AddGroupsSortedByFullBackup(context, table, sources, query, limit, fromTicks, toTicks, backupHistory);
         }

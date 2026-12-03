@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Sparrow;
+using Sparrow.Binary;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -16,9 +18,24 @@ public class BackupHistory
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
     private long _resultsOfOtherNodesNotReturned;
 
+    private const int MaxTaskNameSortValueSizeInBytes = 512;
+
     internal static readonly IComparer<byte[]> SortValueComparer = Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y));
 
-    internal static byte[] GetTaskNameSortValue(string taskName) => Encoding.UTF8.GetBytes((taskName ?? string.Empty).ToLowerInvariant());
+    internal static byte[] GetTaskNameSortValue(string taskName)
+    {
+        var sortValue = Encoding.UTF8.GetBytes((taskName ?? string.Empty).ToLowerInvariant());
+        if (sortValue.Length <= MaxTaskNameSortValueSizeInBytes)
+            return sortValue;
+
+        var hashStartingPoint = MaxTaskNameSortValueSizeInBytes - 2 * sizeof(ulong);
+        var hash = Hashing.XXHash64.Calculate(sortValue.AsSpan(hashStartingPoint));
+
+        var shortSortValue = sortValue[..MaxTaskNameSortValueSizeInBytes];
+        Numbers.FillAsHex(shortSortValue.AsSpan(hashStartingPoint), hash);
+
+        return shortSortValue;
+    }
 
     internal void Add(BackupHistoryEntry entry, BackupHistoryTask task)
     {
