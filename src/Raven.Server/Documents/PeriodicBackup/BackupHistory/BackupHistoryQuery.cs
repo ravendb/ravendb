@@ -32,7 +32,7 @@ public sealed class BackupHistoryQuery
     internal bool Matches(BackupHistoryEntry entry, string taskName) => MatchesTaskName(taskName) && MatchesValues(entry);
 
     internal bool MatchesTask(long taskId, int? shardNumber) =>
-        (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || ShardNumber == shardNumber);
+        (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || shardNumber.HasValue == false || ShardNumber == shardNumber);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
         MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry.NodeTag) && MatchesStatus(entry);

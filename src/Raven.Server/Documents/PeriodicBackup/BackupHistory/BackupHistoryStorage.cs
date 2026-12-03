@@ -363,14 +363,14 @@ public class BackupHistoryStorage
     }
 
     public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query,
-        List<BackupGroup> groups)
+        List<BackupGroupKey> groups)
     {
         if (CanReadOnlyThePage(context, query, groups))
             return GetBackupHistoryPage(context, databaseRecords, allDatabases, query);
 
         var backupHistory = new BackupHistory();
         var table = OpenHistoryTable(context);
-        var fullBackupTicksOfGroups = groups?.ToLookup(group => (group.DatabaseName, group.TaskId, group.ShardNumber), group => group.FullBackup.CreatedAt.Ticks);
+        var fullBackupTicksOfGroups = groups?.ToLookup(group => (group.DatabaseName, group.TaskId, group.ShardNumber), group => group.FullBackupCreatedAt.Ticks);
 
         foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
@@ -389,7 +389,7 @@ public class BackupHistoryStorage
         return backupHistory;
     }
 
-    private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query, List<BackupGroup> groups) =>
+    private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query, List<BackupGroupKey> groups) =>
         query.CountTotal == false && groups == null && query.FullBackupTicks.HasValue == false &&
         (query.SortBy != BackupHistorySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
 
@@ -939,13 +939,34 @@ public class BackupHistoryStorage
         if (group.FullBackupInHistory)
             return;
 
-        var sourceDatabaseName = group.ShardNumber.HasValue ? ShardHelper.ToShardName(group.DatabaseName, group.ShardNumber.Value) : group.DatabaseName;
+        var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackup.CreatedAt.Ticks);
+        if (fullBackup != null)
+            group.SetFullBackup(fullBackup);
+    }
 
-        using (BackupHistorySchema.GetGroupKey(context.Allocator, sourceDatabaseName, group.FullBackup.CreatedAt.Ticks, group.TaskId, BackupKind.Full, out var fullBackupKeySlice))
+    public static BackupHistoryFullBackups GetFullBackups(TransactionOperationContext context, IEnumerable<BackupGroupKey> groups)
+    {
+        var table = OpenHistoryTable(context);
+        var fullBackups = new BackupHistoryFullBackups();
+
+        foreach (var group in groups)
+        {
+            var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackupCreatedAt.Ticks);
+            if (fullBackup != null)
+                fullBackups.FullBackups.Add(new BackupHistoryFullBackup { Group = group, FullBackup = fullBackup });
+        }
+
+        return fullBackups;
+    }
+
+    private static BackupHistoryEntry ReadFullBackup(TransactionOperationContext context, Table table, string databaseName, long taskId, int? shardNumber, long fullBackupTicks)
+    {
+        var sourceDatabaseName = shardNumber.HasValue ? ShardHelper.ToShardName(databaseName, shardNumber.Value) : databaseName;
+
+        using (BackupHistorySchema.GetGroupKey(context.Allocator, sourceDatabaseName, fullBackupTicks, taskId, BackupKind.Full, out var fullBackupKeySlice))
         {
             var fullBackup = table.SeekOneForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], fullBackupKeySlice);
-            if (fullBackup != null)
-                group.SetFullBackup(GetBackupEntry(fullBackup.Reader));
+            return fullBackup == null ? null : GetBackupEntry(fullBackup.Reader);
         }
     }
 
