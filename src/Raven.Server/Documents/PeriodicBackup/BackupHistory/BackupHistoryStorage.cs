@@ -379,8 +379,8 @@ public class BackupHistoryStorage
                 if (fullBackupTicksOfGroups != null && fullBackupTicksOfGroups.Contains((task.DatabaseName, task.TaskId, task.ShardNumber)) == false)
                     continue;
 
-                foreach (var entry in ReadEntries(context, table, source.DatabaseName, task, query, fullBackupTicksOfGroups))
-                    TryAdd(backupHistory, entry, task, query);
+                foreach (var reader in ReadEntries(context, table, source.DatabaseName, task, query, fullBackupTicksOfGroups))
+                    TryAdd(backupHistory, reader, task, query);
             }
         }
 
@@ -699,7 +699,7 @@ public class BackupHistoryStorage
             if (source == null || TryGetTask(source, query, taskId, out var task) == false)
                 continue;
 
-            if (TryAdd(backupHistory, GetBackupEntry(reader), task, query) == false)
+            if (TryAdd(backupHistory, reader, task, query) == false)
                 continue;
 
             addedRuns++;
@@ -745,7 +745,7 @@ public class BackupHistoryStorage
             if (TryGetTask(source, query, taskId, out var task) == false)
                 continue;
 
-            var firstEntryInRange = ReadTaskEntries(context, table, source.Source.DatabaseName, taskId, query.From, query.To).FirstOrDefault();
+            var firstEntryInRange = ReadTaskEntries(context, table, source.Source.DatabaseName, taskId, query.From, query.To).Select(GetBackupEntry).FirstOrDefault();
             if (firstEntryInRange == null)
                 continue;
 
@@ -761,8 +761,8 @@ public class BackupHistoryStorage
         BackupHistory backupHistory)
     {
         var added = false;
-        foreach (var entry in ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks))
-            added |= TryAdd(backupHistory, entry, task, query);
+        foreach (var reader in ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks))
+            added |= TryAdd(backupHistory, reader, task, query);
 
         return added;
     }
@@ -843,9 +843,19 @@ public class BackupHistoryStorage
         public Dictionary<long, BackupHistoryTask?> Tasks { get; } = [];
     }
 
-    private static bool TryAdd(BackupHistory backupHistory, BackupHistoryEntry entry, BackupHistoryTask task, BackupHistoryQuery query)
+    private static bool TryAdd(BackupHistory backupHistory, TableValueReader reader, BackupHistoryTask task, BackupHistoryQuery query)
     {
-        if (query.IsInTimeRange(entry) == false || query.Matches(entry, entry.TaskName) == false)
+        var runType = BackupHistoryEntry.GetRunType((BackupKind)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind),
+            (BackupType)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType));
+
+        if (query.IsInTimeRange(ReadCreatedAt(reader)) == false ||
+            query.MatchesStatus(ReadStatus(reader)) == false ||
+            query.MatchesTrigger(ReadTrigger(reader)) == false ||
+            query.MatchesRunType(runType) == false)
+            return false;
+
+        var entry = GetBackupEntry(reader);
+        if (query.MatchesNode(entry.NodeTag) == false || query.MatchesTaskName(entry.TaskName) == false)
             return false;
 
         if (query.GroupBy == BackupHistoryGroupBy.None)
@@ -856,7 +866,7 @@ public class BackupHistoryStorage
         return true;
     }
 
-    private static IEnumerable<BackupHistoryEntry> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query,
+    private static IEnumerable<TableValueReader> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query,
         ILookup<(string DatabaseName, long TaskId, int? ShardNumber), long> fullBackupTicksOfGroups)
     {
         if (query.FullBackupTicks.HasValue)
@@ -889,7 +899,7 @@ public class BackupHistoryStorage
                     timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
                 }
 
-                foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To))
+                foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry))
                 {
                     var taskName = task.GetTaskName(entry);
                     if (isRequestedTask && query.MatchesTaskName(taskName))
@@ -984,7 +994,7 @@ public class BackupHistoryStorage
 
     private readonly record struct HistorySource(string DatabaseName, int? ShardNumber);
 
-    private static IEnumerable<BackupHistoryEntry> ReadTaskEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, DateTime? from, DateTime? to)
+    private static IEnumerable<TableValueReader> ReadTaskEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, DateTime? from, DateTime? to)
     {
         var startAfterTicks = Math.Max((from?.Ticks ?? 0) - 1, 0);
 
@@ -996,7 +1006,7 @@ public class BackupHistoryStorage
                 if (to.HasValue && BackupHistorySchema.ReadValue(key, positionFromEnd: 0) > to.Value.Ticks)
                     yield break;
 
-                yield return GetBackupEntry(result.Reader);
+                yield return result.Reader;
             }
         }
     }
@@ -1018,18 +1028,18 @@ public class BackupHistoryStorage
     private static IEnumerable<BackupHistoryEntry> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
     {
         if (task.IsOneTimeBackup)
-            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1));
+            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1)).Select(GetBackupEntry);
 
         var lastRun = ReadLastEntryBefore(context, table, databaseName, task.TaskId, before);
         return lastRun == null ? [] : [lastRun];
     }
 
-    private static IEnumerable<BackupHistoryEntry> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
+    private static IEnumerable<TableValueReader> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
     {
         using (BackupHistorySchema.GetGroupKeyPrefix(context.Allocator, databaseName, fullBackupTicks, taskId, out var groupPrefixSlice))
         {
             foreach (var result in table.SeekForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], groupPrefixSlice, groupPrefixSlice, skip: 0))
-                yield return GetBackupEntry(result.Result.Reader);
+                yield return result.Result.Reader;
         }
     }
 
@@ -1119,14 +1129,12 @@ public class BackupHistoryStorage
 
     private static BackupHistoryEntry GetBackupEntry(TableValueReader result)
     {
-        var status = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Status);
-        var trigger = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Trigger);
         var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
         var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
 
         return new BackupHistoryEntry
         {
-            CreatedAt = new DateTime(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc),
+            CreatedAt = ReadCreatedAt(result),
             DurationInMs = durationInMs == BackupHistorySchema.NoValue ? null : durationInMs,
             Error = ReadString(result, BackupHistorySchema.BackupHistoryColumns.Error),
             BackupType = (BackupType)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType),
@@ -1134,9 +1142,24 @@ public class BackupHistoryStorage
             NodeTag = ReadString(result, BackupHistorySchema.BackupHistoryColumns.NodeTag),
             LastFullBackup = lastFullBackupTicks == BackupHistorySchema.NoValue ? null : new DateTime(lastFullBackupTicks, DateTimeKind.Utc),
             TaskName = ReadString(result, BackupHistorySchema.BackupHistoryColumns.TaskName),
-            Trigger = trigger == BackupHistorySchema.NoValue ? null : (BackupTrigger)trigger,
-            Status = status == BackupHistorySchema.NoValue ? null : (BackupRunStatus)status
+            Trigger = ReadTrigger(result),
+            Status = ReadStatus(result)
         };
+    }
+
+    private static DateTime ReadCreatedAt(TableValueReader result) =>
+        new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
+
+    private static BackupTrigger? ReadTrigger(TableValueReader result)
+    {
+        var trigger = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Trigger);
+        return trigger == BackupHistorySchema.NoValue ? null : (BackupTrigger)trigger;
+    }
+
+    private static BackupRunStatus? ReadStatus(TableValueReader result)
+    {
+        var status = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Status);
+        return status == BackupHistorySchema.NoValue ? null : (BackupRunStatus)status;
     }
 
     private static unsafe string ReadString(TableValueReader result, BackupHistorySchema.BackupHistoryColumns column)

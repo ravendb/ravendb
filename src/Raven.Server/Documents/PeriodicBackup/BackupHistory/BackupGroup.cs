@@ -5,7 +5,7 @@ using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
-public class BackupGroup
+public sealed class BackupGroup
 {
     public BackupGroup() { }
 

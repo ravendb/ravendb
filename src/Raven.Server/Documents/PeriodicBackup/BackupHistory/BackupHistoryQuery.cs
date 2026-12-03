@@ -28,8 +28,8 @@ public sealed class BackupHistoryQuery
     internal bool MatchesTaskName(string taskName) =>
         string.IsNullOrEmpty(TaskName) || (taskName?.Contains(TaskName, StringComparison.OrdinalIgnoreCase) ?? false);
 
-    internal bool IsInTimeRange(BackupHistoryEntry entry) =>
-        (From.HasValue == false || entry.CreatedAt >= From.Value) && (To.HasValue == false || entry.CreatedAt <= To.Value);
+    internal bool IsInTimeRange(DateTime createdAt) =>
+        (From.HasValue == false || createdAt >= From.Value) && (To.HasValue == false || createdAt <= To.Value);
 
     internal bool Matches(BackupHistoryEntry entry, string taskName) => MatchesTaskName(taskName) && MatchesValues(entry);
 
@@ -37,17 +37,17 @@ public sealed class BackupHistoryQuery
         (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || shardNumber.HasValue == false || ShardNumber == shardNumber);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
-        MatchesTrigger(entry) && MatchesRunType(entry) && MatchesNode(entry.NodeTag) && MatchesStatus(entry);
+        MatchesTrigger(entry.Trigger) && MatchesRunType(entry.GetRunType()) && MatchesNode(entry.NodeTag) && MatchesStatus(entry.Status);
 
-    internal bool MatchesTrigger(BackupHistoryEntry entry) =>
-        Triggers.Count == 0 || (entry.Trigger.HasValue && Triggers.Contains(entry.Trigger.Value));
+    internal bool MatchesTrigger(BackupTrigger? trigger) =>
+        Triggers.Count == 0 || (trigger.HasValue && Triggers.Contains(trigger.Value));
 
-    internal bool MatchesRunType(BackupHistoryEntry entry) =>
-        RunTypes.Count == 0 || RunTypes.Contains(entry.GetRunType());
+    internal bool MatchesRunType(BackupRunType runType) =>
+        RunTypes.Count == 0 || RunTypes.Contains(runType);
 
     internal bool MatchesNode(string nodeTag) =>
         NodeTags.Count == 0 || (nodeTag != null && NodeTags.Contains(nodeTag));
 
-    internal bool MatchesStatus(BackupHistoryEntry entry) =>
-        Statuses.Count == 0 || Statuses.Contains(entry.Status.Value);
+    internal bool MatchesStatus(BackupRunStatus? status) =>
+        Statuses.Count == 0 || Statuses.Contains(status.Value);
 }
