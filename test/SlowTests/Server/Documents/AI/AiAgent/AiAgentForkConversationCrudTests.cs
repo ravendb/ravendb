@@ -381,6 +381,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            Assert.NotNull(r1.SnapshotToken);
+
             var revisions = CountRevisions(store, "chats/1");
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
@@ -396,7 +398,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K22_ATurnThatFails_LeavesNoSnapshotBehind()
+        public async Task K22_ATurnRefusedWhenItIsWritten_LeavesNoSnapshotBehind()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -404,10 +406,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
             var revisions = CountRevisions(store, "chats/1");
 
-            await Assert.ThrowsAnyAsync<Exception>(() => RunFailingTurnAsync(database, "chats/1", "turn 2"));
+            // the write is refused, so the turn reaches the end and is rolled back whole - under a
+            // snapshot taken before the turn its revision would have been committed and left behind
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnWithConcurrentWriteAsync(
+                database, store, "chats/1", "turn 2", GetChangeVector(store, "chats/1"), snapshotBeforeRunning: true));
 
-            // the snapshot is taken in the turn's own transaction, so a turn that never finishes
-            // leaves neither a revision nor a message
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the failing turn left nothing behind");
         }

@@ -127,6 +127,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
         // Step 4: Write the forked documents with adjusted IDs
+        var rewindingInPlace = string.Equals(targetId, _sourceConversationId, StringComparison.OrdinalIgnoreCase);
+
         for (int i = 0; i < revisionDocs.Count; i++)
         {
             var (originalId, data) = revisionDocs[i];
@@ -138,21 +140,21 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             // Update @expires metadata if the document has an Expires field
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
-            if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(targetId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
-            {
+            if (rewindingInPlace && string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
-            }
 
-            // under a revisions policy this write would make a version of its own and evict the oldest -
-            // which can be the very revision the token names, so a rewind would destroy the point it
-            // restores and then offers again
-            var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
-                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
-
-            // Delete existing attachments on the target (relevant for rewind-in-place),
-            // then copy attachments from the revision.
+            // before the put, or it would rebuild @attachments from the ones still in storage and the
+            // delete below - which does not touch the document - would leave it naming a file that is gone
             DeleteExistingAttachments(context, adjustedId);
+
+            // a rewind's own version would evict the oldest revision, which can be the one its token
+            // names; a copy names the source's revisions and has nothing to lose, so it versions as usual
+            var nonPersistentFlags = rewindingInPlace
+                ? NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation
+                : NonPersistentDocumentFlags.SkipSchemaValidation;
+
+            var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData, nonPersistentFlags: nonPersistentFlags);
+
             CopyAttachmentsFromRevision(context, originalId, _revisions[i].ChangeVector, adjustedId);
 
             if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
@@ -179,6 +181,14 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false ||
             messages is not { Length: > 0 } ||
             messages[messages.Length - 1] is not BlittableJsonReaderObject lastMessage)
+        {
+            return data;
+        }
+
+        // the state being restored can be one trimming left with nothing but the system prompt, which
+        // is the one message a conversation never comes back to
+        if (lastMessage.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+            role == ChatCompletionClient.Constants.RequestFields.RoleSystemValue)
         {
             return data;
         }

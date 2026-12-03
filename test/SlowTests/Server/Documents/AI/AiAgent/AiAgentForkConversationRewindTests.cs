@@ -299,6 +299,109 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B16_ARewindToAStateWithoutAttachments_LeavesNoneBehind()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotBeforeRunning: true);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "file.txt",
+                    new MemoryStream(Encoding.UTF8.GetBytes("content")), "text/plain");
+                await session.SaveChangesAsync();
+            }
+
+            // the snapshot was taken before the attachment existed, so the rewind has to drop it -
+            // and leave nothing in the document naming it
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var entity = await session.LoadAsync<object>("chats/1");
+                Assert.Empty(session.Advanced.Attachments.GetNames(entity));
+                Assert.Null(await session.Advanced.Attachments.GetAsync("chats/1", "file.txt"));
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B17_ARewindIntoATurnThatWasTrimmedAway_DoesNotOfferTheSystemPrompt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 2, MessagesLengthAfterTruncate = 1 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+
+            // B15 says the turn leaves no point on the system prompt; the rewind must not put one there either
+            await store.AI.ForkConversationAsync(r1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+
+            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            });
+
+            Assert.All(transcript.Messages, m => Assert.Null(m.SnapshotToken));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B18_ATurnThatTakesItsFirstSnapshot_ReportsTheVersionItWrote()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 2, MessagesLengthAfterTruncate = 1 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            // taking the first snapshot writes the document again to add HasRevisions, so the version
+            // the turn reports is not the one its own put returned
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true, agent: agent);
+
+            Assert.Equal(GetChangeVector(store, "chats/1"), LastReportedChangeVector);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B19_ACopyUnderANewId_StillVersionsTheStateItWasGiven()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        MinimumRevisionsToKeep = 5
+                    }
+                }
+            }));
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotBeforeRunning: true);
+
+            // a rewind skips versioning its own write, because that could evict the revision its token
+            // names - a copy names the source's revisions and has nothing to protect
+            await store.AI.ForkConversationAsync(r1.SnapshotToken, "copy/1");
+
+            using var session = store.OpenSession();
+            Assert.NotEmpty(session.Advanced.Revisions.GetMetadataFor("copy/1", pageSize: 1024));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B13_Fork_DoesNotCarryTheSourcesSnapshots()
         {
             using var store = GetDocumentStore();

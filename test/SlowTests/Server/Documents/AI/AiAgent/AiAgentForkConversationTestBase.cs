@@ -106,6 +106,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        // what the last turn told the caller its version is
+        protected string LastReportedChangeVector;
+
         protected static AiAgentConfiguration CreateTestAgent()
         {
             return new AiAgentConfiguration("test-agent", "fake-connection",
@@ -174,7 +177,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     UserPrompt = prompt
                 }, changeVector: null);
 
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
+                var result = await handler.HandleRequestAsync(context, CancellationToken.None);
+                LastReportedChangeVector = handler.ReportedChangeVector;
+                return result;
             }
         }
 

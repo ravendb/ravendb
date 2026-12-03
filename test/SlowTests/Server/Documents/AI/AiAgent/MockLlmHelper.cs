@@ -34,6 +34,9 @@ internal class MockLlmConversationHandler(
 
     internal MockLlm LastClient { get; private set; }
 
+    // the version the turn reports back to the caller, which is not always the one it wrote
+    internal string ReportedChangeVector => _document.ChangeVector;
+
     protected internal override ChatCompletionClient CreateClient()
     {
         var settings = clientSettings ?? new OpenAiChatCompletionProvider(new OpenAiSettings("fake-key", "https://fake.openai.com", "gpt-4o"));
