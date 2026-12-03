@@ -10,7 +10,7 @@ import * as stories from "components/pages/database/tasks/importData/migrateRave
 type BuildInfoWithResourceNames = Raven.Server.Smuggler.Migration.BuildInfoWithResourceNames;
 type Rendered = ReturnType<typeof rtlRender>;
 
-const { Default, Sharded, NoOperator, LegacyServer, ServerError } = composeStories(stories);
+const { Default, Sharded, NoOperator, LegacyServer, ServerError, EmptyDatabase } = composeStories(stories);
 
 const SERVER_URL = "http://raven-old-1:8080";
 const OTHER_SERVER_URL = "https://raven-old-2:8080";
@@ -107,6 +107,32 @@ describe("MigrateRavenDbDatabase", () => {
         });
         expect(await screen.findByText("Canceled")).toBeInTheDocument();
         expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    });
+
+    it("keeps the result of a newer migration when an older one finishes", async () => {
+        const firstOperation = $.Deferred();
+        const secondOperation = $.Deferred();
+        monitorOperation.mockImplementationOnce(() => firstOperation).mockImplementationOnce(() => secondOperation);
+        const rendered = rtlRender(<Default />);
+        const { screen, fillInput, fireClick } = rendered;
+
+        await detectVersion(rendered);
+        await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
+        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        await waitFor(() => expect(migrateButton).toBeEnabled());
+        await fireClick(migrateButton);
+        const [closeButton] = await screen.findAllByRole("button", { name: "Close" });
+        await fireClick(closeButton);
+        await waitFor(() => expect(migrateButton).toBeEnabled());
+        await fireClick(migrateButton);
+        await waitFor(() => expect(monitorOperation).toHaveBeenCalledTimes(2));
+
+        act(() => {
+            firstOperation.resolve({ Messages: [] });
+        });
+
+        expect(await screen.findByText("In progress")).toBeInTheDocument();
+        expect(screen.queryByText("Completed")).not.toBeInTheDocument();
     });
 
     it("disables the toggles the source version does not support", async () => {
@@ -377,5 +403,18 @@ describe("MigrateRavenDbDatabase", () => {
 
         expect(screen.getByText(/is not available for/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /Migrate database/ })).not.toBeInTheDocument();
+    });
+
+    it("warns about overwriting a database that has data", async () => {
+        const { screen } = rtlRender(<Default />);
+
+        expect(await screen.findByText(/Migration will overwrite/)).toBeInTheDocument();
+    });
+
+    it("does not warn about overwriting an empty database", async () => {
+        const { screen } = rtlRender(<EmptyDatabase />);
+        await act(() => jest.advanceTimersByTimeAsync(0));
+
+        expect(screen.queryByText(/Migration will overwrite/)).not.toBeInTheDocument();
     });
 });

@@ -20,6 +20,7 @@ import ConfigurationToImportSection from "components/pages/database/tasks/import
 import { getItemsToWarnAbout } from "components/pages/database/tasks/importData/shared/importOptionsUtils";
 import TransformScriptCard from "components/pages/database/tasks/importData/shared/TransformScriptCard";
 import { useImportPageScroll } from "components/pages/database/tasks/importData/shared/useImportPageScroll";
+import { useHasExistingData } from "components/pages/database/tasks/importData/shared/useHasExistingData";
 import {
     getFirstErrorPath,
     getSectionIdForErrorPath,
@@ -149,6 +150,7 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
     const { control, handleSubmit, formState } = form;
     const restrictedKeys = useMigrateRestrictedKeys();
     const { migrate, operationState, isResultModalOpen, closeResultModal, abortOperation } = useMigrateOperation();
+    const hasExistingData = useHasExistingData();
 
     useImportOptionsFormSync(form, getDefaultMigrateFormData);
 
@@ -180,9 +182,11 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
                 navItems={navItems}
                 scroll={scroll}
                 alert={
-                    <Alert variant="warning" className="w-50">
-                        <Icon icon="warning" color="warning" /> {t("migrate.overwriteNote")}
-                    </Alert>
+                    hasExistingData && (
+                        <Alert variant="warning" className="w-50">
+                            <Icon icon="warning" color="warning" /> {t("migrate.overwriteNote")}
+                        </Alert>
+                    )
                 }
                 actions={
                     <AccessPopover accessRequired="DatabaseAdmin">

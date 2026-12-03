@@ -116,7 +116,7 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                 {isLegacy && (
                     <>
                         <FormGroup>
-                            <FormLabel>{t("migrate.authenticationMethod")}</FormLabel>
+                            <FormLabel className="d-block">{t("migrate.authenticationMethod")}</FormLabel>
                             <SegmentedControl<AuthenticationMethod>
                                 items={AUTHENTICATION_METHODS.map((value) => ({
                                     value,

@@ -3,6 +3,8 @@ import { useIsMounted } from "components/hooks/useIsMounted";
 import useBoolean from "components/hooks/useBoolean";
 import { useServices } from "components/hooks/useServices";
 import notificationCenter from "common/notifications/notificationCenter";
+import messagePublisher from "common/messagePublisher";
+import { useStudioTranslation } from "components/hooks/useStudioTranslation";
 
 type SmugglerResult = Raven.Client.Documents.Smuggler.SmugglerResult;
 type OperationStatus = Raven.Client.Documents.Operations.OperationStatus;
@@ -23,14 +25,15 @@ interface MonitoredOperation {
 }
 
 export function useImportOperationMonitor() {
+    const t = useStudioTranslation("importData");
     const { databasesService } = useServices();
     const [operationState, setOperationState] = useState<OperationState | null>(null);
     const { value: isResultModalOpen, setTrue: openResultModal, setFalse: closeResultModal } = useBoolean(false);
     const monitoredOperation = useRef<MonitoredOperation | null>(null);
     const isMounted = useIsMounted();
 
-    const updateState = (update: (state: OperationState) => OperationState) => {
-        if (isMounted()) {
+    const updateState = (operation: MonitoredOperation, update: (state: OperationState) => OperationState) => {
+        if (isMounted() && operation === monitoredOperation.current) {
             setOperationState((prev) => (prev ? update(prev) : prev));
         }
     };
@@ -49,13 +52,18 @@ export function useImportOperationMonitor() {
 
         return notificationCenter.instance
             .monitorOperation<SmugglerResult>(databaseName, operationId, (progress) =>
-                updateState((state) => ({ ...state, progress }))
+                updateState(operation, (state) => ({ ...state, progress }))
             )
             .done((result: SmugglerResult) =>
-                updateState((state) => ({ ...state, progress: result, status: "Completed", endTime: new Date() }))
+                updateState(operation, (state) => ({
+                    ...state,
+                    progress: result,
+                    status: "Completed",
+                    endTime: new Date(),
+                }))
             )
             .fail((error: OperationExceptionResult) =>
-                updateState((state) => ({
+                updateState(operation, (state) => ({
                     ...state,
                     error,
                     status: operation.isAbortRequested ? "Canceled" : "Faulted",
@@ -64,22 +72,25 @@ export function useImportOperationMonitor() {
             );
     };
 
-    const abortOperation = async () => {
+    const abortOperation = async (): Promise<boolean> => {
         const operation = monitoredOperation.current;
         if (!operation) {
-            return;
+            return false;
         }
 
         operation.isAbortRequested = true;
         try {
             await databasesService.killOperation(operation.databaseName, operation.operationId);
+            return true;
         } catch {
             operation.isAbortRequested = false;
+            messagePublisher.reportError(t("resultModal.abortFailed"));
+            return false;
         }
     };
 
     const markFaultedWhenNoProgress = () =>
-        updateState((state) =>
+        updateState(monitoredOperation.current, (state) =>
             state.status === "InProgress" && !state.progress
                 ? { ...state, status: "Faulted", endTime: new Date() }
                 : state

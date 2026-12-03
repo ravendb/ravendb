@@ -4,8 +4,8 @@ import {
     OngoingTaskKey,
 } from "components/pages/database/tasks/importData/shared/importOptionsValidation";
 import {
-    getDatabaseRecordTypes,
     getDefaultImportOptions,
+    getExplicitDatabaseRecordTypes,
 } from "components/pages/database/tasks/importData/shared/importOptionsUtils";
 import { MigrateRavenDbFormData } from "components/pages/database/tasks/importData/migrateRavenDb/migrateRavenDbValidation";
 import {
@@ -48,9 +48,12 @@ function getMigrateRecordTypes(
     if (isLegacyVersion(version)) {
         return [];
     }
-    return getDatabaseRecordTypes(data, restricted.settings, restricted.tasks, restricted.connectionStrings).filter(
-        (type) => isRecordItemSupported(version, type)
-    );
+    return getExplicitDatabaseRecordTypes(
+        data,
+        restricted.settings,
+        restricted.tasks,
+        restricted.connectionStrings
+    ).filter((type) => isRecordItemSupported(version, type));
 }
 
 export function getDefaultMigrateFormData(isAdminAccessOrAbove: boolean): MigrateRavenDbFormData {
