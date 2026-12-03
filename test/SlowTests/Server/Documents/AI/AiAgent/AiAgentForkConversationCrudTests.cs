@@ -414,7 +414,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K23b_PurgeConversationSnapshots_Before_TakesOnlyTheOlderOnes()
+        public async Task K25_PurgeConversationSnapshots_Before_TakesOnlyTheOlderOnes()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);

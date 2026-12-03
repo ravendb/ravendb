@@ -16,13 +16,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
 /// Creates a forked conversation from revision data referenced by a snapshot token.
-///
-/// The fork process:
-/// 1. Load all revisions referenced by the token — fail atomically if any are missing.
-/// 2. If the target ID already has a document, delete all its sub-conversations
-///    (using SubConversationIds recursively) to clean up orphans.
-/// 3. Write the forked documents with adjusted IDs (only the leading prefix is replaced).
-/// 4. Adjust SubConversationIds within each document to match the new prefix.
 /// </summary>
 internal sealed class ForkConversationCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
 {
@@ -54,7 +47,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        // Step 1: Determine the target conversation ID
         var targetId = _newConversationId;
         Debug.Assert(string.IsNullOrEmpty(targetId) == false && targetId.EndsWith("|") == false,
             $"The target id must be settled before ForkConversationCommand. Got: '{targetId}'");
@@ -72,7 +64,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // Step 2: Load all revisions — fail atomically if any are missing.
         // Note: we trust the token to an extent — there is no trust boundary between generating
         // and consuming it. The scope validation below is a defense against accidental misuse
         // or corruption, not a security boundary.
@@ -89,7 +80,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             var revisionId = revision.Id.ToString();
 
-            // Verify the revision ID is within the source conversation's scope
             if (revisionId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
                 (revisionId.Length > _sourceConversationId.Length && revisionId[_sourceConversationId.Length] != '/'))
             {
@@ -99,7 +89,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                     "and its sub-conversations (prefixed with the root ID) are allowed.");
             }
 
-            // Verify the revision belongs to the @conversations collection
             if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) && metadata != null)
             {
                 metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection);
@@ -122,22 +111,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             restoredFromTheToken.Add(AdjustId(originalId, _sourceConversationId, targetId));
         }
 
-        // Step 3: If the target already has a document, clean up all sub-conversation documents
-        // by reading SubConversationIds from the existing document and recursively deleting them.
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
-        // Step 4: Write the forked documents with adjusted IDs
         var rewindingInPlace = string.Equals(targetId, _sourceConversationId, StringComparison.OrdinalIgnoreCase);
 
         for (int i = 0; i < revisionDocs.Count; i++)
         {
             var (originalId, data) = revisionDocs[i];
             var adjustedId = AdjustId(originalId, _sourceConversationId, targetId);
-
-            // Adjust SubConversationIds within the document to reflect the new prefix
             var adjustedData = AdjustDocumentIds(context, data, _sourceConversationId, targetId);
-
-            // Update @expires metadata if the document has an Expires field
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
             if (rewindingInPlace && string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
@@ -264,14 +246,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// Copies attachments from a revision to the target document using <c>CopyAttachment</c>,
-    /// which properly updates the target document's HasAttachments flag.
-    /// Reads the revision's <c>@metadata.@attachments</c> to find attachment names,
-    /// then copies each one from the revision's attachment storage.
+    /// Copies through <c>CopyAttachment</c>, which also updates the target's HasAttachments flag.
     /// </summary>
     private void CopyAttachmentsFromRevision(DocumentsOperationContext context, string sourceId, string revisionChangeVector, string targetId)
     {
-        // Get the revision's attachment list from its metadata
         using var revision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, revisionChangeVector);
         if (revision == null)
             return;
@@ -295,9 +273,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// Recursively deletes sub-conversations tracked by the document at <paramref name="documentId"/>.
-    /// Reads the SubConversationIds array from the existing document and recurses into each
-    /// sub-conversation before deleting it, ensuring nested sub-conversations are also cleaned up.
     /// Documents not tracked in SubConversationIds are left untouched.
     /// </summary>
     private void CleanupExistingSubConversations(DocumentsOperationContext context, string documentId, HashSet<string> visited,
@@ -374,7 +349,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         bool modified = false;
         data.Modifications = new DynamicJsonValue(data);
 
-        // Adjust SubConversationIds
         if (data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray subIds) && subIds != null)
         {
             var adjustedSubIds = new DynamicJsonArray();
@@ -426,7 +400,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             }
         }
 
-        // Adjust OpenActionCalls — entries with SubConversationId need their IDs updated
         if (data.TryGet(nameof(ConversationDocument.OpenActionCalls), out BlittableJsonReaderObject openCalls) && openCalls != null && openCalls.Count > 0)
         {
             bool callsModified = false;
