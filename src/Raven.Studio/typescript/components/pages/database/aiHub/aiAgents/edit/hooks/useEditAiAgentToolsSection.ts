@@ -24,6 +24,7 @@ export default function useEditAiAgentToolsSection() {
             description: "",
             query: "",
             parametersSchema: "",
+            isStrict: true,
             isAllowModelQueries: null,
             isAddToInitialContext: null,
             isEditing: true,
@@ -53,6 +54,7 @@ export default function useEditAiAgentToolsSection() {
             name: "",
             description: "",
             parametersSchema: "",
+            isStrict: true,
             isEditing: true,
         });
     };

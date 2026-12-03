@@ -17,18 +17,18 @@ namespace Corax.Querying.Matches
 
         public AllEntriesMatch(IndexSearcher searcher, Transaction tx)
         {
-            _count = searcher.NumberOfEntries;
-            if (_count == 0)
+            // the index's entry counter can drift, the lookup holds exactly the entries we read
+            if (searcher.NumberOfEntries == 0 ||
+                tx.TryGetLookupFor<Int64LookupKey>(Constants.IndexWriter.EntryIdToLocationSlice, out var entriesToLocation) == false ||
+                entriesToLocation.NumberOfEntries == 0)
             {
+                _count = 0;
                 _entriesPagesIt = new Lookup<Int64LookupKey>.ForwardIterator();
                 return;
             }
-            if (tx.TryGetLookupFor<Int64LookupKey>(Constants.IndexWriter.EntryIdToLocationSlice, out var entriesPages) == false)
-            {
-                _entriesPagesIt = new Lookup<Int64LookupKey>.ForwardIterator();
-                return;
-            }
-            _entriesPagesIt = entriesPages.Iterate();
+
+            _count = entriesToLocation.NumberOfEntries;
+            _entriesPagesIt = entriesToLocation.Iterate();
             _entriesPagesIt.Reset();
         }
 

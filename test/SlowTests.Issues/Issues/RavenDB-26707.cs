@@ -14,6 +14,7 @@ using Raven.Server.Config;
 using Sparrow.Server.Platform;
 using Tests.Infrastructure;
 using Voron;
+using Voron.Util.Settings;
 using Xunit;
 
 namespace SlowTests.Issues;
@@ -31,15 +32,17 @@ public class RavenDB_26707(ITestOutputHelper output) : RavenTestBase(output)
     {
         var disableKey = RavenConfiguration.GetKey(x => x.Indexing.DisableSharedJournals);
         var maxJournalKey = RavenConfiguration.GetKey(x => x.Storage.MaxJournalFileSize);
+        var maxSharedJournalKey = RavenConfiguration.GetKey(x => x.Indexing.MaxSharedJournalFileSize);
         const string dbName = nameof(Standalone_era_journals_must_be_cleaned_after_returning_to_shared_mode);
         string dataDirectory;
         string indexDataPath = null;
 
-        var sharedOn = new Dictionary<string, string> { [disableKey] = "false", [maxJournalKey] = "4" };
-        var sharedOff = new Dictionary<string, string> { [disableKey] = "true", [maxJournalKey] = "4" };
+        var sharedOn = new Dictionary<string, string> { [disableKey] = "false", [maxJournalKey] = "4", [maxSharedJournalKey] = "4" };
+        var sharedOff = new Dictionary<string, string> { [disableKey] = "true", [maxJournalKey] = "4", [maxSharedJournalKey] = "4" };
 
         // Phase 1 (ON): seed + index a Lucene index, then force the index env's sync.
-        using (var server = GetNewServer(new ServerCreationOptions { RunInMemory = false, DeletePrevious = false, CustomSettings = sharedOn }))
+        var padded = NewDataPath(); // long enough that the index journal paths exceed MAX_PATH on Windows
+        using (var server = GetNewServer(new ServerCreationOptions { RunInMemory = false, DeletePrevious = false, DataDirectory = padded, CustomSettings = sharedOn }))
         {
             using var store = new DocumentStore { Urls = new[] { server.WebUrl }, Database = dbName }.Initialize();
             await store.Maintenance.Server.SendAsync(new CreateDatabaseOperation(new Raven.Client.ServerWide.DatabaseRecord(dbName)));
@@ -104,7 +107,7 @@ public class RavenDB_26707(ITestOutputHelper output) : RavenTestBase(output)
             var pinned = Directory.CreateDirectory(Path.Combine(indexDataPath, "pinned")).FullName;
             foreach (var journal in Directory.GetFiles(Path.Combine(indexDataPath, "Journals"), "*.journal"))
             {
-                var rc = Pal.rvn_hard_link_non_durable(journal, Path.Combine(pinned, Path.GetFileName(journal)), out var errorCode);
+                var rc = Pal.rvn_hard_link_non_durable(PathUtil.ToFullPath(journal), PathUtil.ToFullPath(Path.Combine(pinned, Path.GetFileName(journal))), out var errorCode);
                 Assert.True(rc == PalFlags.FailCodes.Success, $"could not pin {journal}: {rc} errno={errorCode}");
             }
             Output.WriteLine($"P3 end:   {await DescribeBranch(server, store, dbName, indexDataPath)}");

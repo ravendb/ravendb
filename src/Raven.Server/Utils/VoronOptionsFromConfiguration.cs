@@ -9,8 +9,7 @@ namespace Raven.Server.Utils
         public static void Apply(StorageEnvironmentOptions options, RavenConfiguration configuration)
         {
             // Must be assigned first: this setter overwrites MaxLogFileSize, MaxScratchBufferSize and
-            // MaxNumberOfPagesInJournalBeforeFlush, and while it is on, the MaxScratchBufferSize setter
-            // clamps downward.
+            // MaxNumberOfPagesInJournalBeforeFlush.
             options.ForceUsing32BitsPager = configuration.Storage.ForceUsing32BitsPager;
 
             options.CompressTxAboveSizeInBytes = configuration.Storage.CompressTxAboveSize.GetValue(SizeUnit.Bytes);

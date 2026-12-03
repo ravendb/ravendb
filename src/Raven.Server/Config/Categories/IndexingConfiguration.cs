@@ -738,6 +738,13 @@ namespace Raven.Server.Config.Categories
         [ConfigurationEntry("Indexing.Storage.MinimumSharedJournalsMergeCount", ConfigurationEntryScope.ServerWideOrPerDatabase)]
         public int MinimumSharedJournalsMergeCount { get; set; }
 
+        [Description("Max size of the journals shared between indexes.")]
+        [DefaultValue(2048)]
+        [SizeUnit(SizeUnit.Megabytes)]
+        [IndexUpdateType(IndexUpdateType.None)]
+        [ConfigurationEntry("Indexing.Storage.MaxSharedJournalFileSizeInMb", ConfigurationEntryScope.ServerWideOrPerDatabase)]
+        public Size MaxSharedJournalFileSize { get; set; }
+
         protected override void ValidateProperty(PropertyInfo property)
         {
             base.ValidateProperty(property);

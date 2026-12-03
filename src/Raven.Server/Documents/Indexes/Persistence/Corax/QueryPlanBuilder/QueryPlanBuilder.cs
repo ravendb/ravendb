@@ -52,9 +52,12 @@ internal static partial class QueryPlanBuilder
         };
     }
 
+    // the metadata folds range bounds into betweens whose exclusive ends and per-element meaning the plan's between does not keep
+    private static QueryExpression WhereAsWritten(QueryMetadata metadata) => metadata.Query.WhereAsWritten ?? metadata.Query.Where;
+
     private static PlanTemplate ParseTemplate(PlanParameters p)
     {
-        QueryExpression where = p.Metadata.Query.Where;
+        QueryExpression where = WhereAsWritten(p.Metadata);
         if (where == null)
         {
             // A bare sort with no WHERE clause is a full index scan: a direct-scan candidate.
@@ -162,7 +165,7 @@ internal static partial class QueryPlanBuilder
 
     private static ParameterBinding[] ExtractSlotBindings(PlanParameters p)
     {
-        QueryExpression where = p.Metadata.Query.Where;
+        QueryExpression where = WhereAsWritten(p.Metadata);
         if (where == null)
             return [];
 
