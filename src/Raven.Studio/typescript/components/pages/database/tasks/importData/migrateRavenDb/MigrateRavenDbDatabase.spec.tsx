@@ -64,7 +64,7 @@ describe("MigrateRavenDbDatabase", () => {
 
         await detectVersion(rendered);
 
-        await waitFor(() => expect(screen.getByLabelText("Server version")).toHaveValue("7.1.3"));
+        expect(await screen.findByText("7.1.3")).toBeInTheDocument();
         expect(getSwitch(rendered, "Include Documents")).toBeEnabled();
 
         await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
@@ -140,7 +140,7 @@ describe("MigrateRavenDbDatabase", () => {
 
         await detectVersion(rendered);
 
-        expect(await rendered.screen.findByDisplayValue("5.4.121")).toBeInTheDocument();
+        expect(await rendered.screen.findByText("5.4.121")).toBeInTheDocument();
         expect(getSwitch(rendered, "Include Time Series")).toBeEnabled();
         expect(getSwitch(rendered, "Include Time Series Deleted Ranges")).toBeDisabled();
     });
@@ -150,7 +150,7 @@ describe("MigrateRavenDbDatabase", () => {
 
         await detectVersion(rendered);
 
-        expect(await rendered.screen.findByDisplayValue("4.1.10")).toBeInTheDocument();
+        expect(await rendered.screen.findByText("4.1.10")).toBeInTheDocument();
         expect(getSwitch(rendered, "Include Index History")).toBeDisabled();
         expect(getSwitch(rendered, "Include Index History")).not.toBeChecked();
     });
@@ -159,7 +159,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<Default sourceVersion="V54" />);
         const { screen, fillInput, fireClick } = rendered;
         await detectVersion(rendered);
-        expect(await screen.findByDisplayValue("5.4.121")).toBeInTheDocument();
+        expect(await screen.findByText("5.4.121")).toBeInTheDocument();
 
         const [customizeTasksButton] = screen.getAllByRole("button", { name: "Customize" });
         await fireClick(customizeTasksButton);
@@ -185,7 +185,7 @@ describe("MigrateRavenDbDatabase", () => {
     it("warns when document extensions are migrated without the documents", async () => {
         const rendered = rtlRender(<Default />);
         await detectVersion(rendered);
-        expect(await rendered.screen.findByDisplayValue("7.1.3")).toBeInTheDocument();
+        expect(await rendered.screen.findByText("7.1.3")).toBeInTheDocument();
 
         await rendered.fireClick(getSwitch(rendered, "Include Documents"));
 
@@ -199,11 +199,11 @@ describe("MigrateRavenDbDatabase", () => {
     it("locks the sections again as soon as the server url changes", async () => {
         const rendered = rtlRender(<Default />);
         await detectVersion(rendered);
-        expect(await rendered.screen.findByDisplayValue("7.1.3")).toBeInTheDocument();
+        expect(await rendered.screen.findByText("7.1.3")).toBeInTheDocument();
 
         await typeServerUrl(rendered, OTHER_SERVER_URL);
 
-        expect(rendered.screen.queryByDisplayValue("7.1.3")).not.toBeInTheDocument();
+        expect(rendered.screen.queryByText("7.1.3")).not.toBeInTheDocument();
         expect(getSwitch(rendered, "Include Documents")).toBeDisabled();
     });
 
@@ -226,8 +226,8 @@ describe("MigrateRavenDbDatabase", () => {
             })
         );
 
-        expect(rendered.screen.getByDisplayValue("7.1.3")).toBeInTheDocument();
-        expect(rendered.screen.queryByDisplayValue("5.4.121")).not.toBeInTheDocument();
+        expect(rendered.screen.getByText("7.1.3")).toBeInTheDocument();
+        expect(rendered.screen.queryByText("5.4.121")).not.toBeInTheDocument();
     });
 
     it("shows the legacy options and refetches silently when credentials change", async () => {
@@ -236,7 +236,7 @@ describe("MigrateRavenDbDatabase", () => {
 
         await detectVersion(rendered);
 
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
         expect(getSwitch(rendered, "Include Legacy Attachments")).toBeEnabled();
         expect(getSwitch(rendered, "Include Attachments")).toBeDisabled();
 
@@ -257,7 +257,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<LegacyServer />);
         const { screen, fillInput, fireClick } = rendered;
         await detectVersion(rendered);
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
 
         tasksMocks().getRemoteServerBuildInfo.mockRejectedValue(mockJQueryError("Invalid API key"));
         await fireClick(screen.getByRole("tab", { name: "API Key" }));
@@ -265,7 +265,7 @@ describe("MigrateRavenDbDatabase", () => {
         await act(() => jest.advanceTimersByTimeAsync(700));
 
         expect(await screen.findByText("Invalid API key")).toBeInTheDocument();
-        expect(screen.getByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(screen.getByText("3.5 (build: 35286)")).toBeInTheDocument();
         expect(screen.getByLabelText("API Key")).toHaveValue("migration");
         expect(screen.getByRole("button", { name: /Migrate database/ })).toBeDisabled();
     });
@@ -285,7 +285,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<LegacyServer />);
         const { screen, fillInput, fireClick } = rendered;
         await detectVersion(rendered);
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
         await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
         const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
         await waitFor(() => expect(migrateButton).toBeEnabled());
@@ -306,12 +306,12 @@ describe("MigrateRavenDbDatabase", () => {
         );
 
         await detectVersion(rendered, SERVER_URL);
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
         await fireClick(screen.getByRole("tab", { name: "Windows Credentials" }));
         await fillInput(screen.getByLabelText("User name"), "john.doe");
 
         await detectVersion(rendered, OTHER_SERVER_URL);
-        expect(await screen.findByDisplayValue("7.1.3")).toBeInTheDocument();
+        expect(await screen.findByText("7.1.3")).toBeInTheDocument();
         await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
         const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
         await waitFor(() => expect(migrateButton).toBeEnabled());
@@ -362,7 +362,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<LegacyServer />);
         const { screen, fillInput, fireClick } = rendered;
         await detectVersion(rendered);
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
         await fireClick(screen.getByRole("tab", { name: "API Key" }));
         await fillInput(screen.getByLabelText("API Key"), "migration/s3cr3t-k3y");
         await act(() => jest.advanceTimersByTimeAsync(700));
@@ -378,7 +378,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<LegacyServer />);
         const { screen, fillInput, fireClick } = rendered;
         await detectVersion(rendered);
-        expect(await screen.findByDisplayValue("3.5 (build: 35286)")).toBeInTheDocument();
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
 
         await fireClick(screen.getByLabelText("RavenFS"));
         await fillInput(screen.getByRole("combobox", { name: "File system name" }), "Files");
