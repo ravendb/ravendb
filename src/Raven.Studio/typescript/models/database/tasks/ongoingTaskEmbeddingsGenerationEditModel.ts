@@ -196,6 +196,7 @@ class ongoingTaskEmbeddingsGenerationEditModel extends ongoingTaskEditModel {
             this.queryingOverlapTokens,
             this.transformationOverlapTokens,
             this.quantizationType,
+            this.storeChunkText,
             this.embeddingsCacheExpiration,
             this.embeddingsCacheForQueryingExpiration,
             this.embeddingsSource,

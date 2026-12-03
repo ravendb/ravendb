@@ -220,6 +220,15 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
                           </small>`
             });
 
+        popoverUtils.longWithHover($(".store-chunk-text"),
+            {
+                content: `<small class="margin-top-xs no-padding-left">
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search queries that request highlighting can return the stored text of matching chunks.<br/>
+                              This uses more disk space.
+                          </small>`
+            });
+
         popoverUtils.longWithHover($(".querying"),
             {
                 content: `<small class="margin-top-xs no-padding-left">
