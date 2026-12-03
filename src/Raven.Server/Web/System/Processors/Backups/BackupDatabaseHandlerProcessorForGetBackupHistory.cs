@@ -60,7 +60,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             if (answeredNodeTags.Count > 0)
             {
                 using (context.OpenReadTransaction())
-                    BackupHistoryStorage.CompleteGroups(context, backupHistory.Groups.Where(group => group.FullBackupInHistory == false));
+                    BackupHistoryStorage.CompleteGroups(context, backupHistory.Groups);
 
                 if (query.SortNeedsFullBackups == false && nodeTagsWithResultsNotReturned.Count > 0)
                     await JoinGroupsNotReturnedByOtherNodesAsync(backupHistory, nodeTagsWithResultsNotReturned);

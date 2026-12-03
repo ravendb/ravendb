@@ -121,9 +121,24 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
     {
         var retentionPeriod = databaseRecords.Count == 0
             ? ServerRetentionPeriod
-            : databaseRecords.Max(databaseRecord => BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord));
+            : databaseRecords.Max(GetRetentionPeriod);
 
         return ToDays(retentionPeriod);
+    }
+
+    private TimeSpan GetRetentionPeriod(RawDatabaseRecord databaseRecord)
+    {
+        try
+        {
+            return BackupHistoryCleaner.GetRetentionPeriod(ServerStore, databaseRecord);
+        }
+        catch (Exception e)
+        {
+            if (Logger.IsWarnEnabled)
+                Logger.Warn($"Failed to read the backup history retention period of '{databaseRecord.DatabaseName}', using the server setting instead.", e);
+
+            return ServerRetentionPeriod;
+        }
     }
 
     private static int ToDays(TimeSpan retentionPeriod) => (int)Math.Ceiling(retentionPeriod.TotalDays);

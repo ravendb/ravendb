@@ -16,6 +16,7 @@ public sealed class BackupHistory
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
     
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
+    private readonly HashSet<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks)> _groupsNotLoaded = [];
     private long _resultsOfOtherNodesNotReturned;
 
     private const int MaxTaskNameSortValueSizeInBytes = 512;
@@ -56,6 +57,12 @@ public sealed class BackupHistory
         group.CountIncrementalBackup(entry);
     }
 
+    internal bool HasGroup(BackupHistoryTask task, long fullBackupTicks) =>
+        _groupsByKey.ContainsKey((task.DatabaseName, task.TaskId, task.ShardNumber, fullBackupTicks));
+
+    internal void AddGroupNotLoaded(BackupHistoryTask task, long fullBackupTicks) =>
+        _groupsNotLoaded.Add((task.DatabaseName, task.TaskId, task.ShardNumber, fullBackupTicks));
+
     internal void Join(BackupHistory other)
     {
         Runs.AddRange(other.Runs);
@@ -63,6 +70,9 @@ public sealed class BackupHistory
 
         foreach (var group in other.Groups)
         {
+            if (_groupsNotLoaded.Contains(group.Key))
+                continue;
+
             if (_groupsByKey.TryGetValue(group.Key, out var existingGroup))
             {
                 existingGroup.Join(group);
@@ -100,7 +110,7 @@ public sealed class BackupHistory
 
     public void SortAndPage(BackupHistoryQuery query, bool keepGroupsWithoutFullBackup)
     {
-        TotalResults = query.CountTotal ? Groups.Count + Runs.Count + _resultsOfOtherNodesNotReturned : -1;
+        TotalResults = query.CountTotal ? Groups.Count + Runs.Count + _groupsNotLoaded.Count + _resultsOfOtherNodesNotReturned : -1;
 
         List<BackupGroup> groupsWithoutFullBackup = [];
         if (keepGroupsWithoutFullBackup)
