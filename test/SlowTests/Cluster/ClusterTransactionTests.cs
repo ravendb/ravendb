@@ -1,4 +1,5 @@
 ﻿using System;
+using Raven.Client.Exceptions.Documents.Session;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -2783,6 +2784,424 @@ select incl(c)"
         }
 
         [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_CanStoreNewDocument()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                // Empty string means NEW document (no existing atomic guard)
+                session.Advanced.ClusterTransaction
+                    .Store("users/1", new User { Name = "NewDoc" }, atomicGuardChangeVector: string.Empty);
+
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<User>("users/1");
+                Assert.NotNull(loaded);
+                Assert.Equal("NewDoc", loaded.Name);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_EmptyGuardFailsOnExistingDocument()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(new User { Name = "Karmel" }, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                // Empty string means NEW but the document already exists → concurrency error
+                session.Advanced.ClusterTransaction
+                    .Store("users/1", new User { Name = "Indych" }, atomicGuardChangeVector: string.Empty);
+
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() =>
+                    session.SaveChangesAsync());
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task CanReplaceDocumentUsingClusterTransactionStore()
+        {
+            using var store = GetDocumentStore();
+            var user1 = new User { Name = "Karmel" };
+            var user2 = new User { Name = "Indych" };
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(user1, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            // Verify initial state
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<User>("users/1");
+                Assert.Equal("Karmel", loaded.Name);
+            }
+
+            // Replace the document using the new Store API
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                var atomicGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/1");
+                Assert.NotNull(atomicGuard);
+
+                session.Advanced.ClusterTransaction
+                    .Store("users/1", user2, atomicGuard);
+
+                await session.SaveChangesAsync();
+            }
+
+            // Verify the document was replaced
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<User>("users/1");
+                Assert.Equal("Indych", loaded.Name);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_ThrowsWhenDocumentIdAlreadyTracked()
+        {
+            using var store = GetDocumentStore();
+            var user1 = new User { Name = "Karmel" };
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(user1, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                // Track the document by loading it
+                await session.LoadAsync<User>("users/1");
+
+                var atomicGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/1");
+
+                var user2 = new User { Name = "Indych" };
+                Assert.Throws<NonUniqueObjectException>(() =>
+                {
+                    session.Advanced.ClusterTransaction
+                        .Store("users/1", user2, atomicGuard);
+                });
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_ThrowsWhenEntityTrackedUnderDifferentId()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                var user = new User { Name = "Karmel" };
+                await session.StoreAsync(user, "users/1");
+                await session.SaveChangesAsync();
+
+                var atomicGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/2");
+
+                Assert.Throws<NonUniqueObjectException>(() =>
+                {
+                    session.Advanced.ClusterTransaction
+                        .Store("users/2", user, atomicGuard);
+                });
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_ThrowsOnStaleAtomicGuard()
+        {
+            using var store = GetDocumentStore();
+            var user1 = new User { Name = "Karmel" };
+
+            // First transaction: store the document
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(user1, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            // Get the atomic guard in a session that won't save
+            string staleGuard;
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                staleGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/1");
+            }
+
+            // Second transaction: modify the document, updating the atomic guard
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                var loaded = await session.LoadAsync<User>("users/1");
+                loaded.Name = "Indych";
+                await session.SaveChangesAsync();
+            }
+
+            // Third transaction: try to replace with the stale guard
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                session.Advanced.ClusterTransaction
+                    .Store("users/1", new User { Name = "Oren" }, staleGuard);
+
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() =>
+                    session.SaveChangesAsync());
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_PolymorphicReplacement()
+        {
+            using var store = GetDocumentStore();
+            var user = new User { Name = "Karmel", Age = 30 };
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(user, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            // Replace User with a different type (TestObj)
+            var replacement = new TestObj { Id = "users/1", Prop = "swapped" };
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                var atomicGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/1");
+
+                session.Advanced.ClusterTransaction
+                    .Store("users/1", replacement, atomicGuard);
+
+                await session.SaveChangesAsync();
+            }
+
+            // Verify the document now has TestObj shape
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<TestObj>("users/1");
+                Assert.NotNull(loaded);
+                Assert.Equal("swapped", loaded.Prop);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_SameEntitySameId_UsesTheLastAtomicGuardCV()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new User { Name = "Karmel" }, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            // The second Store of an entity that is already tracked under the same ID only replaces its atomic guard
+            // change vector. Each session stores twice, in both orders, to show that the save checks the last one.
+            // a stale guard, then the current one: the save checks the current one
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var current = await session.Advanced.ClusterTransaction.GetAtomicGuardAsync("users/1");
+                Assert.NotNull(current);
+
+                var user = new User { Name = "Indych" };
+                session.Advanced.ClusterTransaction.Store("users/1", user, atomicGuardChangeVector: string.Empty);
+                session.Advanced.ClusterTransaction.Store("users/1", user, atomicGuardChangeVector: current);
+                await session.SaveChangesAsync();
+            }
+
+            // the current guard, then a stale one: the save checks the stale one and fails
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var current = await session.Advanced.ClusterTransaction.GetAtomicGuardAsync("users/1");
+                Assert.NotNull(current);
+
+                var user = new User { Name = "Oren" };
+                session.Advanced.ClusterTransaction.Store("users/1", user, atomicGuardChangeVector: current);
+                session.Advanced.ClusterTransaction.Store("users/1", user, atomicGuardChangeVector: string.Empty);
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() => session.SaveChangesAsync());
+            }
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<User>("users/1");
+                Assert.Equal("Indych", loaded.Name);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionGetAtomicGuards_Lazily()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new User { Name = "Karmel" }, "users/1");
+                await session.StoreAsync(new User { Name = "Indych" }, "users/2");
+                await session.SaveChangesAsync();
+            }
+
+            Dictionary<string, string> expected;
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+                expected = await session.Advanced.ClusterTransaction.GetAtomicGuardsAsync(["users/1", "users/2", "users/3"]);
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var single = session.Advanced.ClusterTransaction.Lazily.GetAtomicGuardAsync("users/1");
+                var batch = session.Advanced.ClusterTransaction.Lazily.GetAtomicGuardsAsync(["users/2", "users/3"]);
+                var user = session.Advanced.Lazily.LoadAsync<User>("users/2");
+
+                var requests = session.Advanced.NumberOfRequests;
+                await session.Advanced.Eagerly.ExecuteAllPendingLazyOperationsAsync();
+                Assert.Equal(requests + 1, session.Advanced.NumberOfRequests);
+
+                Assert.Equal(expected["users/1"], await single.Value);
+                var guards = await batch.Value;
+                Assert.Equal(2, guards.Count);
+                Assert.Equal(expected["users/2"], guards["users/2"]);
+                Assert.Null(guards["users/3"]);
+                Assert.Equal("Indych", (await user.Value).Name);
+
+                // the session keeps the guards: a lazy request for them is answered without the server
+                var again = session.Advanced.ClusterTransaction.Lazily.GetAtomicGuardsAsync(["users/1", "users/2"]);
+                Assert.Equal(expected["users/1"], (await again.Value)["users/1"]);
+                Assert.Equal(requests + 1, session.Advanced.NumberOfRequests);
+
+                session.Advanced.ClusterTransaction.Store("users/1", new User { Name = "Oren" }, await single.Value);
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession())
+                Assert.Equal("Oren", (await session.LoadAsync<User>("users/1")).Name);
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionGetAtomicGuards_ReturnsTheGuardsOfAllDocumentsInOneRequest()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new User { Name = "Karmel" }, "users/1");
+                await session.StoreAsync(new User { Name = "Indych" }, "users/2");
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var requests = session.Advanced.NumberOfRequests;
+                var guards = await session.Advanced.ClusterTransaction.GetAtomicGuardsAsync(["users/1", "users/2", "users/3"]);
+                Assert.Equal(requests + 1, session.Advanced.NumberOfRequests);
+
+                Assert.Equal(3, guards.Count);
+                Assert.NotNull(guards["users/1"]);
+                Assert.NotNull(guards["users/2"]);
+                Assert.Null(guards["users/3"]);
+
+                // the session keeps them: the single-document call does not go to the server again
+                Assert.Equal(guards["users/1"], await session.Advanced.ClusterTransaction.GetAtomicGuardAsync("users/1"));
+                Assert.Equal(requests + 1, session.Advanced.NumberOfRequests);
+
+                session.Advanced.ClusterTransaction.Store("users/1", new User { Name = "Oren" }, guards["users/1"]);
+                session.Advanced.ClusterTransaction.Store("users/2", new User { Name = "Ayende" }, guards["users/2"]);
+                session.Advanced.ClusterTransaction.Store("users/3", new User { Name = "New" }, string.Empty);
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var loaded = await session.LoadAsync<User>(["users/1", "users/2", "users/3"]);
+                Assert.Equal("Oren", loaded["users/1"].Name);
+                Assert.Equal("Ayende", loaded["users/2"].Name);
+                Assert.Equal("New", loaded["users/3"].Name);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterTransactionStore_ThrowsWhenDeferredCommandExists()
+        {
+            using var store = GetDocumentStore();
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                await session.StoreAsync(new User { Name = "Karmel" }, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+            {
+                TransactionMode = TransactionMode.ClusterWide
+            }))
+            {
+                var atomicGuard = await session.Advanced.ClusterTransaction
+                    .GetAtomicGuardAsync("users/1");
+
+                // Defer a delete command for users/1
+                session.Advanced.Defer(new Raven.Client.Documents.Commands.Batches.DeleteCommandData("users/1", null));
+
+                Assert.Throws<InvalidOperationException>(() =>
+                {
+                    session.Advanced.ClusterTransaction
+                        .Store("users/1", new User { Name = "Indych" }, atomicGuard);
+                });
+            }
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
         public async Task TestCase()
         {
             using var store = GetDocumentStore();
@@ -2902,6 +3321,117 @@ select incl(c)"
                     }
                 }
             }
+        }
+
+        // The database applies a cluster transaction after Raft commits it. In between, the atomic guard is already
+        // the new one while the document is still the old one. A cluster-wide Load does not return a guard newer than
+        // what the database applied; GetAtomicGuardAsync must not either, or Store(id, entity, guard) of the old
+        // document overwrites the committed write.
+        [RavenTheory(RavenTestCategory.ClusterTransactions)]
+        [RavenData(false, DatabaseMode = RavenDatabaseMode.All)]
+        [RavenData(true, DatabaseMode = RavenDatabaseMode.All)]
+        public async Task ClusterTransactionStore_WithAGuardReadBeforeTheDatabaseApplied_DoesNotOverwriteTheCommittedWrite(Options options, bool writtenClusterWide)
+        {
+            const string id = "users/1";
+            using var store = GetDocumentStore(options);
+
+            // the database that applies the cluster transactions of this document: the shard that owns it
+            var database = options.DatabaseMode == RavenDatabaseMode.Sharded
+                ? await Sharding.GetShardedDocumentDatabaseForBucketAsync(store.Database, await Sharding.GetBucketAsync(store, id))
+                : await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            using (var session = store.OpenAsyncSession(new SessionOptions
+                   {
+                       TransactionMode = writtenClusterWide ? TransactionMode.ClusterWide : TransactionMode.SingleNode
+                   }))
+            {
+                await session.StoreAsync(new User { Age = 7 }, id);
+                await session.SaveChangesAsync();
+            }
+
+            // stop the database before it applies the next cluster transaction
+            var reached = new ManualResetEventSlim();
+            var release = new ManualResetEventSlim();
+            var blocked = 0;
+            database.ForTestingPurposesOnly().BeforeExecutingClusterTransactions = () =>
+            {
+                if (Interlocked.Exchange(ref blocked, 1) == 1)
+                    return;
+
+                reached.Set();
+                release.Wait(TimeSpan.FromMinutes(1));
+            };
+
+            try
+            {
+                var otherWriter = Task.Run(async () =>
+                {
+                    using var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                    (await session.LoadAsync<User>(id)).Age = 5;
+                    await session.SaveChangesAsync();
+                });
+
+                // Raft committed the other writer's transaction (its guard is in the cluster state), the database did not apply it
+                Assert.True(reached.Wait(TimeSpan.FromSeconds(30)), "the cluster transaction did not reach the database");
+
+                using var clusterSession = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                var guard = await clusterSession.Advanced.ClusterTransaction.GetAtomicGuardAsync(id);
+
+                User stale;
+                using (var read = store.OpenAsyncSession())
+                    stale = await read.LoadAsync<User>(id);
+                Assert.Equal(7, stale.Age);
+
+                release.Set();
+                await otherWriter;
+
+                stale.Age -= 1;
+                clusterSession.Advanced.ClusterTransaction.Store(id, stale, guard ?? string.Empty);
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() => clusterSession.SaveChangesAsync());
+            }
+            finally
+            {
+                release.Set();
+                database.ForTestingPurposesOnly().BeforeExecutingClusterTransactions = null;
+            }
+
+            using (var session = store.OpenAsyncSession())
+                Assert.Equal(5, (await session.LoadAsync<User>(id)).Age);
+        }
+
+        // Cluster-wide reads hide an atomic guard above the index the database applied. A guard changed outside a cluster transaction
+        // must wake the database's cluster transaction loop, so the change does not wait for its timer (5 minutes by default).
+        [RavenTheory(RavenTestCategory.ClusterTransactions | RavenTestCategory.CompareExchange)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public async Task GetAtomicGuard_AfterTheGuardChangedOutsideAClusterTransaction_ReturnsTheNewGuard(Options options)
+        {
+            const string id = "users/1";
+            var guardKey = ClusterWideTransactionHelper.GetAtomicGuardKey(id);
+            using var store = GetDocumentStore(options);
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new User { Name = "Grisha" }, id);
+                await session.SaveChangesAsync();
+            }
+
+            var guard = await store.Operations.SendAsync(new GetCompareExchangeValueOperation<AtomicGuard>(guardKey));
+            guard.Value.Locked = true;
+            var put = await store.Operations.SendAsync(new PutCompareExchangeValueOperation<AtomicGuard>(guardKey, guard.Value, guard.Index));
+            Assert.True(put.Successful);
+
+            // the guard's change vector carries the index of the put
+            var expectedPrefix = $"{Constants.ChangeVector.TrxnTag}:{put.Index}-";
+
+            string actual = null;
+            var seen = await WaitForValueAsync(async () =>
+            {
+                using var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                actual = await session.Advanced.ClusterTransaction.GetAtomicGuardAsync(id);
+                return actual?.StartsWith(expectedPrefix, StringComparison.Ordinal) == true;
+            }, true, timeout: 15_000, interval: 100);
+
+            Assert.True(seen, $"expected an atomic guard starting with '{expectedPrefix}', got '{actual}'");
         }
     }
 }
