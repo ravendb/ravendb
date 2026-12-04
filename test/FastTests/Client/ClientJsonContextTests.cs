@@ -82,9 +82,44 @@ namespace FastTests.Client
         public void EmptyStringNullableConverterHasCompiledConvertersForClientTypes()
         {
             var known = EmptyStringNullableConverter.KnownUnderlyingTypes.ToHashSet();
+            var missing = new SortedSet<string>();
+
+            foreach (var type in ReachableTypes())
+            {
+                var underlying = Nullable.GetUnderlyingType(type);
+                if (underlying != null && (underlying.IsEnum || underlying == typeof(bool) || underlying == typeof(Guid) || underlying == typeof(TimeSpan)) && known.Contains(underlying) == false)
+                    missing.Add(underlying.FullName);
+            }
+
+            Assert.True(missing.Count == 0, "Add these to EmptyStringNullableConverter's compiled converters: " + string.Join(", ", missing));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void TypeNameConverterHasCompiledDictionaryKeysForClientTypes()
+        {
+            var known = TypeNameConverter.KnownDictionaryKeyTypes.ToHashSet();
+            var missing = new SortedSet<string>();
+
+            foreach (var type in ReachableTypes())
+            {
+                var dictionary = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IDictionary<,>)
+                    ? type
+                    : type.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+                if (dictionary == null)
+                    continue;
+
+                var keyType = dictionary.GetGenericArguments()[0];
+                if (keyType != typeof(string) && keyType != typeof(object) && known.Contains(keyType) == false)
+                    missing.Add($"{keyType.FullName} (in {type.Name})");
+            }
+
+            Assert.True(missing.Count == 0, "Add these to TypeNameConverter's compiled dictionary keys: " + string.Join(", ", missing));
+        }
+
+        private static IEnumerable<Type> ReachableTypes()
+        {
             var visited = new HashSet<Type>();
             var queue = new Queue<Type>(ContextTypes());
-            var missing = new SortedSet<string>();
 
             while (queue.Count > 0)
             {
@@ -92,13 +127,10 @@ namespace FastTests.Client
                 if (type == null || visited.Add(type) == false || type.IsPrimitive || type == typeof(string))
                     continue;
 
-                var underlying = Nullable.GetUnderlyingType(type);
-                if (underlying != null)
-                {
-                    if ((underlying.IsEnum || underlying == typeof(bool) || underlying == typeof(Guid) || underlying == typeof(TimeSpan)) && known.Contains(underlying) == false)
-                        missing.Add(underlying.FullName);
+                yield return type;
+
+                if (Nullable.GetUnderlyingType(type) != null)
                     continue;
-                }
 
                 if (type.IsArray)
                 {
@@ -120,8 +152,6 @@ namespace FastTests.Client
                 foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
                     queue.Enqueue(field.FieldType);
             }
-
-            Assert.True(missing.Count == 0, "Add these to EmptyStringNullableConverter's compiled converters: " + string.Join(", ", missing));
         }
 
         private static DocumentConventions CreateConventions(bool useContext)

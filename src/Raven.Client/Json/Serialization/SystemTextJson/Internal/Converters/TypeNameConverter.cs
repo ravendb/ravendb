@@ -35,6 +35,28 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 
         private static readonly ConcurrentDictionary<Type, DictionaryKey> _dictionaryKeys = new();
 
+        private static readonly Dictionary<Type, DictionaryKey> KnownDictionaryKeys = new()
+        {
+            [typeof(bool)] = new DictionaryKey<bool>(),
+            [typeof(byte)] = new DictionaryKey<byte>(),
+            [typeof(sbyte)] = new DictionaryKey<sbyte>(),
+            [typeof(char)] = new DictionaryKey<char>(),
+            [typeof(short)] = new DictionaryKey<short>(),
+            [typeof(ushort)] = new DictionaryKey<ushort>(),
+            [typeof(int)] = new DictionaryKey<int>(),
+            [typeof(uint)] = new DictionaryKey<uint>(),
+            [typeof(long)] = new DictionaryKey<long>(),
+            [typeof(ulong)] = new DictionaryKey<ulong>(),
+            [typeof(float)] = new DictionaryKey<float>(),
+            [typeof(double)] = new DictionaryKey<double>(),
+            [typeof(decimal)] = new DictionaryKey<decimal>(),
+            [typeof(Guid)] = new DictionaryKey<Guid>(),
+            [typeof(DateTime)] = new DictionaryKey<DateTime>(),
+            [typeof(DateTimeOffset)] = new DictionaryKey<DateTimeOffset>()
+        };
+
+        internal static IEnumerable<Type> KnownDictionaryKeyTypes => KnownDictionaryKeys.Keys;
+
         private static readonly ConcurrentDictionary<Type, DictionaryShape> _dictionaryShapes = new();
 
         private static readonly ConcurrentDictionary<Type, Func<IList>> _listFactories = new();
@@ -626,7 +648,9 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 
         private static DictionaryKey GetDictionaryKey(Type keyType)
         {
-            return _dictionaryKeys.GetOrAdd(keyType, static t => (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t)));
+            return _dictionaryKeys.GetOrAdd(keyType, static t => KnownDictionaryKeys.TryGetValue(t, out DictionaryKey known)
+                ? known
+                : (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t)));
         }
 
         private abstract class DictionaryKey
