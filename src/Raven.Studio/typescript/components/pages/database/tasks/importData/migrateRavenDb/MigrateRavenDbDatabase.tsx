@@ -160,11 +160,18 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
     const navItems = isRavenFsImport ? [SELECT_SERVER_SECTION] : SECTION_NAV;
     const scroll = useImportPageScroll(navItems);
 
-    const hasInclude = !version || hasAnyMigrateInclude({ server, documents, configuration }, version, restrictedKeys);
+    const isSourceSelected = !!version && !!server.databaseName;
+    const hasInclude =
+        !isSourceSelected || hasAnyMigrateInclude({ server, documents, configuration }, version, restrictedKeys);
     const itemsToWarnAbout = getItemsToWarnAbout({ documents });
     const isUnauthorizedLegacy = isLegacy && !isAuthorized;
     const canMigrate =
-        !!version && !serverInfo.isLoading && !error && !isUnauthorizedLegacy && hasInclude && !formState.isSubmitting;
+        isSourceSelected &&
+        !serverInfo.isLoading &&
+        !error &&
+        !isUnauthorizedLegacy &&
+        hasInclude &&
+        !formState.isSubmitting;
 
     const onInvalidSubmit = (errors: FieldErrors<MigrateRavenDbFormData>) => {
         const sectionId = getSectionIdForErrorPath(getFirstErrorPath(errors) ?? "", ERROR_FIELD_TARGETS);
@@ -210,7 +217,10 @@ function MigrateRavenDbContent({ serverInfo, canDetect, isRavenFsImport }: Migra
             >
                 <SelectServerSection serverInfo={serverInfo} canDetect={canDetect} />
                 {!isRavenFsImport && (
-                    <fieldset disabled={!version} className={classNames({ "item-disabled": !version })}>
+                    <fieldset
+                        disabled={!isSourceSelected}
+                        className={classNames({ "item-disabled": !isSourceSelected })}
+                    >
                         <ImportSection<MigrateRavenDbFormData> id="data-to-import" title={t("sections.dataToImport")}>
                             <DocumentsToImportCard visibleToggles={getVisibleDocumentToggles(version)}>
                                 {itemsToWarnAbout.length > 0 && (
