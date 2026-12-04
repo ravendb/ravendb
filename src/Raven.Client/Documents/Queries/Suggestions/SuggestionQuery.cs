@@ -20,18 +20,15 @@ namespace Raven.Client.Documents.Queries.Suggestions
     {
         private IQueryable<T> _source;
         private readonly Func<IQueryable<T>, Expression> _convertExpressionIfNecessary;
-        private readonly Func<MethodInfo, Type, MethodInfo> _convertMethodIfNecessary;
         private readonly MethodInfo _suggestUsingMethod;
 
         public SuggestionQuery(
             IQueryable<T> source,
             Func<IQueryable<T>, Expression> convertExpressionIfNecessary,
-            Func<MethodInfo, Type, MethodInfo> convertMethodIfNecessary,
             MethodInfo suggestUsingMethod) : base(((IRavenQueryInspector)source).Session)
         {
             _source = source;
             _convertExpressionIfNecessary = convertExpressionIfNecessary;
-            _convertMethodIfNecessary = convertMethodIfNecessary;
             _suggestUsingMethod = suggestUsingMethod;
         }
 
@@ -77,8 +74,7 @@ namespace Raven.Client.Documents.Queries.Suggestions
         public ISuggestionQuery<T> AndSuggestUsing(SuggestionBase suggestion)
         {
             var expression = _convertExpressionIfNecessary(_source);
-            var method = _convertMethodIfNecessary(_suggestUsingMethod, typeof(T));
-            _source = _source.Provider.CreateQuery<T>(Expression.Call(null, method, expression, Expression.Constant(suggestion)));
+            _source = _source.Provider.CreateQuery<T>(Expression.Call(null, _suggestUsingMethod, expression, Expression.Constant(suggestion)));
             return this;
         }
 

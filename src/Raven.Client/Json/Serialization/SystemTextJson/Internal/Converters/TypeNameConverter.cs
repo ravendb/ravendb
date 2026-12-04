@@ -8,6 +8,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -34,6 +35,28 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
         private static readonly ConcurrentDictionary<Type, byte[]> _typeNamePrefixes = new();
 
         private static readonly ConcurrentDictionary<Type, DictionaryKey> _dictionaryKeys = new();
+
+        private static readonly Dictionary<Type, DictionaryKey> KnownDictionaryKeys = new()
+        {
+            [typeof(bool)] = new DictionaryKey<bool>(),
+            [typeof(byte)] = new DictionaryKey<byte>(),
+            [typeof(sbyte)] = new DictionaryKey<sbyte>(),
+            [typeof(char)] = new DictionaryKey<char>(),
+            [typeof(short)] = new DictionaryKey<short>(),
+            [typeof(ushort)] = new DictionaryKey<ushort>(),
+            [typeof(int)] = new DictionaryKey<int>(),
+            [typeof(uint)] = new DictionaryKey<uint>(),
+            [typeof(long)] = new DictionaryKey<long>(),
+            [typeof(ulong)] = new DictionaryKey<ulong>(),
+            [typeof(float)] = new DictionaryKey<float>(),
+            [typeof(double)] = new DictionaryKey<double>(),
+            [typeof(decimal)] = new DictionaryKey<decimal>(),
+            [typeof(Guid)] = new DictionaryKey<Guid>(),
+            [typeof(DateTime)] = new DictionaryKey<DateTime>(),
+            [typeof(DateTimeOffset)] = new DictionaryKey<DateTimeOffset>()
+        };
+
+        internal static IEnumerable<Type> KnownDictionaryKeyTypes => KnownDictionaryKeys.Keys;
 
         private static readonly ConcurrentDictionary<Type, DictionaryShape> _dictionaryShapes = new();
 
@@ -158,7 +181,17 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 
         private static TypedValue GetTypedValue(Type type)
         {
-            return _typedValues.GetOrAdd(type, static t => (TypedValue)Activator.CreateInstance(typeof(TypedValue<>).MakeGenericType(t)));
+            return _typedValues.GetOrAdd(type, static t =>
+            {
+                try
+                {
+                    return (TypedValue)Activator.CreateInstance(typeof(TypedValue<>).MakeGenericType(t));
+                }
+                catch (NotSupportedException)
+                {
+                    return NoTypedValue.Instance;
+                }
+            });
         }
 
         private static void WriteTyped(Utf8JsonWriter writer, object value, Type type, JsonSerializerOptions options)
@@ -206,6 +239,28 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                 value = converter.Read(ref reader, typeof(T), options);
                 return true;
             }
+        }
+
+        private sealed class NoTypedValue : TypedValue
+        {
+            public static readonly NoTypedValue Instance = new();
+
+            public override bool TryWrite(Utf8JsonWriter writer, object value, JsonTypeInfo typeInfo, JsonSerializerOptions options) => false;
+
+            public override bool TryRead(ref Utf8JsonReader reader, JsonTypeInfo typeInfo, JsonSerializerOptions options, out object value)
+            {
+                value = null;
+                return false;
+            }
+        }
+
+        private sealed class NoDictionaryEntries : DictionaryEntries
+        {
+            public static readonly NoDictionaryEntries Instance = new();
+
+            public override bool TryWrite(Utf8JsonWriter writer, object dictionary, in ItemWriter values, JsonSerializerOptions options) => false;
+
+            public override bool TryRead(ref Utf8JsonReader reader, object dictionary, in ItemReader values, PropertyInfo indexer, JsonSerializerOptions options) => false;
         }
 
         private abstract class DictionaryEntries
@@ -561,7 +616,17 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             (Type, Type) key = (keyType, valueType);
             return _dictionaryEntries.TryGetValue(key, out DictionaryEntries entries)
                 ? entries
-                : _dictionaryEntries.GetOrAdd(key, static k => (DictionaryEntries)Activator.CreateInstance(typeof(DictionaryEntries<,>).MakeGenericType(k.KeyType, k.ValueType)));
+                : _dictionaryEntries.GetOrAdd(key, static k =>
+                {
+                    try
+                    {
+                        return (DictionaryEntries)Activator.CreateInstance(typeof(DictionaryEntries<,>).MakeGenericType(k.KeyType, k.ValueType));
+                    }
+                    catch (NotSupportedException)
+                    {
+                        return NoDictionaryEntries.Instance;
+                    }
+                });
         }
 
         private static void WriteKey(Utf8JsonWriter writer, object key, Type keyType, JsonSerializerOptions options)
@@ -584,8 +649,27 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 
         private static DictionaryKey GetDictionaryKey(Type keyType)
         {
-            return _dictionaryKeys.GetOrAdd(keyType, static t => (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t)));
+            return _dictionaryKeys.GetOrAdd(keyType, static t =>
+            {
+                if (KnownDictionaryKeys.TryGetValue(t, out DictionaryKey known))
+                    return known;
+
+                try
+                {
+                    return (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t));
+                }
+                catch (NotSupportedException)
+                {
+                    return new SerializedDictionaryKey(t);
+                }
+            });
         }
+
+        internal static void WriteSerializedKey(Utf8JsonWriter writer, object key, Type keyType, JsonSerializerOptions options) =>
+            new SerializedDictionaryKey(keyType).Write(writer, key, options);
+
+        internal static object ReadSerializedKey(ref Utf8JsonReader reader, Type keyType, JsonSerializerOptions options) =>
+            new SerializedDictionaryKey(keyType).Read(ref reader, options);
 
         private abstract class DictionaryKey
         {
@@ -603,6 +687,31 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                 GetConverter(options).ReadAsPropertyName(ref reader, typeof(TKey), options);
 
             private static JsonConverter<TKey> GetConverter(JsonSerializerOptions options) => (JsonConverter<TKey>)options.GetConverter(typeof(TKey));
+        }
+
+        private sealed class SerializedDictionaryKey(Type keyType) : DictionaryKey
+        {
+            public override void Write(Utf8JsonWriter writer, object key, JsonSerializerOptions options)
+            {
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(key, options.GetTypeInfo(keyType));
+                var reader = new Utf8JsonReader(json);
+                reader.Read();
+                writer.WritePropertyName(reader.TokenType == JsonTokenType.String ? reader.GetString() : Encoding.UTF8.GetString(json));
+            }
+
+            public override object Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
+            {
+                string name = reader.GetString();
+                JsonTypeInfo typeInfo = options.GetTypeInfo(keyType);
+                try
+                {
+                    return JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(name, options.GetTypeInfo(typeof(string))), typeInfo);
+                }
+                catch (JsonException)
+                {
+                    return JsonSerializer.Deserialize(Encoding.UTF8.GetBytes(name), typeInfo);
+                }
+            }
         }
 
         private static void WriteCollection(Utf8JsonWriter writer, IEnumerable enumerable, Type runtimeType, Type createdType, bool alwaysWriteObjectTypeName, JsonSerializerOptions options)

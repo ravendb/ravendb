@@ -921,6 +921,54 @@ public class SystemTextJsonNewtonsoftCompatibilityTests(ITestOutputHelper output
         }
     }
 
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void ComparerOfInitializedDictionariesIsKeptWithoutGenericInstantiation()
+    {
+        var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
+        var value = new Dictionary<string, int> { ["key"] = 1 };
+
+        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerInPlace(existing, value);
+
+        Assert.Same(StringComparer.OrdinalIgnoreCase, kept.Comparer);
+        Assert.Equal(1, kept["KEY"]);
+        Assert.False(kept.ContainsKey("stale"));
+    }
+
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void DictionaryKeptInPlaceIntoItselfKeepsItsEntries()
+    {
+        var value = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["key"] = 1 };
+
+        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerInPlace(value, value));
+        Assert.Equal(1, value["KEY"]);
+    }
+
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void SharedInitializedDictionaryWithKnownKeeperIsNotOverwritten()
+    {
+        var conventions = new DocumentConventions { Serialization = new SystemTextJsonSerializationConventions() };
+
+        using (var context = JsonOperationContext.ShortTermSingleUse())
+        using (var first = context.Sync.ReadForMemory("{\"Map\":{\"a\":1}}", "first"))
+        using (var second = context.Sync.ReadForMemory("{\"Map\":{\"b\":2}}", "second"))
+        {
+            var one = conventions.Serialization.DefaultConverter.FromBlittable<HoldsSharedMap>(first);
+            var two = conventions.Serialization.DefaultConverter.FromBlittable<HoldsSharedMap>(second);
+
+            Assert.Empty(HoldsSharedMap.Shared);
+            Assert.Equal(1, one.Map["A"]);
+            Assert.Equal(2, two.Map["B"]);
+            Assert.False(one.Map.ContainsKey("b"));
+        }
+    }
+
+    private class HoldsSharedMap
+    {
+        public static readonly Dictionary<string, int> Shared = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, int> Map { get; set; } = Shared;
+    }
+
     private class HiddenBase
     {
         public double[] Max;

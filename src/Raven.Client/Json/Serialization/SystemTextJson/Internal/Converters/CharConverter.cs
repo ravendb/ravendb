@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 {
@@ -40,5 +41,11 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             chars[0] = value;
             writer.WriteStringValue(chars);
         }
+
+        public override char ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonMetadataServices.CharConverter.ReadAsPropertyName(ref reader, typeToConvert, options);
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, char value, JsonSerializerOptions options) =>
+            JsonMetadataServices.CharConverter.WriteAsPropertyName(writer, value, options);
     }
 }

@@ -1,0 +1,106 @@
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using FastTests;
+using Microsoft.CodeAnalysis.CSharp;
+using Raven.Json.SourceGenerators;
+using Tests.Infrastructure;
+using Xunit;
+
+namespace AnalyzersTests.Generators
+{
+    public class JsonDeserializerGeneratorTests(ITestOutputHelper output) : NoDisposalNeeded(output)
+    {
+        private const string SparrowStubs = """
+            namespace Sparrow.Json
+            {
+                [System.AttributeUsage(System.AttributeTargets.Class)]
+                internal sealed class GenerateJsonDeserializersAttribute : System.Attribute
+                {
+                }
+
+                internal sealed class ForceJsonSerializationAttribute : System.Attribute
+                {
+                }
+
+                public sealed class BlittableJsonReaderObject
+                {
+                }
+
+                public class JsonDeserializationBase
+                {
+                }
+            }
+            """;
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void InheritedPrivateAccessorsAreHiddenLikeReflection()
+        {
+            var (source, diagnostics) = Generate("""
+                namespace App
+                {
+                    public class Base
+                    {
+                        public string InheritedPrivateSetter { get; private set; }
+
+                        public string InheritedPrivateGetter { private get; set; }
+                    }
+
+                    public sealed class Derived : Base
+                    {
+                        public string OwnPrivateSetter { get; private set; }
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, Derived> ReadDerived { get; }
+                    }
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.DoesNotContain("InheritedPrivateSetter", source);
+            Assert.Contains("\"InheritedPrivateGetter\"", source);
+            Assert.Contains("\"OwnPrivateSetter\"", source);
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void ForcedReadOnlyFieldIsReportedAsUnsupported()
+        {
+            var (_, diagnostics) = Generate("""
+                namespace App
+                {
+                    public sealed class WithReadOnlyField
+                    {
+                        [Sparrow.Json.ForceJsonSerialization]
+                        internal readonly string Value;
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, WithReadOnlyField> ReadWithReadOnlyField { get; }
+                    }
+                }
+                """);
+
+            Assert.Contains(diagnostics, d => d.Id == "RVNJSON001" && d.GetMessage().Contains("App.WithReadOnlyField.Value"));
+        }
+
+        private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)
+        {
+            var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+            var compilation = CSharpCompilation.Create(
+                "JsonDeserializerGeneratorTests",
+                [CSharpSyntaxTree.ParseText(SparrowStubs, parseOptions), CSharpSyntaxTree.ParseText(source, parseOptions)],
+                [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new JsonDeserializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
+            GeneratorDriverRunResult result = driver.RunGenerators(compilation).GetRunResult();
+
+            return (string.Join("\n", result.GeneratedTrees.Select(tree => tree.ToString())), result.Diagnostics);
+        }
+    }
+}

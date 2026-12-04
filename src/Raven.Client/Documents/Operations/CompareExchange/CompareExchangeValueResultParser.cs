@@ -6,6 +6,7 @@ using System.Linq;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
+using Raven.Client.Json.Serialization.SystemTextJson;
 using Sparrow.Json;
 
 namespace Raven.Client.Documents.Operations.CompareExchange
@@ -134,6 +135,18 @@ namespace Raven.Client.Documents.Operations.CompareExchange
             {
                 return conventions.Serialization.DefaultConverter.FromBlittable<T>(raw);
                 ;
+            }
+
+            if (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && conventions.Serialization is SystemTextJsonSerializationConventions systemTextJson)
+            {
+                try
+                {
+                    return systemTextJson.DeserializeMember<T>(raw, Constants.CompareExchange.ObjectFieldName);
+                }
+                catch (Exception e) when (e is not InvalidOperationException)
+                {
+                    throw new InvalidOperationException($"Could not convert compare exchange value to entity of type {typeof(T)}", e);
+                }
             }
 
             var converted = conventions.Serialization.DefaultConverter.FromBlittable<ResultHolder>(raw);

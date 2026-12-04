@@ -414,7 +414,7 @@ namespace Sparrow.Json
             return value;
         }
 
-        private static unsafe Dictionary<string, T> ToDictionaryOfPrimitive<T>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, T> ToDictionaryOfPrimitive<T>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
             where T : struct
         {
             var dic = new Dictionary<string, T>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
@@ -433,7 +433,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<TK, TV> ToDictionary<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
+        protected static unsafe Dictionary<TK, TV> ToDictionary<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
         {
             var isStringKey = typeof(TK) == typeof(string);
             IEqualityComparer<TK> comparer = default;
@@ -456,11 +456,9 @@ namespace Sparrow.Json
                 string propertyName = prop.Name;
                 object val = prop.Value;
 
-                dynamic key;
-                if (isStringKey)
-                    key = propertyName;
-                else
-                    key = (TK)Convert.ChangeType(propertyName, typeof(TK));
+                TK key = isStringKey
+                    ? (TK)(object)propertyName
+                    : (TK)Convert.ChangeType(propertyName, typeof(TK));
 
                 var typeOfValue = typeof(TV);
                 if (typeOfValue.IsConstructedGenericType && typeOfValue.GetGenericTypeDefinition() == typeof(Dictionary<,>))
@@ -471,7 +469,7 @@ namespace Sparrow.Json
                     var methodInfo = typeof(JsonDeserializationBase)
                         .GetMethod("ToDictionary", BindingFlags.NonPublic | BindingFlags.Static);
                     var method = methodInfo.MakeGenericMethod(keyType, valueType);
-                    var result = method.Invoke(null, new[] { obj, key, newConverter });
+                    var result = method.Invoke(null, new object[] { obj, key, newConverter });
                     dictionary[key] = (TV)Convert.ChangeType(result, typeOfValue);
                 }
                 else
@@ -499,7 +497,7 @@ namespace Sparrow.Json
             throw new ArgumentException($"Not supported BlittableJsonReaderArray, property name: {propertyName}");
         }
 
-        private static T CreateFromBlittableJson<T>(BlittableJsonReaderObject json, string name, MethodInfo methodToCall)
+        protected static T CreateFromBlittableJson<T>(BlittableJsonReaderObject json, string name, MethodInfo methodToCall)
         {
             if (json.TryGet(name, out BlittableJsonReaderObject obj) == false || obj == null)
                 return default;
@@ -507,7 +505,7 @@ namespace Sparrow.Json
             return (T)methodToCall.Invoke(null, new[] { obj });
         }
 
-        private static unsafe Dictionary<string, TEnum> ToDictionaryOfEnum<TEnum>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, TEnum> ToDictionaryOfEnum<TEnum>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, TEnum>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -527,7 +525,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<TKey, string> ToDictionaryOfPrimitiveKeys<TKey>(BlittableJsonReaderObject json, string name)
+        protected static unsafe Dictionary<TKey, string> ToDictionaryOfPrimitiveKeys<TKey>(BlittableJsonReaderObject json, string name)
         {
             var dic = new Dictionary<TKey, string>();
 
@@ -549,7 +547,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<TEnum, string> ToDictionaryOfEnumKeys<TEnum>(BlittableJsonReaderObject json, string name)
+        protected static unsafe Dictionary<TEnum, string> ToDictionaryOfEnumKeys<TEnum>(BlittableJsonReaderObject json, string name)
         {
             var dic = new Dictionary<TEnum, string>();
 
@@ -568,7 +566,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, string> ToDictionaryOfString(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, string> ToDictionaryOfString(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, string>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -587,7 +585,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<TK, List<TV>> ToDictionaryOfList<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
+        protected static unsafe Dictionary<TK, List<TV>> ToDictionaryOfList<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
         {
             var type = typeof(TK);
             Dictionary<TK, List<TV>> dic;
@@ -638,7 +636,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, List<string>> ToDictionaryOfStringList(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, List<string>> ToDictionaryOfStringList(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, List<string>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -664,7 +662,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, string[]> ToDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, string[]> ToDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, string[]>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -690,7 +688,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, double[]> ToDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, double[]> ToDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, double[]>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -715,7 +713,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, Dictionary<string, string[]>> ToDictionaryOfDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, Dictionary<string, string[]>> ToDictionaryOfDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, Dictionary<string, string[]>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -751,7 +749,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static unsafe Dictionary<string, Dictionary<string, double[]>> ToDictionaryOfDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        protected static unsafe Dictionary<string, Dictionary<string, double[]>> ToDictionaryOfDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, Dictionary<string, double[]>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -787,7 +785,7 @@ namespace Sparrow.Json
             return dic;
         }
         
-        private static List<string[]> ToListOfStringArray(BlittableJsonReaderObject json, string name)
+        protected static List<string[]> ToListOfStringArray(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<string[]>();
 
@@ -809,7 +807,7 @@ namespace Sparrow.Json
         }
 
 
-        private static TCollection ToCollectionOfString<TCollection>(BlittableJsonReaderObject json, string name)
+        protected static TCollection ToCollectionOfString<TCollection>(BlittableJsonReaderObject json, string name)
             where TCollection : ICollection<string>, new()
         {
             var collection = new TCollection();
@@ -824,7 +822,7 @@ namespace Sparrow.Json
             return collection;
         }
 
-        private static string[] ToArrayOfString(BlittableJsonReaderObject json, string name)
+        protected static string[] ToArrayOfString(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<string>();
 
@@ -838,7 +836,7 @@ namespace Sparrow.Json
             return collection.ToArray();
         }
 
-        private static double[] ToArrayOfDouble(BlittableJsonReaderObject json, string name)
+        protected static double[] ToArrayOfDouble(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<double>();
 
@@ -852,7 +850,7 @@ namespace Sparrow.Json
             return collection.ToArray();
         }
 
-        private static T GetPrimitiveProperty<T>(BlittableJsonReaderObject json, string prop)
+        protected static T GetPrimitiveProperty<T>(BlittableJsonReaderObject json, string prop)
         {
             if (json.TryGet(prop, out T val) == false)
                 ThrowInvalidPrimitiveCastException(prop, typeof(T).Name, json);
@@ -865,7 +863,7 @@ namespace Sparrow.Json
             throw new InvalidCastException($"Failed to fetch property name = {prop} of type {type} from json with value : [{json}]");
         }
 
-        private static T ToObject<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter) where T : new()
+        protected static T ToObject<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter) where T : new()
         {
             if (json.TryGet(name, out BlittableJsonReaderObject obj) == false || obj == null)
             {
@@ -875,7 +873,7 @@ namespace Sparrow.Json
             return converter(obj);
         }
 
-        private static HashSet<T> ToHashSet<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        protected static HashSet<T> ToHashSet<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var hashset = new HashSet<T>();
 
@@ -915,7 +913,7 @@ namespace Sparrow.Json
             return hashset;
         }
 
-        private static List<T> ToList<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        protected static List<T> ToList<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var list = new List<T>();
 
@@ -955,7 +953,7 @@ namespace Sparrow.Json
             return list;
         }
 
-        private static T[] ToArray<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        protected static T[] ToArray<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var list = new List<T>();
 
@@ -1003,7 +1001,7 @@ namespace Sparrow.Json
                    typeof(T) == typeof(sbyte);
         }
 
-        private static bool TryGetTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan timeSpan)
+        protected static bool TryGetTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan timeSpan)
         {
             if (TryGetNullableTimeSpan(json, propertyName, out var nullableTimeSpan) == false)
             {
@@ -1018,7 +1016,7 @@ namespace Sparrow.Json
             return true;
         }
 
-        private static bool TryGetNullableTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan? timeSpan)
+        protected static bool TryGetNullableTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan? timeSpan)
         {
             if (json.TryGetMember(propertyName, out var value) == false || value == null)
             {
@@ -1047,7 +1045,7 @@ namespace Sparrow.Json
             throw new FormatException($"Could not convert {value.GetType().Name} ('{value}') to {typeof(TimeSpan).Name}");
         }
 
-        private static bool TryGetSize(BlittableJsonReaderObject json, string propertyName, out Size size)
+        protected static bool TryGetSize(BlittableJsonReaderObject json, string propertyName, out Size size)
         {
             if (TryGetNullableSize(json, propertyName, out var nullableSize) == false)
             {
@@ -1062,7 +1060,7 @@ namespace Sparrow.Json
             return true;
         }
 
-        private static bool TryGetNullableSize(BlittableJsonReaderObject json, string propertyName, out Size? size)
+        protected static bool TryGetNullableSize(BlittableJsonReaderObject json, string propertyName, out Size? size)
         {
             if (json.TryGetMember(propertyName, out var value) == false || value == null)
             {

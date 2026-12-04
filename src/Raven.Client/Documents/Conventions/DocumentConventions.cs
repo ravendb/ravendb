@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using System.IO;
 using System.Linq;
@@ -273,6 +274,9 @@ namespace Raven.Client.Documents.Conventions
         /// <summary>
         ///     Initializes a new instance of the <see cref="DocumentConventions" /> class.
         /// </summary>
+#if !NETSTANDARD
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
+#endif
         public DocumentConventions()
         {
             Serialization = new SystemTextJsonSerializationConventions();

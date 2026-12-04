@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Json;
 using Raven.Server.ServerWide;
@@ -55,10 +56,11 @@ namespace FastTests.Issues
 
                 foreach (var type in new []{ typeof(JsonDeserializationClient), typeof(JsonDeserializationCluster), typeof(JsonDeserializationServer) })
                 {
-                    foreach (var field in type.GetFields().Where(x => x.IsStatic))
-                    {
-                        var value = field.GetValue(null);
+                    var values = type.GetFields().Where(x => x.IsStatic).Select(x => x.GetValue(null))
+                        .Concat(type.GetProperties(BindingFlags.Public | BindingFlags.Static).Select(x => x.GetValue(null)));
 
+                    foreach (var value in values)
+                    {
                         var func = value as Func<BlittableJsonReaderObject, object>;
 
                         if (func == null)
