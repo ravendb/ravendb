@@ -165,8 +165,17 @@
     flex-direction: column;
     gap: sizes.$gutter-xs;
 
+    $menu-edge-offset: calc(-1 * (var(--bs-dropdown-padding-x) + #{sizes.$gutter-xxxs}));
+
     .react-datepicker {
         align-self: stretch;
+        margin: $menu-edge-offset $menu-edge-offset 0;
+        border-width: 0 0 sizes.$border-width;
+        border-radius: 0;
+    }
+
+    .react-datepicker__header {
+        border-radius: 0;
     }
 
     .react-datepicker__month-container {
