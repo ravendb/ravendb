@@ -1383,17 +1383,14 @@ namespace Voron
                         if (ForceUsing32BitsPager || PlatformDetails.Is32Bits)
                             flags |= Pal.OpenFileFlags.DoNotMap;
                         if (encrypted)
-                        {
                             flags |= Pal.OpenFileFlags.Encrypted;
-                            if (Encryption.IsEnabled)
-                            {
-                                // if we don't need encryption here, but there is encryption, means that this is a temp buffer
-                                // and we still need to ensure that this isn't paged to disk
-                                flags |= Pal.OpenFileFlags.LockMemory;
-                            }
 
-                            if(DoNotConsiderMemoryLockFailureAsCatastrophicError)
-                                flags|=Pal.OpenFileFlags.DoNotConsiderMemoryLockFailureAsCatastrophicError;
+                        if (Encryption.IsEnabled)
+                        {
+                            // even a temp buffer that is not encrypted holds plain text with encryption on, so it must not be paged to disk
+                            flags |= Pal.OpenFileFlags.LockMemory;
+                            if (DoNotConsiderMemoryLockFailureAsCatastrophicError)
+                                flags |= Pal.OpenFileFlags.DoNotConsiderMemoryLockFailureAsCatastrophicError;
                         }
 
                         return Pager.Create(this, tempFile.FullPath, initialSize, flags);
