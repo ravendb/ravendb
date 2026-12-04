@@ -16,6 +16,7 @@ interface RestrictedSwitchProps {
     control: Control<ImportOptionsFormData>;
     name: ImportOptionsFormPath;
     restriction?: ImportRestriction;
+    info?: ReactNode;
     warning?: ReactNode;
     afterChange?: (value: boolean) => void;
     className?: string;
@@ -26,6 +27,7 @@ export default function RestrictedSwitch({
     control,
     name,
     restriction,
+    info,
     warning,
     afterChange,
     className,
@@ -46,6 +48,11 @@ export default function RestrictedSwitch({
                     </FormSwitch>
                 </div>
             </ConditionalPopover>
+            {info && (
+                <PopoverWithHoverWrapper message={info}>
+                    <Icon icon="info" color="info" margin="m-0" />
+                </PopoverWithHoverWrapper>
+            )}
             {warning && (
                 <PopoverWithHoverWrapper message={warning}>
                     <Icon icon="warning" color="warning" margin="m-0" data-testid="restricted-switch-warning" />

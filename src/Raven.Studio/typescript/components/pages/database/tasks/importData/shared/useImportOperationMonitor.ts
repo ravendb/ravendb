@@ -25,7 +25,7 @@ interface MonitoredOperation {
 }
 
 export function useImportOperationMonitor() {
-    const t = useStudioTranslation("importData");
+    const t = useStudioTranslation("common");
     const { databasesService } = useServices();
     const [operationState, setOperationState] = useState<OperationState | null>(null);
     const { value: isResultModalOpen, setTrue: openResultModal, setFalse: closeResultModal } = useBoolean(false);
@@ -84,7 +84,7 @@ export function useImportOperationMonitor() {
             return true;
         } catch {
             operation.isAbortRequested = false;
-            messagePublisher.reportError(t("resultModal.abortFailed"));
+            messagePublisher.reportError(t("abortFailed"));
             return false;
         }
     };

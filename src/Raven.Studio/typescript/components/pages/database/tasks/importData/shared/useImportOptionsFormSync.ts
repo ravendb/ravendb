@@ -61,6 +61,7 @@ export function useImportOptionsFormSync(
     useEffect(() => {
         if (!documents.isIncludeDocuments) {
             setValue("documents.isIncludeAttachments", false);
+            setValue("documents.isIncludeLegacyAttachments", false);
         }
     }, [documents.isIncludeDocuments, setValue]);
 

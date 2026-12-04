@@ -631,7 +631,7 @@ class smugglerDatabaseDetails extends abstractOperationDetails {
                                       await new killOperationCommand(op.databaseName, op.operationId()).execute();
                                       return true;
                                   } catch {
-                                      messagePublisher.reportError(i18nModule.createTranslator("importData")("resultModal.abortFailed"));
+                                      messagePublisher.reportError(i18nModule.createTranslator("common")("abortFailed"));
                                       return false;
                                   }
                               }

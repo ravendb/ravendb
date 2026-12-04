@@ -216,7 +216,7 @@ describe("MigrateRavenDbDatabase", () => {
         expect(getSwitch(rendered, "Include Documents")).toBeDisabled();
     });
 
-    it("shows the latest server when an older response arrives last", async () => {
+    it("ignores the response of an older request that arrives after the latest one", async () => {
         const rendered = rtlRender(<Default />);
         const resolvers = new Map<string, (info: BuildInfoWithResourceNames) => void>();
         tasksMocks().getRemoteServerBuildInfo.mockImplementation(
@@ -261,6 +261,21 @@ describe("MigrateRavenDbDatabase", () => {
             expect.objectContaining({ apiKey: "migration/s3cr3t-k3y" })
         );
         expect(getSwitch(rendered, "Include Documents")).toBeEnabled();
+    });
+
+    it("turns legacy attachments off when documents are excluded", async () => {
+        const rendered = rtlRender(<LegacyServer />);
+        const { screen, fireClick } = rendered;
+
+        await detectVersion(rendered);
+        expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
+        await selectDatabase(rendered);
+
+        expect(getSwitch(rendered, "Include Legacy Attachments")).toBeChecked();
+
+        await fireClick(getSwitch(rendered, "Include Documents"));
+
+        expect(getSwitch(rendered, "Include Legacy Attachments")).not.toBeChecked();
     });
 
     it("keeps the detected version and credential inputs when a credential refetch fails", async () => {
