@@ -24,15 +24,15 @@
         display: inline-flex;
         align-items: center;
         max-width: 100%;
-        background-color: colors.$well-bg-var;
-        border: sizes.$border-width solid colors.$border-color-light-var;
+        background-color: var(--faded-primary);
+        border: sizes.$border-width solid colors.$primary-var;
         border-radius: sizes.$border-radius-pill;
-        color: colors.$text-muted-var;
+        color: colors.$primary-var;
         line-height: 1.2;
         transition: border-color 0.2s ease-in-out;
 
         &:hover {
-            border-color: colors.$text-muted-var;
+            border-color: colors.$text-emphasis-var;
         }
 
         .filter-chip-toggle,
