@@ -921,6 +921,19 @@ public class SystemTextJsonNewtonsoftCompatibilityTests(ITestOutputHelper output
         }
     }
 
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void ComparerOfInitializedDictionariesIsKeptWithoutGenericInstantiation()
+    {
+        var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
+        var value = new Dictionary<string, int> { ["key"] = 1 };
+
+        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerInPlace(existing, value);
+
+        Assert.Same(StringComparer.OrdinalIgnoreCase, kept.Comparer);
+        Assert.Equal(1, kept["KEY"]);
+        Assert.False(kept.ContainsKey("stale"));
+    }
+
     private class HiddenBase
     {
         public double[] Max;

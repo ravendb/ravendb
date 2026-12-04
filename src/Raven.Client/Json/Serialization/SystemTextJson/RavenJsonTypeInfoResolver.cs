@@ -1878,17 +1878,46 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             if (existing == null || value == null || existing.GetType() != value.GetType())
                 return value;
 
-            DictionaryComparerKeeper keeper = _comparerKeepers.GetOrAdd(value.GetType(), static type =>
-                type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>)
-                    ? (DictionaryComparerKeeper)Activator.CreateInstance(typeof(DictionaryComparerKeeper<,>).MakeGenericType(type.GetGenericArguments()))
-                    : null);
+            DictionaryComparerKeeper keeper = _comparerKeepers.GetOrAdd(value.GetType(), static type => CreateComparerKeeper(type));
 
             return keeper == null ? value : keeper.Keep(existing, value);
         }
 
+        private static DictionaryComparerKeeper CreateComparerKeeper(Type type)
+        {
+            if (type.IsGenericType == false || type.GetGenericTypeDefinition() != typeof(Dictionary<,>))
+                return null;
+
+            try
+            {
+                return (DictionaryComparerKeeper)Activator.CreateInstance(typeof(DictionaryComparerKeeper<,>).MakeGenericType(type.GetGenericArguments()));
+            }
+            catch (NotSupportedException)
+            {
+                return InPlaceDictionaryComparerKeeper.Instance;
+            }
+        }
+
+        internal static object KeepComparerInPlace(object existing, object value) => InPlaceDictionaryComparerKeeper.Instance.Keep(existing, value);
+
         private abstract class DictionaryComparerKeeper
         {
             public abstract object Keep(object existing, object value);
+        }
+
+        private sealed class InPlaceDictionaryComparerKeeper : DictionaryComparerKeeper
+        {
+            public static readonly InPlaceDictionaryComparerKeeper Instance = new();
+
+            public override object Keep(object existing, object value)
+            {
+                var target = (IDictionary)existing;
+                target.Clear();
+                foreach (DictionaryEntry entry in (IDictionary)value)
+                    target[entry.Key] = entry.Value;
+
+                return target;
+            }
         }
 
         private sealed class DictionaryComparerKeeper<TKey, TValue> : DictionaryComparerKeeper
