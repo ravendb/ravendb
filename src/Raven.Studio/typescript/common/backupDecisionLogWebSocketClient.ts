@@ -1,6 +1,7 @@
 /// <reference path="../../typings/tsd.d.ts" />
 
 import abstractWebSocketClient = require("common/abstractWebSocketClient");
+import endpoints = require("endpoints");
 import backupDecisionLogTypes = require("components/pages/resources/manageServer/backupDecisionLog/backupDecisionLogTypes");
 
 type BackupDecisionLogMessage = backupDecisionLogTypes.BackupDecisionLogMessage;
@@ -32,7 +33,7 @@ class backupDecisionLogWebSocketClient extends abstractWebSocketClient<BackupDec
     }
 
     protected webSocketUrlFactory(query: string) {
-        return "/admin/periodic-backup/decision-log/watch?" + query;
+        return endpoints.global.backupDatabase.adminPeriodicBackupDecisionLogWatch + "?" + query;
     }
 }
 
