@@ -380,7 +380,8 @@ namespace Voron.Debugging
         private static unsafe FixedSizeTreePage<TVal> CreateFixedSizeTreePage<TVal>(Page page, FixedSizeTreeSafe.LargeFixedSizeTreeSafe tree)
             where TVal : unmanaged, IBinaryNumber<TVal>, IMinMaxValue<TVal>
         {
-            return new FixedSizeTreePage<TVal>(page.Pointer, tree.ValueSize + sizeof(long), Constants.Storage.PageSize);
+            return new FixedSizeTreePage<TVal>(page.Pointer, tree.ValueSize + sizeof(long), Constants.Storage.PageSize,
+                FixedSizeTreePage<TVal>.GetTombstonesLayout(Constants.Storage.PageSize, tree.ValueSize + sizeof(long)).BitmapSize);
         }
 
  

@@ -596,7 +596,8 @@ namespace FastTests.Voron.FixedSize
             var llt = tx.LowLevelTransaction;
             var pointer = writable ? llt.ModifyPage(pageNumber).Pointer : llt.GetPage(pageNumber).Pointer;
 
-            return new FixedSizeTreePage<long>(pointer, fst.ValueSize + sizeof(long), Constants.Storage.PageSize);
+            return new FixedSizeTreePage<long>(pointer, fst.ValueSize + sizeof(long), Constants.Storage.PageSize,
+                FixedSizeTreePage<long>.GetTombstonesLayout(Constants.Storage.PageSize, fst.ValueSize + sizeof(long)).BitmapSize);
         }
     }
 
