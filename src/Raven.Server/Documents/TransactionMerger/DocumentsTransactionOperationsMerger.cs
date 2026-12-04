@@ -21,8 +21,10 @@ public sealed class DocumentsTransactionOperationsMerger : AbstractTransactionOp
         return previousTransaction.BeginAsyncCommitAndStartNewTransaction(currentContext);
     }
 
-    internal override void UpdateGlobalReplicationInfoBeforeCommit(DocumentsOperationContext context)
+    internal override void UpdateGlobalStateBeforeCommit(DocumentsOperationContext context)
     {
+        _database.DocumentsStorage.EnsureLastEtagIsPersisted(context);
+
         if (string.IsNullOrEmpty(context.LastDatabaseChangeVector) == false)
         {
             _database.DocumentsStorage.SetDatabaseChangeVector(context, context.LastDatabaseChangeVector);

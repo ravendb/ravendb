@@ -225,7 +225,7 @@ namespace SlowTests.Issues
             return (conflict, metadata.Count);
         }
 
-        // ConflictTreeValues counts the listing marker, ConflictRevisions does not.
+        // Writes list only their own etags, so every value under the document's key is a conflict revision.
         private readonly record struct TreeState(long ConflictTreeValues, long ConflictRevisions, long RevisionsCount);
 
         private static TreeState ReadTreeState(DocumentDatabase database, string id)
@@ -244,7 +244,7 @@ namespace SlowTests.Issues
                 if (revisionsTree != null && revisionsTree.TryRead(prefix, out var reader))
                     revisions = reader.ReadLittleEndianInt64();
 
-                return new TreeState(values, values == 0 ? 0 : values - 1, revisions);
+                return new TreeState(values, values, revisions);
             }
         }
     }
