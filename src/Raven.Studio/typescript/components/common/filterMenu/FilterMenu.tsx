@@ -432,7 +432,7 @@ function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
     const [startTime, setStartTime] = useState(() =>
         value.start ? moment(value.start).format(TIME_INPUT_FORMAT) : "00:00"
     );
-    const [endTime, setEndTime] = useState(() => moment(value.end ?? undefined).format(TIME_INPUT_FORMAT));
+    const [endTime, setEndTime] = useState(() => (value.end ? moment(value.end).format(TIME_INPUT_FORMAT) : "23:59"));
 
     const toRange = (startDate: Date | null, endDate: Date | null, start = startTime, end = endTime): DateRange => ({
         start: startDate && moment(withTime(startDate, start)).startOf("minute").toDate(),
