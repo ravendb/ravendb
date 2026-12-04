@@ -3095,16 +3095,33 @@ namespace Raven.Server.ServerWide
                 statistics.Explanations.Add($"Cannot unload database because number of Subscriptions connections ({numberOfSubscriptionConnections}) is greater than 0");
             }
 
-            var numberOfActivePullReplicationAsSinkConnections = database.ReplicationLoader.HasActivePullReplicationAsSinkConnections();
+            var numberOfPullReplicationSinkTasks = database.ReplicationLoader.GetNumberOfPullReplicationSinkTasksPreventingUnload();
             if (statistics != null)
-                statistics.NumberOfActivePullReplicationAsSinkConnections = numberOfActivePullReplicationAsSinkConnections;
+            {
+                statistics.NumberOfPullReplicationSinkTasksPreventingUnload = numberOfPullReplicationSinkTasks;
+                statistics.NumberOfActivePullReplicationAsSinkConnections = database.ReplicationLoader.HasActivePullReplicationAsSinkConnections();
+                statistics.PullReplicationSuppressedByMarker = database.ReplicationLoader.IsSuppressedByMarker;
+            }
 
-            if (numberOfActivePullReplicationAsSinkConnections > 0)
+            if (numberOfPullReplicationSinkTasks > 0)
             {
                 if (statistics == null)
                     return false;
 
-                statistics.Explanations.Add($"Cannot unload database because number of active PullReplication as Sink Connections ({numberOfActivePullReplicationAsSinkConnections}) is greater than 0");
+                statistics.Explanations.Add($"Cannot unload database because it has {numberOfPullReplicationSinkTasks} enabled pull replication sink task(s) that this node is responsible for or still runs. " +
+                                            "The sink is the side that initiates the connection to the hub, so it must stay loaded.");
+            }
+
+            var numberOfLivePullReplicationHubSessions = database.ReplicationLoader.GetNumberOfLivePullReplicationHubSessions();
+            if (statistics != null)
+                statistics.NumberOfLivePullReplicationHubSessions = numberOfLivePullReplicationHubSessions;
+
+            if (numberOfLivePullReplicationHubSessions > 0)
+            {
+                if (statistics == null)
+                    return false;
+
+                statistics.Explanations.Add($"Cannot unload database because it serves {numberOfLivePullReplicationHubSessions} live pull replication session(s) as a hub.");
             }
 
             var hasActiveOperations = database.Operations.HasActive;
