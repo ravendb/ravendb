@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using FastTests;
 using Microsoft.CodeAnalysis.CSharp;
 using Raven.Json.SourceGenerators;
 using Tests.Infrastructure;
@@ -8,7 +9,7 @@ using Xunit;
 
 namespace AnalyzersTests.Generators
 {
-    public class JsonDeserializerGeneratorTests
+    public class JsonDeserializerGeneratorTests(ITestOutputHelper output) : NoDisposalNeeded(output)
     {
         private const string SparrowStubs = """
             namespace Sparrow.Json
