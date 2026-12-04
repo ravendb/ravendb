@@ -30,7 +30,8 @@ public abstract class AbstractChangesClientConnection<TOperationContext> : ILowM
     private readonly MultipleUseFlag _lowMemoryFlag = new();
 
     private readonly CancellationTokenSource _cts;
-    public CancellationToken DisposeToken => _cts.Token;
+
+    public CancellationToken DisposeToken { get; }
 
     private readonly DateTime _startedAt;
 
@@ -55,6 +56,7 @@ public abstract class AbstractChangesClientConnection<TOperationContext> : ILowM
         _webSocket = webSocket;
         _startedAt = SystemTime.UtcNow;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(databaseShutdown);
+        DisposeToken = _cts.Token;
     }
 
     public readonly long Id;
@@ -366,7 +368,7 @@ public abstract class AbstractChangesClientConnection<TOperationContext> : ILowM
 
     protected void AddToQueue(SendQueueItem item, bool addIfEmpty = false)
     {
-        if (DisposeToken.IsCancellationRequested)
+        if (IsDisposed || DisposeToken.IsCancellationRequested)
             return;
 
         if (addIfEmpty)
