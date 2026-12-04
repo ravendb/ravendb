@@ -224,6 +224,21 @@ describe("BackupDecisionLog", () => {
             expect(query.get("to")).toBe(today.clone().set({ h: 17, m: 30 }).endOf("minute").toISOString());
         });
 
+        it("sends the whole last day when the end time is not changed", async () => {
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const today = moment();
+            const todayOption = { name: new RegExp(`Choose ${today.format("dddd, MMMM Do, YYYY")}`) };
+
+            await openFilterCategory(fireClick, screen, "Date range");
+            await fireClick(screen.getByRole("gridcell", todayOption));
+            await fireClick(screen.getByRole("gridcell", todayOption));
+
+            const day = today.format("DD/MM/YYYY");
+            expect(screen.getByRole("button", { name: `Date range: ${day} 00:00 - ${day} 23:59` })).toBeInTheDocument();
+            const query = new URLSearchParams(lastQuery());
+            expect(query.get("to")).toBe(today.clone().endOf("day").toISOString());
+        });
+
         it("clearing the reason chip removes the reason from the query and the input", async () => {
             const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
 
