@@ -2,8 +2,6 @@ import React, { ReactNode } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import Button from "react-bootstrap/Button";
 import Card from "react-bootstrap/Card";
-import { Icon } from "components/common/Icon";
-import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import { licenseSelectors } from "components/common/shell/licenseSlice";
 import { useAppSelector } from "components/store";
 import { useStudioTranslation } from "components/hooks/useStudioTranslation";
@@ -22,8 +20,8 @@ interface DocumentsToImportCardProps {
 }
 
 interface ToggleExtras {
-    label?: ReactNode;
     afterChange?: (value: boolean) => void;
+    info?: string;
     warning?: string;
     className?: string;
 }
@@ -60,10 +58,11 @@ export default function DocumentsToImportCard({
                 name={`documents.${key}`}
                 restriction={restrictions[key]}
                 afterChange={extras?.afterChange}
+                info={extras?.info}
                 warning={extras?.warning}
                 className={extras?.className}
             >
-                {extras?.label ?? t(`documents.toggles.${key}`)}
+                {t(`documents.toggles.${key}`)}
             </RestrictedSwitch>
         );
 
@@ -85,18 +84,7 @@ export default function DocumentsToImportCard({
                 {extensionToggles.length > 0 && <div className="ms-4 d-flex flex-column gap-1">{extensionToggles}</div>}
             </>
         ),
-        renderToggle("isIncludeArtificialDocuments", {
-            label: (
-                <>
-                    {t("documents.toggles.isIncludeArtificialDocuments")}{" "}
-                    <PopoverWithHoverWrapper message={t("documents.artificialDocumentsInfo")}>
-                        <span onClick={(e) => e.preventDefault()}>
-                            <Icon icon="info" color="info" margin="ms-1" />
-                        </span>
-                    </PopoverWithHoverWrapper>
-                </>
-            ),
-        }),
+        renderToggle("isIncludeArtificialDocuments", { info: t("documents.artificialDocumentsInfo") }),
         renderToggle("isIncludeArchivedDocuments"),
         renderToggle("isIncludeExpiredDocuments"),
         renderToggle("isIncludeConflicts"),

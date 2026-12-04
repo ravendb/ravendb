@@ -17,8 +17,10 @@ export default function TransformScriptCard() {
         <>
             <h4 className="mb-2">{t("transformScript.title")}</h4>
             <div className="card p-4 mb-4">
-                <FormSwitch control={control} name="processing.isUseTransformScript">
-                    {t("transformScript.useScript")}{" "}
+                <div className="d-flex align-items-center gap-2">
+                    <FormSwitch control={control} name="processing.isUseTransformScript">
+                        {t("transformScript.useScript")}
+                    </FormSwitch>
                     <PopoverWithHoverWrapper
                         message={
                             <>
@@ -27,11 +29,9 @@ export default function TransformScriptCard() {
                             </>
                         }
                     >
-                        <span onClick={(e) => e.preventDefault()}>
-                            <Icon color="info" icon="info" margin="ms-1" />
-                        </span>
+                        <Icon color="info" icon="info" margin="m-0" />
                     </PopoverWithHoverWrapper>
-                </FormSwitch>
+                </div>
                 <Collapse in={isUseTransformScript}>
                     <div className="mt-3">
                         <FormAceEditor control={control} name="processing.transformScript" mode="javascript" />

@@ -77,6 +77,7 @@ const enterpriseDefaultRecordTypes: DatabaseRecordItemType[] = [
     ...without(allOngoingTaskTokens, "GenAiEtls", "AiAgents"),
     // AI connection strings stay: embeddings generation (Enterprise) still uses them
     ...allConnectionStringTokens,
+    "IndexesHistory",
 ];
 
 const professionalDefaultRecordTypes: DatabaseRecordItemType[] = [
@@ -97,6 +98,7 @@ const professionalDefaultRecordTypes: DatabaseRecordItemType[] = [
     "SinkPullReplications",
     "RavenConnectionStrings",
     "SqlConnectionStrings",
+    "IndexesHistory",
 ];
 
 const communityDefaultRecordTypes: DatabaseRecordItemType[] = [
@@ -106,6 +108,7 @@ const communityDefaultRecordTypes: DatabaseRecordItemType[] = [
     "Expiration",
     "Sorters",
     "Analyzers",
+    "IndexesHistory",
 ];
 
 const tasksMocks = () => ({
@@ -266,7 +269,7 @@ describe("ImportDatabaseFromFile", () => {
 
             const dto = await importAndGetDto(rendered);
 
-            expect(recordTypesOf(dto)).toEqual([...enterpriseDefaultRecordTypes, "IndexesHistory"]);
+            expect(recordTypesOf(dto)).toEqual(enterpriseDefaultRecordTypes);
             expect(dto.IncludeArchived).toBe(true);
             expect(rendered.screen.getByText(selectors.licenseAlert)).toBeInTheDocument();
         });
@@ -283,7 +286,7 @@ describe("ImportDatabaseFromFile", () => {
 
             const dto = await importAndGetDto(rendered);
 
-            expect(recordTypesOf(dto)).toEqual([...professionalDefaultRecordTypes, "IndexesHistory"]);
+            expect(recordTypesOf(dto)).toEqual(professionalDefaultRecordTypes);
             expect(dto.IncludeArchived).toBe(false);
             expect(rendered.screen.getByText(selectors.licenseAlert)).toBeInTheDocument();
         });
@@ -296,7 +299,7 @@ describe("ImportDatabaseFromFile", () => {
 
             const dto = await importAndGetDto(rendered);
 
-            expect(recordTypesOf(dto)).toEqual([...communityDefaultRecordTypes, "IndexesHistory"]);
+            expect(recordTypesOf(dto)).toEqual(communityDefaultRecordTypes);
             expect(dto.IncludeArchived).toBe(false);
             expect(operateOnTypesOf(dto)).toEqual(adminDefaultOperateOnTypes);
             expect(rendered.screen.getByText(selectors.licenseAlert)).toBeInTheDocument();
@@ -315,7 +318,7 @@ describe("ImportDatabaseFromFile", () => {
             await rendered.fireClick(rendered.screen.getByRole("button", { name: /Reset to default/ }));
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual([...professionalDefaultRecordTypes, "QueueSinks", "IndexesHistory"]);
+            expect(recordTypesOf(dto)).toIncludeSameMembers([...professionalDefaultRecordTypes, "QueueSinks"]);
         });
 
         it("lists every allowed record type when the user asks for everything", async () => {
@@ -333,11 +336,10 @@ describe("ImportDatabaseFromFile", () => {
             await fireClick(screen.getByRole("button", { name: /Import all settings/ }));
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual([
+            expect(recordTypesOf(dto)).toIncludeSameMembers([
                 ...professionalDefaultRecordTypes,
                 "LockMode",
                 "QueueSinks",
-                "IndexesHistory",
             ]);
         });
 
@@ -351,7 +353,7 @@ describe("ImportDatabaseFromFile", () => {
 
             const dto = await importAndGetDto(rendered);
 
-            expect(recordTypesOf(dto)).toEqual([...communityDefaultRecordTypes, "IndexesHistory"]);
+            expect(recordTypesOf(dto)).toEqual(communityDefaultRecordTypes);
             expect(dto.IncludeArchived).toBe(false);
         });
     });
@@ -442,6 +444,22 @@ describe("ImportDatabaseFromFile", () => {
             expectUsable(rendered, ["RavenDB Connection Strings", "SQL Connection Strings"]);
 
             expect(screen.getAllByTestId("license-restricted-badge")).toHaveLength(19);
+        });
+
+        it("keeps tasks restricted after mount unchecked when the customized tasks are reset to default", async () => {
+            const rendered = rtlRender(<Default hasAllLicenseFeatures licenseType="EnterpriseAi" />);
+            const { screen, fireClick } = rendered;
+            await selectFile(rendered);
+
+            await act(async () => {
+                mockStore.license.with_License({ Type: "Community", ...licenseTiers.Community });
+            });
+            const customizeTasksButton = screen.getByRole("button", { name: /Reset to default/ });
+            await fireClick(customizeTasksButton);
+            await fireClick(customizeTasksButton);
+
+            expect(getSwitch(rendered, "OLAP ETLs")).not.toBeChecked();
+            expect(getSwitch(rendered, "OLAP Connection Strings")).not.toBeChecked();
         });
 
         it("locks only the rows of a single missing feature and drops just those from the DTO", async () => {
@@ -885,7 +903,7 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "Set max read operations per second");
 
             await expectImportRejected(rendered);
-            expect(rendered.screen.getByText("Value is required")).toBeInTheDocument();
+            expect(rendered.screen.getByText("Required")).toBeInTheDocument();
         });
 
         it("sends the encryption key only when the file is marked encrypted", async () => {
@@ -907,7 +925,7 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "Imported file is encrypted");
 
             await expectImportRejected(rendered);
-            expect(rendered.screen.getByText("Encryption key is required")).toBeInTheDocument();
+            expect(rendered.screen.getByText("Required")).toBeInTheDocument();
         });
     });
 

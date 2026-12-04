@@ -142,9 +142,6 @@ export default {
         encryptionKeyPlaceholder: "Key",
         encryptionKeyHint: "Encryption Key (Base64 Encoding)",
         validation: {
-            minValue: "Value must be at least 1",
-            valueRequired: "Value is required",
-            encryptionKeyRequired: "Encryption key is required",
             fileRequired: "Select a file to import",
             snapshotFile:
                 "The selected file is a RavenDB Snapshot file and cannot be imported. Use the 'Restore' option (under Create New Database) in order to restore data from a RavenDB Snapshot file.",
@@ -279,9 +276,6 @@ export default {
             errors: "Errors",
         },
         datesInUtc: "All dates are in UTC",
-        abort: "Abort",
-        abortConfirm: "Do you want to abort the current operation?",
-        abortFailed: "Failed to abort the operation",
         details_show: "Show details",
         details_hide: "Hide details",
         operationStatus: {

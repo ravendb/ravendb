@@ -143,7 +143,7 @@ export function toMigrateDto(
                 : "None") as DatabaseRecordItemType,
             RemoveAnalyzers: configuration.isRemoveAnalyzers,
             ImportRavenFs: isImportRavenFs,
-            TransformScript: processing.isUseTransformScript ? processing.transformScript : "",
+            TransformScript: !isImportRavenFs && processing.isUseTransformScript ? processing.transformScript : "",
         },
         UserName: isWindows ? server.userName : null,
         Password: isWindows ? server.password : null,

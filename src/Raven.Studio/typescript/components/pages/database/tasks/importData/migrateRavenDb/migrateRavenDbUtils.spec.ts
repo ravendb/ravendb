@@ -191,14 +191,17 @@ describe("toMigrateDto", () => {
         expect(dto.UserName).toBeNull();
     });
 
-    it("sends None when RavenFS is imported", () => {
+    it("sends None and no transform script when RavenFS is imported", () => {
         const data = createFormData();
         data.server.isImportRavenFs = true;
+        data.processing.isUseTransformScript = true;
+        data.processing.transformScript = "this.Name = 1;";
 
         const dto = toMigrateDto(data, version("V35", 35000), noRestrictions);
 
         expect(dto.MigrationSettings.OperateOnTypes).toBe("None");
         expect(dto.MigrationSettings.ImportRavenFs).toBe(true);
+        expect(dto.MigrationSettings.TransformScript).toBe("");
     });
 });
 

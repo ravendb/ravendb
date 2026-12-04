@@ -14,7 +14,7 @@ import {
 } from "components/common/Form";
 import RichAlert from "components/common/RichAlert";
 import SegmentedControl from "components/common/SegmentedControl";
-import { SelectOption } from "components/common/select/Select";
+import { stringsToOptions } from "components/common/select/Select";
 import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { useServices } from "components/hooks/useServices";
@@ -75,7 +75,7 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                         name="server.serverUrl"
                         aria-label={t("migrate.serverUrl")}
                         placeholder={t("migrate.serverUrlPlaceholder")}
-                        options={toOptions(asyncServerUrls.result?.List)}
+                        options={stringsToOptions(asyncServerUrls.result?.List)}
                         isLoading={asyncServerUrls.loading}
                     />
                 </FormGroup>
@@ -187,7 +187,7 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                         name="server.databaseName"
                         aria-label={resourceLabel}
                         placeholder={t("migrate.resourceNamePlaceholder", { context: resourceContext })}
-                        options={toOptions(isRavenFsImport ? fileSystemNames : databaseNames)}
+                        options={stringsToOptions(isRavenFsImport ? fileSystemNames : databaseNames)}
                         isLoading={isLoading}
                     />
                     {isLegacy && !isAuthorized && <div className="text-warning mt-1">{t("migrate.unauthorized")}</div>}
@@ -195,10 +195,6 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
             </Card>
         </ImportSection>
     );
-}
-
-function toOptions(values: string[] = []): SelectOption[] {
-    return values.map((value) => ({ label: value, value }));
 }
 
 const AUTHENTICATION_METHODS: AuthenticationMethod[] = ["none", "apiKey", "windows"];

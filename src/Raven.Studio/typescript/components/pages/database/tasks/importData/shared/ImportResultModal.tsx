@@ -57,6 +57,7 @@ export default function ImportResultModal({
     onAbort,
 }: ImportResultModalProps) {
     const t = useStudioTranslation("importData");
+    const commonT = useStudioTranslation("common");
     const rows = buildRows(progress, t);
     const duration = genUtils.formatAsTimeSpan(moment(endTime ?? undefined).diff(moment(startTime)));
 
@@ -68,10 +69,10 @@ export default function ImportResultModal({
 
     const asyncAbort = useAsyncCallback(async () => {
         const isConfirmed = await confirm({
-            title: t("resultModal.abortConfirm"),
+            title: commonT("abortConfirm"),
             icon: "stop",
             actionColor: "danger",
-            confirmText: t("resultModal.abort"),
+            confirmText: commonT("abort"),
             confirmIcon: "stop",
         });
         return isConfirmed && onAbort();
@@ -157,7 +158,7 @@ export default function ImportResultModal({
                 </Button>
                 {onAbort && status === "InProgress" && (
                     <Button variant="danger" onClick={() => asyncAbort.execute()} disabled={isAbortDisabled}>
-                        <Icon icon="stop" /> {t("resultModal.abort")}
+                        <Icon icon="stop" /> {commonT("abort")}
                     </Button>
                 )}
                 <Button variant="secondary" onClick={toggleDetails}>
