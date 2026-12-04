@@ -210,6 +210,8 @@ namespace Voron
         /// </summary>
         public ScratchMemoryBudget ScratchMemoryBudget { get; set; } = ScratchMemoryBudget.Global;
 
+        public ScratchMemoryBudget CompressionMemoryBudget { get; set; } = ScratchMemoryBudget.Global;
+
         public long MaxScratchBufferSize
         {
             get => _maxScratchBufferSize;
