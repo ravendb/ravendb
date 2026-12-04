@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Raven.Client.Documents.Conventions;
@@ -151,6 +152,48 @@ namespace FastTests.Client
                 Assert.Contains("\"-2\":\"b\"", json);
                 Assert.Contains("\"1.5\":\"c\"", json);
                 Assert.Contains("\"x\":\"d\"", json);
+            }
+        }
+
+        public enum KeyKind
+        {
+            First,
+            [EnumMember(Value = "second-kind")]
+            Second
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void SerializedDictionaryKeysMatchConverterKeys()
+        {
+            var options = ((SystemTextJsonSerializationConventions)CreateConventions(useContext: false).Serialization).Options;
+            var converter = (JsonConverter<KeyKind>)options.GetConverter(typeof(KeyKind));
+
+            foreach (var key in new[] { KeyKind.First, KeyKind.Second, (KeyKind)7 })
+            {
+                var expected = WriteObject(writer => converter.WriteAsPropertyName(writer, key, options));
+                var actual = WriteObject(writer => TypeNameConverter.WriteSerializedKey(writer, key, typeof(KeyKind), options));
+                Assert.Equal(expected, actual);
+
+                var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(actual));
+                reader.Read();
+                reader.Read();
+                Assert.Equal(key, TypeNameConverter.ReadSerializedKey(ref reader, typeof(KeyKind), options));
+            }
+        }
+
+        private static string WriteObject(Action<Utf8JsonWriter> writeName)
+        {
+            using (var stream = new System.IO.MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream))
+                {
+                    writer.WriteStartObject();
+                    writeName(writer);
+                    writer.WriteNumberValue(1);
+                    writer.WriteEndObject();
+                }
+
+                return System.Text.Encoding.UTF8.GetString(stream.ToArray());
             }
         }
 

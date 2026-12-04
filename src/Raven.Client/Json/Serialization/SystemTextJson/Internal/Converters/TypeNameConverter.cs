@@ -8,6 +8,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -648,10 +649,27 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 
         private static DictionaryKey GetDictionaryKey(Type keyType)
         {
-            return _dictionaryKeys.GetOrAdd(keyType, static t => KnownDictionaryKeys.TryGetValue(t, out DictionaryKey known)
-                ? known
-                : (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t)));
+            return _dictionaryKeys.GetOrAdd(keyType, static t =>
+            {
+                if (KnownDictionaryKeys.TryGetValue(t, out DictionaryKey known))
+                    return known;
+
+                try
+                {
+                    return (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t));
+                }
+                catch (NotSupportedException)
+                {
+                    return new SerializedDictionaryKey(t);
+                }
+            });
         }
+
+        internal static void WriteSerializedKey(Utf8JsonWriter writer, object key, Type keyType, JsonSerializerOptions options) =>
+            new SerializedDictionaryKey(keyType).Write(writer, key, options);
+
+        internal static object ReadSerializedKey(ref Utf8JsonReader reader, Type keyType, JsonSerializerOptions options) =>
+            new SerializedDictionaryKey(keyType).Read(ref reader, options);
 
         private abstract class DictionaryKey
         {
@@ -669,6 +687,31 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                 GetConverter(options).ReadAsPropertyName(ref reader, typeof(TKey), options);
 
             private static JsonConverter<TKey> GetConverter(JsonSerializerOptions options) => (JsonConverter<TKey>)options.GetConverter(typeof(TKey));
+        }
+
+        private sealed class SerializedDictionaryKey(Type keyType) : DictionaryKey
+        {
+            public override void Write(Utf8JsonWriter writer, object key, JsonSerializerOptions options)
+            {
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(key, options.GetTypeInfo(keyType));
+                var reader = new Utf8JsonReader(json);
+                reader.Read();
+                writer.WritePropertyName(reader.TokenType == JsonTokenType.String ? reader.GetString() : Encoding.UTF8.GetString(json));
+            }
+
+            public override object Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
+            {
+                string name = reader.GetString();
+                JsonTypeInfo typeInfo = options.GetTypeInfo(keyType);
+                try
+                {
+                    return JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(name, options.GetTypeInfo(typeof(string))), typeInfo);
+                }
+                catch (JsonException)
+                {
+                    return JsonSerializer.Deserialize(Encoding.UTF8.GetBytes(name), typeInfo);
+                }
+            }
         }
 
         private static void WriteCollection(Utf8JsonWriter writer, IEnumerable enumerable, Type runtimeType, Type createdType, bool alwaysWriteObjectTypeName, JsonSerializerOptions options)
