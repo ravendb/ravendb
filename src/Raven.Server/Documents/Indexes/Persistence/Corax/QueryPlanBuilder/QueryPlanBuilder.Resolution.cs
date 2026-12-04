@@ -193,10 +193,11 @@ internal static partial class QueryPlanBuilder
             default: // Simple clause (Equals, Range, Search, Regex, etc.): single value at Bindings[0]
                 var (value, valueType) = ResolveBindingScalar(bindings[BindingIndex.Value], slotBindings, queryParameters, builderParameters);
                 (value, valueType) = ToTicksIfFieldHasTimeValues(exec, value, valueType, builderParameters);
-                if (value == null && exec.Clause.ClauseType is ClauseType.StartsWith or ClauseType.EndsWith or ClauseType.Search or ClauseType.Regex)
+                if ((value == null || valueType != ParamValueType.String) && exec.Clause.ClauseType is ClauseType.StartsWith or ClauseType.EndsWith or ClauseType.Search or ClauseType.Regex)
                 {
                     throw new InvalidQueryException(  // reject null (matches Lucene behavior).
-                        $"Method {exec.Clause.ClauseType}() expects to get an argument of type String while it got Null");
+                        $"Method {exec.Clause.ClauseType}() expects to get an argument of type String while it got {(value == null ? ParamValueType.Null : valueType)}",
+                        builderParameters?.Metadata?.QueryText, queryParameters);
                 }
 
                 exec.TermValueType = valueType;
