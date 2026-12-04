@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -228,41 +228,52 @@ namespace SlowTests.Authentication
                 Path = path
             }))
             {
-                await store.Maintenance.SendAsync(new CreateSampleDataOperation(operateOnTypes: DatabaseSmugglerOptions.DefaultOperateOnTypes));
-
-                for (int i = 1; i <= 3; i++)
+                // attachments that fill the data file, then deleted: compaction has most of the file to give back
+                var attachment = new byte[4 * 1024 * 1024];
+                var random = new Random(1);
+                for (int i = 0; i < 64; i++)
                 {
-                    var operation = await store.Operations.SendAsync(new PatchByQueryOperation(new IndexQuery { Query = """FROM Orders UPDATE { put("orders/", this); } """ }));
-                    try
+                    using (var session = store.OpenAsyncSession())
                     {
-                        await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(200 * i));
-                    }
-                    catch (Exception e)
-                    {
-                        throw new InvalidOperationException($"Failed to execute {nameof(PatchByQueryOperation)}, attempt {i} with timeout {200 * i} seconds", e);
+                        await session.StoreAsync(new AttachmentHolder(), $"holders/{i}");
+                        random.NextBytes(attachment);
+                        session.Advanced.Attachments.Store($"holders/{i}", "data", new MemoryStream(attachment));
+                        await session.SaveChangesAsync();
                     }
                 }
 
-                await Indexes.WaitForIndexingAsync(store);
+                for (int i = 0; i < 64; i++)
+                {
+                    using (var session = store.OpenAsyncSession())
+                    {
+                        session.Delete($"holders/{i}");
+                        await session.SaveChangesAsync();
+                    }
+                }
 
-                var deleteOperation = await store.Operations.SendAsync(new DeleteByQueryOperation(new IndexQuery() { Query = "FROM orders" }));
-                await deleteOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
-
-                var oldSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                // only the documents data file: compaction reopens every environment, which applies their journals and grows their files
+                var documentsDataFile = new FileInfo(Path.Combine(path, "Raven.voron"));
+                var oldSize = documentsDataFile.Length;
 
                 var compactOperation = await store.Maintenance.Server.SendAsync(new CompactDatabaseOperation(new CompactSettings
                 {
                     DatabaseName = store.Database,
-                    Documents = true,
-                    Indexes = new[] { "Orders/ByCompany", "Orders/Totals" }
+                    Documents = true
                 }));
                 await compactOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
 
-                var newSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                documentsDataFile.Refresh();
+                var newSize = documentsDataFile.Length;
 
-                Assert.True(oldSize > newSize);
+                // the reloaded database may grow the file to the next power of two, which stays well under the size before
+                Assert.True(oldSize >= 256 * 1024 * 1024, $"The attachments took the documents data file to only {oldSize:N0} bytes");
+                Assert.True(newSize < 64 * 1024 * 1024, $"The documents data file was {oldSize:N0} bytes before the compaction and {newSize:N0} bytes after it");
             }
         }
-    }
+    
+        private class AttachmentHolder
+        {
+        }
+}
 }
 

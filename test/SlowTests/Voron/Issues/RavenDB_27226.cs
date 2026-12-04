@@ -51,7 +51,7 @@ namespace SlowTests.Voron.Issues
             Env.Journal.ForTestingPurposesOnly().OnJournalDispose_AfterDisposingCompressionPager += () =>
                 disposeReadThePager.Set();
 
-            Env.Journal.ForTestingPurposesOnly().OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager += () =>
+            Env.Journal.ForTestingPurposesOnly().OnReplaceCompressionPager_RightAfterDisposing += () =>
             {
                 testingActionWasCalled = true;
 
@@ -125,7 +125,7 @@ namespace SlowTests.Voron.Issues
             // Env.Journal is unreachable once the environment is gone, so keep the reference we mean to interrogate
             var journal = Env.Journal;
 
-            journal.ForTestingPurposesOnly().OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager += () =>
+            journal.ForTestingPurposesOnly().OnReplaceCompressionPager_RightAfterDisposing += () =>
             {
                 testingActionWasCalled = true;
 

@@ -230,11 +230,19 @@ public unsafe partial class Pager : IDisposable
 
     public void DiscardPages(State state, long pageNumber, long numberOfPages)
     {
-        if (Options.DiscardVirtualMemory == false)
-            return;
-
         byte* baseAddress = state.ReadAddress;
         long offset = pageNumber * Constants.Storage.PageSize;
+
+        // a memfd keeps the pages that are only unmapped, punching them out of it gives the memory back; it is not madvise,
+        // so it does not depend on DiscardVirtualMemory
+        if (IsAnonymous && PlatformDetails.RunningOnLinux)
+        {
+            _ = Pal.rvn_pager_set_sparse_region(state.Handle, offset, numberOfPages * Constants.Storage.PageSize, out _);
+            return;
+        }
+
+        if (Options.DiscardVirtualMemory == false)
+            return;
 
         _ = Pal.rvn_discard_virtual_memory(baseAddress + offset, numberOfPages * Constants.Storage.PageSize, out _);
     }
