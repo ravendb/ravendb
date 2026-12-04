@@ -6,6 +6,7 @@ using System.Linq;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
+using Raven.Client.Json.Serialization.SystemTextJson;
 using Sparrow.Json;
 
 namespace Raven.Client.Documents.Operations.CompareExchange
@@ -135,6 +136,9 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                 return conventions.Serialization.DefaultConverter.FromBlittable<T>(raw);
                 ;
             }
+
+            if (conventions.Serialization is SystemTextJsonSerializationConventions systemTextJson)
+                return systemTextJson.DeserializeMember<T>(raw, Constants.CompareExchange.ObjectFieldName);
 
             var converted = conventions.Serialization.DefaultConverter.FromBlittable<ResultHolder>(raw);
             return converted.Object;

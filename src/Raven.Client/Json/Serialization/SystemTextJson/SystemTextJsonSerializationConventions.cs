@@ -194,6 +194,31 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             return JsonSerializer.Deserialize(ref reader, type, options);
         }
 
+        internal T DeserializeMember<T>(BlittableJsonReaderObject json, string propertyName)
+        {
+            ThrowIfMissingFromSourceGenerationContext(typeof(T));
+
+            using (var blittableReader = new SystemTextJsonBlittableReader())
+            {
+                blittableReader.Initialize(json);
+                var options = Options;
+                var reader = new Utf8JsonReader(blittableReader.GetUtf8Json(), GetReaderOptions(options));
+                reader.Read();
+
+                while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var found = reader.ValueTextEquals(propertyName);
+                    reader.Read();
+                    if (found)
+                        return JsonSerializer.Deserialize<T>(ref reader, options);
+
+                    reader.Skip();
+                }
+
+                return default;
+            }
+        }
+
         internal T Deserialize<T>(ReadOnlySpan<byte> utf8Json, JsonSerializerOptions options)
         {
             if (_unboundedReadDepth == false)
