@@ -116,6 +116,44 @@ namespace FastTests.Client
             Assert.True(missing.Count == 0, "Add these to TypeNameConverter's compiled dictionary keys: " + string.Join(", ", missing));
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void ClientConvertersOfDictionaryKeyTypesHandlePropertyNames()
+        {
+            var options = ((SystemTextJsonSerializationConventions)CreateConventions(useContext: true).Serialization).Options;
+            var missing = new SortedSet<string>();
+
+            foreach (var keyType in TypeNameConverter.KnownDictionaryKeyTypes)
+            {
+                var converterType = options.GetConverter(keyType).GetType();
+                if (converterType.Assembly != typeof(TypeNameConverter).Assembly)
+                    continue;
+
+                foreach (var method in new[] { nameof(JsonConverter<int>.ReadAsPropertyName), nameof(JsonConverter<int>.WriteAsPropertyName) })
+                {
+                    if (converterType.GetMethod(method)?.DeclaringType != converterType)
+                        missing.Add($"{converterType.Name}.{method} ({keyType.Name})");
+                }
+            }
+
+            Assert.True(missing.Count == 0, "Override these so dictionary keys work without the reflection fallback: " + string.Join(", ", missing));
+
+            using (var context = JsonOperationContext.ShortTermSingleUse())
+            {
+                var conventions = CreateConventions(useContext: true);
+                var json = conventions.Serialization.DefaultConverter.ToBlittable(new Dictionary<string, object>
+                {
+                    ["Ints"] = new Dictionary<int, string> { [1] = "a", [-2] = "b" },
+                    ["Decimals"] = new Dictionary<decimal, string> { [1.5m] = "c" },
+                    ["Chars"] = new Dictionary<char, string> { ['x'] = "d" }
+                }, context).ToString();
+
+                Assert.Contains("\"1\":\"a\"", json);
+                Assert.Contains("\"-2\":\"b\"", json);
+                Assert.Contains("\"1.5\":\"c\"", json);
+                Assert.Contains("\"x\":\"d\"", json);
+            }
+        }
+
         private static IEnumerable<Type> ReachableTypes()
         {
             var visited = new HashSet<Type>();

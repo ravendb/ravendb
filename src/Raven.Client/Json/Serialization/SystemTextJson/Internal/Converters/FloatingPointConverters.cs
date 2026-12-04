@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
 {
@@ -91,6 +92,12 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             {
                 FloatingPointConverters.Write(writer, value);
             }
+
+            public override double ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+                JsonMetadataServices.DoubleConverter.ReadAsPropertyName(ref reader, typeToConvert, options);
+
+            public override void WriteAsPropertyName(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+                JsonMetadataServices.DoubleConverter.WriteAsPropertyName(writer, value, options);
         }
 
         private sealed class SingleConverter : JsonConverter<float>
@@ -107,6 +114,12 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             {
                 FloatingPointConverters.Write(writer, (double)value);
             }
+
+            public override float ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+                JsonMetadataServices.SingleConverter.ReadAsPropertyName(ref reader, typeToConvert, options);
+
+            public override void WriteAsPropertyName(Utf8JsonWriter writer, float value, JsonSerializerOptions options) =>
+                JsonMetadataServices.SingleConverter.WriteAsPropertyName(writer, value, options);
         }
 
         private sealed class DecimalConverter : JsonConverter<decimal>
@@ -123,6 +136,12 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             {
                 FloatingPointConverters.Write(writer, value);
             }
+
+            public override decimal ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+                JsonMetadataServices.DecimalConverter.ReadAsPropertyName(ref reader, typeToConvert, options);
+
+            public override void WriteAsPropertyName(Utf8JsonWriter writer, decimal value, JsonSerializerOptions options) =>
+                JsonMetadataServices.DecimalConverter.WriteAsPropertyName(writer, value, options);
         }
     }
 }
