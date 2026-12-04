@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -8,11 +8,12 @@ using Voron.Data.Compression;
 using Voron.Exceptions;
 using Voron.Impl;
 using Voron.Impl.FreeSpace;
+using Voron.Impl.Paging;
 using Constants = Voron.Global.Constants;
 
 namespace Voron.Data.BTrees
 {
-    public sealed unsafe class TreeRebalancer
+    public unsafe struct TreeRebalancer
     {
         private readonly LowLevelTransaction _tx;
         private readonly Tree _tree;
@@ -29,11 +30,7 @@ namespace Voron.Data.BTrees
 
         private FreeSpaceHandlingDisabler DisableFreeSpaceUsageIfSplittingRootTree()
         {
-            if (_tree == _tx.RootObjects)
-            {
-                return _tx.Environment.FreeSpaceHandling.Disable();
-            }
-            return new FreeSpaceHandlingDisabler();
+            return _tree == _tx.RootObjects ? _tx.Environment.FreeSpaceHandling.Disable() : default;
         }
 
         public TreePage Execute(TreePage page)
@@ -63,7 +60,7 @@ namespace Voron.Data.BTrees
                 }
 
                 var parentPage = _tree.ModifyPage(_cursor.CurrentPage);
-                _cursor.Update(_cursor.Pages, parentPage);
+                _cursor.Update(parentPage);
 
                 int positionInParent = -1;
                 for (int i = 0; i < parentPage.NumberOfEntries; i++)
@@ -121,7 +118,8 @@ namespace Voron.Data.BTrees
 
                 Debug.Assert(parentPage.NumberOfEntries >= 2); // if we have less than 2 entries in the parent, the tree is invalid
 
-                var sibling = SetupMoveOrMerge(page, parentPage);
+                using var siblingRental = _tree.RentPage(out var siblingInstance);
+                var sibling = SetupMoveOrMerge(page, parentPage, siblingInstance);
                 Debug.Assert(sibling.PageNumber != page.PageNumber);
 
                 if (page.PageType != sibling.PageType || (page.IsBranch && page.CollapsedLevels != sibling.CollapsedLevels))
@@ -138,16 +136,17 @@ namespace Voron.Data.BTrees
                 Debug.Assert(page.IsCompressed == false);
 
                 minKeys = sibling.IsBranch ? 2 : 1; // branch must have at least 2 keys
-                if (sibling.UseMoreSizeThan(_tx.DataPager.PageMinSpace) &&
-                    sibling.NumberOfEntries > minKeys)
+                if (sibling.NumberOfEntries > minKeys)
                 {
-                    // neighbor is over the min size and has enough key, can move just one key to  the current page
-                    if (page.IsBranch)
-                        MoveBranchNode(parentPage, sibling, page);
-                    else
-                        MoveLeafNode(parentPage, sibling, page);
+                    var pageSizeUsed = page.CalcSizeUsed();
+                    var siblingSizeUsed = sibling.CalcSizeUsed();
 
-                    return parentPage;
+                    // if both together are a single 75% of a page, we'll just merge them into one
+                    // otherwise, we'll try to make both pages hold the same amount of data, to reduce rebalancing on next delete.
+                    // When no node can move (too big for the page, or the sibling would end below the minimum), we try to merge
+                    if (pageSizeUsed + siblingSizeUsed > AbstractPager.PageMaxSpace * 3 / 4 &&
+                        RebalanceNodesBetweenSiblings(parentPage, sibling, page, siblingSizeUsed, pageSizeUsed))
+                        return parentPage;
                 }
 
                 if (page.LastSearchPosition == 0) // this is the right page, merge left
@@ -240,35 +239,22 @@ namespace Voron.Data.BTrees
         {
             using (GetActualKey(page, 0, out Slice key))
             {
-                _tree.FindPageFor(key, node: out TreeNodeHeader* _, cursor: out TreeCursorConstructor cursorConstructor, allowCompressed: true);
+                _cursor.Clear();
+                var leaf = _tree.DescendToLeaf(key, _cursor, out _, out _);
 
-                using (TreeCursor fresh = cursorConstructor.Build(key))
-                {
-                    var path = new List<TreePage>();
-                    while (fresh.PageCount > 0)
-                        path.Add(fresh.Pop()); // leaf .. root order
-
-                    int pageIndex = path.FindIndex(p => p.PageNumber == page.PageNumber);
-
-                    if (pageIndex == -1)
-                        VoronUnrecoverableErrorException.Raise(_tx,
-                            $"Could not rebuild the cursor for rebalanced page {page.PageNumber}: descending by its first key does not reach the page, tree: {_tree.Name}");
-
-                    while (_cursor.PageCount > 0)
-                        _cursor.Pop();
-
-                    for (int i = path.Count - 1; i > pageIndex; i--)
-                        _cursor.Push(path[i]);
-                }
+                // the descent pushes only the branches, so above a leaf the cursor is already complete
+                if (((TreePageHeader*)leaf)->PageNumber != page.PageNumber && _cursor.TruncateAt(page.PageNumber) == false)
+                    VoronUnrecoverableErrorException.Raise(_tx,
+                        $"Could not rebuild the cursor for rebalanced page {page.PageNumber}: descending by its first key does not reach the page, tree: {_tree.Name}");
             }
         }
 
-        private TreePage SetupMoveOrMerge(TreePage page, TreePage parentPage)
+        private TreePage SetupMoveOrMerge(TreePage page, TreePage parentPage, TreePage siblingInstance)
         {
             TreePage sibling;
             if (parentPage.LastSearchPosition == 0) // we are the left most item
             {
-                sibling = _tree.ModifyPage(parentPage.GetNode(1)->PageNumber);
+                sibling = _tree.ModifyPage(parentPage.GetNode(1)->PageNumber, siblingInstance);
 
                 sibling.LastSearchPosition = 0;
                 page.LastSearchPosition = page.NumberOfEntries;
@@ -280,7 +266,7 @@ namespace Voron.Data.BTrees
                 if (beyondLast)
                     parentPage.LastSearchPosition--;
                 parentPage.LastSearchPosition--;
-                sibling = _tree.ModifyPage(parentPage.GetNode(parentPage.LastSearchPosition)->PageNumber);
+                sibling = _tree.ModifyPage(parentPage.GetNode(parentPage.LastSearchPosition)->PageNumber, siblingInstance);
                 parentPage.LastSearchPosition++;
                 if (beyondLast)
                     parentPage.LastSearchPosition++;
@@ -290,30 +276,92 @@ namespace Voron.Data.BTrees
             return sibling;
         }
 
-        private void MoveLeafNode(TreePage parentPage, TreePage from, TreePage to)
+        /// <summary>
+        /// Balance the number of nodes between two pages, so the next delete will not require rebalancing again. 
+        /// The parent page separator is updated to reflect the new key in the right page.
+        /// </summary>
+        private bool RebalanceNodesBetweenSiblings(TreePage parentPage, TreePage from, TreePage to, int fromSizeUsed, int toSizeUsed)
+        {
+            var fromRightSibling = to.LastSearchPosition != 0;
+            var minKeys = from.IsBranch ? 2 : 1;
+            var moved = 0;
+
+            while (from.NumberOfEntries > minKeys)
+            {
+                var nextSize = TreePage.SizeUsedBy(from.GetNode(from.LastSearchPosition));
+
+                // the page starts below the minimum, always take the first node. Afterward, stop when it would be bigger than sibling
+                if (moved > 0 && toSizeUsed + nextSize >= fromSizeUsed)
+                    break;
+
+                // the sibling must stay above the minimum, or the next delete on it rebalances again
+                if (fromSizeUsed - from.SizeFreedByRemovalOf(from.LastSearchPosition) <= _tx.DataPager.PageMinSpace)
+                    break;
+
+                if (from.IsBranch)
+                {
+                    if (TryMoveBranchNode(from, to) == false)
+                        break;
+
+                    // the moved node gets its full key, and the one that becomes implicit loses it, so recompute
+                    fromSizeUsed = from.CalcSizeUsed();
+                    toSizeUsed = to.CalcSizeUsed();
+                }
+                else
+                {
+                    if (TryMoveLeafNode(from, to) == false)
+                        break;
+
+                    fromSizeUsed -= nextSize;
+                    toSizeUsed += nextSize;
+                }
+
+                moved++;
+
+                if (fromRightSibling)
+                {
+                    from.LastSearchPosition = 0;
+                    to.LastSearchPosition = to.NumberOfEntries;
+                }
+                else
+                {
+                    from.LastSearchPosition = from.NumberOfEntries - 1;
+                    to.LastSearchPosition = 0;
+                }
+            }
+
+            if (moved == 0)
+                return false;
+
+            UpdateSeparatorInParentPage(parentPage, from, to);
+            return true;
+        }
+
+        private bool TryMoveLeafNode(TreePage from, TreePage to)
         {
             Debug.Assert(from.IsBranch == false);
             Slice originalFromKeyStart;
             using (GetActualKey(from, from.LastSearchPositionOrLastEntry, out originalFromKeyStart))
             {
                 var fromNode = from.GetNode(from.LastSearchPosition);
+                var fromDataSize = fromNode->DataSize;
+
+                if (to.HasSpaceFor(_tx, originalFromKeyStart, fromNode->Flags == TreeNodeFlags.PageRef ? -1 : fromDataSize) == false)
+                    return false;
+
                 byte* val = @from.Base + @from.KeysOffsets[@from.LastSearchPosition] + Constants.Tree.NodeHeaderSize +
                             originalFromKeyStart.Size;
 
                 byte* dataPos;
-                var fromDataSize = fromNode->DataSize;
                 switch (fromNode->Flags)
                 {
                     case TreeNodeFlags.PageRef:
-                        to.EnsureHasSpaceFor(_tx, originalFromKeyStart, -1);
                         dataPos = to.AddPageRefNode(to.LastSearchPosition, originalFromKeyStart, fromNode->PageNumber);
                         break;
                     case TreeNodeFlags.Data:
-                        to.EnsureHasSpaceFor(_tx, originalFromKeyStart, fromDataSize);
                         dataPos = to.AddDataNode(to.LastSearchPosition, originalFromKeyStart, fromDataSize);
                         break;
                     case TreeNodeFlags.MultiValuePageRef:
-                        to.EnsureHasSpaceFor(_tx, originalFromKeyStart, fromDataSize);
                         dataPos = to.AddMultiValueNode(to.LastSearchPosition, originalFromKeyStart, fromDataSize);
                         break;
                     default:
@@ -324,115 +372,20 @@ namespace Voron.Data.BTrees
                     Memory.Copy(dataPos, val, fromDataSize);
 
                 from.RemoveNode(from.LastSearchPositionOrLastEntry);
-
-                var pos = parentPage.LastSearchPositionOrLastEntry;
-
-                if (parentPage.GetNode(pos)->PageNumber != to.PageNumber && parentPage.GetNode(pos)->PageNumber != from.PageNumber)
-                    VoronUnrecoverableErrorException.Raise(_tx,
-                        $"About to remove the wrong separator from parent page {parentPage.PageNumber} (node {pos} references {parentPage.GetNode(pos)->PageNumber} while moving a leaf node between {from.PageNumber} and {to.PageNumber}), tree: {_tree.Name}");
-
-                parentPage.RemoveNode(pos);
-
-                Slice newSeparatorKey;
-                var scope = GetActualKey(to, 0, out newSeparatorKey); // get the next smallest key it has now
-                try
-                {
-                    var pageNumber = to.PageNumber;
-                    if (parentPage.GetNode(0)->PageNumber == to.PageNumber)
-                    {
-                        pageNumber = from.PageNumber;
-                        scope.Dispose();
-                        scope = GetActualKey(from, 0, out newSeparatorKey);
-                    }
-
-                    AddSeparatorToParentPage(to, parentPage, pageNumber, newSeparatorKey, pos);
-                }
-                finally
-                {
-                    scope.Dispose();
-                }
+                return true;
             }
         }
 
-        private void AddSeparatorToParentPage(TreePage childPage, TreePage parentPage, long pageNumber, Slice seperatorKey, int separatorKeyPosition)
+        private void UpdateSeparatorInParentPage(TreePage parentPage, TreePage from, TreePage to)
         {
-            var parent = new ParentPageAction(parentPage, childPage, _tree, _cursor, _tx);
-
-            parent.AddSeparator(seperatorKey, pageNumber, separatorKeyPosition);
-
-            if (parent.PerformedSplit)
-                _ancestorsChanged = true;
-        }
-
-        private void MoveBranchNode(TreePage parentPage, TreePage from, TreePage to)
-        {
-            Debug.Assert(from.IsBranch);
-
-            Slice originalFromKey;
-            using (GetActualKey(from, from.LastSearchPositionOrLastEntry, out originalFromKey))
-            {
-                to.EnsureHasSpaceFor(_tx, originalFromKey, -1);
-
-                var fromNode = from.GetNode(from.LastSearchPosition);
-                long pageNum = fromNode->PageNumber;
-
-                if (to.LastSearchPosition == 0)
-                {
-                    // cannot add to left implicit side, adjust by moving the left node
-                    // to the right by one, then adding the new one as the left
-
-                    TreeNodeHeader* actualKeyNode;
-                    Slice implicitLeftKey;
-                    using (GetActualKey(to, 0, out actualKeyNode, out implicitLeftKey))
-                    {
-                        var implicitLeftNode = to.GetNode(0);
-                        var leftPageNumber = implicitLeftNode->PageNumber;
-
-                        Slice implicitLeftKeyToInsert;
-                        ByteStringContext.ExternalScope? externalScope;
-
-                        if (implicitLeftNode == actualKeyNode)
-                        {
-                            externalScope = TreeNodeHeader.ToSlicePtr(_tx.Allocator, actualKeyNode, out implicitLeftKeyToInsert);
-                        }
-                        else
-                        {
-                            implicitLeftKeyToInsert = implicitLeftKey;
-                            externalScope = null;
-                        }
-
-                        to.EnsureHasSpaceFor(_tx, implicitLeftKeyToInsert, -1);
-                        to.AddPageRefNode(1, implicitLeftKeyToInsert, leftPageNumber);
-                        externalScope?.Dispose();
-
-                        to.ChangeImplicitRefPageNode(pageNum); // setup the new implicit node
-                    }
-                }
-                else
-                {
-                    to.AddPageRefNode(to.LastSearchPosition, originalFromKey, pageNum);
-                }
-            }
-
-            if (from.LastSearchPositionOrLastEntry == 0)
-            {
-                var rightPageNumber = from.GetNode(1)->PageNumber;
-                from.RemoveNode(0); // remove the original implicit node
-                from.ChangeImplicitRefPageNode(rightPageNumber); // setup the new implicit node
-                Debug.Assert(from.NumberOfEntries >= 2);
-            }
-            else
-            {
-                from.RemoveNode(from.LastSearchPositionOrLastEntry);
-            }
-
             var pos = parentPage.LastSearchPositionOrLastEntry;
 
             if (parentPage.GetNode(pos)->PageNumber != to.PageNumber && parentPage.GetNode(pos)->PageNumber != from.PageNumber)
                 VoronUnrecoverableErrorException.Raise(_tx,
-                    $"About to remove the wrong separator from parent page {parentPage.PageNumber} (node {pos} references {parentPage.GetNode(pos)->PageNumber} while moving a branch node between {from.PageNumber} and {to.PageNumber}), tree: {_tree.Name}");
+                    $"About to remove the wrong separator from parent page {parentPage.PageNumber} (node {pos} references {parentPage.GetNode(pos)->PageNumber} while moving nodes between {from.PageNumber} and {to.PageNumber}), tree: {_tree.Name}");
 
             parentPage.RemoveNode(pos);
+
             Slice newSeparatorKey;
             var scope = GetActualKey(to, 0, out newSeparatorKey); // get the next smallest key it has now
             try
@@ -451,6 +404,78 @@ namespace Voron.Data.BTrees
             {
                 scope.Dispose();
             }
+        }
+
+        private void AddSeparatorToParentPage(TreePage childPage, TreePage parentPage, long pageNumber, Slice seperatorKey, int separatorKeyPosition)
+        {
+            var parent = new ParentPageAction(parentPage, childPage, _tree, _cursor, _tx);
+
+            parent.AddSeparator(seperatorKey, pageNumber, separatorKeyPosition);
+
+            if (parent.PerformedSplit)
+                _ancestorsChanged = true;
+        }
+
+     
+        private bool TryMoveBranchNode(TreePage from, TreePage to)
+        {
+            Debug.Assert(from.IsBranch);
+
+            long pageNum = from.GetNode(from.LastSearchPosition)->PageNumber;
+
+            if (to.LastSearchPosition == 0)
+            {
+                // cannot add to left implicit side, adjust by moving the left node
+                // to the right by one, then adding the new one as the left
+
+                TreeNodeHeader* actualKeyNode;
+                Slice implicitLeftKey;
+                using (GetActualKey(to, 0, out actualKeyNode, out implicitLeftKey))
+                {
+                    var implicitLeftNode = to.GetNode(0);
+                    var leftPageNumber = implicitLeftNode->PageNumber;
+
+                    // a key stored in the page itself moves when HasSpaceFor defrags the page, so copy it
+                    ByteStringContext.InternalScope? copyScope = null;
+                    if (implicitLeftNode == actualKeyNode)
+                        copyScope = TreeNodeHeader.ToSlice(_tx.Allocator, actualKeyNode, ByteStringType.Immutable, out implicitLeftKey);
+
+                    using (copyScope)
+                    {
+                        if (to.HasSpaceFor(_tx, implicitLeftKey, -1) == false)
+                            return false;
+
+                        to.AddPageRefNode(1, implicitLeftKey, leftPageNumber);
+                    }
+
+                    to.ChangeImplicitRefPageNode(pageNum); // setup the new implicit node
+                }
+            }
+            else
+            {
+                Slice originalFromKey;
+                using (GetActualKey(from, from.LastSearchPositionOrLastEntry, out originalFromKey))
+                {
+                    if (to.HasSpaceFor(_tx, originalFromKey, -1) == false)
+                        return false;
+
+                    to.AddPageRefNode(to.LastSearchPosition, originalFromKey, pageNum);
+                }
+            }
+
+            if (from.LastSearchPositionOrLastEntry == 0)
+            {
+                var rightPageNumber = from.GetNode(1)->PageNumber;
+                from.RemoveNode(0); // remove the original implicit node
+                from.ChangeImplicitRefPageNode(rightPageNumber); // setup the new implicit node
+                Debug.Assert(from.NumberOfEntries >= 2);
+            }
+            else
+            {
+                from.RemoveNode(from.LastSearchPositionOrLastEntry);
+            }
+
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -536,7 +561,8 @@ namespace Voron.Data.BTrees
 
             ref var state = ref _tree.State.Modify();
             state.RootPageNumber = rootPage.PageNumber;
-            state.Depth--;
+            // if the root is a leaf, we ensure the depth is 1 (may be higher because of collapsed leafs)
+            state.Depth = rootPage.IsLeaf ? 1 : state.Depth - 1;
 
             Debug.Assert(rootPage.Dirty);
 

@@ -734,6 +734,33 @@ namespace Voron.Data.BTrees
             return sizeUsed > len;
         }
 
+        /// <summary>
+        /// The space a node takes in the page, its offset included. 
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int SizeUsedBy(TreeNodeHeader* node) => SizeUsedBy(node->GetNodeSize());
+
+        /// <summary>
+        /// Nodes are 2-byte aligned, so an odd size takes one more byte.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int SizeUsedBy(int nodeSize) => nodeSize + (nodeSize & 1);
+
+        /// <summary>
+        /// The size the page frees when the node at the position is removed
+        /// </summary>
+        public int SizeFreedByRemovalOf(int position)
+        {
+            var size = SizeUsedBy(GetNode(position));
+            if (IsBranch && position == 0) // removing the first node will also remove the key of the second node, which becomes the implicit node
+            {
+                var second = GetNode(1);
+                size += SizeUsedBy(second) - SizeUsedBy(second->GetNodeSize() - second->KeySize);
+            }
+
+            return size;
+        }
+
         public int CalcSizeUsed()
         {
             int numberOfEntries = NumberOfEntries;
@@ -743,11 +770,7 @@ namespace Voron.Data.BTrees
             byte* basePtr = Base;
             ushort* keysOffset = KeysOffsets;
             for (int i = 0; i < numberOfEntries; i++)
-            {
-                var node = (TreeNodeHeader*)(basePtr + keysOffset[i]);
-                var nodeSize = node->GetNodeSize();
-                size += nodeSize + (nodeSize & 1);
-            }
+                size += SizeUsedBy((TreeNodeHeader*)(basePtr + keysOffset[i]));
 
             if (IsCompressed)
                 size += CompressionHeader->SectionSize + Constants.Compression.HeaderSize;
