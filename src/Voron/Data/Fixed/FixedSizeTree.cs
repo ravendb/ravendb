@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -39,6 +39,7 @@ namespace Voron.Data.Fixed
         private readonly int _maxEmbeddedEntries;
 
         private readonly int _tombstonesCapacity;
+        private readonly int _tombstonesBitmapSize;
 
         private NewPageAllocator _newPageAllocator;
 
@@ -197,7 +198,7 @@ namespace Voron.Data.Fixed
             if (_maxEmbeddedEntries == 0)
                 ThrowInvalidFixedTreeValueSize();
 
-            _tombstonesCapacity = FixedSizeTreePage<TVal>.GetTombstonesLayout(Constants.Storage.PageSize, _entrySize).Capacity;
+            (_tombstonesCapacity, _tombstonesBitmapSize) = FixedSizeTreePage<TVal>.GetTombstonesLayout(Constants.Storage.PageSize, _entrySize);
 
             TryRepurposeInstance(this, treeName, clone);
         }
@@ -547,7 +548,7 @@ namespace Voron.Data.Fixed
         internal FixedSizeTreePage<TVal> GetReadOnlyPage(long pageNumber)
         {
             var readOnlyPage = _tx.GetPage(pageNumber);
-            return new FixedSizeTreePage<TVal>(readOnlyPage.Pointer, _entrySize, Constants.Storage.PageSize);
+            return new FixedSizeTreePage<TVal>(readOnlyPage.Pointer, _entrySize, Constants.Storage.PageSize, _tombstonesBitmapSize);
         }
 
         internal FixedSizeTreePageHeader GetPageHeader(long pageNumber)
@@ -626,7 +627,7 @@ namespace Voron.Data.Fixed
                 header->TreeFlags = flags;
                 header->NumberOfTombstones = 0;
 
-                allocatePage = new FixedSizeTreePage<TVal>(page.Pointer, _entrySize, Constants.Storage.PageSize);
+                allocatePage = new FixedSizeTreePage<TVal>(page.Pointer, _entrySize, Constants.Storage.PageSize, _tombstonesBitmapSize);
             }
 
             allocatePage.Dirty = true;
@@ -679,7 +680,7 @@ namespace Voron.Data.Fixed
                 return page;
 
             var writablePage = _tx.ModifyPage(page.PageNumber);
-            var newPage = new FixedSizeTreePage<TVal>(writablePage.Pointer, _entrySize, Constants.Storage.PageSize)
+            var newPage = new FixedSizeTreePage<TVal>(writablePage.Pointer, _entrySize, Constants.Storage.PageSize, _tombstonesBitmapSize)
             {
                 LastSearchPosition = page.LastSearchPosition,
                 LastMatch = page.LastMatch
