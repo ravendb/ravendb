@@ -7,6 +7,7 @@ import durationPicker from "./locales/en/durationPicker";
 import editCustomSorter from "./locales/en/editCustomSorter";
 import featureAvailabilitySummary from "./locales/en/featureAvailabilitySummary";
 import fieldWithDefault from "./locales/en/fieldWithDefault";
+import importData from "./locales/en/importData";
 import licenseLimitedFrequencyField from "./locales/en/licenseLimitedFrequencyField";
 import maxItemsToProcessField from "./locales/en/maxItemsToProcessField";
 import revisionsBin from "./locales/en/revisionsBin";
@@ -35,6 +36,7 @@ export const en = {
     editCustomSorter,
     featureAvailabilitySummary,
     fieldWithDefault,
+    importData,
     licenseLimitedFrequencyField,
     maxItemsToProcessField,
     revisionsBin,

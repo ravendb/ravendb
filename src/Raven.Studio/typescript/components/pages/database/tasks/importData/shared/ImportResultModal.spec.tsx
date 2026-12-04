@@ -127,4 +127,49 @@ describe("ImportResultModal", () => {
         rerender(modal(smugglerResult({ Messages: ["first", "second", "third"] })));
         expect(log.scrollTop).toBe(1000);
     });
+
+    it("aborts a running operation after the user confirms", async () => {
+        const onAbort = jest.fn().mockResolvedValue(true);
+        const { screen, fireClick } = rtlRender(
+            <ImportResultModal
+                progress={null}
+                status="InProgress"
+                startTime={new Date()}
+                endTime={null}
+                onClose={jest.fn()}
+                onAbort={onAbort}
+            />
+        );
+
+        await fireClick(screen.getByRole("button", { name: /Abort/ }));
+        expect(await screen.findByText("Do you want to abort the current operation?")).toBeInTheDocument();
+        expect(onAbort).not.toHaveBeenCalled();
+
+        const abortButtons = screen.getAllByRole("button", { name: /Abort/ });
+        await fireClick(abortButtons[abortButtons.length - 1]);
+        await waitFor(() => expect(onAbort).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.getByRole("button", { name: /Abort/ })).toBeDisabled());
+    });
+
+    it("enables abort again when the abort request fails", async () => {
+        const onAbort = jest.fn().mockResolvedValue(false);
+        const { screen, fireClick } = rtlRender(
+            <ImportResultModal
+                progress={null}
+                status="InProgress"
+                startTime={new Date()}
+                endTime={null}
+                onClose={jest.fn()}
+                onAbort={onAbort}
+            />
+        );
+
+        await fireClick(screen.getByRole("button", { name: /Abort/ }));
+        await screen.findByText("Do you want to abort the current operation?");
+        const abortButtons = screen.getAllByRole("button", { name: /Abort/ });
+        await fireClick(abortButtons[abortButtons.length - 1]);
+
+        await waitFor(() => expect(onAbort).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.getByRole("button", { name: /Abort/ })).toBeEnabled());
+    });
 });
