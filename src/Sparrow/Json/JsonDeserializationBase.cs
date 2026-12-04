@@ -456,11 +456,9 @@ namespace Sparrow.Json
                 string propertyName = prop.Name;
                 object val = prop.Value;
 
-                dynamic key;
-                if (isStringKey)
-                    key = propertyName;
-                else
-                    key = (TK)Convert.ChangeType(propertyName, typeof(TK));
+                TK key = isStringKey
+                    ? (TK)(object)propertyName
+                    : (TK)Convert.ChangeType(propertyName, typeof(TK));
 
                 var typeOfValue = typeof(TV);
                 if (typeOfValue.IsConstructedGenericType && typeOfValue.GetGenericTypeDefinition() == typeof(Dictionary<,>))
@@ -471,7 +469,7 @@ namespace Sparrow.Json
                     var methodInfo = typeof(JsonDeserializationBase)
                         .GetMethod("ToDictionary", BindingFlags.NonPublic | BindingFlags.Static);
                     var method = methodInfo.MakeGenericMethod(keyType, valueType);
-                    var result = method.Invoke(null, new[] { obj, key, newConverter });
+                    var result = method.Invoke(null, new object[] { obj, key, newConverter });
                     dictionary[key] = (TV)Convert.ChangeType(result, typeOfValue);
                 }
                 else

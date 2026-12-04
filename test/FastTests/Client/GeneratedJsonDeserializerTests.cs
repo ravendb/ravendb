@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Raven.Client.Documents.Operations.ConnectionStrings;
+using Raven.Client.Documents.Operations.ETL.Queue;
 using Raven.Client.Json.Serialization;
 using Sparrow;
 using Sparrow.Json;
@@ -30,6 +32,40 @@ namespace FastTests.Client
         public void ClientDeserializersMatchTheRuntimeBuilderForEmptyJson()
         {
             AssertAllMatch(_ => new DynamicJsonValue());
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void StringDictionariesKeepTheirKeysAndAttributeComparer()
+        {
+            using (var context = JsonOperationContext.ShortTermSingleUse())
+            {
+                var json = context.ReadObject(new DynamicJsonValue
+                {
+                    [nameof(GetConnectionStringsResult.QueueConnectionStrings)] = new DynamicJsonValue
+                    {
+                        ["kafka"] = new DynamicJsonValue
+                        {
+                            [nameof(QueueConnectionString.Name)] = "kafka",
+                            [nameof(QueueConnectionString.BrokerType)] = nameof(QueueBrokerType.Kafka),
+                            [nameof(QueueConnectionString.KafkaConnectionSettings)] = new DynamicJsonValue
+                            {
+                                [nameof(KafkaConnectionSettings.BootstrapServers)] = "localhost:9092",
+                                [nameof(KafkaConnectionSettings.ConnectionOptions)] = new DynamicJsonValue { ["Client.Id"] = "aot" }
+                            }
+                        }
+                    }
+                }, "connection-strings");
+
+                var result = JsonDeserializationClient.GetConnectionStringsResult(json);
+
+                var connectionStrings = result.QueueConnectionStrings;
+                Assert.Equal(StringComparer.Ordinal, connectionStrings.Comparer);
+                Assert.False(connectionStrings.ContainsKey("KAFKA"));
+
+                var options = connectionStrings["kafka"].KafkaConnectionSettings.ConnectionOptions;
+                Assert.Equal(StringComparer.OrdinalIgnoreCase, options.Comparer);
+                Assert.Equal("aot", options["CLIENT.ID"]);
+            }
         }
 
         private static void AssertAllMatch(Func<Type, DynamicJsonValue> createJson)
