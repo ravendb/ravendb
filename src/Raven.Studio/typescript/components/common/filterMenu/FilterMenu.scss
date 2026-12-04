@@ -24,15 +24,15 @@
         display: inline-flex;
         align-items: center;
         max-width: 100%;
-        background-color: colors.$well-bg-var;
-        border: sizes.$border-width solid colors.$border-color-light-var;
+        background-color: var(--faded-primary);
+        border: sizes.$border-width solid colors.$primary-var;
         border-radius: sizes.$border-radius-pill;
-        color: colors.$text-muted-var;
+        color: colors.$primary-var;
         line-height: 1.2;
         transition: border-color 0.2s ease-in-out;
 
         &:hover {
-            border-color: colors.$text-muted-var;
+            border-color: colors.$text-emphasis-var;
         }
 
         .filter-chip-toggle,
@@ -158,4 +158,49 @@
 
 .filter-menu-field {
     padding: sizes.$gutter-xxxs;
+}
+
+.filter-menu-date-range {
+    display: flex;
+    flex-direction: column;
+    gap: sizes.$gutter-xs;
+
+    $menu-edge-offset: calc(-1 * (var(--bs-dropdown-padding-x) + #{sizes.$gutter-xxxs}));
+
+    .react-datepicker {
+        align-self: stretch;
+        margin: $menu-edge-offset $menu-edge-offset 0;
+        border-width: 0 0 sizes.$border-width;
+        border-radius: 0;
+    }
+
+    .react-datepicker__header {
+        border-radius: 0;
+    }
+
+    .react-datepicker__month-container {
+        float: none;
+    }
+
+    .react-datepicker__month {
+        margin-inline: 0;
+    }
+
+    .react-datepicker__day-names,
+    .react-datepicker__week {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+    }
+
+    .react-datepicker__day-name,
+    .react-datepicker__month .react-datepicker__day {
+        width: auto;
+    }
+
+    input[type="time"]::-webkit-calendar-picker-indicator {
+        body[data-theme="dark"] &,
+        body[data-theme="classic"] & {
+            filter: invert(1);
+        }
+    }
 }
