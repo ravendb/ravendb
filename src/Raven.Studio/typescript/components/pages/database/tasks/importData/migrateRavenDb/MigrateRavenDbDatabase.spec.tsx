@@ -39,6 +39,10 @@ async function detectVersion(rendered: Rendered, url = SERVER_URL) {
     await act(() => jest.advanceTimersByTimeAsync(700));
 }
 
+async function selectDatabase({ screen, fillInput }: Rendered) {
+    await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
+}
+
 describe("MigrateRavenDbDatabase", () => {
     let monitorOperation: jest.SpyInstance;
 
@@ -65,10 +69,12 @@ describe("MigrateRavenDbDatabase", () => {
         await detectVersion(rendered);
 
         expect(await screen.findByText("7.1.3")).toBeInTheDocument();
-        expect(getSwitch(rendered, "Include Documents")).toBeEnabled();
+        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        expect(getSwitch(rendered, "Include Documents")).toBeDisabled();
+        expect(migrateButton).toBeDisabled();
 
         await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
-        const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
+        expect(getSwitch(rendered, "Include Documents")).toBeEnabled();
         await waitFor(() => expect(migrateButton).toBeEnabled());
         await fireClick(migrateButton);
 
@@ -141,6 +147,7 @@ describe("MigrateRavenDbDatabase", () => {
         await detectVersion(rendered);
 
         expect(await rendered.screen.findByText("5.4.121")).toBeInTheDocument();
+        await selectDatabase(rendered);
         expect(getSwitch(rendered, "Include Time Series")).toBeEnabled();
         expect(getSwitch(rendered, "Include Time Series Deleted Ranges")).toBeDisabled();
     });
@@ -151,15 +158,17 @@ describe("MigrateRavenDbDatabase", () => {
         await detectVersion(rendered);
 
         expect(await rendered.screen.findByText("4.1.10")).toBeInTheDocument();
+        await selectDatabase(rendered);
         expect(getSwitch(rendered, "Include Index History")).toBeDisabled();
         expect(getSwitch(rendered, "Include Index History")).not.toBeChecked();
     });
 
     it("marks the tasks a 5.4 source cannot have and migrates the record types it knows", async () => {
         const rendered = rtlRender(<Default sourceVersion="V54" />);
-        const { screen, fillInput, fireClick } = rendered;
+        const { screen, fireClick } = rendered;
         await detectVersion(rendered);
         expect(await screen.findByText("5.4.121")).toBeInTheDocument();
+        await selectDatabase(rendered);
 
         const [customizeTasksButton] = screen.getAllByRole("button", { name: "Customize" });
         await fireClick(customizeTasksButton);
@@ -168,7 +177,6 @@ describe("MigrateRavenDbDatabase", () => {
         expect(getSwitch(rendered, "Queue ETLs (Kafka, RabbitMQ, Azure Queue Storage, Amazon SQS)")).toBeEnabled();
 
         await fireClick(screen.getByRole("button", { name: "Reset to default" }));
-        await fillInput(screen.getByRole("combobox", { name: "Database name" }), "Northwind");
         const migrateButton = screen.getByRole("button", { name: /Migrate database/ });
         await waitFor(() => expect(migrateButton).toBeEnabled());
         await fireClick(migrateButton);
@@ -186,6 +194,7 @@ describe("MigrateRavenDbDatabase", () => {
         const rendered = rtlRender(<Default />);
         await detectVersion(rendered);
         expect(await rendered.screen.findByText("7.1.3")).toBeInTheDocument();
+        await selectDatabase(rendered);
 
         await rendered.fireClick(getSwitch(rendered, "Include Documents"));
 
@@ -237,6 +246,7 @@ describe("MigrateRavenDbDatabase", () => {
         await detectVersion(rendered);
 
         expect(await screen.findByText("3.5 (build: 35286)")).toBeInTheDocument();
+        await selectDatabase(rendered);
         expect(getSwitch(rendered, "Include Legacy Attachments")).toBeEnabled();
         expect(getSwitch(rendered, "Include Attachments")).toBeDisabled();
 

@@ -137,9 +137,10 @@ export default {
             () => expect(canvas.queryByRole("status", { name: "Detecting server version" })).not.toBeInTheDocument(),
             { timeout: 3000 }
         );
-        if (args.hasLongValues) {
-            await userEvent.type(canvas.getByRole("combobox", { name: "Database name" }), LONG_DATABASE_NAMES[0]);
-        }
+        await userEvent.type(
+            canvas.getByRole("combobox", { name: "Database name" }),
+            args.hasLongValues ? LONG_DATABASE_NAMES[0] : "Northwind"
+        );
     },
 } satisfies Meta<MigrateRavenDbStoryArgs>;
 
