@@ -486,7 +486,7 @@ namespace Sparrow.Server
             InUse.Raise();
         }
 
-        // Per-thread stats feed the indexing memory budget, so a pooled segment counts against the thread using it.
+        // Per-thread stats feed the indexing memory budget, so a pooled segment counts against the thread whose pool holds it.
         internal void ChargeToCurrentThread()
         {
             var current = NativeMemory.CurrentThreadStats;
@@ -553,139 +553,13 @@ namespace Sparrow.Server
 
     public struct ByteStringMemoryCache : IByteStringAllocator
     {
-        private static readonly LockFreeRingBuffer<UnmanagedGlobalSegment> SegmentsPool;
-        private static readonly SharedMultipleUseFlag LowMemoryFlag;
-        private static readonly LowMemoryHandler LowMemoryHandlerInstance = new LowMemoryHandler();
+        public static Timer Cleaner => ByteStringSegmentPool.Cleaner;
 
-        public static readonly NativeMemoryCleaner<UnmanagedGlobalSegment> Cleaner;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public UnmanagedGlobalSegment Allocate(int size) => ByteStringSegmentPool.Allocate(size);
 
-        private sealed class LowMemoryHandler : ILowMemoryHandler
-        {
-            public void LowMemory(LowMemorySeverity lowMemorySeverity)
-            {
-                if (lowMemorySeverity != LowMemorySeverity.ExtremelyLow)
-                    return;
-
-                if (LowMemoryFlag.Raise())
-                    Cleaner.PurgeStaleOrExcessItems();
-            }
-
-            public void LowMemoryOver()
-            {
-                LowMemoryFlag.Lower();
-            }
-        }
-
-        private static readonly int SegmentPoolSize = IntPtr.Size == 4 ? 64 : 1024;
-
-        static ByteStringMemoryCache()
-        {
-            SegmentsPool = new(SegmentPoolSize);
-            LowMemoryFlag = new SharedMultipleUseFlag();
-            Cleaner = new NativeMemoryCleaner<UnmanagedGlobalSegment>(SegmentsPool, LowMemoryFlag, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-
-            LowMemoryNotification.Instance.RegisterLowMemoryHandler(LowMemoryHandlerInstance);
-        }
-
-        public UnmanagedGlobalSegment Allocate(int size)
-        {
-            var pool = SegmentsPool;
-            if (pool.TryDequeue(out var segment) == false)
-                goto ALLOCATE;
-
-            Debug.Assert(segment != null, "The segment cannot be null.");
-
-            if (segment.Size >= size)
-            {
-                // Reset keeps the last segment, so a much bigger one would stay with a small context for good
-                if (segment.Size / 2 >= size)
-                {
-                    if (pool.TryEnqueue(segment) == false)
-                        segment.Dispose();
-
-                    goto ALLOCATE;
-                }
-
-                if (segment.InUse.Raise() == false)
-                    goto ALLOCATE;
-
-                segment.ChargeToCurrentThread();
-                return segment;
-            }
-            
-            // not big enough, so if the pool is half full we'll discard it and create a bigger instance
-            // it will go into the pool afterward and be available for future use.
-            // The idea is that we will get rid of small segments if half full is that we want the
-            // pool to only be half full on average. 
-            if (pool.Count >= SegmentPoolSize / 2 || pool.TryEnqueue(segment) == false)
-                segment.Dispose();
-                        
-            ALLOCATE:
-            // have to allocate it directly
-            return new UnmanagedGlobalSegment(size);
-        }
-
-        /// <summary>
-        /// Returns an UnmanagedGlobalSegment to the pool. If the segment is no longer in use and the pool is not full, 
-        /// it is added back for future reuse. 
-        /// 
-        /// If the pool is full, we attempt a fallback strategy:
-        /// 1. Dequeue another segment from the pool to compare sizes.
-        /// 2. Keep the larger segment (to better accommodate future allocations) and dispose of the smaller one.
-        /// 3. If re-enqueueing the chosen segment still fails, we dispose it to prevent memory leaks.
-        ///
-        /// This ensures that we maintain a healthy set of segments in the pool while also preventing indefinite growth or 
-        /// memory leaks if the pool cannot accept more segments.
-        /// </summary>
-        public unsafe void Free(UnmanagedGlobalSegment memory)
-        {
-            ThrowIfNull<InvalidOperationException>(memory.Segment, "Attempt to return a memory segment that has already been disposed");
-
-            if (memory.InUse.Lower() == false)
-                ThrowSegmentStillInUse();
-
-            memory.InPoolSinceMilliseconds = Clock.Milliseconds;
-
-            var pool = SegmentsPool;
-
-            // Attempt to return the segment to the pool.
-            if (pool.IsFull || pool.TryEnqueue(memory) == false)
-            {
-                // Pool is full; attempt to swap an existing segment with the current one
-                if (pool.TryDequeue(out var comparable))
-                {
-                    // Compare the sizes of the two segments.
-                    var (toAdd, toRemove) = comparable.Size < memory.Size
-                        ? (memory, comparable) // Keep the larger segment for reuse.
-                        : (comparable, memory); // Keep the existing segment if it's better.
-
-                    using (toRemove)
-                    {
-                        // Try to re-enqueue the chosen segment.
-                        if (pool.TryEnqueue(toAdd) == false)
-                            toAdd.Dispose(); // If enqueue fails, dispose to prevent leaks.
-                    }
-                }
-                else
-                {
-                    // If we fail to dequeue, just dispose the memory.
-                    // While very unlikely this will ever execute, it prevents leaks if it happens.
-                    memory.Dispose();
-                }
-            }
-        }
-
-        [DoesNotReturn]
-        private static void ThrowInvalidMemorySegment()
-        {
-            throw new InvalidOperationException("Attempt to return a memory segment that has already been disposed");
-        }
-
-        [DoesNotReturn]
-        private static void ThrowSegmentStillInUse()
-        {
-            throw new InvalidOperationException("Attempt to return a memory segment that it is still in use");
-        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Free(UnmanagedGlobalSegment memory) => ByteStringSegmentPool.Free(memory);
     }
 
     public sealed class ByteStringContext(SharedMultipleUseFlag lowMemoryFlag, int allocationBlockSize = ByteStringContext.DefaultAllocationBlockSizeInBytes)
