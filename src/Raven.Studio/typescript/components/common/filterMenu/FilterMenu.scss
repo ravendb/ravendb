@@ -166,6 +166,32 @@
     gap: sizes.$gutter-xs;
 
     .react-datepicker {
-        align-self: center;
+        align-self: stretch;
+    }
+
+    .react-datepicker__month-container {
+        float: none;
+    }
+
+    .react-datepicker__month {
+        margin-inline: 0;
+    }
+
+    .react-datepicker__day-names,
+    .react-datepicker__week {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+    }
+
+    .react-datepicker__day-name,
+    .react-datepicker__month .react-datepicker__day {
+        width: auto;
+    }
+
+    input[type="time"]::-webkit-calendar-picker-indicator {
+        body[data-theme="dark"] &,
+        body[data-theme="classic"] & {
+            filter: invert(1);
+        }
     }
 }
