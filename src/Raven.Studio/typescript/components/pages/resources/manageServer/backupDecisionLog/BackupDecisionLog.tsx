@@ -27,18 +27,24 @@ export default function BackupDecisionLog() {
     return (
         <div className="content-padding vstack">
             <div className="hstack justify-content-between mb-4">
-                <AboutViewHeading title="Backup Decision Log" icon="backup-history" marginBottom={0} />
+                <AboutViewHeading
+                    title={
+                        <>
+                            Backup Decision Log
+                            <PopoverWithHoverWrapper
+                                message={`Shows decisions made by node ${localNodeTag} only. Each node keeps its own log.`}
+                            >
+                                <Badge bg="secondary" pill className="fs-5 ms-2">
+                                    <Icon icon="node" />
+                                    Node {localNodeTag}
+                                </Badge>
+                            </PopoverWithHoverWrapper>
+                        </>
+                    }
+                    icon="backup-history"
+                    marginBottom={0}
+                />
                 <BackupDecisionLogInfoHub />
-            </div>
-            <div className="hstack justify-content-end mb-4">
-                <PopoverWithHoverWrapper
-                    message={`Shows decisions made by node ${localNodeTag} only. Each node keeps its own log.`}
-                >
-                    <Badge bg="secondary" pill>
-                        <Icon icon="node" />
-                        Node {localNodeTag}
-                    </Badge>
-                </PopoverWithHoverWrapper>
             </div>
             {lastDetails && (
                 <>
