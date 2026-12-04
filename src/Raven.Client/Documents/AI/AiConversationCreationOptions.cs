@@ -26,6 +26,40 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? ExpirationInSec { get; set; }
     public int? MaxModelIterationsPerCall { get; set; }
 
+    /// <summary>
+    /// When set to <c>true</c>, the server snapshots the conversation document and all
+    /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
+    /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
+    /// on the last message of that turn, so a conversation read back carries its own rewind points -
+    /// unless chat trimming archived the whole turn, which leaves the token in the answer alone.
+    /// Either can be passed to <see cref="AiOperations.ForkConversationAsync"/> to copy the
+    /// conversation as it was at that point, or to rewind it there.
+    ///
+    /// <para>
+    /// This does not apply when handling action responses — only for user prompts and attachments.
+    /// Action responses are considered part of the previous <c>RunAsync</c> turn.
+    /// </para>
+    ///
+    /// <para>
+    /// This is functionally equivalent to calling <see cref="IAiConversationOperations.RunAsync{TAnswer}"/>
+    /// followed by <see cref="AiOperations.CreateSnapshotAsync"/>, but in a single server roundtrip
+    /// and a single transaction.
+    /// </para>
+    ///
+    /// <para>
+    /// <strong>Important:</strong> Snapshots are stored as document revisions. To control how many snapshots
+    /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
+    /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
+    /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
+    /// If revisions are purged (by policy or by <see cref="AiOperations.PurgeConversationSnapshotsAsync"/>),
+    /// any <see cref="AiAnswer{TAnswer}.SnapshotToken"/> referencing those revisions becomes invalid
+    /// and <see cref="AiOperations.ForkConversationAsync"/> will fail.
+    /// </para>
+    ///
+    /// Default is <c>false</c>.
+    /// </summary>
+    public bool SnapshotEachTurn { get; set; }
+
     public AiConversationCreationOptions()
     {
     }
@@ -64,6 +98,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

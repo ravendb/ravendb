@@ -98,6 +98,14 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
+    /// The snapshot the turn that produced this message took, which froze the conversation exactly
+    /// as it stands here. Forking it rewinds to this point: afterwards the conversation ends with
+    /// this message. Only the last message of a turn that asked for a snapshot carries one. The
+    /// revisions behind it can be purged, after which forking it is refused.
+    /// </summary>
+    public string SnapshotToken { get; set; }
+
+    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
@@ -110,7 +118,8 @@ public class AiConversationMessage : IDynamicJson
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId
+            [nameof(SubConversationId)] = SubConversationId,
+            [nameof(SnapshotToken)] = SnapshotToken
         };
     }
 }

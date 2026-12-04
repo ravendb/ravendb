@@ -1,5 +1,6 @@
 ﻿using System;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.AI.Agents;
 
 namespace Raven.Client.Documents.AI;
 
@@ -29,4 +30,24 @@ public class AiAnswer<TAnswer>
     /// The total time elapsed to produce the answer(measured from the server's request to the LLM until the response was received).
     /// </summary>
     public TimeSpan Elapsed;
+
+    /// <summary>
+    /// An opaque token that captures the conversation state this turn left behind, this answer
+    /// included. Pass it to <see cref="AiOperations.ForkConversationAsync"/> to copy the conversation
+    /// as it stands here, or to rewind it back to this point later. Unless chat trimming archived
+    /// the whole turn, the same token is also kept on this answer in the conversation itself,
+    /// see <see cref="AiConversationMessage.SnapshotToken"/>.
+    ///
+    /// <para>
+    /// This property is only populated when the conversation was opened with
+    /// <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> set to <c>true</c>.
+    /// </para>
+    ///
+    /// <para>
+    /// The token references document revisions. If those revisions are purged (by the revisions
+    /// retention policy or by <see cref="AiOperations.PurgeConversationSnapshotsAsync"/>),
+    /// the token becomes invalid and <see cref="AiOperations.ForkConversationAsync"/> will fail.
+    /// </para>
+    /// </summary>
+    public string SnapshotToken;
 }
