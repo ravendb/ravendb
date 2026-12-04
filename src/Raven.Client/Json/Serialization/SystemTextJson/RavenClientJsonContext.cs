@@ -55,6 +55,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Facets.FacetResult))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Sorting.SorterDefinition))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Suggestions.SuggestionResult))]
+    [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.TimeSeries.TimeSeriesAggregationResult))]
+    [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.TimeSeries.TimeSeriesRawResult))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Timings.QueryInspectionNode))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Timings.QueryTimings))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Replication.ReplicationPerformance))]
