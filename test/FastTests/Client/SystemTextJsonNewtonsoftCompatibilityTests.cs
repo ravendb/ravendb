@@ -927,11 +927,26 @@ public class SystemTextJsonNewtonsoftCompatibilityTests(ITestOutputHelper output
         var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
         var value = new Dictionary<string, int> { ["key"] = 1 };
 
-        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerInPlace(existing, value);
+        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(existing, value);
 
         Assert.Same(StringComparer.OrdinalIgnoreCase, kept.Comparer);
         Assert.Equal(1, kept["KEY"]);
         Assert.False(kept.ContainsKey("stale"));
+        Assert.NotSame(existing, kept);
+        Assert.Equal(0, existing["stale"]);
+        Assert.Single(existing);
+    }
+
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void DictionaryWithMatchingComparerIsKeptAsIsWithoutGenericInstantiation()
+    {
+        var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
+        var value = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["key"] = 1 };
+
+        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(existing, value));
+        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(value, value));
+        Assert.Equal(1, value["KEY"]);
+        Assert.Equal(0, existing["stale"]);
     }
 
     private class HiddenBase

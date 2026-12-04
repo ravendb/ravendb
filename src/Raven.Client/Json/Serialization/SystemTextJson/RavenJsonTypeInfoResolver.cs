@@ -1894,29 +1894,57 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             }
             catch (NotSupportedException)
             {
-                return InPlaceDictionaryComparerKeeper.Instance;
+                return NonGenericDictionaryComparerKeeper.Instance;
             }
         }
 
-        internal static object KeepComparerInPlace(object existing, object value) => InPlaceDictionaryComparerKeeper.Instance.Keep(existing, value);
+        internal static object KeepComparerWithoutGenericInstantiation(object existing, object value) => NonGenericDictionaryComparerKeeper.Instance.Keep(existing, value);
 
         private abstract class DictionaryComparerKeeper
         {
             public abstract object Keep(object existing, object value);
         }
 
-        private sealed class InPlaceDictionaryComparerKeeper : DictionaryComparerKeeper
+        private sealed class NonGenericDictionaryComparerKeeper : DictionaryComparerKeeper
         {
-            public static readonly InPlaceDictionaryComparerKeeper Instance = new();
+            public static readonly NonGenericDictionaryComparerKeeper Instance = new();
 
             public override object Keep(object existing, object value)
             {
-                var target = (IDictionary)existing;
-                target.Clear();
-                foreach (DictionaryEntry entry in (IDictionary)value)
-                    target[entry.Key] = entry.Value;
+                if (ReferenceEquals(existing, value))
+                    return value;
 
-                return target;
+                IDictionary dictionary;
+                try
+                {
+                    PropertyInfo comparerProperty = value.GetType().GetProperty(nameof(Dictionary<object, object>.Comparer));
+                    if (comparerProperty == null)
+                        return KeepInPlace((IDictionary)existing, (IDictionary)value);
+
+                    object comparer = comparerProperty.GetValue(existing);
+                    if (Equals(comparer, comparerProperty.GetValue(value)))
+                        return value;
+
+                    dictionary = (IDictionary)Activator.CreateInstance(value.GetType(), comparer);
+                }
+                catch (Exception e) when (e is NotSupportedException or MemberAccessException)
+                {
+                    return KeepInPlace((IDictionary)existing, (IDictionary)value);
+                }
+
+                foreach (DictionaryEntry entry in (IDictionary)value)
+                    dictionary[entry.Key] = entry.Value;
+
+                return dictionary;
+            }
+
+            private static IDictionary KeepInPlace(IDictionary existing, IDictionary value)
+            {
+                existing.Clear();
+                foreach (DictionaryEntry entry in value)
+                    existing[entry.Key] = entry.Value;
+
+                return existing;
             }
         }
 
