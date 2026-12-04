@@ -52,6 +52,9 @@ namespace Raven.Server.Documents.Handlers
                 new PutRollingIndexCommand(Database.Name, index.NormalizedName, Database.Time.GetUtcNow(), RaftIdGenerator.NewId()) :
                 new PutRollingIndexCommand(Database.Name, index.NormalizedName, node, Database.Time.GetUtcNow(), RaftIdGenerator.NewId());
 
+            if (PutRollingIndexCommand.CanSendDeploymentRaftCommandIndex(ServerStore))
+                command.DeploymentRaftCommandIndex = Database.IndexStore.GetRollingProgress(index.NormalizedName)?.RaftCommandIndex;
+
             var result = await ServerStore.SendToLeaderAsync(command);
 
             using (var token = CreateHttpRequestBoundOperationToken())
