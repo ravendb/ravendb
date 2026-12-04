@@ -74,6 +74,7 @@ class appUrl {
         migrateDatabaseUrl: ko.pureComputed(() => appUrl.forMigrateDatabase(appUrl.currentDatabase())),
         sampleDataUrl: ko.pureComputed(() => appUrl.forSampleData(appUrl.currentDatabase())),
         backupsUrl: ko.pureComputed(() => appUrl.forBackups(appUrl.currentDatabase())),
+        backupActivityUrl: ko.pureComputed(() => appUrl.forBackupActivity(appUrl.currentDatabase())),
         ongoingTasksUrl: ko.pureComputed(() => appUrl.forOngoingTasks(appUrl.currentDatabase())),
         editExternalReplicationTaskUrl: ko.pureComputed(() => appUrl.forEditExternalReplication(appUrl.currentDatabase())),
         editReplicationHubTaskUrl: ko.pureComputed(() => appUrl.forEditReplicationHub(appUrl.currentDatabase())),
@@ -252,6 +253,10 @@ class appUrl {
 
     static forAddServerWideTask(): string {
         return "#admin/settings/serverWideTasks/add";
+    }
+
+    static forServerWideBackupActivity(): string {
+        return "#admin/settings/backupActivity";
     }
 
     static forEditServerWideBackup(serverWideBackupTaskName? : string): string {
@@ -668,6 +673,11 @@ class appUrl {
     static forBackups(db: database | string): string {
         const databasePart = appUrl.getEncodedDbPart(db);
         return "#databases/tasks/backups?" + databasePart;
+    }
+
+    static forBackupActivity(db: database | string): string {
+        const databasePart = appUrl.getEncodedDbPart(db);
+        return "#databases/tasks/backupActivity?" + databasePart;
     }
     
     static forOngoingTasks(db: database | string): string {

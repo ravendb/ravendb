@@ -52,8 +52,8 @@ export default function AddNewOngoingTask({ queryParams }: ReactQueryParamsProps
                 <div className="d-flex align-items-center gap-3">
                     <RadioToggleWithIcon
                         name="task-display-mode"
-                        leftItem={{ label: "", value: "expanded", iconName: "list" }}
-                        rightItem={{ label: "", value: "compact", iconName: "grid-3x2" }}
+                        leftItem={{ value: "expanded", iconName: "list", title: "Expanded view" }}
+                        rightItem={{ value: "compact", iconName: "grid-3x2", title: "Compact view" }}
                         selectedValue={displayMode}
                         setSelectedValue={(val) => setDisplayMode(val)}
                     />

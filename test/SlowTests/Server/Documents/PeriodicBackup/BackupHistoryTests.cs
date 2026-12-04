@@ -1,0 +1,3452 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web;
+using Newtonsoft.Json;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Operations;
+using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.Documents.Operations.OngoingTasks;
+using Raven.Client.ServerWide;
+using Raven.Client.ServerWide.Operations;
+using Raven.Client.ServerWide.Operations.Certificates;
+using Raven.Client.ServerWide.Operations.Configuration;
+using Raven.Client.ServerWide.Operations.OngoingTasks;
+using Raven.Client.Util;
+using Raven.Server;
+using Raven.Server.Config;
+using Raven.Server.Documents;
+using Raven.Server.Documents.PeriodicBackup;
+using Raven.Server.Documents.PeriodicBackup.BackupHistory;
+using Raven.Server.Documents.TransactionMerger.Commands;
+using Raven.Server.Json;
+using Raven.Server.Utils;
+using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Backups;
+using Raven.Server.ServerWide.Context;
+using SlowTests.Core.Utils.Entities;
+using Sparrow.Json;
+using Sparrow.Server.Json.Sync;
+using Tests.Infrastructure;
+using Xunit;
+
+namespace SlowTests.Server.Documents.PeriodicBackup;
+
+public class BackupHistoryTests : ClusterTestBase
+{
+    public BackupHistoryTests(ITestOutputHelper output) : base(output)
+    {
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldReturnCompleteAndAccurateEndpointResponses()
+    {
+        const string taskName = "RavenDB-19358 Backup history assert endpoints responses";
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using (var session = store.OpenAsyncSession())
+        {
+            await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+            await session.SaveChangesAsync();
+        }
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: taskName);
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        var taskId = result.TaskId;
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(taskId, nodes: [Server]);
+
+        var fullBackupStatus = await Backup.RunBackupAndReturnStatusAsync(Server, taskId, store, isFullBackup: true);
+        var incrementalBackupStatus = await Backup.RunBackupAndReturnStatusAsync(Server, taskId, store, isFullBackup: false);
+
+        BackupHistory backupHistory = null;
+        BackupHistory incrementalRuns = null;
+        BackupResult fullBackupResult = null;
+        BackupResult incrementalBackupResult = null;
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            var parameters = new BackupHistoryRequestParameters{ DatabaseName = store.Database };
+            var incrementalParameters = new BackupHistoryRequestParameters { DatabaseName = store.Database, GroupBy = BackupHistoryGroupBy.None, RunType = BackupRunType.Incremental };
+
+            WaitForValue(() =>
+            {
+                backupHistory = GetBackupHistoryFromEndpoint(context, store, parameters);
+                incrementalRuns = GetBackupHistoryFromEndpoint(context, store, incrementalParameters);
+                if (backupHistory.Groups.Count != 1 || incrementalRuns.Runs.Count != 1)
+                    return false;
+
+                fullBackupResult = GetBackupResultFromEndpoint(context, store, store.Database, taskId, backupHistory.Groups[0].FullBackup.CreatedAt);
+                incrementalBackupResult = GetBackupResultFromEndpoint(context, store, store.Database, taskId, incrementalRuns.Runs[0].CreatedAt);
+
+                return fullBackupResult != null && incrementalBackupResult != null;
+            },
+                expectedVal: true,
+                timeout: (int)TimeSpan.FromSeconds(15).TotalMilliseconds,
+                interval: (int)TimeSpan.FromSeconds(1).TotalMilliseconds);
+        }
+
+        // BackupHistory fields assertions
+        var backupGroup = backupHistory.Groups.SingleOrDefault();
+        Assert.True(backupGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
+        Assert.Equal(store.Database, backupGroup.DatabaseName);
+
+        // Backup results should be stored
+        Assert.NotNull(fullBackupResult);
+        Assert.NotNull(incrementalBackupResult);
+
+        // Group fields assertions
+        Assert.Equal(taskId, backupGroup.TaskId);
+        Assert.Equal(taskName, backupGroup.TaskName);
+        Assert.Equal(1, backupGroup.IncrementalBackupsCount);
+
+        // FullBackup fields assertions
+        var fullBackupHistoryEntry = backupGroup.FullBackup;
+        Assert.Equal(BackupKind.Full, fullBackupHistoryEntry.BackupKind);
+        Assert.True(fullBackupStatus.LastFullBackup.HasValue);
+        Assert.Equal(fullBackupStatus.LastFullBackup, fullBackupHistoryEntry.CreatedAt);
+        Assert.Equal(fullBackupStatus.BackupType, fullBackupHistoryEntry.BackupType);
+        Assert.Equal(fullBackupStatus.DurationInMs, fullBackupHistoryEntry.DurationInMs);
+        Assert.Equal(fullBackupStatus.Error?.Exception, fullBackupHistoryEntry.Error);
+        Assert.Equal(fullBackupStatus.NodeTag, fullBackupHistoryEntry.NodeTag);
+        Assert.Equal(fullBackupStatus.LastFullBackup, fullBackupHistoryEntry.LastFullBackup);
+
+        // IncrementalBackup fields assertions
+        var incrementalBackupHistoryEntry = Assert.Single(incrementalRuns.Runs);
+        Assert.Equal(BackupKind.Incremental, incrementalBackupHistoryEntry.BackupKind);
+        Assert.True(incrementalBackupStatus.LastIncrementalBackup.HasValue);
+        Assert.Equal(incrementalBackupStatus.LastIncrementalBackup, incrementalBackupHistoryEntry.CreatedAt);
+        Assert.Equal(incrementalBackupStatus.DurationInMs, incrementalBackupHistoryEntry.DurationInMs);
+        Assert.Equal(incrementalBackupStatus.Error?.Exception, incrementalBackupHistoryEntry.Error);
+        Assert.Equal(incrementalBackupStatus.NodeTag, incrementalBackupHistoryEntry.NodeTag);
+        Assert.Equal(incrementalBackupStatus.LastFullBackup, incrementalBackupHistoryEntry.LastFullBackup);
+        Assert.Equal(fullBackupHistoryEntry.CreatedAt, incrementalBackupHistoryEntry.LastFullBackup);
+
+        // FullBackupResult fields assertions
+        Assert.True(fullBackupResult.Documents.Processed);
+        Assert.Equal(1, fullBackupResult.Documents.ReadCount);
+
+        var expectedBackupDirectory =
+            $"{fullBackupHistoryEntry.CreatedAt.ToLocalTime().ToString(BackupTask.DateTimeFormat, CultureInfo.InvariantCulture)}.ravendb" +
+            $"-{backupGroup.DatabaseName}" +
+            $"-{fullBackupHistoryEntry.NodeTag}" +
+            $"-{fullBackupHistoryEntry.BackupType.ToString().ToLower()}";
+
+        Assert.Equal(expectedBackupDirectory, fullBackupResult.LocalBackup.BackupDirectory);
+
+        // IncrementalBackupResult fields assertions
+        Assert.True(incrementalBackupResult.Documents.Processed);
+        Assert.Equal(0, incrementalBackupResult.Documents.ReadCount);
+        Assert.Null(incrementalBackupResult.LocalBackup.BackupDirectory);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreFaultedBackups()
+    {
+        const string taskName = "RavenDB-19358 Backup History should store faulted backups";
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore();
+
+        using (var session = store.OpenAsyncSession())
+        {
+            await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+            await session.SaveChangesAsync();
+        }
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: taskName);
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        var taskId = result.TaskId;
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(taskId, nodes: [Server]);
+
+        var documentDatabase = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database).ConfigureAwait(false);
+        var testingStuff = new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+        documentDatabase.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[documentDatabase.Name] = testingStuff;
+
+        await Backup.RunBackupAsync(Server, taskId, store, isFullBackup: true, OperationStatus.Faulted);
+
+        BackupHistory backupHistory = null;
+        BackupResult backupResult;
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            var parameters = new BackupHistoryRequestParameters { DatabaseName = store.Database };
+
+            WaitForValue(() =>
+            {
+                backupHistory = GetBackupHistoryFromEndpoint(context, store, parameters);
+                return backupHistory.Groups.Count;
+            },
+                expectedVal: 1,
+                timeout: (int)TimeSpan.FromSeconds(15).TotalMilliseconds,
+                interval: (int)TimeSpan.FromSeconds(1).TotalMilliseconds);
+
+            Assert.NotNull(backupHistory);
+
+            backupResult = GetBackupResultFromEndpoint(context, store, store.Database, taskId, backupHistory.Groups[0].FullBackup.CreatedAt);
+        }
+
+        // Group fields assertions
+        var singleGroup = backupHistory.Groups.SingleOrDefault();
+        Assert.True(singleGroup != null, userMessage: $"Single group expected, but got `{backupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
+        Assert.Equal(taskId, singleGroup.TaskId);
+        Assert.Equal(taskName, singleGroup.TaskName);
+
+        // Backup fields assertions
+        var fullBackup = singleGroup.FullBackup;
+        Assert.Equal(BackupKind.Full, fullBackup.BackupKind);
+        Assert.Equal(BackupType.Backup, fullBackup.BackupType);
+
+        // Error field assertion
+        var expectedError = new Exception(nameof(ServerBackupRunner.TestingStuffInternal.SimulateFailedBackup)).ToString();
+        Assert.True(fullBackup.Error.Contains(expectedError));
+
+        // FullBackupResult existence assertion
+        Assert.NotNull(backupResult);
+        Assert.Equal(0, backupResult.Documents.ReadCount);
+        Assert.True(backupResult.Elapsed > TimeSpan.Zero);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldBeCorrect_WithMultipleDatabases_AndMultipleBackupTasks_WithoutFiltering()
+    {
+        var firstBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental
+        };
+
+        var secondBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+        };
+
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = true });
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+                await session.SaveChangesAsync();
+            }
+
+            var firstBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_1");
+            var firstResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(firstBackupConfiguration));
+            var firstTaskId = firstResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(firstTaskId, nodes: [Server]);
+
+            var expectedBackupHistory  = await RunBackupsAccordingPlan(firstBackupPlan, Server, firstTaskId, store);
+
+            var secondBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_2");
+            var secondResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(secondBackupConfiguration));
+            var secondTaskId = secondResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(secondTaskId, nodes: [Server]);
+
+            await RunBackupsAccordingPlan(secondBackupPlan, Server, secondTaskId, store, expectedBackupHistory);
+
+            var parameters = new BackupHistoryRequestParameters{ DatabaseName = store.Database };
+            CollectAndAssertBackupHistoryStructure(expectedBackupHistory, Server, store, parameters);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldBeCorrect_WithMultipleDatabases_AndMultipleBackupTasks_FilteredByTaskId()
+    {
+        var firstBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental
+        };
+
+        var secondBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+        };
+
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = true });
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+                await session.SaveChangesAsync();
+            }
+
+            var firstBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_1");
+            var firstResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(firstBackupConfiguration));
+            var firstTaskId = firstResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(firstTaskId, nodes: [Server]);
+
+            var expectedBackupHistory  = await RunBackupsAccordingPlan(firstBackupPlan, Server, firstTaskId, store);
+
+            var secondBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_2");
+            var secondResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(secondBackupConfiguration));
+            var secondTaskId = secondResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(secondTaskId, nodes: [Server]);
+
+            await RunBackupsAccordingPlan(secondBackupPlan, Server, secondTaskId, store, expectedBackupHistory);
+
+            expectedBackupHistory.Groups.RemoveAll(x => x.TaskId != secondTaskId);
+            var parameters = new BackupHistoryRequestParameters{ DatabaseName = store.Database, TaskId = secondTaskId };
+            CollectAndAssertBackupHistoryStructure(expectedBackupHistory, Server, store, parameters);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldBeCorrect_WithMultipleDatabases_AndMultipleBackupTasks_FilteredByFullBackupId()
+    {
+        var firstBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental
+        };
+
+        var secondBackupPlan = new[]
+        {
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental,
+            BackupKind.Full, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental, BackupKind.Incremental
+        };
+
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            using var store = GetDocumentStore(new Options { RunInMemory = true });
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+                await session.SaveChangesAsync();
+            }
+
+            var firstBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_1");
+            var firstResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(firstBackupConfiguration));
+            var firstTaskId = firstResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(firstTaskId, nodes: [Server]);
+
+            var expectedBackupHistory  = await RunBackupsAccordingPlan(firstBackupPlan, Server, firstTaskId, store);
+
+            var secondBackupConfiguration = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: Server.ServerStore.NodeTag, name: $"BackupTask_{store.Database}_2");
+            var secondResult = store.Maintenance.Send(new UpdatePeriodicBackupOperation(secondBackupConfiguration));
+            var secondTaskId = secondResult.TaskId;
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(secondTaskId, nodes: [Server]);
+
+            await RunBackupsAccordingPlan(secondBackupPlan, Server, secondTaskId, store, expectedBackupHistory);
+
+            var parameters = new BackupHistoryRequestParameters{ DatabaseName = store.Database, TaskId = secondTaskId };
+            BackupHistory fullBackupHistory;
+
+            using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            using (context.OpenReadTransaction())
+                fullBackupHistory = GetBackupHistoryFromEndpoint(context, store, parameters);
+
+            var fullBackupId = fullBackupHistory.Groups[1].FullBackup.CreatedAt.Ticks;
+
+            expectedBackupHistory.Groups.RemoveAll(x => x.TaskId != secondTaskId);
+            expectedBackupHistory.Groups.RemoveAt(2);
+            expectedBackupHistory.Groups.RemoveAt(0);
+            parameters = new BackupHistoryRequestParameters{ DatabaseName = store.Database, TaskId = secondTaskId, FullBackupId = fullBackupId};
+            CollectAndAssertBackupHistoryStructure(expectedBackupHistory, Server, store, parameters);
+
+            BackupHistory incrementalRuns;
+            using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            {
+                incrementalRuns = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters
+                {
+                    DatabaseName = store.Database,
+                    TaskId = secondTaskId,
+                    FullBackupId = fullBackupId,
+                    GroupBy = BackupHistoryGroupBy.None,
+                    RunType = BackupRunType.Incremental
+                });
+            }
+
+            Assert.Equal(expectedBackupHistory.Groups.Single().IncrementalBackupsCount, incrementalRuns.TotalResults);
+            Assert.All(incrementalRuns.Runs, run => Assert.Equal(BackupKind.Incremental, run.BackupKind));
+        }
+    }
+
+    // #4: a failed backup overwrote the successful history row of the same time
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_FaultedBackupShouldNotOverwriteThePreviousSuccessfulEntry()
+    {
+        const string taskName = "RavenDB-19358 Faulted backup should not overwrite the previous successful entry";
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using (var session = store.OpenAsyncSession())
+        {
+            await session.StoreAsync(new User { Name = "RavenDB-19358" }, "user/1");
+            await session.SaveChangesAsync();
+        }
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: taskName);
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        var taskId = result.TaskId;
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(taskId, nodes: [Server]);
+
+        var successfulStatus = await Backup.RunBackupAndReturnStatusAsync(Server, taskId, store, isFullBackup: true);
+        Assert.True(successfulStatus.LastFullBackup.HasValue);
+        var successfulBackupCreatedAt = successfulStatus.LastFullBackup.Value;
+
+        var documentDatabase = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        documentDatabase.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[documentDatabase.Name] =
+            new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+
+        await Backup.RunBackupAsync(Server, taskId, store, isFullBackup: true, OperationStatus.Faulted);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            var successfulGroup = backupHistory.Groups.SingleOrDefault(group => group.FullBackup?.CreatedAt == successfulBackupCreatedAt);
+            Assert.True(successfulGroup != null, $"The successful full backup created at `{successfulBackupCreatedAt:O}` is gone{Environment.NewLine}{JsonConvert.SerializeObject(backupHistory)}");
+            Assert.Null(successfulGroup.FullBackup.Error);
+            Assert.Contains(backupHistory.Groups, group => group.FullBackup?.Error != null);
+
+            var successfulResult = GetBackupResultFromEndpoint(context, store, store.Database, taskId, successfulBackupCreatedAt);
+            Assert.NotNull(successfulResult);
+            Assert.Equal(1, successfulResult.Documents.ReadCount);
+        }
+    }
+
+    // #19: a request for one group without its task id is answered with 500 instead of 400
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldRequireTheTaskIdWithTheFullBackupTime()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using var response = await PostToEndpointAsync(store, "history", [store.Database], $"fullBackupCreatedAt=2026-01-01T00:00:00.0000000Z");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFindTheDetailsAndTheGroupByATimeRoundedToMilliseconds()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var createdAt = DateTime.UtcNow.AddDays(-1).Date.AddTicks(12_345_678);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, createdAt, lastFullBackup: createdAt);
+        var rounded = Uri.EscapeDataString(createdAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+
+        using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt={rounded}");
+        Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+        Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"taskId=1&fullBackupCreatedAt={rounded}"));
+            Assert.Equal(createdAt, GetDateTime(GetObject(group, "FullBackup"), "CreatedAt"));
+        }
+
+        var nextMillisecond = Uri.EscapeDataString(createdAt.AddMilliseconds(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+        using var detailsOfTheNextMillisecond = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt={nextMillisecond}");
+        Assert.Equal(HttpStatusCode.NotFound, detailsOfTheNextMillisecond.StatusCode);
+
+        using var detailsOfAnotherTask = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=2&createdAt={rounded}");
+        Assert.Equal(HttpStatusCode.NotFound, detailsOfAnotherTask.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFindTheGroupOfTheExactTimeWhenTwoFullBackupsShareAMillisecond()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var firstFullBackup = DateTime.UtcNow.AddDays(-1).Date.AddTicks(12_345_678);
+        var secondFullBackup = firstFullBackup.AddTicks(100);
+        await StoreHistoryEntryAsync(Server, store.Database, taskId: 1, firstFullBackup, lastFullBackup: firstFullBackup);
+        await StoreHistoryEntryAsync(Server, store.Database, taskId: 1, secondFullBackup, lastFullBackup: secondFullBackup);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var exact = Uri.EscapeDataString(secondFullBackup.ToString("O"));
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"taskId=1&fullBackupCreatedAt={exact}"));
+            Assert.Equal(secondFullBackup, GetDateTime(GetObject(group, "FullBackup"), "CreatedAt"));
+        }
+    }
+
+    // #20: a backup stopped by a cancellation we didn't request (a direct upload timeout) is recorded as completed, without its error
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_UnrequestedCancellationShouldBeRecordedAsFailed()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        var database = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        var canceledHold = new TaskCompletionSource<object>();
+        canceledHold.SetCanceled();
+        Server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[database.Name] =
+            new ServerBackupRunner.TestingStuffInternal { OnBackupTaskRunHoldBackupExecution = canceledHold };
+
+        Server.ServerStore.ServerBackupRunner.StartBackupNowTask(database, result.TaskId, isFullBackup: true, database.Operations.GetNextOperationId());
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            List<BlittableJsonReaderObject> groups = null;
+            await WaitForValueAsync(async () =>
+            {
+                groups = await GetHistoryGroupsAsync(context, store, [store.Database], "");
+                return groups.Count;
+            }, 1);
+
+            var fullBackup = GetObject(Assert.Single(groups), "FullBackup");
+            Assert.NotNull(GetString(fullBackup, "Error"));
+            Assert.Equal("Failed", GetString(fullBackup, "Status"));
+        }
+
+        List<BackupDecisionLogEntry> decisions = null;
+        await WaitForValueAsync(() =>
+        {
+            decisions = Server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 100 }, afterEtag: null).Entries
+                .Where(x => x.TaskId == result.TaskId)
+                .ToList();
+            return decisions.Any(x => x.Category == BackupDecisionCategory.Failed);
+        }, true);
+
+        Assert.Contains(decisions, x => x.Category == BackupDecisionCategory.Failed);
+        Assert.DoesNotContain(decisions, x => x.Category == BackupDecisionCategory.Cancelled);
+    }
+
+    // #22: a canceled backup is not in the history
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreCanceledBackups()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        var runner = Server.ServerStore.ServerBackupRunner;
+        var database = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        var hold = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[database.Name] = new ServerBackupRunner.TestingStuffInternal { OnBackupTaskRunHoldBackupExecution = hold };
+
+        try
+        {
+            var operationId = runner.StartBackupNowTask(database, result.TaskId, isFullBackup: true, database.Operations.GetNextOperationId());
+            Assert.True(await WaitForValueAsync(() => Task.FromResult(BackupTestBase.GetBackupState(runner, store.Database, result.TaskId)?.RunningTask != null), true),
+                "precondition: the backup is running");
+
+            await database.Operations.KillOperationAsync(operationId, CancellationToken.None);
+        }
+        finally
+        {
+            hold.TrySetResult(null);
+        }
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            List<BlittableJsonReaderObject> groups = null;
+            await WaitForValueAsync(async () =>
+            {
+                groups = await GetHistoryGroupsAsync(context, store, [store.Database], "");
+                return groups.Count;
+            }, 1);
+
+            var fullBackup = GetObject(Assert.Single(groups), "FullBackup");
+            Assert.Equal("Canceled", GetString(fullBackup, "Status"));
+            Assert.Equal(Server.ServerStore.NodeTag, GetString(fullBackup, "NodeTag"));
+
+            var backupResult = GetBackupResultFromEndpoint(context, store, store.Database, result.TaskId, GetDateTime(fullBackup, "CreatedAt"));
+            Assert.Contains(backupResult.Messages, message => message.EndsWith(BackupDecisionTracker.GetCancelReasonText(BackupDecisionTracker.CancelReasonUser)));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_DisposedObjectWithoutACancellationRequestShouldBeRecordedAsFailed()
+    {
+        const string disposedObject = "RavenDB-19358 disposed object";
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        var database = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        database.ForTestingPurposesOnly().ActionToCallOnGetTempPath = _ => throw new ObjectDisposedException(disposedObject);
+
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true, OperationStatus.Faulted);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var fullBackup = GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "")), "FullBackup");
+            Assert.Equal("Failed", GetString(fullBackup, "Status"));
+            Assert.Contains(disposedObject, GetString(fullBackup, "Error"));
+        }
+    }
+
+    // #23: the details of a time with no backup are an empty success instead of not found
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupResult_ShouldBeNotFoundForATimeWithNoBackup()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using var response = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // #5: a backup that fails to start is not in the history, because its empty result fails the history write
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreBackupsThatFailedToStart()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup: true);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            var group = Assert.Single(backupHistory.Groups);
+            Assert.Equal(0, group.IncrementalBackupsCount);
+            Assert.Equal(BackupKind.Full, group.FullBackup.BackupKind);
+            Assert.Equal(Server.ServerStore.NodeTag, group.FullBackup.NodeTag);
+            Assert.Contains(nameof(ServerBackupRunner.TestingStuffInternal.SimulateFailedBackupStart), group.FullBackup.Error);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreTheNewBackupTypeOfABackupThatFailedToStartAfterTheTypeChanged()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = false });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true);
+
+        config.TaskId = result.TaskId;
+        config.BackupType = BackupType.Snapshot;
+        var update = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(update.RaftCommandIndex, nodes: [Server]);
+
+        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup: true);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var runs = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database, GroupBy = BackupHistoryGroupBy.None }).Runs;
+
+            Assert.Equal(BackupType.Backup, Assert.Single(runs, run => run.Error == null).BackupType);
+            Assert.Equal(BackupType.Snapshot, Assert.Single(runs, run => run.Error != null).BackupType);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreAScheduledBackupOfADatabaseThatFailsToLoad()
+    {
+        const string loadError = "RavenDB-19358 database load failure";
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = false });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        await StoreUserAsync(store, "users/1");
+
+        var taskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "* * * * *"), store);
+        var landlord = server.ServerStore.DatabasesLandlord;
+        landlord.ForTestingPurposesOnly().OnBeforeDocumentDatabaseInitialization = database =>
+        {
+            if (database.Name == store.Database)
+                throw new InvalidOperationException(loadError);
+        };
+
+        try
+        {
+            Assert.True(landlord.UnloadDirectly(store.Database), "precondition: unload database");
+
+            BackupHistoryEntry failedStart = null;
+            Assert.True(await WaitForValueAsync(() =>
+            {
+                using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+                {
+                    var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database, TaskId = taskId });
+                    failedStart = backupHistory?.Groups.Select(group => group.FullBackup).FirstOrDefault(fullBackup => fullBackup.Error?.Contains(loadError) == true);
+                    return Task.FromResult(failedStart != null);
+                }
+            }, true, timeout: 90_000, interval: 500), "The scheduled backup of a database that fails to load is not in the history");
+
+            Assert.Equal(BackupKind.Full, failedStart.BackupKind);
+            Assert.Equal(BackupRunStatus.Failed, failedStart.Status);
+            Assert.Equal(BackupTrigger.Scheduled, failedStart.Trigger);
+        }
+        finally
+        {
+            landlord.ForTestingPurposesOnly().OnBeforeDocumentDatabaseInitialization = null;
+        }
+    }
+
+    // #25: a failed history write is added to the backup result on every retry, with a wait of a second between retries
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_FailedHistoryWriteShouldBeReportedOnce()
+    {
+        const string historyWriteError = "RavenDB-19358 history write error";
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BeforeBackupHistoryUpdate = () => throw new InvalidOperationException(historyWriteError);
+
+        var operation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
+        {
+            BackupType = BackupType.Backup,
+            LocalSettings = new LocalSettings { FolderPath = NewDataPath(suffix: "BackupFolder") }
+        }));
+        var backupResult = (BackupResult)await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Single(backupResult.Messages, message => message.Contains(historyWriteError));
+    }
+
+    // #6: an idle database's skipped incremental has no history row, and writing a row must not load the database
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreSkippedIncrementalBackupsOfIdleDatabasesWithoutWakingThem()
+    {
+        using var server = GetServerThatUnloadsIdleDatabases();
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        var (taskId, lastFullBackup) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
+        var reloads = CountDatabaseLoads(server, store.Database);
+        var idleSince = DateTime.UtcNow;
+
+        var skippedEntry = await WaitForIncrementalEntryAsync(server, store, taskId, idleSince);
+
+        Assert.True(skippedEntry != null, "The skipped incremental backup of the idle database is not in the history");
+        Assert.Equal(lastFullBackup, skippedEntry.LastFullBackup);
+        Assert.Equal(server.ServerStore.NodeTag, skippedEntry.NodeTag);
+        Assert.Null(skippedEntry.Error);
+        Assert.Equal(BackupRunStatus.Skipped, skippedEntry.Status);
+        Assert.Equal(BackupTrigger.Scheduled, skippedEntry.Trigger);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+            Assert.Contains(GetBackupResultFromEndpoint(context, store, store.Database, taskId, skippedEntry.CreatedAt).Messages,
+                message => message.EndsWith(BackupTask.GetSkippedIncrementalBackupMessage(lastFullBackup)));
+
+        Assert.Equal(0, reloads.Value);
+        Assert.True(server.ServerStore.IdleDatabases.ContainsKey(store.Database), "The database should still be idle");
+    }
+
+    // #7: an idle database's skipped incremental keeps the previous status (IsFull, Error, NodeTag, duration)
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task IdleSkippedIncrementalBackupStatusShouldBeAnIncrementalOfThisNode()
+    {
+        using var server = GetServerThatUnloadsIdleDatabases();
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        var (taskId, _) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
+
+        var database = await server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[database.Name] =
+            new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+        await Backup.RunBackupAsync(server, taskId, store, isFullBackup: true, OperationStatus.Faulted);
+        var failedStatus = server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId);
+        Assert.True(failedStatus.IsFull);
+        Assert.NotNull(failedStatus.Error);
+
+        Assert.True(WaitForValue(() => server.ServerStore.IdleDatabases.ContainsKey(store.Database), true, timeout: 90_000, interval: 500),
+            "precondition: the database should become idle again");
+        var idleSince = DateTime.UtcNow;
+
+        PeriodicBackupStatus skippedStatus = null;
+        Assert.True(await WaitForValueAsync(() =>
+        {
+            skippedStatus = server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId);
+            return Task.FromResult(skippedStatus?.LastIncrementalBackupInternal >= idleSince);
+        }, true, timeout: 150_000, interval: 1000), "The idle database's incremental backup was not skipped");
+
+        Assert.False(skippedStatus.IsFull);
+        Assert.Equal(server.ServerStore.NodeTag, skippedStatus.NodeTag);
+        Assert.Null(skippedStatus.Error);
+        Assert.Equal(0, skippedStatus.DurationInMs);
+    }
+
+    // #1: the history endpoint loads the database, so opening the page wakes an idle database
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldNotWakeAnIdleDatabase()
+    {
+        using var server = GetServerThatUnloadsIdleDatabases();
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        await RunFullBackupAndWaitUntilIdleAsync(server, store);
+        var loads = CountDatabaseLoads(server, store.Database);
+
+        using var response = await PostToEndpointAsync(store, "history", [store.Database], "");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, loads.Value);
+        Assert.True(server.ServerStore.IdleDatabases.ContainsKey(store.Database), "The database should still be idle");
+    }
+
+    // #2: the history endpoints don't check that the user can access the database
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates)]
+    public async Task BackupHistory_ShouldRequireAccessToTheDatabase()
+    {
+        var certificates = Certificates.SetupServerAuthentication();
+        var allowedDatabase = GetDatabaseName();
+        var otherDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            new Dictionary<string, DatabaseAccess> { [allowedDatabase] = DatabaseAccess.ReadWrite });
+
+        using var otherStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = adminCertificate, ModifyDatabaseName = _ => otherDatabase });
+        using var userStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase });
+
+        using var history = await PostToEndpointAsync(userStore, "history", [otherDatabase], "");
+        using var result = await GetFromEndpointAsync(userStore, "result", $"database={otherDatabase}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+        using var fullBackups = await PostToFullBackupsAsync(userStore, new { Databases = new[] { otherDatabase }, Groups = Array.Empty<object>() });
+
+        Assert.Equal(HttpStatusCode.Forbidden, history.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, fullBackups.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_WithoutADatabaseShouldShowTheHistoryOfAllDatabases()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var storeWithoutHistory = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup");
+        await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, start.AddMinutes(1), lastFullBackup: start.AddMinutes(1), taskName: "Daily backup");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var allGroups = await GetHistoryGroupsAsync(context, firstStore, [], "sortBy=Date&descending=false");
+            Assert.Equal([firstStore.Database, secondStore.Database], allGroups.Select(group => GetString(group, "DatabaseName")).ToList());
+            Assert.All(allGroups, group => Assert.Equal(1, GetLong(group, "TaskId")));
+
+            var selectedGroups = await GetHistoryGroupsAsync(context, firstStore, [secondStore.Database, storeWithoutHistory.Database], "");
+            Assert.Equal(secondStore.Database, GetString(Assert.Single(selectedGroups), "DatabaseName"));
+
+            var sortedByDatabase = await GetHistoryGroupsAsync(context, firstStore, [], "sortBy=Database&descending=true");
+            var expectedOrder = new[] { firstStore.Database, secondStore.Database }.OrderByDescending(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.Equal(expectedOrder, sortedByDatabase.Select(group => GetString(group, "DatabaseName")).ToList());
+
+            var runs = GetObjects(await GetHistoryJsonAsync(context, firstStore, [], "groupBy=None"), "Runs");
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                runs.Select(run => GetString(run, "DatabaseName")).Order(StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_WithoutADatabaseShouldFindTheOverlapsBetweenDatabases()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Daily backup",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(30).ToString("O"))}&bucketSizeInMs={15 * 60_000}";
+            var timeline = await GetTimelineJsonAsync(context, firstStore, [], query);
+
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(), rows.Select(row => GetString(row, "DatabaseName")).Order());
+
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
+            var overlapTasks = GetObjects(overlap, "Tasks");
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                overlapTasks.Select(task => GetString(task, "DatabaseName")));
+            Assert.All(overlapTasks, task => Assert.Equal("Daily backup", GetString(task, "TaskName")));
+
+            var oneDatabase = await GetTimelineJsonAsync(context, firstStore, [firstStore.Database], query);
+            Assert.Equal(firstStore.Database, GetString(Assert.Single(GetObjects(oneDatabase, "Rows")), "DatabaseName"));
+            Assert.Equal(new[] { firstStore.Database, secondStore.Database }.Order(StringComparer.OrdinalIgnoreCase),
+                GetObjects(Assert.Single(GetObjects(oneDatabase, "Overlaps")), "Tasks").Select(task => GetString(task, "DatabaseName")));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldKeepTheOverlapsWithTheOtherTasksWhenFilteringByTaskId()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup", durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(start)}&taskId=1");
+
+            Assert.Equal(1, GetLong(Assert.Single(GetObjects(timeline, "Rows")), "TaskId"));
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistoryTimeline_ShouldKeepTheOverlapsWithTheOtherShardsWhenFilteringByShardNumber()
+    {
+        using var store = Sharding.GetDocumentStore();
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).ToList();
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumbers[0]), taskId: 1, start, lastFullBackup: start, taskName: "Daily backup",
+            durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumbers[1]), taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5),
+            taskName: "Hourly backup", durationInMs: 60_000);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(start)}&shardNumber={shardNumbers[0]}");
+
+            Assert.Equal(shardNumbers[0], GetLong(Assert.Single(GetObjects(timeline, "Rows")), "ShardNumber"));
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates)]
+    public async Task BackupHistory_WithoutADatabaseShouldShowOnlyTheDatabasesTheUserCanAccess()
+    {
+        var certificates = Certificates.SetupServerAuthentication();
+        var allowedDatabase = GetDatabaseName();
+        var otherDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            new Dictionary<string, DatabaseAccess> { [allowedDatabase] = DatabaseAccess.Read });
+
+        using var otherStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = adminCertificate, ModifyDatabaseName = _ => otherDatabase });
+        using var userStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(Server, allowedDatabase, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(Server, otherDatabase, taskId: 1, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Daily backup",
+            durationInMs: 60_000);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var groups = await GetHistoryGroupsAsync(context, userStore, [], "");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(groups), "DatabaseName"));
+
+            var timeline = await GetTimelineJsonAsync(context, userStore, [], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(GetObjects(timeline, "Rows")), "DatabaseName"));
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+
+            var allowedDatabaseTimeline = await GetTimelineJsonAsync(context, userStore, [allowedDatabase], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.Equal(allowedDatabase, GetString(Assert.Single(GetObjects(allowedDatabaseTimeline, "Rows")), "DatabaseName"));
+            Assert.Empty(GetObjects(allowedDatabaseTimeline, "Overlaps"));
+
+            var adminDatabaseNames = (await GetHistoryGroupsAsync(context, otherStore, [], "")).Select(group => GetString(group, "DatabaseName")).ToList();
+            Assert.Contains(allowedDatabase, adminDatabaseNames);
+            Assert.Contains(otherDatabase, adminDatabaseNames);
+        }
+
+        using var forbidden = await PostToEndpointAsync(userStore, "history", [allowedDatabase, otherDatabase], "");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        using var forbiddenOverlaps = await PostToEndpointAsync(userStore, "history/timeline", [allowedDatabase],
+            $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}", overlapDatabases: [allowedDatabase, otherDatabase]);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenOverlaps.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldReachEveryNodeWhenTheUsersDatabasesExceedTheRequestLineLimit()
+    {
+        const int maxRequestLineSizeInKb = 2;
+        var (nodes, leader, certificates) = await CreateRaftClusterWithSsl(2, customSettings: new Dictionary<string, string>
+        {
+            [RavenConfiguration.GetKey(x => x.Http.MaxRequestLineSize)] = maxRequestLineSizeInKb.ToString()
+        });
+        var follower = nodes.Single(node => node != leader);
+
+        var allowedDatabases = Enumerable.Range(0, 25).Select(i => $"db{i}_{Guid.NewGuid():N}_{new string('x', 60)}").ToList();
+        Assert.True(allowedDatabases.Sum(name => "&database=".Length + name.Length) > maxRequestLineSizeInKb * 1024);
+        var otherDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin, server: leader);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            allowedDatabases.ToDictionary(name => name, _ => DatabaseAccess.Read), server: leader);
+
+        using var adminStore = GetDocumentStore(new Options
+        {
+            Server = leader, AdminCertificate = adminCertificate, ClientCertificate = adminCertificate, ModifyDatabaseName = _ => otherDatabase
+        });
+        foreach (var databaseName in allowedDatabases.Skip(1))
+            await adminStore.Maintenance.Server.SendAsync(new CreateDatabaseOperation(new DatabaseRecord(databaseName)));
+
+        using var userStore = GetDocumentStore(new Options
+        {
+            Server = leader, AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabases[0]
+        });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(follower, allowedDatabases[0], taskId: 1, start, lastFullBackup: start, durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(follower, otherDatabase, taskId: 1, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), durationInMs: 60_000);
+        await StoreHistoryEntryAsync(leader, allowedDatabases[0], taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false);
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var history = await GetHistoryJsonAsync(context, userStore, [], $"from={Uri.EscapeDataString(start.AddMinutes(5).ToString("O"))}");
+            Assert.Empty(GetObjects(history, "UnreachableNodes"));
+            var group = Assert.Single(GetObjects(history, "Groups"));
+            Assert.Equal(allowedDatabases[0], GetString(group, "DatabaseName"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(follower.ServerStore.NodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
+
+            var followerHistory = await GetHistoryJsonAsync(context, userStore, [], $"nodeTag={follower.ServerStore.NodeTag}");
+            Assert.Equal(allowedDatabases[0], GetString(Assert.Single(GetObjects(followerHistory, "Groups")), "DatabaseName"));
+
+            var timeline = await GetTimelineJsonAsync(context, userStore, [], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.Empty(GetObjects(timeline, "UnreachableNodes"));
+            Assert.All(GetObjects(timeline, "Rows"), row => Assert.Equal(allowedDatabases[0], GetString(row, "DatabaseName")));
+            Assert.Equal(2, GetObjects(timeline, "Rows").Count);
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+
+            await StoreHistoryEntryAsync(follower, allowedDatabases[1], taskId: 1, start.AddMinutes(2), lastFullBackup: start.AddMinutes(2), durationInMs: 60_000);
+
+            var oneDatabaseTimeline = await GetTimelineJsonAsync(context, userStore, [allowedDatabases[0]], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
+            Assert.All(GetObjects(oneDatabaseTimeline, "Rows"), row => Assert.Equal(allowedDatabases[0], GetString(row, "DatabaseName")));
+            var overlap = Assert.Single(GetObjects(oneDatabaseTimeline, "Overlaps"));
+            Assert.Equal(new[] { allowedDatabases[0], allowedDatabases[1] }.Order(StringComparer.OrdinalIgnoreCase),
+                GetObjects(overlap, "Tasks").Select(task => GetString(task, "DatabaseName")));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldFailForARequestedDatabaseThatDoesNotExist()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var missingDatabase = $"{store.Database}-missing";
+
+        using var response = await PostToEndpointAsync(store, "history/timeline", [missingDatabase], GetTimelineQuery(DateTime.UtcNow.AddHours(-1)));
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains($"'{missingDatabase}' does not exist", await response.Content.ReadAsStringAsync());
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldRejectAShardNumberWithoutASingleDatabase()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        using var withoutDatabase = await PostToEndpointAsync(store, "history", [], "shardNumber=0");
+        using var withTwoDatabases = await PostToEndpointAsync(store, "history", [store.Database, $"{store.Database}-other"], "shardNumber=0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, withTwoDatabases.StatusCode);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldRejectAShardNumberWithoutADatabaseForAUserWithOneDatabase()
+    {
+        var certificates = Certificates.SetupServerAuthentication();
+        var allowedDatabase = GetDatabaseName();
+        var adminCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate1.Value,
+            new Dictionary<string, DatabaseAccess>(), SecurityClearance.ClusterAdmin);
+        var userCertificate = Certificates.RegisterClientCertificate(certificates.ServerCertificateForCommunication.Value, certificates.ClientCertificate2.Value,
+            new Dictionary<string, DatabaseAccess> { [allowedDatabase] = DatabaseAccess.Read });
+
+        using var userStore = Sharding.GetDocumentStore(new Options
+        {
+            AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase
+        });
+
+        using var withoutDatabase = await PostToEndpointAsync(userStore, "history", [], "shardNumber=0");
+        using var withTheDatabase = await PostToEndpointAsync(userStore, "history", [allowedDatabase], "shardNumber=0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, withTheDatabase.StatusCode);
+    }
+
+    // #3: the details of a sharded database's backup without a shard number return nothing instead of an error
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupResult_ShouldRequireAShardNumberForAShardedDatabase()
+    {
+        using var store = Sharding.GetDocumentStore();
+
+        using var response = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // #8: a deleted task's history is hidden and its name is lost
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowTheHistoryOfADeletedTaskWithItsName()
+    {
+        const string taskName = "Deleted backup task";
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: taskName);
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await RunBackupsAccordingPlan([BackupKind.Full, BackupKind.Incremental], Server, result.TaskId, store);
+
+        var deleteResult = await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(result.TaskId, OngoingTaskType.Backup));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(deleteResult.RaftCommandIndex, nodes: [Server]);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            var group = Assert.Single(backupHistory.Groups);
+            Assert.Equal(result.TaskId, group.TaskId);
+            Assert.Equal(taskName, group.TaskName);
+        }
+    }
+
+    // #9: one-time backups are stored in the history but never shown
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowOneTimeBackups()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        await RunOneTimeBackupAsync(store, backupPath);
+        await RunOneTimeBackupAsync(store, backupPath);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            Assert.Equal(2, backupHistory.Groups.Count);
+            Assert.All(backupHistory.Groups, group =>
+            {
+                Assert.Equal(0, group.TaskId);
+                Assert.StartsWith("One Time Backup #", group.TaskName);
+                Assert.Equal(BackupKind.Full, group.FullBackup.BackupKind);
+                Assert.Null(group.FullBackup.Error);
+            });
+            Assert.NotEqual(backupHistory.Groups[0].TaskName, backupHistory.Groups[1].TaskName);
+        }
+    }
+
+    // #10: a failed one-time backup never reaches the history
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreFailedOneTimeBackups()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var documentDatabase = await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        Server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[documentDatabase.Name] =
+            new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+
+        var operation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
+        {
+            BackupType = BackupType.Backup,
+            LocalSettings = new LocalSettings { FolderPath = backupPath }
+        }));
+        await Assert.ThrowsAnyAsync<Exception>(() => operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30)));
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            var group = Assert.Single(backupHistory.Groups);
+            Assert.Equal(0, group.TaskId);
+            Assert.Contains(nameof(ServerBackupRunner.TestingStuffInternal.SimulateFailedBackup), group.FullBackup.Error);
+        }
+    }
+
+    // #11: a history row doesn't say what started the backup, or whether it completed, failed or was skipped
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreTheTriggerAndTheStatus()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        await StoreUserAsync(store, "users/1");
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true);
+        await StoreUserAsync(store, "users/2");
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: false);
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: false);
+        await RunOneTimeBackupAsync(store, backupPath);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var groups = await GetHistoryGroupsAsync(context, store, [store.Database], "");
+
+            var taskGroup = groups.Single(group => GetLong(group, "TaskId") == result.TaskId);
+            var fullBackup = GetObject(taskGroup, "FullBackup");
+            Assert.Equal("BackupNow", GetString(fullBackup, "Trigger"));
+            Assert.Equal("Completed", GetString(fullBackup, "Status"));
+
+            var incrementalRuns = await GetHistoryJsonAsync(context, store, [store.Database], $"taskId={result.TaskId}&groupBy=None&runType=Incremental&sortBy=Date&descending=false");
+            var incrementals = GetObjects(incrementalRuns, "Runs");
+            Assert.Equal(["Completed", "Skipped"], incrementals.Select(entry => GetString(entry, "Status")));
+            Assert.All(incrementals, entry => Assert.Equal("BackupNow", GetString(entry, "Trigger")));
+
+            var oneTimeGroup = groups.Single(group => GetLong(group, "TaskId") == 0);
+            Assert.Equal("OneTime", GetString(GetObject(oneTimeGroup, "FullBackup"), "Trigger"));
+        }
+    }
+
+    // #15: database names in other languages share key bytes, so deleting one database's history deletes the other's too
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_DeletingADatabaseShouldKeepTheHistoryOfADatabaseWithASimilarNonEnglishName()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        var baseName = GetDatabaseName();
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var hebrewStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = _ => baseName + "ס" });
+        using var spanishStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = _ => baseName + "á" });
+
+        foreach (var store in new[] { hebrewStore, spanishStore })
+        {
+            var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+            var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+            await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+            await Backup.RunBackupAsync(server, result.TaskId, store, isFullBackup: true);
+        }
+        Assert.Equal(2, CountStoredEntries(server));
+
+        await hebrewStore.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(hebrewStore.Database, hardDelete: true));
+
+        await AssertWaitForValueAsync(() => Task.FromResult(CountStoredEntries(server)), 1L);
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+            Assert.Single(await GetHistoryGroupsAsync(context, spanishStore, [spanishStore.Database], ""));
+    }
+
+    // #21: a backup's details and its group are found only by the .NET ticks of its time, which the history doesn't return
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFindTheDetailsAndTheGroupByTheTimeInTheHistory()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var taskId = await Backup.UpdateConfigAndRunBackupAsync(Server, config, store);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var createdAt = GetString(GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "")), "FullBackup"), "CreatedAt");
+
+            using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}");
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+            Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
+
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"taskId={taskId}&fullBackupCreatedAt={Uri.EscapeDataString(createdAt)}"));
+            Assert.Equal(createdAt, GetString(GetObject(group, "FullBackup"), "CreatedAt"));
+        }
+    }
+
+    // #37: the history doesn't show all the nodes together by default
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldShowTheHistoryOfAllNodes()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var backupNode = nodes.Single(node => node != queriedNode);
+        var backupNodeTag = backupNode.ServerStore.NodeTag;
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: backupNodeTag, pinToMentorNode: true);
+        var taskId = await Backup.UpdateConfigAndRunBackupAsync(backupNode, config, store);
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], ""));
+            Assert.Equal(taskId, GetLong(group, "TaskId"));
+            Assert.Equal(backupNodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
+
+            var createdAt = GetString(GetObject(group, "FullBackup"), "CreatedAt");
+            using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}&nodeTag={backupNodeTag}");
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+            Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
+        }
+    }
+
+    // #37: the history doesn't show all the nodes together by default
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldJoinAGroupSplitBetweenNodesAndNameTheNodesThatDidNotAnswer()
+    {
+        var (nodes, leader) = await CreateRaftCluster(3);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 3 });
+
+        var followers = nodes.Where(node => node != leader).ToList();
+        var incrementalNode = followers[0];
+        var downNode = followers[1];
+
+        var fullBackup = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(leader, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+        await StoreHistoryEntryAsync(incrementalNode, store.Database, taskId: 1, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+        await StoreHistoryEntryAsync(incrementalNode, store.Database, taskId: 1, fullBackup.AddMinutes(20), lastFullBackup: fullBackup, isFull: false);
+
+        var downNodeTag = downNode.ServerStore.NodeTag;
+        await DisposeServerAndWaitForFinishOfDisposalAsync(downNode);
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var history = await GetHistoryJsonAsync(context, store, [store.Database], "");
+            var group = Assert.Single(GetObjects(history, "Groups"));
+
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(leader.ServerStore.NodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
+            Assert.Equal(2, GetLong(group, "IncrementalBackupsCount"));
+            Assert.Equal(2, GetLong(GetObject(group, "IncrementalBackupsByStatus"), "Completed"));
+            var fullBackupCreatedAt = Uri.EscapeDataString(GetString(GetObject(group, "FullBackup"), "CreatedAt"));
+            var incrementals = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database],
+                $"taskId=1&fullBackupCreatedAt={fullBackupCreatedAt}&groupBy=None&runType=Incremental"), "Runs");
+            Assert.Equal(2, incrementals.Count);
+            Assert.All(incrementals, incremental => Assert.Equal(incrementalNode.ServerStore.NodeTag, GetString(incremental, "NodeTag")));
+            var unreachableNode = Assert.Single(GetObjects(history, "UnreachableNodes"));
+            Assert.Equal(downNodeTag, GetString(unreachableNode, "NodeTag"));
+            Assert.False(string.IsNullOrEmpty(GetString(unreachableNode, "Error")));
+
+            var from = Uri.EscapeDataString(fullBackup.AddMinutes(5).ToString("O"));
+            var filteredGroup = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"from={from}"));
+            Assert.True(GetBool(filteredGroup, "FullBackupInHistory"));
+            Assert.Equal(leader.ServerStore.NodeTag, GetString(GetObject(filteredGroup, "FullBackup"), "NodeTag"));
+
+            using (var incrementalNodeStore = new DocumentStore { Urls = [incrementalNode.WebUrl], Database = store.Database, Conventions = { DisableTopologyUpdates = true } })
+            {
+                incrementalNodeStore.Initialize();
+
+                var groupFromTheOtherNode = Assert.Single(await GetHistoryGroupsAsync(context, incrementalNodeStore, [store.Database], $"from={from}"));
+                Assert.True(GetBool(groupFromTheOtherNode, "FullBackupInHistory"));
+                Assert.Equal(leader.ServerStore.NodeTag, GetString(GetObject(groupFromTheOtherNode, "FullBackup"), "NodeTag"));
+            }
+
+            var runs = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&pageSize=1");
+            Assert.Single(GetObjects(runs, "Runs"));
+            Assert.Equal(3, GetLong(runs, "TotalResults"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_SortByDurationShouldUseTheFullBackupOfAnotherNode()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+        var otherNode = nodes.Single(node => node != leader);
+
+        var fullBackup = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(leader, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup, durationInMs: 300);
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 1, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 2, fullBackup.AddMinutes(20), lastFullBackup: fullBackup.AddMinutes(20), durationInMs: 100);
+
+        using (var otherNodeStore = new DocumentStore { Urls = [otherNode.WebUrl], Database = store.Database, Conventions = { DisableTopologyUpdates = true } })
+        using (otherNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            otherNodeStore.Initialize();
+
+            var from = Uri.EscapeDataString(fullBackup.AddMinutes(5).ToString("O"));
+            var history = await GetHistoryJsonAsync(context, otherNodeStore, [store.Database], $"from={from}&sortBy=Duration&descending=false&pageSize=1");
+
+            var group = Assert.Single(GetObjects(history, "Groups"));
+            Assert.Equal(2, GetLong(group, "TaskId"));
+            Assert.Equal(2, GetLong(history, "TotalResults"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldPageTheGroupsOfEveryNodeAndCountAGroupSplitBetweenNodesOnce()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var fullBackupNode = nodes.Single(node => node != queriedNode);
+        var fullBackupNodeTag = fullBackupNode.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Beta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 4, start.AddMinutes(40), lastFullBackup: start.AddMinutes(40), taskName: "Delta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 4, start.AddMinutes(45), lastFullBackup: start.AddMinutes(40), isFull: false, taskName: "Delta");
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var newest = await GetHistoryJsonAsync(context, store, [store.Database], "pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(newest, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(newest, "TotalResults"));
+
+            var oldest = await GetHistoryJsonAsync(context, store, [store.Database], "start=3&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(oldest, "Groups")), taskId: 1);
+            Assert.Equal(4, GetLong(oldest, "TotalResults"));
+
+            var firstByName = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=TaskName&descending=false&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(firstByName, "Groups")), taskId: 1);
+            Assert.Equal(4, GetLong(firstByName, "TotalResults"));
+
+            var firstByDatabase = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=Database&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(firstByDatabase, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(firstByDatabase, "TotalResults"));
+
+            var from = Uri.EscapeDataString(start.AddMinutes(5).ToString("O"));
+            var withoutTheFirstFullBackup = await GetHistoryJsonAsync(context, store, [store.Database], $"from={from}&pageSize=1");
+            AssertSplitGroup(Assert.Single(GetObjects(withoutTheFirstFullBackup, "Groups")), taskId: 4);
+            Assert.Equal(4, GetLong(withoutTheFirstFullBackup, "TotalResults"));
+        }
+
+        void AssertSplitGroup(BlittableJsonReaderObject group, long taskId)
+        {
+            Assert.Equal(taskId, GetLong(group, "TaskId"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(fullBackupNodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
+            Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldCountOnceAGroupWhoseIncrementalsAreBeyondThePageOfTheOtherNode()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var otherNode = nodes.Single(node => node != queriedNode);
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Beta");
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var newest = await GetHistoryJsonAsync(context, store, [store.Database], "pageSize=1");
+            Assert.Equal(3, GetLong(Assert.Single(GetObjects(newest, "Groups")), "TaskId"));
+            Assert.Equal(3, GetLong(newest, "TotalResults"));
+
+            var oldest = await GetHistoryJsonAsync(context, store, [store.Database], "start=2&pageSize=1");
+            var splitGroup = Assert.Single(GetObjects(oldest, "Groups"));
+            Assert.Equal(1, GetLong(splitGroup, "TaskId"));
+            Assert.True(GetBool(splitGroup, "FullBackupInHistory"));
+            Assert.Equal(1, GetLong(splitGroup, "IncrementalBackupsCount"));
+            Assert.Equal(3, GetLong(oldest, "TotalResults"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldReadOnlyTheRequestedPageWithoutCountingTheTotal()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var thirdStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddDays(-1);
+        for (var hour = 0; hour < 7; hour++)
+        {
+            var fullBackup = start.AddHours(hour);
+            foreach (var taskId in new long[] { 1, 2 })
+            {
+                await StoreHistoryEntryAsync(server, firstStore.Database, taskId, fullBackup, lastFullBackup: fullBackup);
+                await StoreHistoryEntryAsync(server, firstStore.Database, taskId, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+                await StoreHistoryEntryAsync(server, firstStore.Database, taskId, fullBackup.AddMinutes(20), lastFullBackup: fullBackup, isFull: false);
+            }
+
+            await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, fullBackup.AddMinutes(5), lastFullBackup: fullBackup.AddMinutes(5));
+            await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 1, fullBackup.AddMinutes(15), lastFullBackup: fullBackup.AddMinutes(5), isFull: false);
+
+            await StoreHistoryEntryAsync(server, thirdStore.Database, taskId: 2, fullBackup, lastFullBackup: fullBackup);
+            await StoreHistoryEntryAsync(server, thirdStore.Database, taskId: 2, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+        }
+
+        var from = Uri.EscapeDataString(start.AddHours(1).AddMinutes(15).ToString("O"));
+        var to = Uri.EscapeDataString(start.AddHours(5).AddMinutes(10).ToString("O"));
+        string[] filters = ["", "&descending=false", $"&from={from}&to={to}", $"&from={from}&to={to}&descending=false", "&taskId=2", "&runType=Incremental"];
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            string[][] databaseSelections = [[], [firstStore.Database], [firstStore.Database, thirdStore.Database]];
+            foreach (var databases in databaseSelections)
+            {
+                foreach (var filter in filters)
+                {
+                    await AssertPagesWithoutTheTotalAsync(context, firstStore, databases, $"groupBy=None{filter}", "Runs", DescribeRun);
+                    await AssertPagesWithoutTheTotalAsync(context, firstStore, databases, $"groupBy=FullBackup{filter}", "Groups", DescribeGroup);
+                }
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldReadOnlyTheRequestedPageWhenSortingByDatabase()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var underscoreStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"a_b_{name}" });
+        using var letterStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"ab_{name}" });
+        using var shardedStore = Sharding.GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var record = await shardedStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(shardedStore.Database));
+        var shardNames = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).Select(shardNumber => ShardHelper.ToShardName(shardedStore.Database, shardNumber)).ToList();
+
+        var start = DateTime.UtcNow.AddDays(-1);
+        for (var hour = 0; hour < 6; hour++)
+        {
+            var fullBackup = start.AddHours(hour);
+            await StoreHistoryEntryAsync(server, underscoreStore.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+            await StoreHistoryEntryAsync(server, underscoreStore.Database, taskId: 1, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+            await StoreHistoryEntryAsync(server, underscoreStore.Database, taskId: 1, fullBackup.AddMinutes(20), lastFullBackup: fullBackup, isFull: false);
+
+            await StoreHistoryEntryAsync(server, letterStore.Database, taskId: 1, fullBackup.AddMinutes(5), lastFullBackup: fullBackup.AddMinutes(5));
+            await StoreHistoryEntryAsync(server, letterStore.Database, taskId: 1, fullBackup.AddMinutes(15), lastFullBackup: fullBackup.AddMinutes(5), isFull: false);
+
+            await StoreHistoryEntryAsync(server, shardNames[0], taskId: 1, fullBackup.AddMinutes(2), lastFullBackup: fullBackup.AddMinutes(2));
+            await StoreHistoryEntryAsync(server, shardNames[0], taskId: 1, fullBackup.AddMinutes(12), lastFullBackup: fullBackup.AddMinutes(2), isFull: false);
+            await StoreHistoryEntryAsync(server, shardNames[1], taskId: 1, fullBackup.AddMinutes(2), lastFullBackup: fullBackup.AddMinutes(2));
+        }
+
+        var from = Uri.EscapeDataString(start.AddHours(1).AddMinutes(15).ToString("O"));
+        var to = Uri.EscapeDataString(start.AddHours(4).AddMinutes(10).ToString("O"));
+        string[] filters = ["", $"&from={from}&to={to}", "&runType=Incremental"];
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var firstPage = await GetHistoryJsonAsync(context, letterStore, [], "sortBy=Database&descending=false&groupBy=None&pageSize=1&countTotal=false");
+            Assert.Equal(letterStore.Database, GetString(Assert.Single(GetObjects(firstPage, "Runs")), "DatabaseName"));
+
+            string[][] databaseSelections = [[], [underscoreStore.Database, letterStore.Database], [shardedStore.Database]];
+            foreach (var databases in databaseSelections)
+            {
+                foreach (var descending in new[] { true, false })
+                {
+                    foreach (var filter in filters)
+                    {
+                        var query = $"sortBy=Database&descending={descending}{filter}";
+                        await AssertPagesWithoutTheTotalAsync(context, letterStore, databases, $"groupBy=None&{query}", "Runs", DescribeRun, pageSize: 2);
+                        await AssertPagesWithoutTheTotalAsync(context, letterStore, databases, $"groupBy=FullBackup&{query}", "Groups", DescribeGroup, pageSize: 2);
+                    }
+                }
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldReadOnlyTheRequestedPageWhenSortingByTaskNameDurationOrNode()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var shardedStore = Sharding.GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var record = await shardedStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(shardedStore.Database));
+        var shardNames = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).Select(shardNumber => ShardHelper.ToShardName(shardedStore.Database, shardNumber)).ToList();
+
+        string[] taskNames = ["Nightly", "night!", "NIGHT", "nightly", "a_b", "ab"];
+        long?[] durations = [null, 0, 300, 300, 5, null, 1000];
+        var storedEntries = 0;
+
+        var start = DateTime.UtcNow.AddDays(-1);
+        for (var hour = 0; hour < 6; hour++)
+        {
+            foreach (var databaseName in new[] { firstStore.Database, secondStore.Database, shardNames[0], shardNames[1] })
+            {
+                foreach (var taskId in new long[] { 1, 2 })
+                {
+                    var fullBackup = start.AddHours(hour).AddMinutes(taskId * 5);
+                    await StoreAsync(databaseName, taskId, fullBackup, fullBackup, isFull: true);
+                    await StoreAsync(databaseName, taskId, fullBackup.AddMinutes(10), fullBackup, isFull: false);
+                }
+            }
+        }
+
+        var from = Uri.EscapeDataString(start.AddHours(1).AddMinutes(12).ToString("O"));
+        var to = Uri.EscapeDataString(start.AddHours(4).AddMinutes(12).ToString("O"));
+        string[] filters = ["", $"&from={from}&to={to}", "&taskName=night"];
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runsByName = GetObjects(await GetHistoryJsonAsync(context, firstStore, [firstStore.Database], "sortBy=TaskName&descending=false&groupBy=None&pageSize=100&countTotal=false"),
+                "Runs");
+            Assert.Equal(["a_b", "ab", "night", "night!", "nightly"], runsByName.Select(run => GetString(run, "TaskName").ToLowerInvariant()).Distinct());
+
+            var runsByDuration = GetObjects(await GetHistoryJsonAsync(context, firstStore, [firstStore.Database],
+                "sortBy=Duration&descending=false&groupBy=None&pageSize=100&countTotal=false"), "Runs");
+            var durationsOfRuns = runsByDuration.Select(run => run.TryGet("DurationInMs", out long? durationInMs) ? durationInMs : null).ToList();
+            Assert.Null(durationsOfRuns[0]);
+            Assert.Equal(durationsOfRuns.OrderBy(durationInMs => durationInMs), durationsOfRuns);
+
+            string[][] databaseSelections = [[], [firstStore.Database], [firstStore.Database, secondStore.Database], [shardedStore.Database]];
+            foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration, BackupHistorySortBy.Node })
+            {
+                foreach (var databases in databaseSelections)
+                {
+                    foreach (var descending in new[] { true, false })
+                    {
+                        foreach (var filter in filters)
+                        {
+                            var query = $"sortBy={sortBy}&descending={descending}{filter}";
+                            await AssertPagesWithoutTheTotalAsync(context, firstStore, databases, $"groupBy=None&{query}", "Runs", DescribeRun, pageSize: 5);
+                            await AssertPagesWithoutTheTotalAsync(context, firstStore, databases, $"groupBy=FullBackup&{query}", "Groups", DescribeGroup, pageSize: 2);
+                        }
+                    }
+                }
+            }
+        }
+
+        Task StoreAsync(string databaseName, long taskId, DateTime createdAt, DateTime fullBackup, bool isFull)
+        {
+            var entry = storedEntries++;
+            return StoreHistoryEntryAsync(server, databaseName, taskId, createdAt, lastFullBackup: fullBackup, isFull: isFull, taskName: taskNames[entry % taskNames.Length],
+                durationInMs: durations[entry % durations.Length]);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowEachRunUnderTheTaskNameItWasWrittenWith()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1", name: "After");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+
+        var firstFullBackup = DateTime.UtcNow.AddHours(-3);
+        var secondFullBackup = firstFullBackup.AddHours(1);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, firstFullBackup, lastFullBackup: firstFullBackup, taskName: "Before");
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, firstFullBackup.AddMinutes(10), lastFullBackup: firstFullBackup, isFull: false, taskName: "Before");
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, secondFullBackup, lastFullBackup: secondFullBackup, taskName: "Before");
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, secondFullBackup.AddMinutes(10), lastFullBackup: secondFullBackup, isFull: false, taskName: "After");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var countTotal in new[] { true, false })
+            {
+                Assert.Equal(["After", "Before", "Before", "Before"], await GetRunNamesAsync($"groupBy=None&countTotal={countTotal}"));
+                Assert.Equal(["Before", "Before", "Before"], await GetRunNamesAsync($"groupBy=None&taskName=bef&countTotal={countTotal}"));
+                Assert.Equal(["After"], await GetRunNamesAsync($"groupBy=None&taskName=aft&countTotal={countTotal}"));
+                Assert.Equal(["After", "Before", "Before", "Before"], await GetRunNamesAsync($"groupBy=None&sortBy=TaskName&descending=false&countTotal={countTotal}"));
+
+                var groups = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], $"countTotal={countTotal}"), "Groups");
+                Assert.Equal(["Before", "Before"], groups.Select(group => GetString(group, "TaskName")));
+                Assert.Equal(secondFullBackup, GetDateTime(GetObject(groups[0], "FullBackup"), "CreatedAt"));
+
+                var groupOfTheRenamedIncremental = Assert.Single(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], $"taskName=aft&countTotal={countTotal}"), "Groups"));
+                Assert.Equal("Before", GetString(groupOfTheRenamedIncremental, "TaskName"));
+                Assert.Equal(secondFullBackup, GetDateTime(GetObject(groupOfTheRenamedIncremental, "FullBackup"), "CreatedAt"));
+                Assert.Equal(1, GetLong(groupOfTheRenamedIncremental, "IncrementalBackupsCount"));
+            }
+
+            async Task<List<string>> GetRunNamesAsync(string query) =>
+                GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Runs").Select(run => GetString(run, "TaskName")).ToList();
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldReadOnlyTheRequestedPageOfGroupsSplitBetweenNodesWhenSortingByTheFullBackup()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var fullBackupNode = nodes.Single(node => node != queriedNode);
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha", durationInMs: 300);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha", durationInMs: 10);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "beta", durationInMs: 100);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, start.AddMinutes(25), lastFullBackup: start.AddMinutes(20), isFull: false, taskName: "beta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(35), lastFullBackup: start.AddMinutes(30), isFull: false, taskName: "Gamma",
+            durationInMs: 20);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 4, start.AddMinutes(40), lastFullBackup: start.AddMinutes(40), taskName: "delta", durationInMs: 50);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 4, start.AddMinutes(45), lastFullBackup: start.AddMinutes(40), isFull: false, taskName: "delta",
+            durationInMs: 50);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 5, start.AddMinutes(50), lastFullBackup: start.AddMinutes(-10), isFull: false, taskName: "Echo",
+            durationInMs: 5);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 6, start.AddMinutes(55), lastFullBackup: start.AddMinutes(55), taskName: "alpha", durationInMs: 200);
+
+        using (var fullBackupNodeStore = new DocumentStore { Urls = [fullBackupNode.WebUrl], Database = store.Database, Conventions = { DisableTopologyUpdates = true } })
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            fullBackupNodeStore.Initialize();
+
+            var firstByName = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=TaskName&descending=false&pageSize=2&countTotal=false"), "Groups");
+            Assert.Equal([6L, 1L], firstByName.Select(group => GetLong(group, "TaskId")));
+            Assert.True(GetBool(firstByName[1], "FullBackupInHistory"));
+            Assert.Equal(1, GetLong(firstByName[1], "IncrementalBackupsCount"));
+
+            foreach (var queriedStore in new[] { store, fullBackupNodeStore })
+            {
+                foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration, BackupHistorySortBy.Node })
+                {
+                    foreach (var descending in new[] { true, false })
+                    {
+                        var query = $"sortBy={sortBy}&descending={descending}";
+                        await AssertPagesWithoutTheTotalAsync(context, queriedStore, [store.Database], $"groupBy=FullBackup&{query}", "Groups", DescribeGroup, pageSize: 1);
+                        await AssertPagesWithoutTheTotalAsync(context, queriedStore, [store.Database], $"groupBy=None&{query}", "Runs", DescribeRun, pageSize: 2);
+                    }
+                }
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldShowOnlyTheSelectedNodeAndAskTheOtherNodesOnlyForMissingFullBackups()
+    {
+        var (nodes, leader) = await CreateRaftCluster(3);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 3 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var otherNodes = nodes.Where(node => node != queriedNode).ToList();
+        var selectedNode = otherNodes[0];
+        var unselectedNode = otherNodes[1];
+        var selectedNodeTag = selectedNode.ServerStore.NodeTag;
+        var unselectedNodeTag = unselectedNode.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(unselectedNode, store.Database, taskId: 1, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(selectedNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false);
+        await StoreHistoryEntryAsync(selectedNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), durationInMs: 100);
+        await StoreHistoryEntryAsync(selectedNode, store.Database, taskId: 2, start.AddMinutes(25), lastFullBackup: start.AddMinutes(20), isFull: false);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30));
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(35), lastFullBackup: start.AddMinutes(30), isFull: false);
+        await StoreHistoryEntryAsync(selectedNode, store.Database, taskId: 4, start.AddMinutes(40), lastFullBackup: start.AddMinutes(40), durationInMs: 50);
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 4, start.AddMinutes(45), lastFullBackup: start.AddMinutes(40), isFull: false);
+        await StoreHistoryEntryAsync(unselectedNode, store.Database, taskId: 5, start.AddMinutes(50), lastFullBackup: start.AddMinutes(50));
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&node={selectedNodeTag}");
+            Assert.Equal([(4L, start.AddMinutes(40)), (2L, start.AddMinutes(25)), (2L, start.AddMinutes(20)), (1L, start.AddMinutes(10))],
+                GetObjects(runs, "Runs").Select(run => (GetLong(run, "TaskId"), GetDateTime(run, "CreatedAt"))));
+            Assert.Equal(4, GetLong(runs, "TotalResults"));
+            Assert.Empty(GetObjects(runs, "UnreachableNodes"));
+
+            var groups = await GetHistoryJsonAsync(context, store, [store.Database], $"node={selectedNodeTag}");
+            Assert.Equal([(4L, selectedNodeTag, 0L), (2L, selectedNodeTag, 1L), (1L, unselectedNodeTag, 1L)],
+                GetObjects(groups, "Groups").Select(group => (GetLong(group, "TaskId"), GetString(GetObject(group, "FullBackup"), "NodeTag"), GetLong(group, "IncrementalBackupsCount"))));
+            Assert.All(GetObjects(groups, "Groups"), group => Assert.True(GetBool(group, "FullBackupInHistory")));
+            Assert.Equal(3, GetLong(groups, "TotalResults"));
+            Assert.Empty(GetObjects(groups, "UnreachableNodes"));
+
+            foreach (var sortBy in new[] { BackupHistorySortBy.Date, BackupHistorySortBy.Duration })
+            {
+                foreach (var descending in new[] { true, false })
+                {
+                    var query = $"node={selectedNodeTag}&sortBy={sortBy}&descending={descending}";
+                    await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], $"groupBy=None&{query}", "Runs", DescribeRun, pageSize: 1);
+                    await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], query, "Groups", DescribeGroup, pageSize: 1);
+                }
+            }
+
+            await DisposeServerAndWaitForFinishOfDisposalAsync(unselectedNode);
+
+            var runsWithoutTheUnselectedNode = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&node={selectedNodeTag}");
+            Assert.Equal(4, GetObjects(runsWithoutTheUnselectedNode, "Runs").Count);
+            Assert.Empty(GetObjects(runsWithoutTheUnselectedNode, "UnreachableNodes"));
+
+            var groupsWithoutTheUnselectedNode = await GetHistoryJsonAsync(context, store, [store.Database], $"node={selectedNodeTag}");
+            var groupWithoutItsFullBackup = Assert.Single(GetObjects(groupsWithoutTheUnselectedNode, "Groups"), group => GetLong(group, "TaskId") == 1);
+            Assert.False(GetBool(groupWithoutItsFullBackup, "FullBackupInHistory"));
+            Assert.Equal(unselectedNodeTag, GetString(Assert.Single(GetObjects(groupsWithoutTheUnselectedNode, "UnreachableNodes")), "NodeTag"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowTheGroupOfAFullBackupBeforeTheRangeWhenReadingOnlyThePage()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var previousWeeklyFullBackup = DateTime.UtcNow.Date.AddDays(-14);
+        var weeklyFullBackup = previousWeeklyFullBackup.AddDays(7);
+        foreach (var fullBackup in new[] { previousWeeklyFullBackup, weeklyFullBackup })
+        {
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+            for (var day = 1; day < 7; day++)
+                await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddDays(day), lastFullBackup: fullBackup, isFull: false);
+        }
+
+        var dailyFullBackup = weeklyFullBackup.AddDays(5).AddHours(1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, dailyFullBackup, lastFullBackup: dailyFullBackup);
+
+        var from = Uri.EscapeDataString(weeklyFullBackup.AddDays(4).ToString("O"));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var descending in new[] { true, false })
+            {
+                var query = $"from={from}&descending={descending}";
+                var history = await GetHistoryJsonAsync(context, store, [store.Database], $"{query}&countTotal=false");
+                var groups = GetObjects(history, "Groups");
+
+                Assert.Equal(-1, GetLong(history, "TotalResults"));
+                Assert.Equal(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Groups").Select(DescribeGroup), groups.Select(DescribeGroup));
+
+                var weeklyGroup = Assert.Single(groups, group => GetLong(group, "TaskId") == 1);
+                Assert.Equal(weeklyFullBackup, GetDateTime(GetObject(weeklyGroup, "FullBackup"), "CreatedAt"));
+                Assert.True(GetBool(weeklyGroup, "FullBackupInHistory"));
+                Assert.Equal(3, GetLong(weeklyGroup, "IncrementalBackupsCount"));
+
+                var dailyGroup = Assert.Single(groups, group => GetLong(group, "TaskId") == 2);
+                Assert.Equal(dailyFullBackup, GetDateTime(GetObject(dailyGroup, "FullBackup"), "CreatedAt"));
+                long[] expectedTaskIds = descending ? [2, 1] : [1, 2];
+                Assert.Equal(expectedTaskIds, groups.Select(group => GetLong(group, "TaskId")));
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowTheGroupOfTheLastSuccessfulFullBackupWhenAFailedFullBackupIsBeforeTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var fullBackup = DateTime.UtcNow.Date.AddDays(-10);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddDays(7), lastFullBackup: fullBackup, error: "RavenDB-19358 failed full backup");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddDays(8), lastFullBackup: fullBackup, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddDays(9), lastFullBackup: fullBackup, isFull: false);
+
+        var otherTaskFullBackup = fullBackup.AddDays(8).AddHours(12);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, otherTaskFullBackup, lastFullBackup: otherTaskFullBackup);
+
+        var from = Uri.EscapeDataString(fullBackup.AddDays(7).AddHours(12).ToString("O"));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={from}&start=1&pageSize=1";
+            var secondPage = await GetHistoryJsonAsync(context, store, [store.Database], $"{query}&countTotal=false");
+            var group = Assert.Single(GetObjects(secondPage, "Groups"));
+
+            Assert.Equal(-1, GetLong(secondPage, "TotalResults"));
+            Assert.Equal(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Groups").Select(DescribeGroup), [DescribeGroup(group)]);
+            Assert.Equal(1, GetLong(group, "TaskId"));
+            Assert.Equal(fullBackup, GetDateTime(GetObject(group, "FullBackup"), "CreatedAt"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(2, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldShowTheGroupOfAFullBackupOfAnotherNodeBeforeTheRangeWhenReadingOnlyThePage()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var fullBackupNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var failoverNode = nodes.Single(node => node != fullBackupNode);
+
+        var fullBackup = DateTime.UtcNow.AddDays(-8);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+        await StoreHistoryEntryAsync(failoverNode, store.Database, taskId: 1, fullBackup.AddDays(2), lastFullBackup: fullBackup, isFull: false);
+        await StoreHistoryEntryAsync(failoverNode, store.Database, taskId: 1, fullBackup.AddDays(3), lastFullBackup: fullBackup, isFull: false);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, fullBackup.AddDays(4), lastFullBackup: fullBackup.AddDays(4));
+        await StoreHistoryEntryAsync(failoverNode, store.Database, taskId: 3, fullBackup.AddDays(5), lastFullBackup: fullBackup.AddDays(5));
+
+        var from = Uri.EscapeDataString(fullBackup.AddDays(1).ToString("O"));
+
+        using (var failoverNodeStore = new DocumentStore { Urls = [failoverNode.WebUrl], Database = store.Database, Conventions = { DisableTopologyUpdates = true } })
+        using (fullBackupNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            failoverNodeStore.Initialize();
+
+            foreach (var queriedStore in new[] { store, failoverNodeStore })
+            {
+                await AssertPagesWithoutTheTotalAsync(context, queriedStore, [store.Database], $"from={from}", "Groups", DescribeGroup, pageSize: 1);
+                await AssertPagesWithoutTheTotalAsync(context, queriedStore, [store.Database], $"from={from}&descending=false", "Groups", DescribeGroup, pageSize: 1);
+            }
+
+            var group = Assert.Single(GetObjects(await GetHistoryJsonAsync(context, failoverNodeStore, [store.Database], $"from={from}&start=2&pageSize=1&countTotal=false"), "Groups"));
+            Assert.Equal(1, GetLong(group, "TaskId"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(2, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowTheGroupOfARemovedFullBackupWhenTheRangeStartsBeforeTheOldestRow()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var now = DateTime.UtcNow;
+        var removedFullBackup = now.AddDays(-35);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup, lastFullBackup: removedFullBackup);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup.AddDays(1), lastFullBackup: removedFullBackup, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup.AddDays(6), lastFullBackup: removedFullBackup, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup.AddDays(7), lastFullBackup: removedFullBackup, isFull: false);
+
+        var nextFullBackup = removedFullBackup.AddDays(8);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, nextFullBackup, lastFullBackup: nextFullBackup);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, nextFullBackup.AddDays(1), lastFullBackup: nextFullBackup, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, nextFullBackup.AddDays(2), lastFullBackup: nextFullBackup.AddDays(2));
+
+        Assert.Equal(2, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now));
+
+        var from = Uri.EscapeDataString(now.AddDays(-30).ToString("O"));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], $"from={from}", "Groups", DescribeGroup, pageSize: 1);
+            await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], $"from={from}&descending=false", "Groups", DescribeGroup, pageSize: 1);
+
+            var group = Assert.Single(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], $"from={from}&start=2&pageSize=1&countTotal=false"), "Groups"));
+            Assert.Equal(removedFullBackup, GetDateTime(GetObject(group, "FullBackup"), "CreatedAt"));
+            Assert.False(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(2, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldJoinAGroupSplitBetweenNodesOnAPageReadWithoutCountingTheTotal()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var queriedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+        var fullBackupNode = nodes.Single(node => node != queriedNode);
+        var fullBackupNodeTag = fullBackupNode.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Alpha");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 2, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Beta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 3, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "Gamma");
+        await StoreHistoryEntryAsync(fullBackupNode, store.Database, taskId: 4, start.AddMinutes(40), lastFullBackup: start.AddMinutes(40), taskName: "Delta");
+        await StoreHistoryEntryAsync(queriedNode, store.Database, taskId: 4, start.AddMinutes(45), lastFullBackup: start.AddMinutes(40), isFull: false, taskName: "Delta");
+
+        using (queriedNode.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var secondPage = await GetHistoryJsonAsync(context, store, [store.Database], "start=2&pageSize=2&countTotal=false");
+            var groups = GetObjects(secondPage, "Groups");
+
+            Assert.Equal(-1, GetLong(secondPage, "TotalResults"));
+            Assert.Equal([2L, 1L], groups.Select(group => GetLong(group, "TaskId")));
+
+            var splitGroup = groups[1];
+            Assert.True(GetBool(splitGroup, "FullBackupInHistory"));
+            Assert.Equal(fullBackupNodeTag, GetString(GetObject(splitGroup, "FullBackup"), "NodeTag"));
+            Assert.Equal(1, GetLong(splitGroup, "IncrementalBackupsCount"));
+
+            await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], "descending=true", "Groups", DescribeGroup, pageSize: 1);
+            await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], "descending=false", "Groups", DescribeGroup, pageSize: 1);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFilterSortAndReturnEveryFieldFromTheColumnsOfTheRow()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var nodeTag = server.ServerStore.NodeTag;
+        var fullBackup = DateTime.UtcNow.Date.AddHours(-6);
+        var entries = new[]
+        {
+            new BackupHistoryEntry
+            {
+                CreatedAt = fullBackup, DurationInMs = 3000, BackupType = BackupType.Snapshot, BackupKind = BackupKind.Full, NodeTag = nodeTag, LastFullBackup = fullBackup,
+                TaskName = "Nightly", Trigger = BackupTrigger.Scheduled, Status = BackupRunStatus.Completed
+            },
+            new BackupHistoryEntry
+            {
+                CreatedAt = fullBackup.AddHours(1), DurationInMs = 1000, Error = "RavenDB-19358 disk full", BackupType = BackupType.Snapshot, BackupKind = BackupKind.Incremental,
+                NodeTag = nodeTag, LastFullBackup = fullBackup, TaskName = "Nightly", Trigger = BackupTrigger.BackupNow, Status = BackupRunStatus.Failed
+            },
+            new BackupHistoryEntry
+            {
+                CreatedAt = fullBackup.AddHours(2), DurationInMs = null, BackupType = BackupType.Backup, BackupKind = BackupKind.Full, NodeTag = nodeTag, LastFullBackup = null,
+                TaskName = "Manual", Trigger = BackupTrigger.OneTime, Status = BackupRunStatus.Canceled
+            }
+        };
+
+        await server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand(entries
+            .Select(entry => new BackupHistoryUpdate(store.Database, entry.Trigger == BackupTrigger.OneTime ? 0 : 1, entry, new BackupResult())).ToList()));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&descending=false"), "Runs");
+            Assert.Equal(entries.Length, runs.Count);
+
+            for (var i = 0; i < entries.Length; i++)
+            {
+                var run = runs[i];
+                Assert.Equal(entries[i].CreatedAt, GetDateTime(run, "CreatedAt"));
+                Assert.Equal(DateTimeKind.Utc, GetDateTime(run, "CreatedAt").Kind);
+                Assert.True(run.TryGet("DurationInMs", out long? durationInMs));
+                Assert.Equal(entries[i].DurationInMs, durationInMs);
+                Assert.Equal(entries[i].Error, GetString(run, "Error"));
+                Assert.Equal(entries[i].BackupType.ToString(), GetString(run, "BackupType"));
+                Assert.Equal(entries[i].BackupKind.ToString(), GetString(run, "BackupKind"));
+                Assert.Equal(entries[i].NodeTag, GetString(run, "NodeTag"));
+                Assert.Equal(entries[i].LastFullBackup, GetString(run, "LastFullBackup") == null ? null : GetDateTime(run, "LastFullBackup"));
+                Assert.Equal(entries[i].TaskName, GetString(run, "TaskName"));
+                Assert.Equal(entries[i].Trigger.ToString(), GetString(run, "Trigger"));
+                Assert.Equal(entries[i].Status.ToString(), GetString(run, "Status"));
+            }
+
+            Assert.Equal([fullBackup.AddHours(1)], await GetRunTimesAsync("status=Failed"));
+            Assert.Equal([fullBackup.AddHours(2)], await GetRunTimesAsync("trigger=OneTime"));
+            Assert.Equal([fullBackup], await GetRunTimesAsync("runType=Snapshot"));
+            Assert.Equal([fullBackup.AddHours(1)], await GetRunTimesAsync("runType=Incremental"));
+            Assert.Equal([fullBackup.AddHours(2), fullBackup.AddHours(1), fullBackup], await GetRunTimesAsync($"node={nodeTag}"));
+            Assert.Empty(await GetRunTimesAsync("node=Z"));
+            Assert.Equal([fullBackup.AddHours(2)], await GetRunTimesAsync("taskName=man"));
+            Assert.Equal([fullBackup.AddHours(1), fullBackup], await GetRunTimesAsync("status=Completed&status=Failed&trigger=Scheduled&trigger=BackupNow"));
+            Assert.Equal([fullBackup.AddHours(2), fullBackup.AddHours(1), fullBackup], await GetRunTimesAsync("sortBy=Duration&descending=false"));
+
+            var filtered = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&node={nodeTag}&status=Failed&status=Completed&pageSize=1");
+            Assert.Equal(2, GetLong(filtered, "TotalResults"));
+            Assert.Equal(fullBackup.AddHours(1), GetDateTime(Assert.Single(GetObjects(filtered, "Runs")), "CreatedAt"));
+
+            async Task<List<DateTime>> GetRunTimesAsync(string filter) =>
+                GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&{filter}"), "Runs").Select(run => GetDateTime(run, "CreatedAt")).ToList();
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldShowTheShardsOfEveryNode()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = Sharding.GetDocumentStore(new Options { Server = leader });
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).ToList();
+        var otherNode = nodes.Single(node => node != leader);
+
+        var createdAt = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(leader, ShardHelper.ToShardName(store.Database, shardNumbers[0]), taskId: 1, createdAt, lastFullBackup: createdAt);
+        await StoreHistoryEntryAsync(leader, ShardHelper.ToShardName(store.Database, shardNumbers[0]), taskId: 1, createdAt.AddMinutes(10), lastFullBackup: createdAt, isFull: false);
+        await StoreHistoryEntryAsync(otherNode, ShardHelper.ToShardName(store.Database, shardNumbers[1]), taskId: 1, createdAt, lastFullBackup: createdAt);
+        await StoreHistoryEntryAsync(leader, ShardHelper.ToShardName(store.Database, shardNumbers[1]), taskId: 1, createdAt.AddMinutes(10), lastFullBackup: createdAt, isFull: false);
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var groups = (await GetHistoryGroupsAsync(context, store, [store.Database], "")).OrderBy(group => GetLong(group, "ShardNumber")).ToList();
+
+            Assert.Equal(shardNumbers, groups.Select(group => (int)GetLong(group, "ShardNumber")).ToList());
+            Assert.Equal([leader.ServerStore.NodeTag, otherNode.ServerStore.NodeTag], groups.Select(group => GetString(GetObject(group, "FullBackup"), "NodeTag")).ToList());
+
+            using (var leaderStore = new DocumentStore { Urls = [leader.WebUrl], Database = store.Database, Conventions = { DisableTopologyUpdates = true } })
+            {
+                leaderStore.Initialize();
+
+                var from = Uri.EscapeDataString(createdAt.AddMinutes(5).ToString("O"));
+                var shardGroups = (await GetHistoryGroupsAsync(context, leaderStore, [store.Database], $"from={from}")).OrderBy(group => GetLong(group, "ShardNumber")).ToList();
+                Assert.Equal(shardNumbers, shardGroups.Select(group => (int)GetLong(group, "ShardNumber")).ToList());
+                Assert.All(shardGroups, group => Assert.True(GetBool(group, "FullBackupInHistory")));
+                Assert.Equal([leader.ServerStore.NodeTag, otherNode.ServerStore.NodeTag], shardGroups.Select(group => GetString(GetObject(group, "FullBackup"), "NodeTag")).ToList());
+            }
+        }
+    }
+
+    // #13: a sharded database's history is empty, and shards that back up at the same time are mixed
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldShowTheHistoryOfEveryShard()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = Sharding.GetDocumentStore();
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).ToList();
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var (taskId, operation) = await Sharding.Backup.UpdateConfigurationAndRunBackupAsync(Server, store, config, isFullBackup: true);
+        await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var groups = await GetHistoryGroupsAsync(context, store, [store.Database], "");
+
+            Assert.Equal(shardNumbers, groups.Select(group => (int)GetLong(group, "ShardNumber")).OrderBy(shardNumber => shardNumber).ToList());
+            Assert.All(groups, group => Assert.Equal(taskId, GetLong(group, "TaskId")));
+
+            var oneShard = await GetHistoryGroupsAsync(context, store, [store.Database], $"shardNumber={shardNumbers[0]}");
+            Assert.Equal(shardNumbers[0], (int)GetLong(Assert.Single(oneShard), "ShardNumber"));
+        }
+    }
+
+    // #32: the history can't be filtered on the server, and there are no counts for the filter bar
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFilterOnTheServerAndReturnCounts()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var start = DateTime.UtcNow.AddMinutes(-1);
+
+        await RunOneTimeBackupAsync(store, backupPath);
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: "Daily");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true);
+        var beforeTheIncremental = DateTime.UtcNow;
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: false);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var daily = Assert.Single(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "taskName=dai"), "Groups"));
+            Assert.Equal(result.TaskId, GetLong(daily, "TaskId"));
+
+            var untilTheIncremental = await GetHistoryJsonAsync(context, store, [store.Database], $"trigger=BackupNow&to={beforeTheIncremental:O}");
+            Assert.Equal(0, GetLong(Assert.Single(GetObjects(untilTheIncremental, "Groups")), "IncrementalBackupsCount"));
+
+            var backupNow = await GetHistoryJsonAsync(context, store, [store.Database], "trigger=BackupNow");
+            var group = Assert.Single(GetObjects(backupNow, "Groups"));
+            Assert.Equal(result.TaskId, GetLong(group, "TaskId"));
+            Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
+
+            var counts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(start)}&trigger=BackupNow"), "Counts");
+            Assert.Equal(3, GetLong(counts, "Total"));
+            Assert.Equal(2, GetLong(GetObject(counts, "ByTrigger"), "BackupNow"));
+            Assert.Equal(1, GetLong(GetObject(counts, "ByTrigger"), "OneTime"));
+            Assert.Equal(1, GetLong(GetObject(counts, "ByRunType"), "Full"));
+            Assert.Equal(1, GetLong(GetObject(counts, "ByRunType"), "Incremental"));
+
+            var tomorrow = DateTime.UtcNow.AddDays(1);
+            var future = await GetHistoryJsonAsync(context, store, [store.Database], $"from={Uri.EscapeDataString(tomorrow.ToString("O"))}");
+            Assert.Empty(GetObjects(future, "Groups"));
+            var futureTimeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(tomorrow)}&to={Uri.EscapeDataString(tomorrow.AddHours(1).ToString("O"))}");
+            Assert.Equal(0, GetLong(GetObject(futureTimeline, "Counts"), "Total"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldFilterByNodeAndStatusAndCountEachFilterWithoutItsOwnSelection()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        var nodeTag = server.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(1), lastFullBackup: start, isFull: false, error: "Failed to upload the backup");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(2), lastFullBackup: start, isFull: false);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var failed = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&status=Failed&node={nodeTag.ToLowerInvariant()}");
+            Assert.Equal("Failed", GetString(Assert.Single(GetObjects(failed, "Runs")), "Status"));
+            Assert.Equal(1, GetLong(failed, "TotalResults"));
+
+            var timelineQuery = GetTimelineQuery(start.AddMinutes(-1));
+            var failedCounts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{timelineQuery}&status=Failed&node={nodeTag.ToLowerInvariant()}"), "Counts");
+            Assert.Equal(2, GetLong(GetObject(failedCounts, "ByStatus"), "Completed"));
+            Assert.Equal(1, GetLong(GetObject(failedCounts, "ByStatus"), "Failed"));
+            Assert.Equal(1, GetLong(GetObject(failedCounts, "ByNode"), nodeTag));
+            Assert.Equal(1, GetLong(GetObject(failedCounts, "ByRunType"), "Incremental"));
+            Assert.Equal(1, GetLong(GetObject(failedCounts, "ByTrigger"), "Scheduled"));
+
+            var otherNode = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&node=Z");
+            Assert.Empty(GetObjects(otherNode, "Runs"));
+            var otherNodeCounts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{timelineQuery}&node=Z"), "Counts");
+            Assert.Equal(3, GetLong(GetObject(otherNodeCounts, "ByNode"), nodeTag));
+            Assert.Equal(0, GetObject(otherNodeCounts, "ByStatus").Count);
+
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "status=Failed"));
+            Assert.True(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal("Completed", GetString(GetObject(group, "FullBackup"), "Status"));
+            Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldCountTheRunsOfEachBucketAndFindTheOverlaps()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        var nodeTag = server.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(11), lastFullBackup: start, isFull: false, error: "Failed to upload the backup",
+            taskName: "Daily backup");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(12), lastFullBackup: start, isFull: false, taskName: "Daily backup");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(20), lastFullBackup: start, isFull: false, taskName: "Daily backup");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(30).ToString("O"))}" +
+                        $"&bucketSizeInMs={15 * 60_000}";
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], query);
+
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { 1L, 2L }, rows.Select(row => GetLong(row, "TaskId")).ToList());
+            Assert.All(rows, row => Assert.Equal(nodeTag, GetString(row, "NodeTag")));
+            Assert.Equal("Daily backup", GetString(rows[0], "TaskName"));
+
+            var dailyBuckets = GetObjects(rows[0], "Buckets");
+            Assert.Equal(new[] { start, start.AddMinutes(15) }, dailyBuckets.Select(bucket => GetDateTime(bucket, "Start")).ToList());
+            Assert.Equal(start, GetDateTime(dailyBuckets[0], "FirstRunAt"));
+            Assert.Equal(10 * 60_000, GetLong(dailyBuckets[0], "MaxDurationInMs"));
+            Assert.Equal(2, GetLong(GetObject(dailyBuckets[0], "ByStatus"), "Completed"));
+            Assert.Equal(1, GetLong(GetObject(dailyBuckets[0], "ByStatus"), "Failed"));
+            Assert.Equal(1, GetLong(GetObject(dailyBuckets[1], "ByStatus"), "Completed"));
+
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(nodeTag, GetString(overlap, "NodeTag"));
+            Assert.Equal(start, GetDateTime(overlap, "Start"));
+            Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
+            Assert.Equal(5, GetLong(GetObject(timeline, "Counts"), "Total"));
+
+            var failed = await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&status=Failed");
+            var failedBucket = Assert.Single(GetObjects(Assert.Single(GetObjects(failed, "Rows")), "Buckets"));
+            Assert.Equal(start.AddMinutes(11), GetDateTime(failedBucket, "FirstRunAt"));
+            Assert.Empty(GetObjects(failed, "Overlaps"));
+            Assert.Equal(4, GetLong(GetObject(GetObject(failed, "Counts"), "ByStatus"), "Completed"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistoryTimeline_ShouldNotCountTheShardsOfOneTaskAsAnOverlap()
+    {
+        using var store = Sharding.GetDocumentStore();
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).ToList();
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        foreach (var shardNumber in shardNumbers)
+        {
+            await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumber), taskId: 1, start, lastFullBackup: start, taskName: "Daily backup",
+                durationInMs: 10 * 60_000);
+        }
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(30).ToString("O"))}" +
+                        $"&bucketSizeInMs={15 * 60_000}";
+
+            var shardsOnly = await GetTimelineJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(2, GetObjects(shardsOnly, "Rows").Count);
+            Assert.Empty(GetObjects(shardsOnly, "Overlaps"));
+
+            await StoreHistoryEntryAsync(Server, ShardHelper.ToShardName(store.Database, shardNumbers[0]), taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5),
+                taskName: "Hourly backup", durationInMs: 60_000);
+
+            var overlap = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps"));
+            Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldNotCountSkippedBackupsAsAnOverlap()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        foreach (var (taskId, taskName) in new[] { (2L, "Hourly backup"), (3L, "Weekly backup") })
+        {
+            await StoreHistoryEntryAsync(server, store.Database, taskId, start.AddMinutes(5), lastFullBackup: start.AddMinutes(-5), isFull: false, taskName: taskName,
+                durationInMs: 0, skipped: true);
+        }
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+
+            Assert.Equal(3, GetObjects(timeline, "Rows").Count);
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldShowTheOneTimeBackupsOfADatabaseInOneRow()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(1).ToString("O"))}&bucketSizeInMs={15 * 60_000}";
+            var row = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+
+            Assert.Equal("One-time backups", GetString(row, "TaskName"));
+            Assert.Equal(2, GetObjects(row, "Buckets").Count);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldFindTheOverlapsWithAOneTimeBackupThatStartedBeforeTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-3);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 120 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
+            durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(75), lastFullBackup: start.AddMinutes(75), taskName: "Daily backup",
+            durationInMs: 10 * 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.AddMinutes(60).ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(2).ToString("O"))}&bucketSizeInMs={60 * 60_000}";
+            var overlap = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps"));
+
+            Assert.Equal(10 * 60_000, GetLong(overlap, "DurationInMs"));
+            Assert.Equal(new[] { "Daily backup", "One Time Backup #1" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldNotCountABackupThatFailedToStartAsAnOverlap()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+            durationInMs: 0, error: "The database failed to load");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+
+            Assert.Equal(2, GetObjects(timeline, "Rows").Count);
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+        }
+
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(6), lastFullBackup: start.AddMinutes(6), taskName: "Weekly backup",
+            durationInMs: 60_000, error: "The upload failed");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+
+            var overlap = Assert.Single(GetObjects(timeline, "Overlaps"));
+            Assert.Equal(new[] { "Daily backup", "Weekly backup" }, GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).Order().ToArray());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldFindTheOverlapsWithBackupsThatStartedBeforeTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-3);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 90 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(60), lastFullBackup: start.AddMinutes(60), taskName: "Hourly backup",
+            durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Weekly backup",
+            durationInMs: 30 * 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var from = start.AddMinutes(30);
+            var query = $"from={Uri.EscapeDataString(from.ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(2).ToString("O"))}" +
+                        $"&bucketSizeInMs={15 * 60_000}";
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], query);
+
+            var row = Assert.Single(GetObjects(timeline, "Rows"));
+            Assert.Equal("Hourly backup", GetString(row, "TaskName"));
+            Assert.Equal(1, GetLong(GetObject(timeline, "Counts"), "Total"));
+
+            var overlaps = GetObjects(timeline, "Overlaps").OrderBy(overlap => GetDateTime(overlap, "Start")).ToList();
+            Assert.Equal(new[] { from, from.AddMinutes(15), from.AddMinutes(30) }, overlaps.Select(overlap => GetDateTime(overlap, "Start")).ToList());
+            Assert.Equal(new[] { 15 * 60_000L, 5 * 60_000L, 10 * 60_000L }, overlaps.Select(overlap => GetLong(overlap, "DurationInMs")).ToList());
+            Assert.Equal(new[] { "Daily backup", "Weekly backup" }, GetOverlapTaskNames(overlaps[0]));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlaps[2]));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldShowTheOverlapsOfMatchingBackupsWithAnyOtherBackup()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+            durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(20), lastFullBackup: start.AddMinutes(20), taskName: "Weekly backup",
+            durationInMs: 10 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 4, start.AddMinutes(25), lastFullBackup: start.AddMinutes(25), taskName: "Monthly backup",
+            durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(30).ToString("O"))}" +
+                        $"&bucketSizeInMs={15 * 60_000}";
+
+            Assert.Equal(2, GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps").Count);
+
+            var daily = await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Daily");
+            Assert.Equal("Daily backup", GetString(Assert.Single(GetObjects(daily, "Rows")), "TaskName"));
+
+            var overlap = Assert.Single(GetObjects(daily, "Overlaps"));
+            Assert.Equal(start, GetDateTime(overlap, "Start"));
+            Assert.Equal(60_000, GetLong(overlap, "DurationInMs"));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlap));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldReturnTheRetentionPeriodOfTheDatabase()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var longRetentionStore = GetDocumentStore(new Options
+        {
+            Server = server,
+            RunInMemory = true,
+            ModifyDatabaseRecord = record => record.Settings[RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod)] = "90"
+        });
+        using var defaultRetentionStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var from = DateTime.UtcNow.AddHours(-1);
+            Assert.Equal(90, GetLong(await GetTimelineJsonAsync(context, longRetentionStore, [longRetentionStore.Database], GetTimelineQuery(from)), "RetentionPeriodInDays"));
+            Assert.Equal(30, GetLong(await GetTimelineJsonAsync(context, defaultRetentionStore, [defaultRetentionStore.Database], GetTimelineQuery(from)), "RetentionPeriodInDays"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistoryTimeline_ShouldReturnTheLongestRetentionPeriodOfTheNodesInTheFilter()
+    {
+        var retentionPeriodKey = RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod);
+        var (nodes, leader) = await CreateRaftCluster(2, customSettingsList:
+        [
+            new Dictionary<string, string> { [retentionPeriodKey] = "30" },
+            new Dictionary<string, string> { [retentionPeriodKey] = "60" }
+        ]);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+        using var ownRetentionStore = GetDocumentStore(new Options
+        {
+            Server = leader,
+            ReplicationFactor = 2,
+            ModifyDatabaseRecord = record => record.Settings[retentionPeriodKey] = "10"
+        });
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = GetTimelineQuery(DateTime.UtcNow.AddHours(-1));
+
+            Assert.Equal(60, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], query), "RetentionPeriodInDays"));
+            Assert.Equal(30, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={nodes[0].ServerStore.NodeTag}"), "RetentionPeriodInDays"));
+            Assert.Equal(60, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={nodes[1].ServerStore.NodeTag}"), "RetentionPeriodInDays"));
+            Assert.Equal(10, GetLong(await GetTimelineJsonAsync(context, store, [ownRetentionStore.Database], query), "RetentionPeriodInDays"));
+
+            var askedNode = nodes.Single(node => string.Equals(node.WebUrl, store.Urls.First(), StringComparison.OrdinalIgnoreCase));
+            var askedNodeRetentionPeriod = askedNode == nodes[0] ? 30 : 60;
+            Assert.Equal(askedNodeRetentionPeriod, GetLong(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node=Z"), "RetentionPeriodInDays"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldPageTheIncrementalBackupsOfAGroupAndFilterByRunType()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start);
+        foreach (var minutes in new[] { 1, 2, 3 })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(minutes), lastFullBackup: start, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start.AddMinutes(10));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var fullBackupCreatedAt = Uri.EscapeDataString(start.ToString("O"));
+            var chainQuery = $"taskId=1&fullBackupCreatedAt={fullBackupCreatedAt}&groupBy=None&runType=Incremental&sortBy=Date&descending=false";
+
+            var firstPage = await GetHistoryJsonAsync(context, store, [store.Database], $"{chainQuery}&pageSize=2");
+            Assert.Equal(3, GetLong(firstPage, "TotalResults"));
+            Assert.Equal(new[] { start.AddMinutes(1), start.AddMinutes(2) }, GetObjects(firstPage, "Runs").Select(run => GetDateTime(run, "CreatedAt")).ToList());
+
+            var secondPage = await GetHistoryJsonAsync(context, store, [store.Database], $"{chainQuery}&start=2&pageSize=2");
+            Assert.Equal(start.AddMinutes(3), GetDateTime(Assert.Single(GetObjects(secondPage, "Runs")), "CreatedAt"));
+
+            var fullBackups = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&runType=Full"), "Runs");
+            Assert.Equal(2, fullBackups.Count);
+            Assert.All(fullBackups, run => Assert.Equal("Full", GetString(run, "BackupKind")));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldRejectBadParameters()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var from = DateTime.UtcNow.AddDays(-30);
+        var fromQuery = $"from={Uri.EscapeDataString(from.ToString("O"))}";
+        var laterBucketsStart = Uri.EscapeDataString(from.AddMinutes(1).ToString("O"));
+
+        foreach (var query in new[]
+                 {
+                     "bucketSizeInMs=60000",
+                     fromQuery,
+                     $"{fromQuery}&bucketSizeInMs=0",
+                     $"{fromQuery}&bucketSizeInMs=1",
+                     $"{fromQuery}&bucketSizeInMs=60000&bucketsStart={laterBucketsStart}",
+                     $"{fromQuery}&bucketSizeInMs=60000&to={Uri.EscapeDataString(from.AddDays(-1).ToString("O"))}",
+                     $"{fromQuery}&bucketSizeInMs=60000&taskId=1&fullBackupCreatedAt={Uri.EscapeDataString(from.ToString("O"))}"
+                 })
+        {
+            using var response = await PostToEndpointAsync(store, "history/timeline", [store.Database], query);
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{query} returned {(int)response.StatusCode}");
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistoryTimeline_ShouldJoinTheBucketsOfAllNodesAndNameTheNodesThatDidNotAnswer()
+    {
+        var (nodes, leader) = await CreateRaftCluster(3);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 3 });
+
+        var followers = nodes.Where(node => node != leader).ToList();
+        var otherNode = followers[0];
+        var downNode = followers[1];
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(leader, store.Database, taskId: 1, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 1, start.AddMinutes(10), lastFullBackup: start, isFull: false);
+        await StoreHistoryEntryAsync(otherNode, store.Database, taskId: 1, start.AddMinutes(20), lastFullBackup: start, isFull: false);
+
+        var downNodeTag = downNode.ServerStore.NodeTag;
+        await DisposeServerAndWaitForFinishOfDisposalAsync(downNode);
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs=3600000");
+
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { leader.ServerStore.NodeTag, otherNode.ServerStore.NodeTag }.Order(StringComparer.Ordinal).ToList(),
+                rows.Select(row => GetString(row, "NodeTag")).Order(StringComparer.Ordinal).ToList());
+
+            var otherNodeBucket = Assert.Single(GetObjects(rows.Single(row => GetString(row, "NodeTag") == otherNode.ServerStore.NodeTag), "Buckets"));
+            Assert.Equal(2, GetLong(GetObject(otherNodeBucket, "ByStatus"), "Completed"));
+            Assert.Equal(3, GetLong(GetObject(timeline, "Counts"), "Total"));
+
+            var unreachableNode = Assert.Single(GetObjects(timeline, "UnreachableNodes"));
+            Assert.Equal(downNodeTag, GetString(unreachableNode, "NodeTag"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldMarkTheDeletedTasksAndNameTheServerWideTasks()
+    {
+        const string serverWideTaskName = "Nightly backup";
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var activeTask = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1")));
+        var put = await store.Maintenance.Server.SendAsync(new PutServerWideBackupConfigurationOperation(new ServerWideBackupConfiguration
+        {
+            Name = serverWideTaskName,
+            FullBackupFrequency = "0 0 1 1 1",
+            LocalSettings = new LocalSettings { FolderPath = backupPath }
+        }));
+        await server.ServerStore.Cluster.WaitForIndexNotification(put.RaftCommandIndex);
+
+        var deletedTask = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", name: "Deleted")));
+        var deleteResult = await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(deletedTask.TaskId, OngoingTaskType.Backup));
+        await server.ServerStore.Cluster.WaitForIndexNotification(deleteResult.RaftCommandIndex);
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var serverWideTask = record.PeriodicBackups.Single(backup => backup.TaskId != activeTask.TaskId);
+        var serverWideTaskId = serverWideTask.TaskId;
+        const long oneTimeTaskId = 0;
+
+        var createdAt = DateTime.UtcNow.AddHours(-1);
+        foreach (var taskId in new[] { activeTask.TaskId, deletedTask.TaskId, oneTimeTaskId })
+            await StoreHistoryEntryAsync(server, store.Database, taskId, createdAt, lastFullBackup: createdAt);
+        await StoreHistoryEntryAsync(server, store.Database, serverWideTaskId, createdAt, lastFullBackup: createdAt, taskName: serverWideTask.Name);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None"), "Runs").ToDictionary(run => GetLong(run, "TaskId"));
+
+            Assert.Equal<(bool, string)>((false, null), GetTaskState(runs[activeTask.TaskId]));
+            Assert.Equal<(bool, string)>((false, serverWideTaskName), GetTaskState(runs[serverWideTaskId]));
+            Assert.Equal<(bool, string)>((true, null), GetTaskState(runs[deletedTask.TaskId]));
+            Assert.Equal<(bool, string)>((false, null), GetTaskState(runs[oneTimeTaskId]));
+
+            var deletedTaskGroup = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], $"taskId={deletedTask.TaskId}"));
+            Assert.Equal<(bool, string)>((true, null), GetTaskState(deletedTaskGroup));
+
+            var rows = GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(createdAt.AddMinutes(-1))), "Rows");
+            Assert.Equal(serverWideTaskName, GetString(rows.Single(row => GetLong(row, "TaskId") == serverWideTaskId), "ServerWideTaskName"));
+        }
+
+        await store.Maintenance.Server.SendAsync(new DeleteServerWideTaskOperation(serverWideTaskName, OngoingTaskType.Backup));
+        await AssertWaitForValueAsync(async () => (await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database))).PeriodicBackups.Count, 1);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None"), "Runs").ToDictionary(run => GetLong(run, "TaskId"));
+
+            Assert.Equal<(bool, string)>((true, serverWideTaskName), GetTaskState(runs[serverWideTaskId]));
+        }
+
+        static (bool IsTaskDeleted, string ServerWideTaskName) GetTaskState(BlittableJsonReaderObject json) =>
+            (GetBool(json, "IsTaskDeleted") ?? throw new InvalidOperationException($"Missing `IsTaskDeleted` in {json}"), GetString(json, "ServerWideTaskName"));
+    }
+
+    // #33: the history has no paging, every group is returned at once
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldPageTheGroups()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await RunBackupsAccordingPlan([BackupKind.Full, BackupKind.Full, BackupKind.Full], Server, result.TaskId, store);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var firstPage = await GetHistoryJsonAsync(context, store, [store.Database], "pageSize=2");
+            var secondPage = await GetHistoryJsonAsync(context, store, [store.Database], "start=2&pageSize=2");
+
+            Assert.Equal(2, GetObjects(firstPage, "Groups").Count);
+            Assert.Single(GetObjects(secondPage, "Groups"));
+            Assert.Equal(3, GetLong(firstPage, "TotalResults"));
+        }
+    }
+
+    // #35: the history can't be sorted, groups always come newest first
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldSortTheGroups()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Beta", durationInMs: 300);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(1), lastFullBackup: start.AddMinutes(1), taskName: "Alpha", durationInMs: 100);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(2), lastFullBackup: start.AddMinutes(2), taskName: "Gamma", durationInMs: 200);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            Assert.Equal(["Gamma", "Alpha", "Beta"], await GetTaskNamesAsync(context, store, ""));
+            Assert.Equal(["Alpha", "Beta", "Gamma"], await GetTaskNamesAsync(context, store, "&sortBy=TaskName&descending=false"));
+            Assert.Equal(["Beta", "Gamma", "Alpha"], await GetTaskNamesAsync(context, store, "&sortBy=Duration"));
+            Assert.Equal(["Beta", "Alpha", "Gamma"], await GetTaskNamesAsync(context, store, "&sortBy=Date&descending=false"));
+        }
+
+        static async Task<List<string>> GetTaskNamesAsync(JsonOperationContext context, DocumentStore store, string query) =>
+            (await GetHistoryGroupsAsync(context, store, [store.Database], query)).Select(group => GetString(group, "TaskName")).ToList();
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreAndSortTheRunsOfTasksWithVeryLongNames()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var longTaskName = new string('a', 3_000);
+        var otherLongTaskName = new string('a', 2_999) + "b";
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: longTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(1), lastFullBackup: start.AddMinutes(1), taskName: otherLongTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(2), lastFullBackup: start.AddMinutes(2), taskName: longTaskName);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(3), lastFullBackup: start.AddMinutes(3), taskName: "b");
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var countTotal in new[] { true, false })
+            {
+                var groups = await GetHistoryGroupsAsync(context, store, [store.Database], $"sortBy=TaskName&descending=false&countTotal={countTotal}");
+                var taskNames = groups.Select(group => GetString(group, "TaskName")).ToList();
+
+                Assert.Equal([longTaskName, longTaskName, otherLongTaskName], taskNames.Take(3).Order(StringComparer.Ordinal).ToList());
+                Assert.NotEqual(otherLongTaskName, taskNames[1]);
+                Assert.Equal("b", taskNames[3]);
+            }
+        }
+    }
+
+    // #36: every run can't be shown as its own row, the history is always grouped by full backup
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldListEveryRunWhenNotGrouped()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(1), lastFullBackup: start, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(2), lastFullBackup: start, isFull: false);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var history = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&pageSize=2");
+            var runs = GetObjects(history, "Runs");
+
+            Assert.Equal(3, GetLong(history, "TotalResults"));
+            Assert.Empty(GetObjects(history, "Groups"));
+            Assert.Equal(2, runs.Count);
+            Assert.All(runs, run => Assert.Equal("Incremental", GetString(run, "BackupKind")));
+            Assert.All(runs, run => Assert.Equal(1, GetLong(run, "TaskId")));
+            Assert.True(GetDateTime(runs[0], "CreatedAt") > GetDateTime(runs[1], "CreatedAt"));
+        }
+    }
+
+    // #17: a group whose full backup is not in this node's history disappears without incrementals, and with them it shows a made-up full backup as if it were stored
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowAGroupWhoseFullBackupIsNotInThisNodesHistory()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        var lastFullBackup = DateTime.UtcNow.AddHours(-1);
+        var incremental = new PeriodicBackupStatus
+        {
+            TaskId = 1,
+            IsFull = false,
+            BackupType = BackupType.Backup,
+            NodeTag = Server.ServerStore.NodeTag,
+            LastFullBackup = lastFullBackup,
+            LastFullBackupInternal = lastFullBackup,
+            LastIncrementalBackupInternal = DateTime.UtcNow,
+            DurationInMs = 10
+        };
+        await Server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(store.Database, incremental.TaskId, new BackupHistoryEntry(incremental, "RavenDB-19358", BackupTrigger.Scheduled, skipped: false), new BackupResult())]));
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "taskId=1"));
+            Assert.False(GetBool(group, "FullBackupInHistory"));
+            Assert.Null(GetString(GetObject(group, "FullBackup"), "Status"));
+            Assert.Null(GetString(GetObject(group, "FullBackup"), "NodeTag"));
+            Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
+        }
+    }
+
+    // #14: the history is not deleted when the database is deleted
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldBeDeletedWithTheDatabase()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+        await RunBackupsAccordingPlan([BackupKind.Full, BackupKind.Incremental], server, result.TaskId, store);
+        Assert.Equal(2, CountStoredEntries(server));
+
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true));
+
+        await AssertWaitForValueAsync(() => Task.FromResult(CountStoredEntries(server)), 0L);
+        Assert.Equal(0, CountStoredDetails(server));
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldBeDeletedWithAShardedDatabase()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = Sharding.GetDocumentStore(new Options { Server = server });
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var start = DateTime.UtcNow;
+        foreach (var shardNumber in record.Sharding.Shards.Keys)
+            await StoreHistoryEntryAsync(server, ShardHelper.ToShardName(store.Database, shardNumber), taskId: 1, start, lastFullBackup: start);
+        Assert.Equal(record.Sharding.Shards.Count, CountStoredEntries(server));
+
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true));
+
+        Assert.Equal(0L, await WaitForValueAsync(() => Task.FromResult(CountStoredEntries(server)), 0L));
+        Assert.Equal(0, CountStoredDetails(server));
+    }
+
+    // Coverage (#14): a node that only leaves the database group keeps its history, it is deleted only with the whole database
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistory_ShouldBeKeptOnANodeRemovedFromTheDatabaseGroup()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var backupNode = nodes.First(node => node != leader);
+        var backupNodeTag = backupNode.ServerStore.NodeTag;
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1", mentorNode: backupNodeTag, pinToMentorNode: true);
+        await Backup.UpdateConfigAndRunBackupAsync(backupNode, config, store);
+        Assert.Equal(1, CountStoredEntries(backupNode));
+
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true, fromNode: backupNodeTag));
+
+        Assert.True(await WaitForValueAsync(async () =>
+        {
+            var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+            return record.Topology.AllNodes.Contains(backupNodeTag) == false && (record.DeletionInProgress == null || record.DeletionInProgress.ContainsKey(backupNodeTag) == false);
+        }, expectedVal: true), "precondition: the node should leave the database group");
+
+        Assert.Equal(1, CountStoredEntries(backupNode));
+    }
+
+    // #26 and #27: old rows go only after a successful full backup, and the group of the newest full backup grows forever
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldRemoveExpiredEntriesAndKeepTheNewestSuccessfulFullBackupOfEachTask()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+
+        var start = DateTime.UtcNow;
+        var newestSuccessfulFullBackup = start.AddMinutes(2);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start.AddMinutes(1), lastFullBackup: start, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, newestSuccessfulFullBackup, lastFullBackup: newestSuccessfulFullBackup);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start.AddMinutes(3), lastFullBackup: newestSuccessfulFullBackup, isFull: false);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start.AddMinutes(4), lastFullBackup: newestSuccessfulFullBackup, error: "RavenDB-19358 failed full backup");
+
+        Assert.Equal(0, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(4, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], ""));
+            var fullBackup = GetObject(group, "FullBackup");
+            Assert.Equal(newestSuccessfulFullBackup, DateTime.Parse(GetString(fullBackup, "CreatedAt"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            Assert.Equal(0, GetLong(group, "IncrementalBackupsCount"));
+        }
+
+        Assert.Equal(1, CountStoredDetails(server));
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistoryCleaner_ShouldKeepTheNewestFullBackupOnlyOnANodeThatHostsTheDatabase()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 1 });
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var hostingNode = nodes.Single(node => record.Topology.AllNodes.Contains(node.ServerStore.NodeTag));
+        var otherNode = nodes.Single(node => node != hostingNode);
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.RaftCommandIndex, nodes);
+
+        var start = DateTime.UtcNow;
+        foreach (var node in nodes)
+            await StoreHistoryEntryAsync(node, store.Database, result.TaskId, start, lastFullBackup: start);
+
+        Assert.Equal(0, await hostingNode.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+        Assert.Equal(1, await otherNode.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldNotKeepACanceledFullBackupAsTheNewestSuccessfulOne()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start, lastFullBackup: start);
+
+        var status = new PeriodicBackupStatus { TaskId = result.TaskId, BackupType = BackupType.Backup, LastFullBackup = start };
+        var canceled = BackupHistoryEntry.CreateForInterruptedBackup(status, start.AddMinutes(1), isFullBackup: true, durationInMs: 10, server.ServerStore.NodeTag, "RavenDB-19358", BackupTrigger.Scheduled, error: null);
+        await server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(store.Database, result.TaskId, canceled, new BackupResult())]));
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var fullBackup = GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "")), "FullBackup");
+            Assert.Equal("Completed", GetString(fullBackup, "Status"));
+        }
+    }
+
+    // #27: a deleted task's history is never removed, because only a successful full backup of the same task removes old rows
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldRemoveTheExpiredHistoryOfADeletedTask()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [server]);
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(server, store.Database, result.TaskId, start.AddMinutes(1), lastFullBackup: start, isFull: false);
+
+        var deleteResult = await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(result.TaskId, OngoingTaskType.Backup));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(deleteResult.RaftCommandIndex, nodes: [server]);
+
+        Assert.Equal(0, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(2, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+        Assert.Equal(0, CountStoredEntries(server));
+        Assert.Equal(0, CountStoredDetails(server));
+    }
+
+    // #14: the history of a database deleted while this node did not delete it (down, or the delete failed) stays forever
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldRemoveTheHistoryOfADatabaseThatNoLongerExists()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, "RavenDB-19358-no-such-database", taskId: 1, start, lastFullBackup: start);
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(0, CountStoredEntries(server));
+        Assert.Equal(0, CountStoredDetails(server));
+    }
+
+    // #29: the history of a shard that was removed from the database stays forever
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistoryCleaner_ShouldRemoveTheHistoryOfARemovedShard()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = Sharding.GetDocumentStore(new Options { Server = server });
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, ShardHelper.ToShardName(store.Database, 99), taskId: 1, start, lastFullBackup: start);
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(0, CountStoredEntries(server));
+    }
+
+    // #29: the retention period set on the database is not covered
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldUseTheRetentionPeriodOfTheDatabase()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var shortRetentionStore = GetDocumentStore(new Options
+        {
+            Server = server,
+            RunInMemory = true,
+            ModifyDatabaseRecord = record => record.Settings[RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod)] = "1"
+        });
+        using var defaultRetentionStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow;
+        foreach (var store in new[] { shortRetentionStore, defaultRetentionStore })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(2)));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            Assert.Empty(await GetHistoryGroupsAsync(context, shortRetentionStore, [shortRetentionStore.Database], ""));
+            Assert.Single(await GetHistoryGroupsAsync(context, defaultRetentionStore, [defaultRetentionStore.Database], ""));
+        }
+    }
+
+    // #27: the cleanup deletes everything in one transaction
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldDeleteInBatches()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        server.ServerStore.BackupHistoryCleaner.ForTestingPurposesOnly().MaxEntriesToDeletePerCommand = 2;
+
+        var start = DateTime.UtcNow;
+        for (var i = 0; i < 5; i++)
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(i), lastFullBackup: start.AddMinutes(i));
+
+        Assert.Equal(5, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+        Assert.Equal(0, CountStoredEntries(server));
+    }
+
+    // #28: a cleanup interval of 0 makes the cleaner run without a pause
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public void BackupHistoryCleanupInterval_ShouldBeAtLeastOneMinute()
+    {
+        var configuration = RavenConfiguration.CreateForTesting("server", ResourceType.Server);
+        configuration.SetSetting(RavenConfiguration.GetKey(x => x.Backup.BackupHistoryCleanupInterval), "0");
+        configuration.Initialize();
+
+        Assert.Equal(TimeSpan.FromMinutes(1), configuration.Backup.BackupHistoryCleanupInterval.AsTimeSpan);
+    }
+
+    // #31: a history retention of 0 days deletes every entry right away, except the newest full backup of each task
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_RetentionPeriodShouldBeAtLeastOneDay()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options
+        {
+            Server = server,
+            RunInMemory = true,
+            ModifyDatabaseRecord = record => record.Settings[RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod)] = "0"
+        });
+
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+
+        Assert.Equal(0, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddHours(1)));
+    }
+
+    [RavenTheory(RavenTestCategory.BackupExportImport)]
+    [InlineData("not-a-number")]
+    [InlineData("999999")]
+    public async Task BackupHistoryCleaner_InvalidRetentionPeriodOfOneDatabaseShouldNotStopTheCleanupOfTheOthers(string retentionPeriod)
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var invalidRetentionStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var defaultRetentionStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        await invalidRetentionStore.Maintenance.SendAsync(new PutDatabaseSettingsOperation(invalidRetentionStore.Database, new Dictionary<string, string>
+        {
+            [RavenConfiguration.GetKey(x => x.Backup.BackupHistoryRetentionPeriod)] = retentionPeriod
+        }));
+
+        var start = DateTime.UtcNow;
+        foreach (var store in new[] { invalidRetentionStore, defaultRetentionStore })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+
+        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+            Assert.Empty(await GetHistoryGroupsAsync(context, defaultRetentionStore, [defaultRetentionStore.Database], ""));
+    }
+
+    // #18: a backup that fails to start shows the duration of the previous backup
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_FailedStartShouldNotCarryThePreviousDuration()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+        await StoreUserAsync(store, "users/1");
+
+        var config = Backup.CreateBackupConfiguration(backupPath, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        var successfulStatus = await Backup.RunBackupAndReturnStatusAsync(Server, result.TaskId, store, isFullBackup: true);
+        Assert.True(successfulStatus.DurationInMs > 0);
+
+        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup: true);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+            var failedStart = backupHistory.Groups.Single(group => group.FullBackup.Error != null).FullBackup;
+
+            Assert.True(failedStart.DurationInMs is null or 0, $"The failed start shows {failedStart.DurationInMs} ms, taken from the previous backup");
+        }
+    }
+
+    // Coverage: snapshot backups are recorded with their type
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreSnapshotBackups()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = GetDocumentStore(new Options { RunInMemory = false });
+        await StoreUserAsync(store, "users/1");
+        var start = DateTime.UtcNow.AddMinutes(-1);
+
+        var config = Backup.CreateBackupConfiguration(backupPath, backupType: BackupType.Snapshot, fullBackupFrequency: "0 0 1 1 1");
+        var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: true);
+        await StoreUserAsync(store, "users/2");
+        await Backup.RunBackupAsync(Server, result.TaskId, store, isFullBackup: false);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        {
+            var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
+
+            var group = Assert.Single(backupHistory.Groups);
+            Assert.Equal(BackupType.Snapshot, group.FullBackup.BackupType);
+            Assert.Null(group.FullBackup.Error);
+
+            var incrementalRuns = GetBackupHistoryFromEndpoint(context, store,
+                new BackupHistoryRequestParameters { DatabaseName = store.Database, GroupBy = BackupHistoryGroupBy.None, RunType = BackupRunType.Incremental });
+            Assert.Equal(BackupType.Snapshot, Assert.Single(incrementalRuns.Runs).BackupType);
+
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start));
+            var bucket = Assert.Single(GetObjects(Assert.Single(GetObjects(timeline, "Rows")), "Buckets"));
+            Assert.Equal(1, GetLong(bucket, "SnapshotsCount"));
+            Assert.Equal(1, GetLong(GetObject(GetObject(timeline, "Counts"), "ByRunType"), "Snapshot"));
+            Assert.Equal(1, GetLong(GetObject(GetObject(timeline, "Counts"), "ByRunType"), "Incremental"));
+        }
+    }
+
+    private static BackupHistory CollectAndAssertBackupHistoryStructure(BackupHistory expectedBackupHistory, RavenServer server, DocumentStore documentStore, BackupHistoryRequestParameters parameters)
+    {
+        BackupHistory actualBackupHistory = null;
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+            WaitForValue(() =>
+                {
+                    actualBackupHistory = GetBackupHistoryFromEndpoint(context, documentStore, parameters);
+                    return actualBackupHistory.Groups.Count == expectedBackupHistory.Groups.Count;
+                },
+                expectedVal: true,
+                timeout: (int)TimeSpan.FromSeconds(15).TotalMilliseconds,
+                interval: (int)TimeSpan.FromSeconds(1).TotalMilliseconds);
+
+        Assert.NotNull(actualBackupHistory);
+        actualBackupHistory.Groups.Sort((a, b) => a.FullBackup.CreatedAt.CompareTo(b.FullBackup.CreatedAt));
+
+        Assert.True(actualBackupHistory.Groups.Count == expectedBackupHistory.Groups.Count,
+            userMessage: $"Expected backup history groups count is `{expectedBackupHistory.Groups.Count}`, " +
+                         $"but got `{actualBackupHistory.Groups.Count}`{Environment.NewLine}{JsonConvert.SerializeObject(actualBackupHistory)}");
+
+        for (int i = 0; i < actualBackupHistory.Groups.Count; i++)
+        {
+            var actualBackupGroup = actualBackupHistory.Groups[i];
+            var expectedBackupGroup = expectedBackupHistory.Groups[i];
+
+            Assert.True(actualBackupGroup.IncrementalBackupsCount == expectedBackupGroup.IncrementalBackupsCount,
+                userMessage: $"Expected incremental backups count on backup group with index `{i}` is `{expectedBackupGroup.IncrementalBackupsCount}`, " +
+                             $"but got `{actualBackupGroup.IncrementalBackupsCount}`{Environment.NewLine}{JsonConvert.SerializeObject(actualBackupHistory)}");
+        }
+
+        return actualBackupHistory;
+    }
+
+    private static BackupHistory GetBackupHistoryFromEndpoint(TransactionOperationContext context, DocumentStore store, BackupHistoryRequestParameters parameters)
+    {
+        var query = HttpUtility.ParseQueryString(string.Empty);
+
+        if (parameters.TaskId != 0)
+            query["taskId"] = parameters.TaskId.ToString();
+        if (parameters.FullBackupId != 0)
+            query["fullBackupCreatedAt"] = new DateTime(parameters.FullBackupId, DateTimeKind.Utc).ToString("O");
+        if (parameters.GroupBy != BackupHistoryGroupBy.FullBackup)
+            query["groupBy"] = parameters.GroupBy.ToString();
+        if (parameters.RunType.HasValue)
+            query["runType"] = parameters.RunType.ToString();
+
+        using var response = AsyncHelpers.RunSync(() => PostToEndpointAsync(store, "history", [parameters.DatabaseName], query.ToString()));
+        string result = response.Content.ReadAsStringAsync().Result;
+
+        var bjro = context.Sync.ReadForMemory(result, "BackupHistory");
+        bjro.TryGet(nameof(BackupHistory), out BlittableJsonReaderObject backupHistoryBjro);
+
+        return backupHistoryBjro == null ? null : JsonDeserializationServer.BackupHistory(backupHistoryBjro);
+    }
+
+    public class BackupHistoryRequestParameters
+    {
+        public string DatabaseName { get; set; }
+        public long TaskId { get; set; }
+        public long FullBackupId { get; set; }
+        public BackupHistoryGroupBy GroupBy { get; set; }
+        public BackupRunType? RunType { get; set; }
+    }
+
+    private static BackupResult GetBackupResultFromEndpoint(JsonOperationContext context, DocumentStore store, string databaseName, long taskId, DateTime createdAt)
+    {
+        using var response = AsyncHelpers.RunSync(() => GetFromEndpointAsync(store, "result", $"database={databaseName}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt.ToString("O"))}"));
+        string result = response.Content.ReadAsStringAsync().Result;
+
+        var resultBjro = context.Sync.ReadForMemory(result, "Result");
+        resultBjro.TryGet(nameof(BackupResult), out BlittableJsonReaderObject backupResultBjro);
+
+        return backupResultBjro == null ? null : store.Conventions.Serialization.DefaultConverter.FromBlittable<BackupResult>(backupResultBjro);
+    }
+
+    private async Task<BackupHistory> RunBackupsAccordingPlan(BackupKind[] backupPlan, RavenServer server, long taskId, DocumentStore store, BackupHistory existingBackupHistory = null)
+    {
+        BackupGroup backupGroup = null;
+
+        if (existingBackupHistory != null)
+            backupGroup = existingBackupHistory.Groups.LastOrDefault(x => x.TaskId == taskId);
+        else
+            existingBackupHistory = new BackupHistory();
+
+        foreach (var backupKind in backupPlan)
+        {
+            await Backup.RunBackupAsync(server, taskId, store, isFullBackup: backupKind.Equals(BackupKind.Full));
+
+            switch (backupKind)
+            {
+                case BackupKind.Full:
+                    backupGroup = new BackupGroup
+                    {
+                        TaskId = taskId,
+                        FullBackup = new BackupHistoryEntry { NodeTag = server.ServerStore.NodeTag, BackupKind = BackupKind.Full }
+                    };
+
+                    existingBackupHistory.Groups.Add(backupGroup);
+                    break;
+
+                case BackupKind.Incremental:
+                    if (backupGroup == null)
+                    {
+                        backupGroup = new BackupGroup { TaskId = taskId };
+                        existingBackupHistory.Groups.Add(backupGroup);
+                    }
+                    backupGroup.IncrementalBackupsCount++;
+                    break;
+            }
+        }
+
+        return existingBackupHistory;
+    }
+
+    private RavenServer GetServerThatUnloadsIdleDatabases()
+    {
+        return GetNewServer(new ServerCreationOptions
+        {
+            RunInMemory = false,
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Databases.MaxIdleTime)] = "10",
+                [RavenConfiguration.GetKey(x => x.Databases.FrequencyToCheckForIdle)] = "3",
+                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "1"
+            }
+        });
+    }
+
+    private async Task<(long TaskId, DateTime? LastFullBackup)> RunFullBackupAndWaitUntilIdleAsync(RavenServer server, DocumentStore store)
+    {
+        await StoreUserAsync(store, "users/1");
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "0 0 1 1 *", incrementalBackupFrequency: "* * * * *");
+        var taskId = await Backup.UpdateConfigAndRunBackupAsync(server, config, store);
+        var lastFullBackup = server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId).LastFullBackup;
+
+        server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly().SkipIncreasingLastWorkTimeBasedOnDatabaseSize = true;
+        Assert.True(WaitForValue(() => server.ServerStore.IdleDatabases.ContainsKey(store.Database), true, timeout: 90_000, interval: 500),
+            "precondition: the database should become idle");
+
+        return (taskId, lastFullBackup);
+    }
+
+    private static StrongBox<int> CountDatabaseLoads(RavenServer server, string databaseName)
+    {
+        var loads = new StrongBox<int>();
+        server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly().AfterDatabaseCreation = args =>
+        {
+            if (string.Equals(args.Database?.Name, databaseName, StringComparison.OrdinalIgnoreCase))
+                Interlocked.Increment(ref loads.Value);
+        };
+
+        return loads;
+    }
+
+    private static async Task<BackupHistoryEntry> WaitForIncrementalEntryAsync(RavenServer server, DocumentStore store, long taskId, DateTime since)
+    {
+        BackupHistoryEntry entry = null;
+
+        await WaitForValueAsync(() =>
+        {
+            using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            {
+                var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters
+                {
+                    DatabaseName = store.Database,
+                    TaskId = taskId,
+                    GroupBy = BackupHistoryGroupBy.None,
+                    RunType = BackupRunType.Incremental
+                });
+                entry = backupHistory?.Runs.FirstOrDefault(incremental => incremental.CreatedAt >= since);
+                return Task.FromResult(entry != null);
+            }
+        }, true, timeout: 150_000, interval: 1000);
+
+        return entry;
+    }
+
+    private static async Task FailBackupStartAsync(RavenServer server, DocumentStore store, long taskId, bool isFullBackup)
+    {
+        var database = await server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
+        server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[database.Name] =
+            new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackupStart = true };
+
+        Assert.Throws<InvalidOperationException>(() => server.ServerStore.ServerBackupRunner.StartBackupNowTask(database, taskId, isFullBackup, database.Operations.GetNextOperationId()));
+    }
+
+    private static async Task RunOneTimeBackupAsync(DocumentStore store, string backupPath)
+    {
+        var operation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
+        {
+            BackupType = BackupType.Backup,
+            LocalSettings = new LocalSettings { FolderPath = backupPath }
+        }));
+        await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static async Task StoreUserAsync(DocumentStore store, string id)
+    {
+        using (var session = store.OpenAsyncSession())
+        {
+            await session.StoreAsync(new User { Name = "RavenDB-19358" }, id);
+            await session.SaveChangesAsync();
+        }
+    }
+
+    private static Task StoreHistoryEntryAsync(RavenServer server, string databaseName, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull = true, string error = null,
+        string taskName = "RavenDB-19358", long? durationInMs = null, bool skipped = false)
+    {
+        var status = new PeriodicBackupStatus
+        {
+            TaskId = taskId,
+            IsFull = isFull,
+            BackupType = BackupType.Backup,
+            NodeTag = server.ServerStore.NodeTag,
+            DurationInMs = durationInMs,
+            LastFullBackup = lastFullBackup,
+            LastFullBackupInternal = isFull ? createdAt : lastFullBackup,
+            LastIncrementalBackupInternal = isFull ? null : createdAt,
+            Error = error == null ? null : new Error { Exception = error, At = createdAt }
+        };
+
+        var entry = new BackupHistoryEntry(status, taskName, BackupTrigger.Scheduled, skipped);
+        return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
+    }
+
+    private static long CountStoredEntries(RavenServer server)
+    {
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            return server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BackupHistoryEntriesNumber(context);
+    }
+
+    private static long CountStoredDetails(RavenServer server)
+    {
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            return server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BackupResultDetailsNumber(context);
+    }
+
+    private static Task<HttpResponseMessage> GetFromEndpointAsync(DocumentStore store, string endpoint, string query)
+    {
+        return store.GetRequestExecutor().HttpClient.GetAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}");
+    }
+
+    private static Task<HttpResponseMessage> PostToEndpointAsync(DocumentStore store, string endpoint, string[] databases, string query, string[] overlapDatabases = null) =>
+        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}",
+            CreateJsonBody(new { Databases = databases?.ToList(), OverlapDatabases = overlapDatabases?.ToList() }));
+
+    private static Task<HttpResponseMessage> PostToFullBackupsAsync(DocumentStore store, object body) =>
+        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/admin/periodic-backup/history/full-backups", CreateJsonBody(body));
+
+    private static StringContent CreateJsonBody(object body) =>
+        new(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+
+    private static async Task<BlittableJsonReaderObject> GetHistoryJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
+    {
+        using var response = await PostToEndpointAsync(store, "history", databases, query);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"POST history?{query} for [{string.Join(", ", databases)}] returned {(int)response.StatusCode}: {body}");
+
+        var json = context.Sync.ReadForMemory(body, "backup-history");
+        return GetObject(json, nameof(BackupHistory));
+    }
+
+    private static async Task<BlittableJsonReaderObject> GetTimelineJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
+    {
+        using var response = await PostToEndpointAsync(store, "history/timeline", databases, query);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"POST history/timeline?{query} for [{string.Join(", ", databases)}] returned {(int)response.StatusCode}: {body}");
+
+        var json = context.Sync.ReadForMemory(body, "backup-history-timeline");
+        return GetObject(json, nameof(BackupHistoryTimeline));
+    }
+
+    private static string GetTimelineQuery(DateTime from) =>
+        $"from={Uri.EscapeDataString(from.ToString("O"))}&bucketSizeInMs=3600000";
+
+    private static async Task<List<BlittableJsonReaderObject>> GetHistoryGroupsAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
+    {
+        return GetObjects(await GetHistoryJsonAsync(context, store, databases, query), "Groups");
+    }
+
+    private static async Task AssertPagesWithoutTheTotalAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query, string itemsName,
+        Func<BlittableJsonReaderObject, string> describe, int pageSize = 3)
+    {
+        var pages = 0;
+        var items = 0L;
+
+        for (var start = 0; ; start += pageSize)
+        {
+            var pageQuery = $"{query}&start={start}&pageSize={pageSize}";
+            var counted = await GetHistoryJsonAsync(context, store, databases, pageQuery);
+            var notCounted = await GetHistoryJsonAsync(context, store, databases, $"{pageQuery}&countTotal=false");
+
+            var expected = GetObjects(counted, itemsName).Select(describe).ToList();
+            Assert.Equal(-1, GetLong(notCounted, "TotalResults"));
+            Assert.True(expected.SequenceEqual(GetObjects(notCounted, itemsName).Select(describe)),
+                $"{pageQuery} for [{string.Join(", ", databases)}]: expected [{string.Join(", ", expected)}], got [{string.Join(", ", GetObjects(notCounted, itemsName).Select(describe))}]");
+
+            if (expected.Count == 0)
+                break;
+
+            pages++;
+            items += expected.Count;
+        }
+
+        Assert.True(pages >= 3, $"precondition: {query} for [{string.Join(", ", databases)}] should have at least 3 pages, but has {pages}");
+        Assert.Equal(GetLong(await GetHistoryJsonAsync(context, store, databases, query), "TotalResults"), items);
+    }
+
+    private static string DescribeRun(BlittableJsonReaderObject run) =>
+        $"{GetString(run, "DatabaseName")}/{GetLong(run, "TaskId")}/{GetString(run, "BackupKind")}/{GetString(run, "CreatedAt")}";
+
+    private static string DescribeGroup(BlittableJsonReaderObject group) =>
+        $"{GetString(group, "DatabaseName")}/{GetLong(group, "TaskId")}/{GetString(GetObject(group, "FullBackup"), "CreatedAt")}/{GetBool(group, "FullBackupInHistory")}/{GetLong(group, "IncrementalBackupsCount")}";
+
+    private static BlittableJsonReaderObject GetObject(BlittableJsonReaderObject json, string name)
+    {
+        Assert.True(json.TryGet(name, out BlittableJsonReaderObject value) && value != null, $"Missing `{name}` in {json}");
+        return value;
+    }
+
+    private static List<BlittableJsonReaderObject> GetObjects(BlittableJsonReaderObject json, string name)
+    {
+        return json.TryGet(name, out BlittableJsonReaderArray array) && array != null
+            ? array.Cast<BlittableJsonReaderObject>().ToList()
+            : [];
+    }
+
+    private static string GetString(BlittableJsonReaderObject json, string name)
+    {
+        return json.TryGet(name, out string value) ? value : null;
+    }
+
+    private static List<string> GetOverlapTaskNames(BlittableJsonReaderObject overlap)
+    {
+        return GetObjects(overlap, "Tasks").Select(task => GetString(task, "TaskName")).ToList();
+    }
+
+    private static DateTime GetDateTime(BlittableJsonReaderObject json, string name)
+    {
+        return DateTime.Parse(GetString(json, name), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    }
+
+    private static long GetLong(BlittableJsonReaderObject json, string name)
+    {
+        Assert.True(json.TryGet(name, out long value), $"Missing `{name}` in {json}");
+        return value;
+    }
+
+    private static bool? GetBool(BlittableJsonReaderObject json, string name)
+    {
+        return json.TryGet(name, out bool value) ? value : null;
+    }
+}

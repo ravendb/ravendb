@@ -4,17 +4,19 @@ import { Icon } from "./Icon";
 import { Radio } from "./Checkbox";
 import IconName from "typings/server/icons";
 import Dropdown from "react-bootstrap/Dropdown";
+import classNames from "classnames";
 import { CustomDropdownToggle } from "components/common/Dropdown";
 
 interface SortDropdownProps {
     label: ReactNode | ReactNode[];
     children: ReactNode | ReactNode[];
+    className?: string;
 }
 
 export function SortDropdown(props: SortDropdownProps) {
-    const { label, children } = props;
+    const { label, children, className } = props;
     return (
-        <Dropdown className="sort-dropdown">
+        <Dropdown className={classNames("sort-dropdown", className)}>
             <Dropdown.Toggle
                 as={CustomDropdownToggle}
                 variant="secondary"
@@ -23,8 +25,8 @@ export function SortDropdown(props: SortDropdownProps) {
             >
                 <div className="flex-grow d-flex align-items-center">{label}</div>
             </Dropdown.Toggle>
-            <Dropdown.Menu className="py-4 px-5">
-                <div className="hstack gap-5">{children}</div>
+            <Dropdown.Menu className="p-3">
+                <div className="hstack gap-4">{children}</div>
             </Dropdown.Menu>
         </Dropdown>
     );

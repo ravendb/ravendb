@@ -125,6 +125,12 @@ namespace Raven.Server.ServerWide.Commands
             return $"{ServerWideBackupConfiguration.NamePrefix}, {backupConfigurationName}";
         }
 
+        public static string GetBackupConfigurationName(string taskName)
+        {
+            var taskNamePrefix = GetTaskName(string.Empty);
+            return taskName != null && taskName.StartsWith(taskNamePrefix, StringComparison.OrdinalIgnoreCase) ? taskName[taskNamePrefix.Length..] : null;
+        }
+
         public static void UpdateTemplateForDatabase(PeriodicBackupConfiguration configuration, string databaseName, bool isDatabaseEncrypted)
         {
             configuration.Name = GetTaskName(configuration.Name);

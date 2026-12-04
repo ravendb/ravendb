@@ -16,6 +16,7 @@ using Raven.Client.Util;
 using Raven.Server.Documents;
 using Raven.Server.Documents.Operations;
 using Raven.Server.Documents.PeriodicBackup;
+using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Logging;
 using Raven.Server.NotificationCenter.Notifications;
 using Raven.Server.NotificationCenter.Notifications.Details;
@@ -284,7 +285,7 @@ public class ServerBackupRunner : IDisposable
             }
             catch (Exception e)
             {
-                OnBackupStartFailure(backupState, nextBackup.IsFull, startTimeInUtc, e);
+                OnBackupStartFailure(backupState, nextBackup.IsFull, startTimeInUtc, BackupTrigger.Scheduled, e);
                 FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.AllInnerMessages(), reschedule: true);
                 return;
             }
@@ -295,8 +296,13 @@ public class ServerBackupRunner : IDisposable
 
     private bool StartBackup(DocumentDatabase database, DatabaseBackupState backupState, bool isFullBackup, DateTime startTimeInUtc, long operationId, bool isBackupNow)
     {
+        var trigger = isBackupNow ? BackupTrigger.BackupNow : BackupTrigger.Scheduled;
+
         try
         {
+            if (TryGetTestingStuff(backupState.DatabaseName, out var startFailureTestingStuff) && startFailureTestingStuff.SimulateFailedBackupStart)
+                throw new InvalidOperationException(nameof(TestingStuffInternal.SimulateFailedBackupStart));
+
             var localBackupStatus = backupState.BackupStatus = backupState.GetMostUpdatedLocalBackupStatus(inMemoryBackupStatus: backupState.BackupStatus);
             var backupToLocalFolder = BackupConfiguration.CanBackupUsing(backupState.Configuration.LocalSettings);
             if (BackupUtils.IsFullBackupRequired(localBackupStatus, backupState.Configuration))
@@ -311,7 +317,7 @@ public class ServerBackupRunner : IDisposable
                 RetentionPolicy = backupState.Configuration.RetentionPolicy,
                 StartTimeUtc = backupState.StartTimeInUtc,
                 BackupStatus = backupState.BackupStatus,
-                IsOneTimeBackup = false,
+                Trigger = trigger,
                 IsFullBackup = isFullBackup,
                 BackupToLocalFolder = backupToLocalFolder,
                 TempBackupPath = BackupUtils.GetBackupTempPath(database.Configuration, "PeriodicBackupTemp", out _),
@@ -348,7 +354,7 @@ public class ServerBackupRunner : IDisposable
         }
         catch (Exception e)
         {
-            OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, e);
+            OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, trigger, e);
             FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.AllInnerMessages(), reschedule: true);
 
             if (isBackupNow)
@@ -358,7 +364,7 @@ public class ServerBackupRunner : IDisposable
         }
     }
 
-    private void OnBackupStartFailure(DatabaseBackupState backupState, bool isFullBackup, DateTime startTimeInUtc, Exception e)
+    private void OnBackupStartFailure(DatabaseBackupState backupState, bool isFullBackup, DateTime startTimeInUtc, BackupTrigger trigger, Exception e)
     {
         if (_logger.IsErrorEnabled)
             _logger.Error($"Could not start backup for {backupState}.", e);
@@ -368,14 +374,19 @@ public class ServerBackupRunner : IDisposable
             backupState.BackupStatus = backupState.GetMostUpdatedLocalBackupStatus(backupState.BackupStatus);
             backupState.BackupStatus.Version++;
             backupState.BackupStatus.Error = new Error { Exception = e.ToString(), At = DateTime.UtcNow };
+            backupState.BackupStatus.BackupType = backupState.Configuration.BackupType;
             backupState.BackupStatus.IsFull = isFullBackup;
             backupState.BackupStatus.NodeTag = _serverStore.NodeTag;
+            backupState.BackupStatus.DurationInMs = 0;
             if (isFullBackup)
                 backupState.BackupStatus.LastFullBackupInternal = startTimeInUtc;
             else
                 backupState.BackupStatus.LastIncrementalBackupInternal = startTimeInUtc;
 
             BackupUtils.SaveBackupStatus(backupState.BackupStatus, backupState.DatabaseName, _serverStore, backupState.Logger);
+
+            var historyEntry = new BackupHistoryEntry(backupState.BackupStatus, backupState.Configuration.Name, trigger, skipped: false);
+            BackupHistoryStorage.UpdateBackupHistory(backupState.DatabaseName, _serverStore, backupState.Configuration.TaskId, historyEntry, backupResult: null, onProgress: null, backupState.Logger, operationCancelToken: null);
 
             AddDatabaseAlert(backupState.DatabaseName, AlertRaised.Create(
                 backupState.DatabaseName,
@@ -596,7 +607,7 @@ public class ServerBackupRunner : IDisposable
 
             backupState.BackupStatus = runningBackupStatus;
 
-            var cancelReason = backupState.CancelReason ?? (database.DatabaseShutdown.IsCancellationRequested ? CancelReasonUnloaded : CancelReasonUser);
+            var cancelReason = GetCancelReason(backupState, database);
             FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), reschedule: true);
             tcs.SetCanceled();
         }
@@ -1434,7 +1445,7 @@ public class ServerBackupRunner : IDisposable
                 break;
         }
 
-        OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, exception);
+        OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, BackupTrigger.Scheduled, exception);
         FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, exception.AllInnerMessages(), reschedule: true);
     }
 
@@ -1571,6 +1582,8 @@ public class ServerBackupRunner : IDisposable
                             await SaveBackupStatusesAsync(updates);
                         else
                             await SaveBackupStatusesOneByOneAsync(updates);
+
+                        await UpdateSkippedIncrementalBackupsHistoryAsync(updates);
                     }
                     catch (OperationCanceledException) when (_serverStore.ServerShutdown.IsCancellationRequested)
                     {
@@ -1598,6 +1611,20 @@ public class ServerBackupRunner : IDisposable
         });
     }
 
+    private async Task UpdateSkippedIncrementalBackupsHistoryAsync(List<(DatabaseBackupState BackupState, PeriodicBackupStatus BackupStatus)> updates)
+    {
+        try
+        {
+            await BackupHistoryStorage.UpdateBackupHistoryAsync(_serverStore, updates.Select(update => new BackupHistoryUpdate(update.BackupState.DatabaseName, update.BackupStatus.TaskId,
+                new BackupHistoryEntry(update.BackupStatus, update.BackupState.Configuration.Name, BackupTrigger.Scheduled, skipped: true), Result: null)).ToList());
+        }
+        catch (Exception e) when (_serverStore.ServerShutdown.IsCancellationRequested == false)
+        {
+            if (_logger.IsWarnEnabled)
+                _logger.Warn($"Failed to update the backup history of {updates.Count} skipped incremental backups.", e);
+        }
+    }
+
     private List<(DatabaseBackupState BackupState, PeriodicBackupStatus BackupStatus)> GetSkippedIncrementalBackupStatuses(DatabaseBackupState[] backupStates)
     {
         var updates = new List<(DatabaseBackupState BackupState, PeriodicBackupStatus BackupStatus)>(backupStates.Length);
@@ -1614,6 +1641,10 @@ public class ServerBackupRunner : IDisposable
                 var backupStatus = JsonDeserializationClient.PeriodicBackupStatus(context.ReadObject(currentStatus.ToJson(), "skipped-incremental-backup-status"));
 
                 backupStatus.Version++;
+                backupStatus.IsFull = false;
+                backupStatus.NodeTag = _serverStore.NodeTag;
+                backupStatus.Error = null;
+                backupStatus.DurationInMs = 0;
                 backupStatus.LastIncrementalBackup = backupStatus.LastIncrementalBackupInternal = nextBackup.DateTime;
 
                 if (backupStatus.LocalBackup != null)
@@ -1901,6 +1932,7 @@ public class ServerBackupRunner : IDisposable
         internal bool SimulateActiveByCurrentNode_UpdateConfigurations;
         internal bool SimulateDisableNodeStatus_UpdateConfigurations;
         internal bool SimulateFailedBackup;
+        internal bool SimulateFailedBackupStart;
         internal bool BackupStatusFromMemoryOnly;
 
         internal TaskCompletionSource<object> OnBackupTaskRunHoldBackupExecution;

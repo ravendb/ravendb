@@ -21,15 +21,16 @@ interface Server {
     name: string;
     region: Region;
     isOnline: boolean;
+    lastSeenInDays: number;
 }
 
 const servers: Server[] = [
-    { name: "orders-eu-1", region: "Europe", isOnline: true },
-    { name: "orders-eu-2", region: "Europe", isOnline: false },
-    { name: "billing-us-1", region: "America", isOnline: true },
-    { name: "billing-us-2", region: "America", isOnline: true },
-    { name: "search-asia-1", region: "Asia", isOnline: false },
-    { name: "search-asia-2", region: "Asia", isOnline: true },
+    { name: "orders-eu-1", region: "Europe", isOnline: true, lastSeenInDays: 0 },
+    { name: "orders-eu-2", region: "Europe", isOnline: false, lastSeenInDays: 12 },
+    { name: "billing-us-1", region: "America", isOnline: true, lastSeenInDays: 0 },
+    { name: "billing-us-2", region: "America", isOnline: true, lastSeenInDays: 0 },
+    { name: "search-asia-1", region: "Asia", isOnline: false, lastSeenInDays: 3 },
+    { name: "search-asia-2", region: "Asia", isOnline: true, lastSeenInDays: 0 },
 ];
 
 const regionOptions: { value: Region; label: string }[] = [
@@ -38,10 +39,18 @@ const regionOptions: { value: Region; label: string }[] = [
     { value: "Asia", label: "Asia" },
 ];
 
-function FilterMenuStory() {
+const DEFAULT_LAST_SEEN_IN_DAYS = 30;
+
+function FilterMenuStory({ label }: { label?: string }) {
     const [name, setName] = useState("");
     const [regions, setRegions] = useState<Region[]>([]);
     const [isOnline, setIsOnline] = useState<boolean>(null);
+    const [lastSeenInDays, setLastSeenInDays] = useState<number>(null);
+
+    const matchesName = (server: Server) => server.name.includes(name.trim());
+    const matchesRegion = (server: Server) => regions.length === 0 || regions.includes(server.region);
+    const matchesOnline = (server: Server) => isOnline == null || server.isOnline === isOnline;
+    const matchesLastSeen = (server: Server) => server.lastSeenInDays <= (lastSeenInDays ?? DEFAULT_LAST_SEEN_IN_DAYS);
 
     const categories: FilterCategory[] = [
         {
@@ -58,7 +67,10 @@ function FilterMenuStory() {
             label: "Region",
             icon: "global",
             type: "checkboxList",
-            options: regionOptions,
+            options: regionOptions.map((option) => ({
+                ...option,
+                count: servers.filter((x) => x.region === option.value && matchesName(x) && matchesOnline(x)).length,
+            })),
             selectedValues: regions,
             onChange: (values) => setRegions(values),
         } satisfies CheckboxListFilterCategory<Region>,
@@ -74,13 +86,24 @@ function FilterMenuStory() {
             selectedValue: isOnline,
             onChange: setIsOnline,
         } satisfies SingleChoiceFilterCategory<boolean>,
+        {
+            key: "lastSeen",
+            label: "Last seen",
+            icon: "clock",
+            type: "singleChoice",
+            options: [
+                { value: 1, label: "1 day" },
+                { value: 7, label: "7 days" },
+                { value: DEFAULT_LAST_SEEN_IN_DAYS, label: "30 days" },
+            ],
+            selectedValue: lastSeenInDays,
+            defaultValue: DEFAULT_LAST_SEEN_IN_DAYS,
+            onChange: setLastSeenInDays,
+        } satisfies SingleChoiceFilterCategory<number>,
     ];
 
     const visibleServers = servers.filter(
-        (x) =>
-            x.name.includes(name.trim()) &&
-            (regions.length === 0 || regions.includes(x.region)) &&
-            (isOnline == null || x.isOnline === isOnline)
+        (x) => matchesName(x) && matchesRegion(x) && matchesOnline(x) && matchesLastSeen(x)
     );
 
     return (
@@ -88,7 +111,7 @@ function FilterMenuStory() {
             <div className="d-flex justify-content-between align-items-center">
                 <h4 className="mb-0">Servers</h4>
                 <ButtonGroup size="sm">
-                    <FilterMenu categories={categories} title="Filter servers" />
+                    <FilterMenu categories={categories} title="Filter servers" label={label} />
                 </ButtonGroup>
             </div>
             <FilterChips categories={categories}>
@@ -109,4 +132,8 @@ function FilterMenuStory() {
 
 export const Default: StoryObj = {
     render: () => <FilterMenuStory />,
+};
+
+export const WithLabel: StoryObj = {
+    render: () => <FilterMenuStory label="Filter" />,
 };

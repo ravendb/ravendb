@@ -1,0 +1,1457 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Raven.Client.Documents.Operations;
+using Raven.Client.Documents.Operations.Backups;
+using Raven.Server.Documents.Replication.Senders;
+using Raven.Server.Documents.TransactionMerger.Commands;
+using Raven.Server.Rachis;
+using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Context;
+using Raven.Server.Utils;
+using Sparrow.Json;
+using Sparrow.Server;
+using Sparrow.Server.Logging;
+using Sparrow.Utils;
+using Voron;
+using Voron.Data.Tables;
+using Bits = Sparrow.Binary.Bits;
+
+namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
+
+public class BackupHistoryStorage
+{
+    private const string JsonDocumentId = "backup-history-entry";
+
+    private static readonly TableSchema BackupHistoryTableSchema = new();
+    private static readonly TableSchema BackupResultDetailsTableSchema = new();
+
+    private static readonly Slice ByGroupSlice;
+    private static readonly Slice ByTimeSlice;
+    private static readonly Slice ByGroupInAllDatabasesSlice;
+    private static readonly Slice ByTimeInAllDatabasesSlice;
+    private static readonly Slice ByTaskNameSlice;
+    private static readonly Slice ByDurationSlice;
+
+    static BackupHistoryStorage()
+    {
+        using (StorageEnvironment.GetStaticContext(out var ctx))
+        {
+            Slice.From(ctx, "ByGroup", ByteStringType.Immutable, out ByGroupSlice);
+            Slice.From(ctx, "ByTime", ByteStringType.Immutable, out ByTimeSlice);
+            Slice.From(ctx, "ByGroupInAllDatabases", ByteStringType.Immutable, out ByGroupInAllDatabasesSlice);
+            Slice.From(ctx, "ByTimeInAllDatabases", ByteStringType.Immutable, out ByTimeInAllDatabasesSlice);
+            Slice.From(ctx, "ByTaskName", ByteStringType.Immutable, out ByTaskNameSlice);
+            Slice.From(ctx, "ByDuration", ByteStringType.Immutable, out ByDurationSlice);
+        }
+
+        BackupHistoryTableSchema.DefineKey(new TableSchema.IndexDef
+        {
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.PrimaryKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByGroupSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.GroupKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByTimeSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.TimeKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByGroupInAllDatabasesSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.AllDatabasesGroupKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByTimeInAllDatabasesSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.AllDatabasesTimeKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByTaskNameSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.TaskNameKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByDurationSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.DurationKey,
+            Count = 1
+        });
+
+        BackupResultDetailsTableSchema.DefineKey(new TableSchema.IndexDef
+        {
+            StartIndex = (int)BackupResultDetailsSchema.BackupResultDetailsColumns.PrimaryKey,
+            Count = 1
+        });
+    }
+
+    public void Initialize(StorageEnvironment environment, TransactionContextPool contextPool)
+    {
+        using (contextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (var tx = environment.WriteTransaction(context.PersistentContext))
+        {
+            BackupHistoryTableSchema.Create(tx, BackupHistorySchema.TableName, 16);
+            BackupResultDetailsTableSchema.Create(tx, BackupResultDetailsSchema.TableName, 16);
+            tx.Commit();
+        }
+    }
+
+    public static void StoreBackupHistoryEntry(ClusterOperationContext context, string databaseName, long taskId, BackupHistoryEntry entry)
+    {
+        var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, entry.CreatedAt.Ticks, out var primaryKeySlice))
+        using (BackupHistorySchema.GetGroupKey(context.Allocator, databaseName, entry.GetFullBackupTicks(), taskId, entry.BackupKind, out var groupKeySlice))
+        using (BackupHistorySchema.GetTimeKey(context.Allocator, databaseName, entry.CreatedAt.Ticks, taskId, out var timeKeySlice))
+        using (BackupHistorySchema.GetAllDatabasesTimeKey(context.Allocator, databaseName, entry.CreatedAt.Ticks, taskId, out var allDatabasesTimeKeySlice))
+        using (BackupHistorySchema.GetAllDatabasesGroupKey(context.Allocator, databaseName, entry.GetFullBackupTicks(), taskId, entry.BackupKind, out var allDatabasesGroupKeySlice))
+        using (BackupHistorySchema.GetTaskNameKey(context.Allocator, databaseName, entry.BackupKind, entry.TaskName, entry.CreatedAt.Ticks, taskId, out var taskNameKeySlice))
+        using (BackupHistorySchema.GetDurationKey(context.Allocator, databaseName, entry.BackupKind, entry.DurationInMs, entry.CreatedAt.Ticks, taskId, out var durationKeySlice))
+        using (Slice.From(context.Allocator, entry.NodeTag ?? string.Empty, out var nodeTagSlice))
+        using (Slice.From(context.Allocator, entry.TaskName ?? string.Empty, out var taskNameSlice))
+        using (Slice.From(context.Allocator, entry.Error ?? string.Empty, out var errorSlice))
+        using (table.Allocate(out TableValueBuilder tvb))
+        {
+            tvb.Add(primaryKeySlice);
+            tvb.Add(groupKeySlice);
+            tvb.Add(timeKeySlice);
+            tvb.Add(allDatabasesTimeKeySlice);
+            tvb.Add(allDatabasesGroupKeySlice);
+            tvb.Add(taskNameKeySlice);
+            tvb.Add(durationKeySlice);
+            tvb.Add(entry.Status.HasValue ? (long)entry.Status.Value : BackupHistorySchema.NoValue);
+            tvb.Add(entry.Trigger.HasValue ? (long)entry.Trigger.Value : BackupHistorySchema.NoValue);
+            tvb.Add((long)entry.BackupKind);
+            tvb.Add((long)entry.BackupType);
+            tvb.Add(nodeTagSlice);
+            tvb.Add(entry.DurationInMs ?? BackupHistorySchema.NoValue);
+            tvb.Add(taskNameSlice);
+            tvb.Add(entry.CreatedAt.Ticks);
+            tvb.Add(entry.LastFullBackup?.Ticks ?? BackupHistorySchema.NoValue);
+            tvb.Add(errorSlice);
+
+            table.Set(tvb);
+        }
+    }
+
+    public static unsafe void StoreBackupResultDetails(ClusterOperationContext context, string databaseName, long taskId, BackupHistoryEntry entry, BackupResult result)
+    {
+        var table = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
+
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, entry.CreatedAt.Ticks, out var primaryKeySlice))
+        using (var json = context.ReadObject(result.ToJson(), JsonDocumentId, BlittableJsonDocumentBuilder.UsageMode.ToDisk))
+        using (table.Allocate(out TableValueBuilder tvb))
+        {
+            tvb.Add(primaryKeySlice);
+            tvb.Add(json.BasePointer, json.Size);
+
+            table.Set(tvb);
+        }
+    }
+
+    public static unsafe BlittableJsonReaderObject GetBackupResult(TransactionOperationContext context, string databaseName, long taskId, long createdAtTicks)
+    {
+        var table = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
+
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, createdAtTicks, out var primaryKeySlice))
+        {
+            if (table.ReadByKey(primaryKeySlice, out var tvr) == false)
+                return null;
+
+            var jsonPointer = tvr.Read((int)BackupResultDetailsSchema.BackupResultDetailsColumns.Data, out var size);
+            return new BlittableJsonReaderObject(jsonPointer, size, context);
+        }
+    }
+
+    public static bool TryFindBackupEntry(TransactionOperationContext context, string databaseName, long taskId, long createdAtTicks, out BackupHistoryEntry entry)
+    {
+        var table = OpenHistoryTable(context);
+
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, createdAtTicks, out var primaryKeySlice))
+        {
+            if (table.ReadByKey(primaryKeySlice, out var reader))
+            {
+                entry = GetBackupEntry(reader);
+                return true;
+            }
+        }
+
+        var millisecondStartTicks = createdAtTicks - createdAtTicks % TimeSpan.TicksPerMillisecond;
+
+        using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, millisecondStartTicks - 1, out var startAfterSlice))
+        {
+            foreach (var (key, value) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, startAfterSlice, skip: 0))
+            {
+                if (IsInMillisecond(BackupHistorySchema.ReadValue(key, positionFromEnd: 0), millisecondStartTicks) == false)
+                    break;
+
+                entry = GetBackupEntry(value.Reader);
+                return true;
+            }
+        }
+
+        entry = null;
+        return false;
+    }
+
+    private static long FindFullBackupTicks(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
+    {
+        var index = BackupHistoryTableSchema.Indexes[ByGroupSlice];
+
+        using (BackupHistorySchema.GetGroupKeyPrefix(context.Allocator, databaseName, fullBackupTicks, taskId, out var fullBackupPrefixSlice))
+        {
+            if (table.SeekOneForwardFromPrefix(index, fullBackupPrefixSlice) != null)
+                return fullBackupTicks;
+        }
+
+        var millisecondStartTicks = fullBackupTicks - fullBackupTicks % TimeSpan.TicksPerMillisecond;
+
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
+        using (BackupHistorySchema.GetTicksKeyPrefix(context.Allocator, databaseName, millisecondStartTicks, out var startSlice))
+        {
+            foreach (var result in table.SeekForwardFromPrefix(index, startSlice, databasePrefixSlice, skip: 0))
+            {
+                var storedTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2);
+                if (IsInMillisecond(storedTicks, millisecondStartTicks) == false)
+                    break;
+
+                if (BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1) == taskId)
+                    return storedTicks;
+            }
+        }
+
+        return fullBackupTicks;
+    }
+
+    private static bool IsInMillisecond(long ticks, long millisecondStartTicks) =>
+        ticks < millisecondStartTicks + TimeSpan.TicksPerMillisecond;
+
+    internal static void UpdateBackupHistory(string databaseName, ServerStore serverStore, long taskId, BackupHistoryEntry entry, BackupResult backupResult,
+        Action<IOperationProgress> onProgress, RavenLogger logger, OperationCancelToken operationCancelToken)
+    {
+        try
+        {
+            AsyncHelpers.RunSync(() => UpdateBackupHistoryAsync(serverStore, [new BackupHistoryUpdate(databaseName, taskId, entry, backupResult)], backupResult, onProgress, operationCancelToken));
+        }
+        catch (Exception e)
+        {
+            var message = $"Failed to update the backup history of task {taskId} of database '{databaseName}'";
+            backupResult?.AddError($"{message}{Environment.NewLine}{e}");
+            onProgress?.Invoke(backupResult?.Progress);
+
+            if (logger.IsErrorEnabled)
+                logger.Error(message, e);
+        }
+    }
+
+    internal static Task UpdateBackupHistoryAsync(ServerStore serverStore, IReadOnlyList<BackupHistoryUpdate> updates, BackupResult backupResult = default,
+        Action<IOperationProgress> onProgress = default, OperationCancelToken operationCancelToken = default)
+    {
+        return BackupHelper.RunWithRetriesAsync(maxRetries: 10, async () =>
+            {
+                serverStore.DatabaseInfoCache.BackupHistoryStorage._forTestingPurposes?.BeforeBackupHistoryUpdate?.Invoke();
+                await serverStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand(updates));
+                return default;
+            },
+            infoMessage: "Updating the backup history",
+            errorMessage: "Failed to update the backup history",
+            backupResult, onProgress, operationCancelToken);
+    }
+
+    internal static int DeleteExpiredEntries(ClusterOperationContext context, string databaseName, DateTime cutoffTime, HashSet<long> tasksToKeepNewestFullBackup, int maxEntriesToDelete)
+    {
+        var historyTable = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+        var detailsTable = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
+
+        var expiredEntries = GetExpiredEntries(context.Allocator, historyTable, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntriesToDelete);
+
+        foreach (var (taskId, createdAtTicks) in expiredEntries)
+        {
+            using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, createdAtTicks, out var primaryKeySlice))
+            {
+                historyTable.DeleteByKey(primaryKeySlice);
+                detailsTable.DeleteByKey(primaryKeySlice);
+            }
+        }
+
+        return expiredEntries.Count;
+    }
+
+    internal static bool HasExpiredEntries(TransactionOperationContext context, string databaseName, DateTime cutoffTime, HashSet<long> tasksToKeepNewestFullBackup)
+    {
+        var table = OpenHistoryTable(context);
+
+        return GetExpiredEntries(context.Allocator, table, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntries: 1).Count > 0;
+    }
+
+    private static List<(long TaskId, long CreatedAtTicks)> GetExpiredEntries(ByteStringContext allocator, Table table, string databaseName, DateTime cutoffTime,
+        HashSet<long> tasksToKeepNewestFullBackup, int maxEntries)
+    {
+        var expiredEntries = new List<(long TaskId, long CreatedAtTicks)>();
+        var taskIds = GetTaskIds(allocator, table, databaseName).Where(taskId => HasEntryOlderThan(allocator, table, databaseName, taskId, cutoffTime.Ticks)).ToList();
+        var keptFullBackupTicksByTask = GetNewestSuccessfulFullBackupTicks(allocator, table, databaseName, taskIds.Where(tasksToKeepNewestFullBackup.Contains).ToHashSet());
+        foreach (var taskId in taskIds)
+        {
+            long? keptFullBackupTicks = keptFullBackupTicksByTask.TryGetValue(taskId, out var fullBackupTicks) ? fullBackupTicks : null;
+
+            CollectExpiredEntries(allocator, table, databaseName, taskId, cutoffTime.Ticks, keptFullBackupTicks, maxEntries, expiredEntries);
+            if (expiredEntries.Count == maxEntries)
+                break;
+        }
+
+        return expiredEntries;
+    }
+
+    private static bool HasEntryOlderThan(ByteStringContext allocator, Table table, string databaseName, long taskId, long cutoffTicks)
+    {
+        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
+            return table.SeekOnePrimaryKeyPrefix(taskPrefixSlice, out var oldestEntry) && ReadCreatedAt(oldestEntry).Ticks < cutoffTicks;
+    }
+
+    internal static unsafe List<string> GetDatabaseNames(TransactionOperationContext context)
+    {
+        var table = OpenHistoryTable(context);
+        var databaseNames = new List<string>();
+
+        var startAfter = Slices.Empty;
+        using (BackupHistorySchema.GetBackupsPrefix(context.Allocator, out var backupsPrefixSlice))
+        {
+            while (true)
+            {
+                string databaseName = null;
+                foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(backupsPrefixSlice, startAfter, skip: 0))
+                {
+                    databaseName = BackupHistorySchema.ReadDatabaseName(key);
+                    break;
+                }
+
+                if (databaseName == null)
+                    return databaseNames;
+
+                databaseNames.Add(databaseName);
+
+                using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
+                {
+                    databasePrefixSlice.Content.Ptr[databasePrefixSlice.Size - 1]++;
+                    startAfter = databasePrefixSlice.Clone(context.Allocator);
+                }
+            }
+        }
+    }
+
+    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query,
+        List<BackupGroupKey> groups)
+    {
+        if (CanReadOnlyThePage(context, query, groups) || CanCountGroupsByKeys(query, groups))
+            return GetBackupHistoryPage(context, databaseRecords, allDatabases, query);
+
+        var backupHistory = new BackupHistory();
+        var table = OpenHistoryTable(context);
+        var fullBackupTicksOfGroups = groups?.ToLookup(group => (group.DatabaseName, group.TaskId, group.ShardNumber), group => group.FullBackupCreatedAt.Ticks);
+
+        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
+        {
+            foreach (var task in GetTasks(context, table, databaseRecord, source, query.TaskId))
+            {
+                if (fullBackupTicksOfGroups != null && fullBackupTicksOfGroups.Contains((task.DatabaseName, task.TaskId, task.ShardNumber)) == false)
+                    continue;
+
+                foreach (var reader in ReadEntries(context, table, source.DatabaseName, task, query, fullBackupTicksOfGroups))
+                    TryAdd(backupHistory, reader, task, query);
+            }
+        }
+
+        CompleteGroups(context, backupHistory.Groups);
+
+        return backupHistory;
+    }
+
+    private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query, List<BackupGroupKey> groups) =>
+        query.CountTotal == false && groups == null && query.FullBackupTicks.HasValue == false &&
+        (query.SortBy != BackupHistorySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
+
+    private static bool CanCountGroupsByKeys(BackupHistoryQuery query, List<BackupGroupKey> groups) =>
+        query.CountTotal && groups == null && query.FullBackupTicks.HasValue == false && query.GroupBy != BackupHistoryGroupBy.None &&
+        query.SortBy == BackupHistorySortBy.Date && query.HasFilters == false;
+
+    private static BackupHistory GetBackupHistoryPage(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query)
+    {
+        var backupHistory = new BackupHistory();
+        var table = OpenHistoryTable(context);
+        var limit = (long)query.Start + query.PageSize;
+        var fromTicks = query.From?.Ticks ?? 0;
+        var toTicks = query.To?.Ticks ?? long.MaxValue;
+        var sources = GetHistorySources(databaseRecords, query.ShardNumber).Select(source => new PageSource(source.DatabaseRecord, source.Source)).ToList();
+        var descendingByDate = query.SortBy == BackupHistorySortBy.Node || query.Descending;
+
+        if (query.SortNeedsFullBackups)
+        {
+            AddGroupsSortedByFullBackup(context, table, sources, query, limit, fromTicks, toTicks, backupHistory);
+        }
+        else if (query.SortBy is BackupHistorySortBy.TaskName or BackupHistorySortBy.Duration)
+        {
+            var runs = ReadBySortValue(context, table, sources, [BackupKind.Full, BackupKind.Incremental], query, fromTicks, toTicks)
+                .Select(run => (run.CreatedAtTicks, run.TaskId, run.Source, run.Reader));
+
+            AddRunsOfPage(runs, query, limit, backupHistory);
+        }
+        else if (query.SortBy == BackupHistorySortBy.Database)
+        {
+            var sourcesByDatabase = sources.GroupBy(source => source.DatabaseRecord.DatabaseName, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var sourcesOfDatabase in BackupHistory.OrderBy(sourcesByDatabase, database => database.Key, StringComparer.OrdinalIgnoreCase, query.Descending))
+            {
+                foreach (var source in sourcesOfDatabase)
+                    AddPageOfSource(context, table, source, query, descending: true, limit, fromTicks, toTicks, backupHistory);
+
+                if (backupHistory.Groups.Count + backupHistory.Runs.Count >= limit)
+                    break;
+            }
+        }
+        else if (allDatabases)
+        {
+            var sourcesByName = sources.ToDictionary(source => source.Source.DatabaseName, StringComparer.OrdinalIgnoreCase);
+
+            if (query.GroupBy == BackupHistoryGroupBy.None)
+            {
+                AddRunsOfPage(ReadRunsOfAllDatabases(context, table, sourcesByName, descendingByDate, fromTicks, toTicks), query, limit, backupHistory);
+            }
+            else
+            {
+                foreach (var source in sources)
+                    AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
+
+                AddGroupsOfPage(context, table, ReadGroupsOfAllDatabases(context, table, sourcesByName, descendingByDate, fromTicks, toTicks), query, limit, backupHistory);
+            }
+        }
+        else if (query.GroupBy == BackupHistoryGroupBy.None)
+        {
+            var runsOfDatabases = sources.Select(source => ReadRunsOfDatabase(context, table, source, descendingByDate, fromTicks, toTicks));
+            AddRunsOfPage(MergeByTicks(runsOfDatabases, run => run.CreatedAtTicks, descendingByDate), query, limit, backupHistory);
+        }
+        else
+        {
+            foreach (var source in sources)
+                AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
+
+            var groupsOfDatabases = sources.Select(source => ReadGroupsOfDatabase(context, table, source, descendingByDate, fromTicks, toTicks));
+            AddGroupsOfPage(context, table, MergeByTicks(groupsOfDatabases, group => group.FullBackupTicks, descendingByDate), query, limit, backupHistory);
+        }
+
+        if (query.CountTotal)
+        {
+            foreach (var source in sources)
+                AddGroupsNotOnThePage(context, table, source, query, fromTicks, toTicks, backupHistory);
+        }
+
+        CompleteGroups(context, backupHistory.Groups);
+
+        return backupHistory;
+    }
+
+    private static void AddPageOfSource(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query, bool descending, long limit, long fromTicks,
+        long toTicks, BackupHistory backupHistory)
+    {
+        if (query.GroupBy == BackupHistoryGroupBy.None)
+        {
+            AddRunsOfPage(ReadRunsOfDatabase(context, table, source, descending, fromTicks, toTicks), query, limit, backupHistory);
+            return;
+        }
+
+        AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
+        AddGroupsOfPage(context, table, ReadGroupsOfDatabase(context, table, source, descending, fromTicks, toTicks), query, limit, backupHistory);
+    }
+
+    private static void AddGroupsNotOnThePage(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query, long fromTicks, long toTicks,
+        BackupHistory backupHistory)
+    {
+        var databaseName = source.Source.DatabaseName;
+        (long FullBackupTicks, long TaskId)? lastGroup = null;
+
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
+        using (BackupHistorySchema.GetTicksKeyPrefix(context.Allocator, databaseName, fromTicks, out var startSlice))
+        using (var it = table.GetTree(BackupHistoryTableSchema.Indexes[ByGroupSlice]).Iterate(prefetch: false))
+        {
+            it.SetRequiredPrefix(databasePrefixSlice);
+            if (it.Seek(startSlice) == false)
+                return;
+
+            do
+            {
+                var group = (FullBackupTicks: BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 2), TaskId: BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 1));
+                if (group.FullBackupTicks > toTicks)
+                    return;
+
+                if (group == lastGroup)
+                    continue;
+
+                lastGroup = group;
+
+                if (TryGetTask(source, query, group.TaskId, out var task) == false || backupHistory.HasGroup(task, group.FullBackupTicks))
+                    continue;
+
+                if ((BackupKind)BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 0) == BackupKind.Full)
+                    backupHistory.AddGroupNotLoaded(task, group.FullBackupTicks);
+                else
+                    TryAddGroup(context, table, databaseName, task, group.FullBackupTicks, query, backupHistory);
+            } while (it.MoveNext());
+        }
+    }
+
+    private static void AddGroupsSortedByFullBackup(TransactionOperationContext context, Table table, List<PageSource> sources, BackupHistoryQuery query, long limit, long fromTicks,
+        long toTicks, BackupHistory backupHistory)
+    {
+        var groupsInRange = new List<(long FullBackupTicks, long TaskId, PageSource Source, bool FullBackupOnThisNode)>();
+        foreach (var source in sources)
+        {
+            AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
+            groupsInRange.AddRange(ReadGroupsInRange(context, table, source, fromTicks, toTicks));
+        }
+
+        var groupsWithFullBackupOnOtherNodes = groupsInRange
+            .Where(group => group.FullBackupOnThisNode == false)
+            .Select(group => (group.FullBackupTicks, group.TaskId, group.Source));
+
+        AddGroupsOfPage(context, table, groupsWithFullBackupOnOtherNodes, query, limit: long.MaxValue, backupHistory);
+
+        var groupsWithFullBackupOnThisNode = query.SortBy == BackupHistorySortBy.Node
+            ? groupsInRange
+                .Where(group => group.FullBackupOnThisNode)
+                .OrderByDescending(group => group.FullBackupTicks)
+                .Select(group => (group.FullBackupTicks, group.TaskId, group.Source))
+            : ReadBySortValue(context, table, sources, [BackupKind.Full], query, fromTicks, toTicks)
+                .Select(fullBackup => (fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source));
+
+        AddGroupsOfPage(context, table, groupsWithFullBackupOnThisNode, query, limit, backupHistory);
+    }
+
+    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source, bool FullBackupOnThisNode)> ReadGroupsInRange(TransactionOperationContext context, Table table,
+        PageSource source, long fromTicks, long toTicks)
+    {
+        var fullBackupTicks = fromTicks;
+        var taskId = 0L;
+
+        while (TryGetNextGroup(context, table, source.Source.DatabaseName, fullBackupTicks, taskId, out var group) && group.FullBackupTicks <= toTicks)
+        {
+            yield return (group.FullBackupTicks, group.TaskId, source, group.FirstBackupKind == BackupKind.Full);
+
+            fullBackupTicks = group.FullBackupTicks;
+            taskId = group.TaskId + 1;
+        }
+    }
+
+    private static bool TryGetNextGroup(TransactionOperationContext context, Table table, string databaseName, long fromFullBackupTicks, long fromTaskId,
+        out (long FullBackupTicks, long TaskId, BackupKind FirstBackupKind) group)
+    {
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
+        using (BackupHistorySchema.GetGroupKeyPrefix(context.Allocator, databaseName, fromFullBackupTicks, fromTaskId, out var startSlice))
+        {
+            foreach (var result in table.SeekForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], startSlice, databasePrefixSlice, skip: 0))
+            {
+                group = (BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2), BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
+                    (BackupKind)BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0));
+                return true;
+            }
+        }
+
+        group = default;
+        return false;
+    }
+
+    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadBySortValue(TransactionOperationContext context,
+        Table table, List<PageSource> sources, BackupKind[] backupKinds, BackupHistoryQuery query, long fromTicks, long toTicks)
+    {
+        var indexName = query.SortBy == BackupHistorySortBy.TaskName ? ByTaskNameSlice : ByDurationSlice;
+        var order = Comparer<(byte[] SortValue, long CreatedAtTicks)>.Create((x, y) =>
+        {
+            var bySortValue = BackupHistory.SortValueComparer.Compare(x.SortValue, y.SortValue);
+            if (bySortValue != 0)
+                return query.Descending ? -bySortValue : bySortValue;
+
+            return y.CreatedAtTicks.CompareTo(x.CreatedAtTicks);
+        });
+
+        var cursors = new List<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>>();
+        var cursorsByNextRow = new PriorityQueue<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>, (byte[], long)>(order);
+
+        try
+        {
+            foreach (var source in sources)
+            {
+                foreach (var backupKind in backupKinds)
+                {
+                    var cursor = ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks).GetEnumerator();
+                    cursors.Add(cursor);
+
+                    if (cursor.MoveNext())
+                        cursorsByNextRow.Enqueue(cursor, (cursor.Current.SortValue, cursor.Current.CreatedAtTicks));
+                }
+            }
+
+            while (cursorsByNextRow.TryDequeue(out var cursor, out _))
+            {
+                yield return cursor.Current;
+
+                if (cursor.MoveNext())
+                    cursorsByNextRow.Enqueue(cursor, (cursor.Current.SortValue, cursor.Current.CreatedAtTicks));
+            }
+        }
+        finally
+        {
+            foreach (var cursor in cursors)
+                cursor.Dispose();
+        }
+    }
+
+    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSourceBySortValue(
+        TransactionOperationContext context, Table table, Slice indexName, PageSource source, BackupKind backupKind, bool descending, long fromTicks, long toTicks)
+    {
+        var index = BackupHistoryTableSchema.Indexes[indexName];
+        var databaseName = source.Source.DatabaseName;
+
+        using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, [], out var backupKindPrefixSlice))
+        {
+            var sortValue = descending
+                ? FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: [byte.MaxValue])
+                : FindNextSortValue(table, index, backupKindPrefixSlice, backupKindPrefixSlice);
+
+            while (sortValue != null)
+            {
+                using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, sortValue, out var sortValuePrefixSlice))
+                using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, toTicks, out var lastSlice))
+                {
+                    foreach (var result in table.SeekBackwardFrom(index, sortValuePrefixSlice, lastSlice, skip: 0))
+                    {
+                        var createdAtTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1);
+                        if (createdAtTicks < fromTicks)
+                            break;
+
+                        yield return (sortValue, createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
+                    }
+                }
+
+                if (descending)
+                {
+                    sortValue = FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: sortValue);
+                    continue;
+                }
+
+                using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, long.MaxValue, out var afterSortValueSlice))
+                    sortValue = FindNextSortValue(table, index, backupKindPrefixSlice, afterSortValueSlice);
+            }
+        }
+    }
+
+    private static byte[] FindNextSortValue(Table table, TableSchema.IndexDef index, Slice backupKindPrefixSlice, Slice startSlice)
+    {
+        foreach (var result in table.SeekForwardFromPrefix(index, startSlice, backupKindPrefixSlice, skip: 0))
+            return BackupHistorySchema.ReadSortValue(result.Key, backupKindPrefixSlice.Size);
+
+        return null;
+    }
+
+    private static byte[] FindPreviousSortValue(TransactionOperationContext context, Table table, TableSchema.IndexDef index, string databaseName, BackupKind backupKind,
+        Slice backupKindPrefixSlice, byte[] before)
+    {
+        using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, before, out var lastSlice))
+        {
+            foreach (var result in table.SeekBackwardFrom(index, backupKindPrefixSlice, lastSlice, skip: 0))
+                return BackupHistorySchema.ReadSortValue(result.Key, backupKindPrefixSlice.Size);
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<T> MergeByTicks<T>(IEnumerable<IEnumerable<T>> sequences, Func<T, long> getTicks, bool descending)
+    {
+        var comparer = Comparer<T>.Create((x, y) => descending ? getTicks(y).CompareTo(getTicks(x)) : getTicks(x).CompareTo(getTicks(y)));
+
+        using (var merged = new MergedEnumerator<T>(comparer))
+        {
+            foreach (var sequence in sequences)
+                merged.AddEnumerator(sequence.GetEnumerator());
+
+            while (merged.MoveNext())
+                yield return merged.Current;
+        }
+    }
+
+    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadRunsOfDatabase(TransactionOperationContext context, Table table,
+        PageSource source, bool descending, long fromTicks, long toTicks)
+    {
+        foreach (var result in SeekByTicks(context.Allocator, table, ByTimeSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
+        {
+            var createdAtTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1);
+            if (IsBeyondRange(createdAtTicks, descending, fromTicks, toTicks))
+                yield break;
+
+            yield return (createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
+        }
+    }
+
+    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadRunsOfAllDatabases(TransactionOperationContext context, Table table,
+        Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
+    {
+        foreach (var result in SeekByTicksInAllDatabases(context, table, ByTimeInAllDatabasesSlice, descending, fromTicks, toTicks))
+        {
+            var createdAtTicks = BackupHistorySchema.ReadLeadingValue(result.Key);
+            if (IsBeyondRange(createdAtTicks, descending, fromTicks, toTicks))
+                yield break;
+
+            yield return (createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0),
+                sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(result.Key)), result.Result.Reader);
+        }
+    }
+
+    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> ReadGroupsOfDatabase(TransactionOperationContext context, Table table, PageSource source,
+        bool descending, long fromTicks, long toTicks)
+    {
+        foreach (var result in SeekByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
+        {
+            var fullBackupTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2);
+            if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
+                yield break;
+
+            yield return (fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1), source);
+        }
+    }
+
+    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> ReadGroupsOfAllDatabases(TransactionOperationContext context, Table table,
+        Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
+    {
+        foreach (var result in SeekByTicksInAllDatabases(context, table, ByGroupInAllDatabasesSlice, descending, fromTicks, toTicks))
+        {
+            var fullBackupTicks = BackupHistorySchema.ReadLeadingValue(result.Key);
+            if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
+                yield break;
+
+            yield return (fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
+                sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(result.Key)));
+        }
+    }
+
+    private static void AddRunsOfPage(IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> runs, BackupHistoryQuery query, long limit,
+        BackupHistory backupHistory)
+    {
+        var addedRuns = 0L;
+        var lastAddedTicks = 0L;
+
+        foreach (var (createdAtTicks, taskId, source, reader) in runs)
+        {
+            if (addedRuns >= limit && createdAtTicks != lastAddedTicks)
+                break;
+
+            if (source == null || TryGetTask(source, query, taskId, out var task) == false)
+                continue;
+
+            if (TryAdd(backupHistory, reader, task, query) == false)
+                continue;
+
+            addedRuns++;
+            lastAddedTicks = createdAtTicks;
+        }
+    }
+
+    private static void AddGroupsOfPage(TransactionOperationContext context, Table table, IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> groups,
+        BackupHistoryQuery query, long limit, BackupHistory backupHistory)
+    {
+        var addedGroups = 0L;
+        var lastAddedTicks = 0L;
+        (long FullBackupTicks, long TaskId, PageSource Source)? lastGroup = null;
+
+        foreach (var group in groups)
+        {
+            if (group == lastGroup)
+                continue;
+
+            lastGroup = group;
+
+            if (addedGroups >= limit && group.FullBackupTicks != lastAddedTicks)
+                break;
+
+            if (group.Source == null || TryGetTask(group.Source, query, group.TaskId, out var task) == false)
+                continue;
+
+            if (TryAddGroup(context, table, group.Source.Source.DatabaseName, task, group.FullBackupTicks, query, backupHistory) == false)
+                continue;
+
+            addedGroups++;
+            lastAddedTicks = group.FullBackupTicks;
+        }
+    }
+
+    private static void AddGroupsStartedBeforeRange(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query, BackupHistory backupHistory)
+    {
+        if (query.From.HasValue == false)
+            return;
+
+        foreach (var taskId in GetTaskIds(context.Allocator, table, source.Source.DatabaseName))
+        {
+            if (TryGetTask(source, query, taskId, out var task) == false)
+                continue;
+
+            var firstEntryInRange = ReadTaskEntries(context, table, source.Source.DatabaseName, taskId, query.From, query.To).Select(GetBackupEntry).FirstOrDefault();
+            if (firstEntryInRange == null)
+                continue;
+
+            var fullBackupTicks = Math.Min(firstEntryInRange.GetFullBackupTicks(), firstEntryInRange.LastFullBackup?.Ticks ?? long.MaxValue);
+            if (fullBackupTicks >= query.From.Value.Ticks)
+                continue;
+
+            TryAddGroup(context, table, source.Source.DatabaseName, task, fullBackupTicks, query, backupHistory);
+        }
+    }
+
+    private static bool TryAddGroup(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, long fullBackupTicks, BackupHistoryQuery query,
+        BackupHistory backupHistory)
+    {
+        var added = false;
+        foreach (var reader in ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks))
+            added |= TryAdd(backupHistory, reader, task, query);
+
+        return added;
+    }
+
+    private static bool IsBeyondRange(long ticks, bool descending, long fromTicks, long toTicks) =>
+        descending ? ticks < fromTicks : ticks > toTicks;
+
+    private static IEnumerable<Table.SeekResult> SeekByTicks(ByteStringContext allocator, Table table, Slice indexName, string databaseName, bool descending,
+        long fromTicks, long toTicks)
+    {
+        var index = BackupHistoryTableSchema.Indexes[indexName];
+
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(allocator, databaseName, out var databasePrefixSlice))
+        {
+            if (descending)
+            {
+                using (BackupHistorySchema.GetLastKeyOfTicks(allocator, databaseName, toTicks, out var lastSlice))
+                {
+                    foreach (var result in table.SeekBackwardFrom(index, databasePrefixSlice, lastSlice, skip: 0))
+                        yield return result;
+                }
+
+                yield break;
+            }
+
+            using (BackupHistorySchema.GetTicksKeyPrefix(allocator, databaseName, fromTicks, out var startSlice))
+            {
+                foreach (var result in table.SeekForwardFromPrefix(index, startSlice, databasePrefixSlice, skip: 0))
+                    yield return result;
+            }
+        }
+    }
+
+    private static IEnumerable<Table.SeekResult> SeekByTicksInAllDatabases(TransactionOperationContext context, Table table, Slice indexName, bool descending, long fromTicks,
+        long toTicks)
+    {
+        var index = BackupHistoryTableSchema.Indexes[indexName];
+
+        using (BackupHistorySchema.GetBackupsPrefix(context.Allocator, out var backupsPrefixSlice))
+        {
+            if (descending)
+            {
+                using (BackupHistorySchema.GetAllDatabasesLastKeyOfTicks(context.Allocator, toTicks, out var lastSlice))
+                {
+                    foreach (var result in table.SeekBackwardFrom(index, backupsPrefixSlice, lastSlice, skip: 0))
+                        yield return result;
+                }
+
+                yield break;
+            }
+
+            using (BackupHistorySchema.GetAllDatabasesTicksKeyPrefix(context.Allocator, fromTicks, out var startSlice))
+            {
+                foreach (var result in table.SeekForwardFromPrefix(index, startSlice, backupsPrefixSlice, skip: 0))
+                    yield return result;
+            }
+        }
+    }
+
+    private static bool TryGetTask(PageSource source, BackupHistoryQuery query, long taskId, out BackupHistoryTask task)
+    {
+        if (source.Tasks.TryGetValue(taskId, out var requestedTask) == false)
+        {
+            if (query.MatchesTask(taskId, source.Source.ShardNumber))
+                requestedTask = CreateTask(source.DatabaseRecord, source.Source, taskId);
+
+            source.Tasks.Add(taskId, requestedTask);
+        }
+
+        task = requestedTask.GetValueOrDefault();
+        return requestedTask.HasValue;
+    }
+
+    private sealed class PageSource(RawDatabaseRecord databaseRecord, HistorySource source)
+    {
+        public RawDatabaseRecord DatabaseRecord { get; } = databaseRecord;
+        public HistorySource Source { get; } = source;
+        public Dictionary<long, BackupHistoryTask?> Tasks { get; } = [];
+    }
+
+    private static bool TryAdd(BackupHistory backupHistory, TableValueReader reader, BackupHistoryTask task, BackupHistoryQuery query)
+    {
+        var runType = BackupHistoryEntry.GetRunType((BackupKind)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind),
+            (BackupType)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType));
+
+        if (query.IsInTimeRange(ReadCreatedAt(reader)) == false || query.MatchesValues(ReadTrigger(reader), runType, ReadStatus(reader)) == false)
+            return false;
+
+        var entry = GetBackupEntry(reader);
+        if (query.Matches(entry, entry.TaskName) == false)
+            return false;
+
+        if (query.GroupBy == BackupHistoryGroupBy.None)
+            backupHistory.Runs.Add(new BackupHistoryRun(entry, task));
+        else
+            backupHistory.Add(entry, task);
+
+        return true;
+    }
+
+    private static IEnumerable<TableValueReader> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query,
+        ILookup<(string DatabaseName, long TaskId, int? ShardNumber), long> fullBackupTicksOfGroups)
+    {
+        if (query.FullBackupTicks.HasValue)
+            return ReadGroupEntries(context, table, databaseName, task.TaskId, FindFullBackupTicks(context, table, databaseName, task.TaskId, query.FullBackupTicks.Value));
+
+        if (fullBackupTicksOfGroups != null)
+        {
+            return fullBackupTicksOfGroups[(task.DatabaseName, task.TaskId, task.ShardNumber)].Distinct()
+                .SelectMany(fullBackupTicks => ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks));
+        }
+
+        return ReadTaskEntries(context, table, databaseName, task.TaskId, query.From, query.To);
+    }
+
+    internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
+        Func<string, bool> isRequestedDatabase, BackupHistoryQuery query, BackupTimelineBuckets buckets)
+    {
+        var timeline = new BackupHistoryTimeline();
+        var table = OpenHistoryTable(context);
+
+        foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, shardNumber: null))
+        {
+            foreach (var task in GetTasks(context, table, databaseRecord, source, taskId: null))
+            {
+                var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
+
+                foreach (var runBeforeRange in ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From))
+                {
+                    var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
+                    timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
+                }
+
+                foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry))
+                {
+                    var taskName = task.GetTaskName(entry);
+                    if (isRequestedTask && query.MatchesTaskName(taskName))
+                        timeline.Counts.Add(entry, query);
+
+                    var isMatching = isRequestedTask && query.Matches(entry, taskName);
+                    if (isMatching)
+                        timeline.AddCell(entry, task, taskName, buckets);
+
+                    timeline.AddRun(entry, task.DatabaseName, taskName, isMatching, buckets);
+                }
+            }
+        }
+
+        timeline.AddOverlaps(buckets);
+
+        return timeline;
+    }
+
+    private static Table OpenHistoryTable(TransactionOperationContext context) =>
+        context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+
+    private static IEnumerable<BackupHistoryTask> GetTasks(TransactionOperationContext context, Table table, RawDatabaseRecord databaseRecord, HistorySource source,
+        long? taskId)
+    {
+        var taskIds = taskId.HasValue
+            ? [taskId.Value]
+            : GetTaskIds(context.Allocator, table, source.DatabaseName);
+
+        return taskIds.Select(taskId => CreateTask(databaseRecord, source, taskId));
+    }
+
+    private static BackupHistoryTask CreateTask(RawDatabaseRecord databaseRecord, HistorySource source, long taskId) =>
+        BackupHistoryTask.Create(databaseRecord.DatabaseName, taskId, source.ShardNumber,
+            databaseRecord.PeriodicBackups.FirstOrDefault(configuration => configuration.TaskId == taskId));
+
+    public static void CompleteGroups(TransactionOperationContext context, IEnumerable<BackupGroup> groups)
+    {
+        var table = OpenHistoryTable(context);
+
+        foreach (var group in groups)
+            CompleteGroup(context, table, group);
+    }
+
+    private static void CompleteGroup(TransactionOperationContext context, Table table, BackupGroup group)
+    {
+        if (group.FullBackupInHistory)
+            return;
+
+        var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackup.CreatedAt.Ticks);
+        if (fullBackup != null)
+            group.SetFullBackup(fullBackup);
+    }
+
+    public static BackupHistoryFullBackups GetFullBackups(TransactionOperationContext context, IEnumerable<BackupGroupKey> groups)
+    {
+        var table = OpenHistoryTable(context);
+        var fullBackups = new BackupHistoryFullBackups();
+
+        foreach (var group in groups)
+        {
+            var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackupCreatedAt.Ticks);
+            if (fullBackup != null)
+                fullBackups.FullBackups.Add(new BackupHistoryFullBackup { Group = group, FullBackup = fullBackup });
+        }
+
+        return fullBackups;
+    }
+
+    private static BackupHistoryEntry ReadFullBackup(TransactionOperationContext context, Table table, string databaseName, long taskId, int? shardNumber, long fullBackupTicks)
+    {
+        var sourceDatabaseName = shardNumber.HasValue ? ShardHelper.ToShardName(databaseName, shardNumber.Value) : databaseName;
+
+        using (BackupHistorySchema.GetGroupKey(context.Allocator, sourceDatabaseName, fullBackupTicks, taskId, BackupKind.Full, out var fullBackupKeySlice))
+        {
+            var fullBackup = table.SeekOneForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], fullBackupKeySlice);
+            return fullBackup == null ? null : GetBackupEntry(fullBackup.Reader);
+        }
+    }
+
+    private static IEnumerable<(RawDatabaseRecord DatabaseRecord, HistorySource Source)> GetHistorySources(IEnumerable<RawDatabaseRecord> databaseRecords, int? shardNumber) =>
+        databaseRecords.SelectMany(databaseRecord => GetHistorySources(databaseRecord, shardNumber).Select(source => (databaseRecord, source)));
+
+    private static IEnumerable<HistorySource> GetHistorySources(RawDatabaseRecord databaseRecord, int? shardNumber)
+    {
+        if (databaseRecord.IsSharded == false)
+            return [new HistorySource(databaseRecord.DatabaseName, ShardNumber: null)];
+
+        IEnumerable<int> shardNumbers = shardNumber.HasValue ? [shardNumber.Value] : databaseRecord.Sharding.Shards.Keys;
+        return shardNumbers.Select(shard => new HistorySource(ShardHelper.ToShardName(databaseRecord.DatabaseName, shard), shard));
+    }
+
+    private readonly record struct HistorySource(string DatabaseName, int? ShardNumber);
+
+    private static IEnumerable<TableValueReader> ReadTaskEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, DateTime? from, DateTime? to)
+    {
+        var startAfterTicks = Math.Max((from?.Ticks ?? 0) - 1, 0);
+
+        using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, startAfterTicks, out var startAfterSlice))
+        {
+            foreach (var (key, result) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, startAfterSlice, skip: 0))
+            {
+                if (to.HasValue && BackupHistorySchema.ReadValue(key, positionFromEnd: 0) > to.Value.Ticks)
+                    yield break;
+
+                yield return result.Reader;
+            }
+        }
+    }
+
+    private static BackupHistoryEntry ReadLastEntryBefore(TransactionOperationContext context, Table table, string databaseName, long taskId, DateTime before)
+    {
+        if (before.Ticks == 0)
+            return null;
+
+        using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
+        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, before.Ticks - 1, out var lastSlice))
+        {
+            return table.SeekOneBackwardByPrimaryKeyPrefix(taskPrefixSlice, lastSlice, out var reader)
+                ? GetBackupEntry(reader)
+                : null;
+        }
+    }
+
+    private static IEnumerable<BackupHistoryEntry> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
+    {
+        if (task.IsOneTimeBackup)
+            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1)).Select(GetBackupEntry);
+
+        var lastRun = ReadLastEntryBefore(context, table, databaseName, task.TaskId, before);
+        return lastRun == null ? [] : [lastRun];
+    }
+
+    private static IEnumerable<TableValueReader> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
+    {
+        using (BackupHistorySchema.GetGroupKeyPrefix(context.Allocator, databaseName, fullBackupTicks, taskId, out var groupPrefixSlice))
+        {
+            foreach (var result in table.SeekForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], groupPrefixSlice, groupPrefixSlice, skip: 0))
+                yield return result.Result.Reader;
+        }
+    }
+
+    private static List<long> GetTaskIds(ByteStringContext allocator, Table table, string databaseName)
+    {
+        var taskIds = new List<long>();
+
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(allocator, databaseName, out var databasePrefixSlice))
+        {
+            var fromTaskId = 0L;
+            while (TryGetNextTaskId(allocator, table, databasePrefixSlice, databaseName, fromTaskId, out var taskId))
+            {
+                taskIds.Add(taskId);
+                fromTaskId = taskId + 1;
+            }
+        }
+
+        return taskIds;
+    }
+
+    private static bool TryGetNextTaskId(ByteStringContext allocator, Table table, Slice databasePrefixSlice, string databaseName, long fromTaskId, out long taskId)
+    {
+        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, fromTaskId, out var fromTaskSlice))
+        {
+            foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(databasePrefixSlice, fromTaskSlice, skip: 0))
+            {
+                taskId = BackupHistorySchema.ReadValue(key, positionFromEnd: 1);
+                return true;
+            }
+        }
+
+        taskId = default;
+        return false;
+    }
+
+    private static void CollectExpiredEntries(ByteStringContext allocator, Table table, string databaseName, long taskId, long cutoffTicks, long? keptFullBackupTicks,
+        int maxEntriesToDelete, List<(long TaskId, long CreatedAtTicks)> expiredEntries)
+    {
+        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
+        {
+            foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
+            {
+                var createdAtTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 0);
+                if (createdAtTicks >= cutoffTicks)
+                    return;
+
+                if (createdAtTicks == keptFullBackupTicks)
+                    continue;
+
+                expiredEntries.Add((taskId, createdAtTicks));
+                if (expiredEntries.Count == maxEntriesToDelete)
+                    return;
+            }
+        }
+    }
+
+    private static Dictionary<long, long> GetNewestSuccessfulFullBackupTicks(ByteStringContext allocator, Table table, string databaseName, HashSet<long> taskIds)
+    {
+        var fullBackupTicksByTask = new Dictionary<long, long>();
+        if (taskIds.Count == 0)
+            return fullBackupTicksByTask;
+
+        foreach (var result in SeekByTicks(allocator, table, ByGroupSlice, databaseName, descending: true, fromTicks: 0, toTicks: long.MaxValue))
+        {
+            if ((BackupKind)BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0) != BackupKind.Full)
+                continue;
+
+            var taskId = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1);
+            if (taskIds.Contains(taskId) == false || fullBackupTicksByTask.ContainsKey(taskId))
+                continue;
+
+            if (ReadStatus(result.Result.Reader) != BackupRunStatus.Completed)
+                continue;
+
+            fullBackupTicksByTask.Add(taskId, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2));
+            if (fullBackupTicksByTask.Count == taskIds.Count)
+                break;
+        }
+
+        return fullBackupTicksByTask;
+    }
+
+    private static BackupHistoryEntry GetBackupEntry(TableValueReader result)
+    {
+        var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
+        var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
+
+        return new BackupHistoryEntry
+        {
+            CreatedAt = ReadCreatedAt(result),
+            DurationInMs = durationInMs == BackupHistorySchema.NoValue ? null : durationInMs,
+            Error = ReadString(result, BackupHistorySchema.BackupHistoryColumns.Error),
+            BackupType = (BackupType)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType),
+            BackupKind = (BackupKind)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind),
+            NodeTag = ReadString(result, BackupHistorySchema.BackupHistoryColumns.NodeTag),
+            LastFullBackup = lastFullBackupTicks == BackupHistorySchema.NoValue ? null : new DateTime(lastFullBackupTicks, DateTimeKind.Utc),
+            TaskName = ReadString(result, BackupHistorySchema.BackupHistoryColumns.TaskName),
+            Trigger = ReadTrigger(result),
+            Status = ReadStatus(result)
+        };
+    }
+
+    private static DateTime ReadCreatedAt(TableValueReader result) =>
+        new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
+
+    private static BackupTrigger? ReadTrigger(TableValueReader result)
+    {
+        var trigger = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Trigger);
+        return trigger == BackupHistorySchema.NoValue ? null : (BackupTrigger)trigger;
+    }
+
+    private static BackupRunStatus? ReadStatus(TableValueReader result)
+    {
+        var status = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Status);
+        return status == BackupHistorySchema.NoValue ? null : (BackupRunStatus)status;
+    }
+
+    private static unsafe string ReadString(TableValueReader result, BackupHistorySchema.BackupHistoryColumns column)
+    {
+        var ptr = result.Read((int)column, out var size);
+        return size == 0 ? null : Encoding.UTF8.GetString(ptr, size);
+    }
+
+    private static long GetBackupHistoryEntriesNumber(TransactionOperationContext context)
+    {
+        using var tx = context.OpenReadTransaction();
+        var table = tx.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+
+        return table.NumberOfEntries;
+    }
+
+    private static long GetBackupResultDetailsNumber(TransactionOperationContext context)
+    {
+        using var tx = context.OpenReadTransaction();
+        var table = tx.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
+
+        return table.NumberOfEntries;
+    }
+
+    private static class BackupHistorySchema
+    {
+        public const string TableName = "BackupHistoryTable";
+        private const string BackupsPrefix = "backups/";
+        private const byte Separator = (byte)'/';
+        private const byte TaskNameEnd = 0;
+
+        public enum BackupHistoryColumns
+        {
+            PrimaryKey = 0,
+            GroupKey = 1,
+            TimeKey = 2,
+            AllDatabasesTimeKey = 3,
+            AllDatabasesGroupKey = 4,
+            TaskNameKey = 5,
+            DurationKey = 6,
+            Status = 7,
+            Trigger = 8,
+            BackupKind = 9,
+            BackupType = 10,
+            NodeTag = 11,
+            DurationInMs = 12,
+            TaskName = 13,
+            CreatedAt = 14,
+            LastFullBackup = 15,
+            Error = 16
+        }
+
+        public const long NoValue = -1;
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetBackupsPrefix(ByteStringContext allocator, out Slice keySlice) =>
+            Slice.From(allocator, BackupsPrefix, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDatabaseKeyPrefix(ByteStringContext allocator, string databaseName, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [], endsWithSeparator: true, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskKeyPrefix(ByteStringContext allocator, string databaseName, long taskId, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [taskId], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetPrimaryKey(ByteStringContext allocator, string databaseName, long taskId, long createdAtTicks, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [taskId, createdAtTicks], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTicksKeyPrefix(ByteStringContext allocator, string databaseName, long ticks, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [ticks], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetLastKeyOfTicks(ByteStringContext allocator, string databaseName, long ticks, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [ticks, long.MaxValue], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetGroupKeyPrefix(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [fullBackupTicks, taskId], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetGroupKey(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId, BackupKind backupKind, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [fullBackupTicks, taskId, (long)backupKind], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTimeKey(ByteStringContext allocator, string databaseName, long createdAtTicks, long taskId, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [createdAtTicks, taskId], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTimeKey(ByteStringContext allocator, string databaseName, long createdAtTicks, long taskId,
+            out Slice keySlice) =>
+            GetKey(allocator, createdAtTicks, databaseName, [taskId], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesGroupKey(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId,
+            BackupKind backupKind, out Slice keySlice) =>
+            GetKey(allocator, fullBackupTicks, databaseName, [taskId, (long)backupKind], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksKeyPrefix(ByteStringContext allocator, long ticks, out Slice keySlice) =>
+            GetAllDatabasesTicksKey(allocator, ticks, afterAllKeysOfTicks: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesLastKeyOfTicks(ByteStringContext allocator, long ticks, out Slice keySlice) =>
+            GetAllDatabasesTicksKey(allocator, ticks, afterAllKeysOfTicks: true, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskNameKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, string taskName,
+            long createdAtTicks, long taskId, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice,
+                sortValue: [.. BackupHistory.GetTaskNameSortValue(taskName), TaskNameEnd], valuesAfterSortValue: [createdAtTicks, taskId]);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDurationKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, long? durationInMs,
+            long createdAtTicks, long taskId, out Slice keySlice)
+        {
+            Span<byte> sortValue = stackalloc byte[sizeof(long)];
+            BinaryPrimitives.WriteInt64BigEndian(sortValue, durationInMs.HasValue ? durationInMs.Value + 1 : 0);
+
+            return GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice, sortValue,
+                valuesAfterSortValue: [createdAtTicks, taskId]);
+        }
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetSortValuePrefix(ByteStringContext allocator, string databaseName, BackupKind backupKind, byte[] sortValue,
+            out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice, sortValue);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetLastKeyOfSortValue(ByteStringContext allocator, string databaseName, BackupKind backupKind,
+            byte[] sortValue, long ticks, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice, sortValue, valuesAfterSortValue: [ticks, long.MaxValue]);
+
+        public static unsafe byte[] ReadSortValue(Slice key, int sortValueStartPosition) =>
+            new ReadOnlySpan<byte>(key.Content.Ptr + sortValueStartPosition, key.Size - sortValueStartPosition - 2 * (sizeof(long) + 1)).ToArray();
+
+        public static unsafe long ReadLeadingValue(Slice key) =>
+            Bits.SwapBytes(*(long*)(key.Content.Ptr + BackupsPrefix.Length));
+
+        public static unsafe long ReadValue(Slice key, int positionFromEnd) =>
+            Bits.SwapBytes(*(long*)(key.Content.Ptr + key.Size - (positionFromEnd + 1) * (sizeof(long) + 1) + 1));
+
+        public static string ReadDatabaseName(Slice key) =>
+            ReadDatabaseName(key, BackupsPrefix.Length);
+
+        public static string ReadDatabaseNameAfterLeadingValue(Slice key) =>
+            ReadDatabaseName(key, BackupsPrefix.Length + sizeof(long) + 1);
+
+        private static unsafe string ReadDatabaseName(Slice key, int nameStartPosition)
+        {
+            var nameStart = key.Content.Ptr + nameStartPosition;
+            var nameLength = 0;
+            while (nameStart[nameLength] != Separator)
+                nameLength++;
+
+            return Encoding.UTF8.GetString(nameStart, nameLength);
+        }
+
+        private static unsafe ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksKey(ByteStringContext allocator, long ticks, bool afterAllKeysOfTicks,
+            out Slice keySlice)
+        {
+            var scope = allocator.Allocate(BackupsPrefix.Length + sizeof(long) + (afterAllKeysOfTicks ? 1 : 0), out var buffer);
+            var pos = WriteBackupsPrefix(buffer.Ptr);
+
+            *(long*)pos = Bits.SwapBytes(ticks);
+
+            if (afterAllKeysOfTicks)
+                pos[sizeof(long)] = byte.MaxValue;
+
+            keySlice = new Slice(buffer);
+            return scope;
+        }
+
+        private static unsafe ByteStringContext<ByteStringMemoryCache>.InternalScope GetKey(ByteStringContext allocator, long? leadingValue, string databaseName, ReadOnlySpan<long> values,
+            bool endsWithSeparator, out Slice keySlice, ReadOnlySpan<byte> sortValue = default, ReadOnlySpan<long> valuesAfterSortValue = default)
+        {
+            var name = databaseName.ToLowerInvariant();
+            var nameLength = Encoding.UTF8.GetByteCount(name);
+            var leadingValueLength = leadingValue.HasValue ? sizeof(long) + 1 : 0;
+            var totalLength = BackupsPrefix.Length + leadingValueLength + nameLength + values.Length * (1 + sizeof(long)) + (endsWithSeparator ? 1 : 0) + sortValue.Length +
+                              valuesAfterSortValue.Length * (1 + sizeof(long));
+
+            var scope = allocator.Allocate(totalLength, out var buffer);
+            var pos = WriteBackupsPrefix(buffer.Ptr);
+
+            if (leadingValue.HasValue)
+            {
+                *(long*)pos = Bits.SwapBytes(leadingValue.Value);
+                pos += sizeof(long);
+                *pos++ = Separator;
+            }
+
+            pos += Encoding.UTF8.GetBytes(name, new Span<byte>(pos, nameLength));
+            pos = WriteValues(pos, values);
+
+            if (endsWithSeparator)
+                *pos++ = Separator;
+
+            sortValue.CopyTo(new Span<byte>(pos, sortValue.Length));
+            WriteValues(pos + sortValue.Length, valuesAfterSortValue);
+
+            keySlice = new Slice(buffer);
+            return scope;
+        }
+
+        private static unsafe byte* WriteValues(byte* pos, ReadOnlySpan<long> values)
+        {
+            foreach (var value in values)
+            {
+                *pos++ = Separator;
+                *(long*)pos = Bits.SwapBytes(value);
+                pos += sizeof(long);
+            }
+
+            return pos;
+        }
+
+        private static unsafe byte* WriteBackupsPrefix(byte* pos)
+        {
+            foreach (var ch in BackupsPrefix)
+                *pos++ = (byte)ch;
+
+            return pos;
+        }
+    }
+
+    private static class BackupResultDetailsSchema
+    {
+        public const string TableName = "BackupResultDetailsTable";
+
+        public enum BackupResultDetailsColumns
+        {
+            PrimaryKey = 0,
+            Data = 1
+        }
+    }
+
+    internal TestingStuff _forTestingPurposes;
+
+    internal TestingStuff ForTestingPurposesOnly()
+    {
+        if (_forTestingPurposes != null)
+            return _forTestingPurposes;
+
+        return _forTestingPurposes = new TestingStuff();
+    }
+
+    internal sealed class TestingStuff
+    {
+        internal Action BeforeBackupHistoryUpdate { get; set; }
+        internal long BackupHistoryEntriesNumber(TransactionOperationContext context) => GetBackupHistoryEntriesNumber(context);
+        internal long BackupResultDetailsNumber(TransactionOperationContext context) => GetBackupResultDetailsNumber(context);
+    }
+}

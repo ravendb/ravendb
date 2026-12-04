@@ -2,6 +2,9 @@ import { AutoMockService, MockedValue } from "./AutoMockService";
 import TasksService from "components/services/TasksService";
 import OngoingTasksResult = Raven.Server.Web.System.OngoingTasksResult;
 import { TasksStubs } from "test/stubs/TasksStubs";
+import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
+import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
+import BackupResult = Raven.Client.Documents.Operations.Backups.BackupResult;
 import EtlTaskProgress = Raven.Server.Documents.ETL.Stats.EtlTaskProgress;
 import GetPeriodicBackupStatusOperationResult = Raven.Client.Documents.Operations.Backups.GetPeriodicBackupStatusOperationResult;
 import collectionsStats = require("models/database/documents/collectionsStats");
@@ -308,6 +311,32 @@ export default class MockTasksService extends AutoMockService<TasksService> {
 
     withTaskErrors(dto?: MockedValue<TaskErrors[]>) {
         return this.mockResolvedValue(this.mocks.getTaskErrors, dto, TasksStubs.taskErrors());
+    }
+
+    withBackupHistory(dto?: MockedValue<BackupHistory>, retentionPeriodInDays?: number) {
+        const history = this.createValue(dto, BackupHistoryStubs.history());
+        this.mocks.getBackupHistory.mockImplementation(async (query) => BackupHistoryStubs.query(history, query));
+        this.mocks.getBackupHistoryTimeline.mockImplementation(async (query) =>
+            BackupHistoryStubs.timeline(history, query, retentionPeriodInDays)
+        );
+        return history;
+    }
+
+    withBackupHistoryError() {
+        this.mocks.getBackupHistoryTimeline.mockRejectedValue(new Error("Failed to load the backup timeline"));
+        return this.mocks.getBackupHistory.mockRejectedValue(new Error("Failed to load the backup history"));
+    }
+
+    withBackupResult(dto?: MockedValue<BackupResult>) {
+        return this.mockResolvedValue(this.mocks.getBackupResult, dto, BackupHistoryStubs.backupResult());
+    }
+
+    withoutBackupResult() {
+        return this.mocks.getBackupResult.mockResolvedValue(null);
+    }
+
+    withBackupResultError() {
+        return this.mocks.getBackupResult.mockRejectedValue(new Error("Failed to load the backup details"));
     }
 
     withEtlStats(dto?: MockedValue<EtlTaskStats[]>) {

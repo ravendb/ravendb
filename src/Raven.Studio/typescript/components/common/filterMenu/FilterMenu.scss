@@ -113,7 +113,19 @@
             }
         }
 
+        > .form-check {
+            width: 100%;
+        }
+
+        .form-check .form-check {
+            flex-grow: 1;
+            min-width: 0;
+        }
+
         .form-check-label {
+            display: flex;
+            flex-grow: 1;
+            min-width: 0;
             cursor: pointer;
 
             &::after {
@@ -128,6 +140,17 @@
     .filter-menu-option {
         display: flex;
         align-items: center;
+    }
+
+    .filter-menu-option-label {
+        flex-grow: 1;
+        min-width: 0;
+    }
+
+    .filter-menu-option-count {
+        margin-left: sizes.$gutter-sm;
+        color: colors.$text-muted-var;
+        font-variant-numeric: tabular-nums;
     }
 
     .filter-menu-category-label {

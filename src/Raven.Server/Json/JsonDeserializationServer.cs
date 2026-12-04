@@ -56,6 +56,7 @@ using Raven.Server.Documents.Handlers.Processors.Replication;
 using Raven.Server.Documents.Handlers.Processors.Subscriptions;
 using Raven.Server.Documents.Indexes.Test;
 using Raven.Server.Documents.Operations;
+using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Documents.PeriodicBackup.Restore;
 using Raven.Server.Documents.Queries;
 using Raven.Server.Documents.CdcSink.Handlers;
@@ -294,6 +295,18 @@ namespace Raven.Server.Json
         public static readonly Func<BlittableJsonReaderObject, BackupConfiguration> BackupConfiguration = GenerateJsonDeserializationRoutine<BackupConfiguration>();
 
         public static readonly Func<BlittableJsonReaderObject, PeriodicBackupConfiguration> GetPeriodicBackupConfiguration = GenerateJsonDeserializationRoutine<PeriodicBackupConfiguration>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistory> BackupHistory = GenerateJsonDeserializationRoutine<BackupHistory>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistoryTimeline> BackupHistoryTimeline = GenerateJsonDeserializationRoutine<BackupHistoryTimeline>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistoryRequest> BackupHistoryRequest = GenerateJsonDeserializationRoutine<BackupHistoryRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistoryTimelineRequest> BackupHistoryTimelineRequest = GenerateJsonDeserializationRoutine<BackupHistoryTimelineRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistoryGroupsRequest> BackupHistoryGroupsRequest = GenerateJsonDeserializationRoutine<BackupHistoryGroupsRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, BackupHistoryFullBackups> BackupHistoryFullBackups = GenerateJsonDeserializationRoutine<BackupHistoryFullBackups>();
 
         public static readonly Func<BlittableJsonReaderObject, TestIndexParameters> TestIndexParameters = GenerateJsonDeserializationRoutine<TestIndexParameters>();
 
