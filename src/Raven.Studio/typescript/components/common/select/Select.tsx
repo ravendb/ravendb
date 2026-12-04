@@ -22,6 +22,10 @@ export interface SelectOption<T = string> {
     isDisabled?: boolean;
 }
 
+export function stringsToOptions<T extends string = string>(values: readonly T[] = []): SelectOption<T>[] {
+    return values.map((value) => ({ label: value, value }));
+}
+
 export interface SelectOptionIcon {
     icon?: IconName;
     iconColor?: ThemeColor;

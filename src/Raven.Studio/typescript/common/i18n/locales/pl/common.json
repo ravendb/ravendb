@@ -5,5 +5,8 @@
     "refresh": "Odśwież",
     "loadFromFile": "Wczytaj z pliku",
     "usefulLinks": "przydatne linki",
-    "defaultPlaceholder": "Domyślnie ({{value}})"
+    "defaultPlaceholder": "Domyślnie ({{value}})",
+    "abort": "Przerwij",
+    "abortConfirm": "Czy chcesz przerwać bieżącą operację?",
+    "abortFailed": "Nie udało się przerwać operacji"
 }

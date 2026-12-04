@@ -16,7 +16,11 @@ import {
     ongoingTaskKeys,
 } from "components/pages/database/tasks/importData/shared/importOptionsValidation";
 import { useImportRestrictions } from "components/pages/database/tasks/importData/shared/useImportRestrictions";
-import { getTasksMissingConnectionStrings } from "components/pages/database/tasks/importData/shared/importOptionsUtils";
+import {
+    getDefaultImportOptions,
+    getTasksMissingConnectionStrings,
+} from "components/pages/database/tasks/importData/shared/importOptionsUtils";
+import { accessManagerSelectors } from "components/common/shell/accessManagerSliceSelectors";
 import { getLicenseLimitWarning } from "components/pages/database/tasks/importData/shared/importLicenseLimits";
 import Card from "react-bootstrap/Card";
 import classNames from "classnames";
@@ -32,7 +36,8 @@ interface ConfigurationToImportSectionProps {
 export default function ConfigurationToImportSection({ unsupportedReason }: ConfigurationToImportSectionProps) {
     const t = useStudioTranslation("importData");
     const isUnsupported = !!unsupportedReason;
-    const { control, setValue, resetField } = useFormContext<ImportOptionsFormData>();
+    const { control, setValue } = useFormContext<ImportOptionsFormData>();
+    const isAdminAccessOrAbove = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
     const {
         databaseSettings: settingRestrictions,
         ongoingTasks: ongoingTaskRestrictions,
@@ -112,8 +117,21 @@ export default function ConfigurationToImportSection({ unsupportedReason }: Conf
     };
 
     const resetCustomizedTasksToDefault = () => {
-        ongoingTaskKeys.forEach((key) => resetField(`configuration.ongoingTasks.${key}`));
-        connectionStringKeys.forEach((key) => resetField(`configuration.connectionStrings.${key}`));
+        const defaults = getDefaultImportOptions(isAdminAccessOrAbove).configuration;
+        ongoingTaskKeys.forEach((key) =>
+            setValue(
+                `configuration.ongoingTasks.${key}`,
+                defaults.ongoingTasks[key] && !restrictedOngoingTaskKeys.includes(key),
+                { shouldDirty: true }
+            )
+        );
+        connectionStringKeys.forEach((key) =>
+            setValue(
+                `configuration.connectionStrings.${key}`,
+                defaults.connectionStrings[key] && !restrictedConnectionStringKeys.includes(key),
+                { shouldDirty: true }
+            )
+        );
         setValue("configuration.isCustomizeOngoingTasks", false, { shouldDirty: true });
     };
 

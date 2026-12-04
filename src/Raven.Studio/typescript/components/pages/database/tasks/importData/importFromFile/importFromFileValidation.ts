@@ -22,15 +22,12 @@ const processingSchema = transformScriptSchema.shape({
         .nullable()
         .when("isSetMaxReadOpsPerSecond", {
             is: true,
-            then: (schema) =>
-                schema
-                    .min(1, () => t("importFile.validation.minValue"))
-                    .required(() => t("importFile.validation.valueRequired")),
+            then: (schema) => schema.min(1).required(),
         }),
     isEncrypted: yup.boolean(),
     encryptionKey: yup.string().when("isEncrypted", {
         is: true,
-        then: (schema) => schema.required(() => t("importFile.validation.encryptionKeyRequired")),
+        then: (schema) => schema.required(),
     }),
 });
 
