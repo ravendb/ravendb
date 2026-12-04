@@ -118,6 +118,24 @@ namespace FastTests.Client
         }
 
         [RavenFact(RavenTestCategory.ClientApi)]
+        public void DictionaryComparerKeepersAreCompiledForClientTypes()
+        {
+            var known = RavenJsonTypeInfoResolver.KnownComparerKeeperTypes.ToHashSet();
+            var missing = new SortedSet<string>();
+
+            foreach (var type in ReachableTypes())
+            {
+                if (type.IsGenericType == false || type.GetGenericTypeDefinition() != typeof(Dictionary<,>))
+                    continue;
+
+                if (type.GetGenericArguments().Any(argument => argument.IsValueType) && known.Contains(type) == false)
+                    missing.Add(type.ToString());
+            }
+
+            Assert.True(missing.Count == 0, "Add these to RavenJsonTypeInfoResolver's compiled comparer keepers: " + string.Join(", ", missing));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
         public void ClientConvertersOfDictionaryKeyTypesHandlePropertyNames()
         {
             var options = ((SystemTextJsonSerializationConventions)CreateConventions(useContext: true).Serialization).Options;

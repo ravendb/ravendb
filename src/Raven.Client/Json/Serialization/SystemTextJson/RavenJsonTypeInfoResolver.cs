@@ -19,9 +19,12 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Identity;
+using Raven.Client.Documents.Operations.Backups.Sharding;
 using Raven.Client.Extensions;
 using Raven.Client.Json.Serialization.SystemTextJson.Internal;
 using Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters;
+using Raven.Client.ServerWide;
+using Raven.Client.ServerWide.Sharding;
 using Raven.Client.Util;
 using Sparrow.Extensions;
 using Sparrow.Json;
@@ -1888,63 +1891,62 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             if (type.IsGenericType == false || type.GetGenericTypeDefinition() != typeof(Dictionary<,>))
                 return null;
 
+            if (KnownComparerKeepers.TryGetValue(type, out DictionaryComparerKeeper known))
+                return known;
+
             try
             {
                 return (DictionaryComparerKeeper)Activator.CreateInstance(typeof(DictionaryComparerKeeper<,>).MakeGenericType(type.GetGenericArguments()));
             }
             catch (NotSupportedException)
             {
-                return NonGenericDictionaryComparerKeeper.Instance;
+                return InPlaceDictionaryComparerKeeper.Instance;
             }
         }
 
-        internal static object KeepComparerWithoutGenericInstantiation(object existing, object value) => NonGenericDictionaryComparerKeeper.Instance.Keep(existing, value);
+        private static readonly Dictionary<Type, DictionaryComparerKeeper> KnownComparerKeepers = new()
+        {
+            [typeof(Dictionary<string, bool>)] = new DictionaryComparerKeeper<string, bool>(),
+            [typeof(Dictionary<string, int>)] = new DictionaryComparerKeeper<string, int>(),
+            [typeof(Dictionary<string, long>)] = new DictionaryComparerKeeper<string, long>(),
+            [typeof(Dictionary<string, float>)] = new DictionaryComparerKeeper<string, float>(),
+            [typeof(Dictionary<string, double>)] = new DictionaryComparerKeeper<string, double>(),
+            [typeof(Dictionary<string, decimal>)] = new DictionaryComparerKeeper<string, decimal>(),
+            [typeof(Dictionary<string, DateTime>)] = new DictionaryComparerKeeper<string, DateTime>(),
+            [typeof(Dictionary<string, DateTimeOffset>)] = new DictionaryComparerKeeper<string, DateTimeOffset>(),
+            [typeof(Dictionary<string, TimeSpan>)] = new DictionaryComparerKeeper<string, TimeSpan>(),
+            [typeof(Dictionary<string, Guid>)] = new DictionaryComparerKeeper<string, Guid>(),
+            [typeof(Dictionary<string, DatabasePromotionStatus>)] = new DictionaryComparerKeeper<string, DatabasePromotionStatus>(),
+            [typeof(Dictionary<string, DeletionInProgressStatus>)] = new DictionaryComparerKeeper<string, DeletionInProgressStatus>(),
+            [typeof(Dictionary<int, DatabaseTopology>)] = new DictionaryComparerKeeper<int, DatabaseTopology>(),
+            [typeof(Dictionary<int, ShardBucketMigration>)] = new DictionaryComparerKeeper<int, ShardBucketMigration>(),
+            [typeof(Dictionary<int, SingleShardRestoreSetting>)] = new DictionaryComparerKeeper<int, SingleShardRestoreSetting>()
+        };
+
+        internal static IEnumerable<Type> KnownComparerKeeperTypes => KnownComparerKeepers.Keys;
+
+        internal static object KeepComparerInPlace(object existing, object value) => InPlaceDictionaryComparerKeeper.Instance.Keep(existing, value);
 
         private abstract class DictionaryComparerKeeper
         {
             public abstract object Keep(object existing, object value);
         }
 
-        private sealed class NonGenericDictionaryComparerKeeper : DictionaryComparerKeeper
+        private sealed class InPlaceDictionaryComparerKeeper : DictionaryComparerKeeper
         {
-            public static readonly NonGenericDictionaryComparerKeeper Instance = new();
+            public static readonly InPlaceDictionaryComparerKeeper Instance = new();
 
             public override object Keep(object existing, object value)
             {
                 if (ReferenceEquals(existing, value))
                     return value;
 
-                IDictionary dictionary;
-                try
-                {
-                    PropertyInfo comparerProperty = value.GetType().GetProperty(nameof(Dictionary<object, object>.Comparer));
-                    if (comparerProperty == null)
-                        return KeepInPlace((IDictionary)existing, (IDictionary)value);
-
-                    object comparer = comparerProperty.GetValue(existing);
-                    if (Equals(comparer, comparerProperty.GetValue(value)))
-                        return value;
-
-                    dictionary = (IDictionary)Activator.CreateInstance(value.GetType(), comparer);
-                }
-                catch (Exception e) when (e is NotSupportedException or MemberAccessException)
-                {
-                    return KeepInPlace((IDictionary)existing, (IDictionary)value);
-                }
-
+                var target = (IDictionary)existing;
+                target.Clear();
                 foreach (DictionaryEntry entry in (IDictionary)value)
-                    dictionary[entry.Key] = entry.Value;
+                    target[entry.Key] = entry.Value;
 
-                return dictionary;
-            }
-
-            private static IDictionary KeepInPlace(IDictionary existing, IDictionary value)
-            {
-                existing.Clear();
-                foreach (DictionaryEntry entry in value)
-                    existing[entry.Key] = entry.Value;
-
-                return existing;
+                return target;
             }
         }
 

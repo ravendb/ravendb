@@ -927,26 +927,46 @@ public class SystemTextJsonNewtonsoftCompatibilityTests(ITestOutputHelper output
         var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
         var value = new Dictionary<string, int> { ["key"] = 1 };
 
-        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(existing, value);
+        var kept = (Dictionary<string, int>)RavenJsonTypeInfoResolver.KeepComparerInPlace(existing, value);
 
         Assert.Same(StringComparer.OrdinalIgnoreCase, kept.Comparer);
         Assert.Equal(1, kept["KEY"]);
         Assert.False(kept.ContainsKey("stale"));
-        Assert.NotSame(existing, kept);
-        Assert.Equal(0, existing["stale"]);
-        Assert.Single(existing);
     }
 
     [RavenFact(RavenTestCategory.ClientApi)]
-    public void DictionaryWithMatchingComparerIsKeptAsIsWithoutGenericInstantiation()
+    public void DictionaryKeptInPlaceIntoItselfKeepsItsEntries()
     {
-        var existing = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["stale"] = 0 };
         var value = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["key"] = 1 };
 
-        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(existing, value));
-        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerWithoutGenericInstantiation(value, value));
+        Assert.Same(value, RavenJsonTypeInfoResolver.KeepComparerInPlace(value, value));
         Assert.Equal(1, value["KEY"]);
-        Assert.Equal(0, existing["stale"]);
+    }
+
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public void SharedInitializedDictionaryWithKnownKeeperIsNotOverwritten()
+    {
+        var conventions = new DocumentConventions { Serialization = new SystemTextJsonSerializationConventions() };
+
+        using (var context = JsonOperationContext.ShortTermSingleUse())
+        using (var first = context.Sync.ReadForMemory("{\"Map\":{\"a\":1}}", "first"))
+        using (var second = context.Sync.ReadForMemory("{\"Map\":{\"b\":2}}", "second"))
+        {
+            var one = conventions.Serialization.DefaultConverter.FromBlittable<HoldsSharedMap>(first);
+            var two = conventions.Serialization.DefaultConverter.FromBlittable<HoldsSharedMap>(second);
+
+            Assert.Empty(HoldsSharedMap.Shared);
+            Assert.Equal(1, one.Map["A"]);
+            Assert.Equal(2, two.Map["B"]);
+            Assert.False(one.Map.ContainsKey("b"));
+        }
+    }
+
+    private class HoldsSharedMap
+    {
+        public static readonly Dictionary<string, int> Shared = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, int> Map { get; set; } = Shared;
     }
 
     private class HiddenBase
