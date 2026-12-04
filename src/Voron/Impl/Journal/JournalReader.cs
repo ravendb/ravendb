@@ -44,6 +44,7 @@ namespace Voron.Impl.Journal
         private readonly long _journalPagerNumberOfAllocated4Kb;
         private readonly List<Pager.EncryptionBuffer> _encryptionBuffers;
         private TransactionHeader* _firstValidTransactionHeader = null;
+        private readonly List<long> _pagesToRead = [];
 
         private long? _firstSkippedTx;
         private long? _lastSkippedTx;
@@ -174,6 +175,8 @@ namespace Voron.Impl.Journal
                         $"Transaction {current->TransactionId} contains reference to page {pageInfoPtr[i].PageNumber} which is after the last allocated page {current->LastPageNumber}");
             }
 
+            PrefetchPagesToPatch(dataPagerState, current, pageInfoPtr);
+
             long bufferSize = 0;
             byte* currentBuffer = null;
             try
@@ -233,12 +236,15 @@ namespace Voron.Impl.Journal
                     }
                     else
                     {
-                        ReadPageFromFile(fileHandle, currentBuffer, pageSize, pageNumber);
+                        if (pageInfoPtr[i].IsNewDiff)
+                            Memory.Set(currentBuffer, 0, pageSize); // we start from zero
+                        else
+                            ReadPageFromFile(fileHandle, currentBuffer, pageSize, pageNumber);
                         _diffApplier.Destination = currentBuffer;
                         _diffApplier.Diff = outputPage + totalRead;
                         _diffApplier.Size = pageInfoPtr[i].Size;
                         _diffApplier.DiffSize = pageInfoPtr[i].DiffSize;
-                        _diffApplier.Apply(pageInfoPtr[i].IsNewDiff);
+                        _diffApplier.Apply();
                         totalRead += pageInfoPtr[i].DiffSize;
                     }
 
@@ -367,6 +373,27 @@ namespace Voron.Impl.Journal
                 currentBuffer += size;
             }
 
+        }
+
+        private void PrefetchPagesToPatch(Pager.State dataPagerState, TransactionHeader* current, TransactionHeaderPageInfo* pageInfoPtr)
+        {
+            _pagesToRead.Clear();
+            for (var i = 0; i < current->PageCount; i++)
+            {
+                if (pageInfoPtr[i].IsNewDiff ||     // new page
+                    pageInfoPtr[i].DiffSize == 0)   // we overwrite it fully
+                    continue;
+
+                var numberOfPages = GetNumberOfPagesFor(pageInfoPtr[i].Size);
+                for (var j = 0; j < numberOfPages; j++)
+                    _pagesToRead.Add(pageInfoPtr[i].PageNumber + j);
+            }
+
+            if (_pagesToRead.Count == 0)
+                return;
+
+            _pagesToRead.Sort(); // adjacent pages go out as a single read
+            _dataPager.MaybePrefetchMemory(dataPagerState, _pagesToRead.GetEnumerator());
         }
 
         private void SkipCurrentTransaction(TransactionHeader* current)

@@ -231,15 +231,12 @@ namespace Sparrow.Server.Utils
         public long DiffSize;
         public long Size;
 
-        public void Apply(bool isNewDiff)
+        public void Apply()
         {
             long diffSize = DiffSize;
             long size = Size;
             byte* diffPtr = Diff;
             byte* destPtr = Destination;
-
-            if (isNewDiff)
-                Memory.Set(destPtr, 0, size);
 
             long pos = 0;
             while (pos < diffSize)

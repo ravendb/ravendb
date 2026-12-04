@@ -123,7 +123,7 @@ namespace FastTests.Sparrow
                     Diff = tmp,
                     Size = 4096,
                     DiffSize = diffPages.OutputSize
-                }.Apply(false);
+                }.Apply();
 
                 var result = Memory.Compare(tri, two, 4096);
                 Assert.Equal(0, result);
@@ -184,7 +184,7 @@ namespace FastTests.Sparrow
                     Diff = tmp,
                     Size = 4096,
                     DiffSize = diffPages.OutputSize
-                }.Apply(false);
+                }.Apply();
 
                 var result = Memory.Compare(tri, two, 4096);
                 Assert.Equal(0, result);
@@ -234,7 +234,7 @@ namespace FastTests.Sparrow
                         Diff = tmp,
                         Size = Size,
                         DiffSize = diffPages.OutputSize
-                    }.Apply(false);
+                    }.Apply();
 
                     var result = Memory.Compare(tri, two, Size);
                     Assert.Equal(0, result);
@@ -299,13 +299,14 @@ namespace FastTests.Sparrow
 
                     Assert.True(diffPages.IsDiff);
 
+                    Array.Clear(result); // a new diff is applied to a zeroed page
                     new DiffApplier
                     {
                         Destination = resultPtr,
                         Diff = diffPtr,
                         Size = page.Length,
                         DiffSize = diffPages.OutputSize
-                    }.Apply(true);
+                    }.Apply();
                 }
             }
 
