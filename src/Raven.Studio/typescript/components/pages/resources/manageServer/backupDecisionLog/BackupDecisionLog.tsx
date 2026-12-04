@@ -33,6 +33,7 @@ export default function BackupDecisionLog() {
                             Backup Decision Log
                             <PopoverWithHoverWrapper
                                 message={`Shows decisions made by node ${localNodeTag} only. Each node keeps its own log.`}
+                                wrapperClassName="d-flex"
                             >
                                 <Badge bg="secondary" pill className="fs-5 ms-2">
                                     <Icon icon="node" />
