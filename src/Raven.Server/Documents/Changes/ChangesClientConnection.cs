@@ -162,6 +162,9 @@ namespace Raven.Server.Documents.Changes
 
         public void SendIndexChanges(IndexChange change)
         {
+            if (IsDisposed)
+                return;
+
             if (_aggressiveChanges)
             {
                 Debug.Assert(_watchAllIndexes == 0 && (_matchingIndexes == null || _matchingIndexes.Count == 0));
