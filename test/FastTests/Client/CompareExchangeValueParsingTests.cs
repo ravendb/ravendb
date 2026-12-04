@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Operations.CompareExchange;
 using Raven.Client.Json.Serialization.SystemTextJson;
+using Raven.Client.Json.Serialization.SystemTextJson.Internal;
 using Sparrow.Json;
 using Sparrow.Json.Sync;
 using Tests.Infrastructure;
@@ -38,12 +39,36 @@ namespace FastTests.Client
             }
         }
 
+        [RavenFact(RavenTestCategory.ClientApi | RavenTestCategory.CompareExchange)]
+        public void SystemTextJsonValuesGoThroughTheEntityDeserializationConvention()
+        {
+            var serialization = new SystemTextJsonSerializationConventions();
+            var defaultDeserializer = new SystemTextJsonBlittableEntitySerializer(serialization);
+            var requestedTypes = new List<Type>();
+            serialization.DeserializeEntityFromBlittable = (type, json) =>
+            {
+                requestedTypes.Add(type);
+                return defaultDeserializer.EntityFromJsonStream(type, json);
+            };
+            var conventions = new DocumentConventions { Serialization = serialization };
+
+            using (var context = JsonOperationContext.ShortTermSingleUse())
+            using (var raw = context.Sync.ReadForMemory("{\"Object\":{\"Name\":\"a\",\"Count\":2}}", "compare-exchange-value"))
+            {
+                var item = CompareExchangeValueResultParser<Item>.DeserializeObject(raw, conventions);
+
+                Assert.Equal("a", item.Name);
+                Assert.Equal(2, item.Count);
+                Assert.NotEmpty(requestedTypes);
+            }
+        }
+
         private static void AssertSameAsHolder<T>(DocumentConventions conventions, JsonOperationContext context, string objectJson, string extraMembers = "")
         {
             using var raw = context.Sync.ReadForMemory($"{{\"Object\":{objectJson}{extraMembers}}}", "compare-exchange-value");
 
             var expected = conventions.Serialization.DefaultConverter.FromBlittable<Holder<T>>(raw).Object;
-            var actual = CompareExchangeValueResultParser<T>.DeserializeObject(raw, conventions);
+            var actual = ((SystemTextJsonSerializationConventions)conventions.Serialization).DeserializeMember<T>(raw, "Object");
 
             var expectedJson = conventions.Serialization.DefaultConverter.ToBlittable(new Holder<T> { Object = expected }, context).ToString();
             var actualJson = conventions.Serialization.DefaultConverter.ToBlittable(new Holder<T> { Object = actual }, context).ToString();

@@ -137,8 +137,17 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                 ;
             }
 
-            if (conventions.Serialization is SystemTextJsonSerializationConventions systemTextJson)
-                return systemTextJson.DeserializeMember<T>(raw, Constants.CompareExchange.ObjectFieldName);
+            if (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && conventions.Serialization is SystemTextJsonSerializationConventions systemTextJson)
+            {
+                try
+                {
+                    return systemTextJson.DeserializeMember<T>(raw, Constants.CompareExchange.ObjectFieldName);
+                }
+                catch (Exception e) when (e is not InvalidOperationException)
+                {
+                    throw new InvalidOperationException($"Could not convert compare exchange value to entity of type {typeof(T)}", e);
+                }
+            }
 
             var converted = conventions.Serialization.DefaultConverter.FromBlittable<ResultHolder>(raw);
             return converted.Object;
