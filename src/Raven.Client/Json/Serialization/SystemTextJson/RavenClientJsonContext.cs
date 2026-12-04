@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson
@@ -89,6 +90,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
     [JsonSerializable(typeof(global::Raven.Client.Documents.Replication.OutgoingReplicationPerformanceStats.NetworkStats), TypeInfoPropertyName = "OutgoingReplicationNetworkStats")]
     [JsonSerializable(typeof(global::Raven.Client.Util.Size), TypeInfoPropertyName = "ClientSize")]
     [JsonSerializable(typeof(global::Sparrow.Size), TypeInfoPropertyName = "SparrowSize")]
+    [SuppressMessage("BooleanMethodNegation", "RDB0010:Avoid negating boolean method conditions")]
     internal sealed partial class RavenClientJsonContext : JsonSerializerContext
     {
     }
