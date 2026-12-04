@@ -33,7 +33,16 @@ _flush_file(int32_t fd)
 PRIVATE int32_t
 _sync_directory_allowed(int32_t dir_fd)
 {
-    return 1;
+    struct statfs buf;
+    if (fstatfs(dir_fd, &buf) == -1)
+        return FAIL;
+
+    /* as on Linux: network file systems have no stable directory sync */
+    if (strcmp(buf.f_fstypename, "smbfs") == 0 || strcmp(buf.f_fstypename, "nfs") == 0 ||
+        strcmp(buf.f_fstypename, "afpfs") == 0 || strcmp(buf.f_fstypename, "webdav") == 0)
+        return SYNC_DIR_NOT_ALLOWED;
+
+    return SYNC_DIR_ALLOWED;
 }
 
 PRIVATE int32_t
@@ -53,10 +62,10 @@ _rvn_fallocate(int32_t fd, int64_t offset, int64_t size)
 PRIVATE char*
 _get_strerror_r(int32_t error, char* tmp_buff, int32_t buf_size)
 {
-  int32_t non_gnu_compliant_rc = strerror_r(error, tmp_buff, buf_size);
-  if (non_gnu_compliant_rc != 0)
-	  return tmp_buff;
-  return NULL;
+    /* XSI strerror_r: 0 on success */
+    if (strerror_r(error, tmp_buff, buf_size) != 0)
+        return NULL;
+    return tmp_buff;
 }
 
 EXPORT int32_t
