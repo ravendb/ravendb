@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Sparrow.Binary;
 using Sparrow.Server.Threading;
@@ -162,6 +164,91 @@ namespace FastTests.Sparrow
 
             for (int i = 0; i < shared.Length; i++)
                 Assert.Equal(i, shared[i].Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void SharingFromTheSameValueTwiceTakesTwoSlots()
+        {
+            PerCoreValue<PerCoreSum> first = new();
+            PerCoreValue<PerCoreSum> second = first.CreateShared<PerCoreSum>();
+            second.Apply(5);
+
+            // in the same slot as the second one, it would reset it
+            PerCoreValue<PerCoreSum> third = first.CreateShared<PerCoreSum>();
+            third.Apply(3);
+
+            Assert.Equal(0, first.Value);
+            Assert.Equal(5, second.Value);
+            Assert.Equal(3, third.Value);
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            Assert.NotEqual(AddressesOf(second, cores), AddressesOf(third, cores));
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void NoMoreValuesThanSlotsShareTheCacheLinesWhicheverValueSharesThem()
+        {
+            PerCoreValue<PerCoreMax>[] shared = new PerCoreValue<PerCoreMax>[PerCoreValue<PerCoreMax>.SlotsPerCacheLine];
+            shared[0] = new PerCoreValue<PerCoreMax>();
+
+            // shared from different values, most of them twice. Each starts at its index, so a value that took the slot of
+            // another one would show
+            for (int i = 1; i < shared.Length; i++)
+                shared[i] = shared[i / 2].CreateShared<PerCoreMax>(i);
+
+            foreach (PerCoreValue<PerCoreMax> value in shared)
+                Assert.Throws<InvalidOperationException>(() => value.CreateShared<PerCoreSum>());
+
+            for (int i = 0; i < shared.Length; i++)
+                Assert.Equal(i, shared[i].Value);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void ValuesSharedConcurrentlyTakeDifferentSlots()
+        {
+            PerCoreValue<PerCoreSum> first = new();
+            PerCoreValue<PerCoreSum>[] shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine - 1];
+
+            // threads, not the thread pool, so that all of them reach the barrier and share at the same time
+            Thread[] threads = new Thread[shared.Length];
+            using (Barrier start = new(threads.Length))
+            {
+                for (int i = 0; i < threads.Length; i++)
+                {
+                    int index = i;
+                    threads[i] = new Thread(() =>
+                    {
+                        start.SignalAndWait();
+                        shared[index] = first.CreateShared<PerCoreSum>();
+                    });
+                    threads[i].Start();
+                }
+
+                foreach (Thread thread in threads)
+                    thread.Join();
+            }
+
+            int cores = Bits.PowerOf2(Environment.ProcessorCount);
+            HashSet<nuint> slots = [AddressesOf(first, cores)[0]];
+            foreach (PerCoreValue<PerCoreSum> value in shared)
+                Assert.True(slots.Add(AddressesOf(value, cores)[0]));
+
+            Assert.Throws<InvalidOperationException>(() => first.CreateShared<PerCoreSum>());
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void ResettingEverySlotKeepsTheSlotsTaken()
+        {
+            PerCoreValue<PerCoreSum>[] shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine];
+            shared[0] = new PerCoreValue<PerCoreSum>();
+            for (int i = 1; i < shared.Length; i++)
+                shared[i] = shared[0].CreateShared<PerCoreSum>();
+
+            // the count of the shared values is after the lines of the cores, a write to a slot must not reach it
+            foreach (PerCoreValue<PerCoreSum> value in shared)
+                value.Reset(0);
+
+            Assert.Throws<InvalidOperationException>(() => shared[0].CreateShared<PerCoreSum>());
         }
 
         [RavenFact(RavenTestCategory.Core)]

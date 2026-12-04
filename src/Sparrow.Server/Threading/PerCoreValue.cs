@@ -83,24 +83,29 @@ public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
     }
 
     /// <summary>
-    /// Creates a new instance that reuses the underlying memory. This allows to pack the per-core-value in a more dense way
-    /// which should lead to less CPU caches lines occupied.
+    /// Creates a new instance in a thread-safe manner that reuses the underlying memory.
+    /// This allows to pack the per-core-value in a more dense way which should lead to less CPU caches lines occupied.
+    /// It also does not care about the order as the counter is shared between all the instances.
     /// </summary>
     /// <remarks>
     /// Up to <see cref="SlotsPerCacheLine"/> values cost the cache lines of one, and a core that updates several of them touches one line.
     /// A read of <see cref="Value"/> pulls in the lines that the other values are being updated in, so share them between values that are updated
-    /// together and read rarely.
-    /// </remarks> 
-    /// <exception cref="InvalidOperationException">This value is in the last slot of the lines.</exception>
+    /// together and read rarely. It can be called on any of the values that share the lines, also concurrently, each call takes a slot of its own.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">All the slots of the lines are taken.</exception>
     public PerCoreValue<TOther> CreateShared<TOther>(long initialValue = 0) where TOther : struct, IPerCoreOp
     {
-        uint next = _firstLine + sizeof(long);
+        // The value that created the lines has slot 0, the shared ones are counted in the last 4 bytes of the array, past the line of the last core.
+        Debug.Assert(FirstAlignedLine(_lines) + (uint)(_mask + 1) * CacheLine <= (uint)_lines.Length - sizeof(uint));
 
-        // the slots past the line would be in the line of the next core
-        if (next - FirstAlignedLine(_lines) >= CacheLine)
+        ref uint sharedCount = ref Unsafe.As<byte, uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_lines), _lines.Length - sizeof(uint)));
+        uint slot = Interlocked.Increment(ref sharedCount);
+
+        // The slots past the line would be in the line of the next core
+        if (slot >= SlotsPerCacheLine)
             throw new InvalidOperationException($"All the {SlotsPerCacheLine} slots of the cache lines are taken.");
 
-        return new PerCoreValue<TOther>(_lines, _mask, next, initialValue);
+        return new PerCoreValue<TOther>(_lines, _mask, FirstAlignedLine(_lines) + slot * sizeof(long), initialValue);
     }
 
     /// <summary>
