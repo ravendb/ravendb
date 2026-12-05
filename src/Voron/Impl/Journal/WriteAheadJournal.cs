@@ -300,6 +300,7 @@ namespace Voron.Impl.Journal
                     Monitor.TryEnter(_writeLock, CompressionPagerSwapWaitTime, ref writeLockTaken);
 
                     Volatile.Read(ref _compressionPager).Dispose();
+                    ReturnCompressionMemoryReservation();
                 }
                 finally
                 {
@@ -2951,6 +2952,8 @@ namespace Voron.Impl.Journal
                 pagesRequired = AdjustPagesRequiredFor32Bits(pagesRequired);
             }
 
+            ReplaceCompressionPagerIfNeeded(RequiredBufferSizeForCompressionOf(pagesRequired));
+
             try
             {
                 _compressionPager.EnsureContinuous(ref _compressionPagerState, 0, pagesRequired);
@@ -2960,8 +2963,7 @@ namespace Voron.Impl.Journal
             {
                 // RavenDB-10830: failed to lock memory of temp buffers in encrypted db, let's create new file with initial size
 
-                _compressionPager.Dispose();
-                PublishNewCompressionPager(_env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize);
+                ReplaceCompressionPager(_env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize);
                 _lastCompressionBufferReduceCheck = DateTime.UtcNow;
                 throw;
             }
@@ -3088,8 +3090,7 @@ namespace Voron.Impl.Journal
                 {
                     // RavenDB-10830: failed to lock memory of temp buffers in encrypted db, let's create new file with initial size
 
-                    _compressionPager.Dispose();
-                    PublishNewCompressionPager(_env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize);
+                    ReplaceCompressionPager(_env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize);
                     _lastCompressionBufferReduceCheck = DateTime.UtcNow;
                     throw;
                 }
@@ -3247,13 +3248,82 @@ namespace Voron.Impl.Journal
                 throw new InvalidOperationException("Failed to call crypto_aead_xchacha20poly1305_ietf_encrypt, rc = " + rc);
         }
 
+        private long _compressionMemoryReserved;
+
+        private static long RequiredBufferSizeForCompressionOf(long pagesRequired)
+        {
+            // as PrepareToWriteToJournal lays it out: the input takes up to pagesRequired pages, the compressed output the pages after it
+            long inputSize = pagesRequired * Constants.Storage.PageSize;
+            long outputSize = Math.Max(ZstdLib.GetMaxCompression(inputSize), LZ4.MaximumOutputLength(inputSize)) + sizeof(TransactionHeader);
+            long outputPages = (outputSize + Constants.Storage.PageSize - 1) / Constants.Storage.PageSize;
+            return (pagesRequired + outputPages) * Constants.Storage.PageSize;
+        }
+
+        private static long ToAnonymousGranularity(long size) => 
+            (size + Pager.AnonymousGranularity - 1) / Pager.AnonymousGranularity * Pager.AnonymousGranularity;
+
+        private bool TryReserveCompressionMemory(long size)
+        {
+            size = ToAnonymousGranularity(size);
+            if (_env.Options.RunningOn32Bits || size > _env.Options.MaxScratchBufferSize)
+                return false;
+
+            if (size <= _compressionMemoryReserved)
+                return true;
+
+            var budget = _env.Options.CompressionMemoryBudget;
+            if (budget.UnderPressure || budget.TryReserve(size - _compressionMemoryReserved) == false)
+                return false;
+
+            _compressionMemoryReserved = size;
+            return true;
+        }
+
+        private void ReturnCompressionMemoryReservation()
+        {
+            // the memory was returned when the pager was disposed by the caller
+            var reserved = Interlocked.Exchange(ref _compressionMemoryReserved, 0);
+            if (reserved != 0)
+                _env.Options.CompressionMemoryBudget.Release(reserved);
+        }
+
+        // in memory when the budget takes it, a temporary file otherwise
         private (Pager Pager, Pager.State State) CreateCompressionPager(long initialSize)
         {
             Debug.Assert(Monitor.IsEntered(_writeLock) || _compressionPager == null, "CreateCompressionPager must be called under _writeLock");
 
-            return _env.Options.CreateTemporaryBufferPager(
-                $"compression.{_compressionPagerCounter++:D10}{StorageEnvironmentOptions.DirectoryStorageEnvironmentOptions.BuffersFileExtension}", initialSize,
-                encrypted: false);
+            var name = $"compression.{_compressionPagerCounter++:D10}{StorageEnvironmentOptions.DirectoryStorageEnvironmentOptions.BuffersFileExtension}";
+            if (TryReserveCompressionMemory(initialSize) == false)
+                return _env.Options.CreateTemporaryBufferPager(name, initialSize, encrypted: false);
+
+            var flags = Pal.OpenFileFlags.None;
+            if (_env.Options.Encryption.IsEnabled)
+            {
+                // the buffer holds the transaction in plain text until it is encrypted, so it must not be paged out
+                flags |= Pal.OpenFileFlags.LockMemory;
+                if (_env.Options.DoNotConsiderMemoryLockFailureAsCatastrophicError)
+                    flags |= Pal.OpenFileFlags.DoNotConsiderMemoryLockFailureAsCatastrophicError;
+            }
+
+            try
+            {
+                return Pager.CreateAnonymous(_env.Options, _env.Options.TempPath.Combine(name).FullPath,
+                    initialSize, _env.Options.MaxScratchBufferSize, flags);
+            }
+            catch
+            {
+                ReturnCompressionMemoryReservation();
+                throw;
+            }
+        }
+
+        // a commit that the budget cannot take goes through a temporary file, the next one that it can take goes back to memory
+        private void ReplaceCompressionPagerIfNeeded(long requiredSize)
+        {
+            if (_compressionPager.IsAnonymous == TryReserveCompressionMemory(requiredSize))
+                return;
+
+            ReplaceCompressionPager(requiredSize);
         }
 
         private DateTime _lastCompressionBufferReduceCheck = DateTime.UtcNow;
@@ -3271,6 +3341,20 @@ namespace Voron.Impl.Journal
             }
 
             var maxSize = _env.Options.MaxScratchBufferSize;
+            if (_compressionPager.IsAnonymous)
+            {
+                // the memory goes back to the budget when the environment is idle or the budget runs short
+                var initialSize = _env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize;
+                if ((forceReduce || _env.Options.CompressionMemoryBudget.UnderPressure) && _compressionMemoryReserved > ToAnonymousGranularity(initialSize))
+                    ReplaceCompressionPager(initialSize);
+                else if (_env.Options.Encryption.IsEnabled == false)
+                {
+                    _compressionPager.DiscardWholeFile(_compressionPagerState);
+                }
+
+                return;
+            }
+
             if (ShouldReduceSizeOfCompressionPager(maxSize, forceReduce) == false)
             {
                 // PERF: Compression buffer will be reused, it is safe to discard the content to clear the modified bit.
@@ -3293,16 +3377,20 @@ namespace Voron.Impl.Journal
 
             _lastCompressionBufferReduceCheck = DateTime.UtcNow;
 
-            _compressionPager.Dispose();
-
-            _forTestingPurposes?.OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager?.Invoke();
-
-            PublishNewCompressionPager(maxSize);
+            ReplaceCompressionPager(_env.Options.InitialFileSize ?? _env.Options.InitialLogFileSize);
         }
 
-        private void PublishNewCompressionPager(long initialSize)
+        private void ReplaceCompressionPager(long initialSize)
         {
-            Debug.Assert(Monitor.IsEntered(_writeLock), "PublishNewCompressionPager must be called under _writeLock");
+            Debug.Assert(Monitor.IsEntered(_writeLock), "ReplaceCompressionPager must be called under _writeLock");
+
+            var wasAnonymous = _compressionPager.IsAnonymous;
+            _compressionPager.Dispose();
+
+            _forTestingPurposes?.OnReplaceCompressionPager_RightAfterDisposing?.Invoke();
+
+            if (wasAnonymous)
+                ReturnCompressionMemoryReservation();
 
             (Pager pager, Pager.State state) = CreateCompressionPager(initialSize);
 
@@ -3310,7 +3398,10 @@ namespace Voron.Impl.Journal
             Volatile.Write(ref _compressionPager, pager);
 
             if (_disposeRunner.DisposedRequested)
+            {
                 pager.Dispose();
+                ReturnCompressionMemoryReservation();
+            }
         }
 
         public void ZeroCompressionBuffer(ref Pager.PagerTransactionState txState)
@@ -3393,7 +3484,7 @@ namespace Voron.Impl.Journal
 
         internal sealed class TestingStuff(WriteAheadJournal journal)
         {
-            internal Action OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager;
+            internal Action OnReplaceCompressionPager_RightAfterDisposing;
             internal Action<ConcurrentQueue<WriteAheadJournal.JournalStateRecord>> OnWriteBuffersToJournal;
 
             internal int InFlightJournalWrites => journal._writePipeline.ForTestingPurposesOnly().InFlightCount;

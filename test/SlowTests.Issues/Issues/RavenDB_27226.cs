@@ -71,7 +71,7 @@ namespace SlowTests.Issues
                 database.IndexStore.ForTestingPurposesOnly().DuringIndexReplacement_AfterUpdatingCollectionOfIndexes += () =>
                     events.Enqueue($"after-updating-collection [{string.Join("|", database.IndexStore.GetIndexes().Select(i => i.Name))}]");
 
-                journal.ForTestingPurposesOnly().OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager += () =>
+                journal.ForTestingPurposesOnly().OnReplaceCompressionPager_RightAfterDisposing += () =>
                 {
                     if (Volatile.Read(ref armed) == false)
                     {
@@ -238,7 +238,7 @@ namespace SlowTests.Issues
                 var journalDisposeIsAboutToReadThePager = new ManualResetEventSlim(false);
                 var journalDisposeReadThePager = new ManualResetEventSlim(false);
 
-                journal.ForTestingPurposesOnly().OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager += () =>
+                journal.ForTestingPurposesOnly().OnReplaceCompressionPager_RightAfterDisposing += () =>
                 {
                     // the old compression pager is already disposed and the new one is not published yet. in
                     // production this is a background StorageEnvironment.Cleanup() - StorageSpaceMonitor, or

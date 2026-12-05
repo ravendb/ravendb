@@ -205,6 +205,13 @@ namespace Voron
 
         public TimeSpan LongRunningFlushingWarning = TimeSpan.FromMinutes(5);
 
+        /// <summary>
+        /// The memory that scratch pages take before they go to scratch files, shared by all environments by default.
+        /// </summary>
+        public ScratchMemoryBudget ScratchMemoryBudget { get; set; } = ScratchMemoryBudget.Global;
+
+        public ScratchMemoryBudget CompressionMemoryBudget { get; set; } = ScratchMemoryBudget.Global;
+
         public long MaxScratchBufferSize
         {
             get => _maxScratchBufferSize;
@@ -1378,17 +1385,14 @@ namespace Voron
                         if (ForceUsing32BitsPager || PlatformDetails.Is32Bits)
                             flags |= Pal.OpenFileFlags.DoNotMap;
                         if (encrypted)
-                        {
                             flags |= Pal.OpenFileFlags.Encrypted;
-                            if (Encryption.IsEnabled)
-                            {
-                                // if we don't need encryption here, but there is encryption, means that this is a temp buffer
-                                // and we still need to ensure that this isn't paged to disk
-                                flags |= Pal.OpenFileFlags.LockMemory;
-                            }
 
-                            if(DoNotConsiderMemoryLockFailureAsCatastrophicError)
-                                flags|=Pal.OpenFileFlags.DoNotConsiderMemoryLockFailureAsCatastrophicError;
+                        if (Encryption.IsEnabled)
+                        {
+                            // even a temp buffer that is not encrypted holds plain text with encryption on, so it must not be paged to disk
+                            flags |= Pal.OpenFileFlags.LockMemory;
+                            if (DoNotConsiderMemoryLockFailureAsCatastrophicError)
+                                flags |= Pal.OpenFileFlags.DoNotConsiderMemoryLockFailureAsCatastrophicError;
                         }
 
                         return Pager.Create(this, tempFile.FullPath, initialSize, flags);
@@ -1802,6 +1806,20 @@ namespace Voron
         public static string ScratchBufferName(long number)
         {
             return $"scratch.{number:D10}{DirectoryStorageEnvironmentOptions.BuffersFileExtension}";
+        }
+
+        public static string ScratchMemoryName(long number)
+        {
+            return $"scratch-memory.{number:D10}";
+        }
+
+        public (Pager Pager, Pager.State State) CreateScratchMemoryPager(long number, long initialSize, long maxSize)
+        {
+            // stored encrypted, as in a scratch file: journal writes and flushes copy the raw pages. The memory holds no
+            // plain text, so it is not locked: every segment would count against RLIMIT_MEMLOCK (often 8 MB) on Linux.
+            var flags = Encryption.IsEnabled ? Pal.OpenFileFlags.Encrypted : Pal.OpenFileFlags.None;
+
+            return Pager.CreateAnonymous(this, TempPath.Combine(ScratchMemoryName(number)).FullPath, initialSize, maxSize, flags);
         }
 
         public void Dispose()

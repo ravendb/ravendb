@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using FastTests.Voron;
 using Sparrow.Platform;
@@ -43,7 +43,7 @@ namespace SlowTests.Voron.Issues
                 }
             });
 
-            Env.Journal.ForTestingPurposesOnly().OnReduceSizeOfCompressionBufferIfNeeded_RightAfterDisposingCompressionPager += () =>
+            Env.Journal.ForTestingPurposesOnly().OnReplaceCompressionPager_RightAfterDisposing += () =>
             {
                 testingActionWasCalled = true;
 

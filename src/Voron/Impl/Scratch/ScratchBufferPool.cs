@@ -1,8 +1,9 @@
-﻿using Sparrow;
+using Sparrow;
 using Sparrow.Binary;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -47,6 +48,14 @@ namespace Voron.Impl.Scratch
 
         private readonly LinkedList<ScratchBufferItem> _recycleArea = new();
 
+        // Pages come from memory before the scratch files: up to MaxMemorySegments segments of MaxScratchBufferSize / 4,
+        // lowest first. A segment is charged to the budget of the options at its high-water mark.
+        private const long MemoryGrowthStep = Constants.Size.Megabyte;
+        private const int MaxMemorySegments = 4;
+        private readonly long _memorySegmentSize;
+        private readonly List<ScratchBufferItem> _memorySegments = new();
+        private long _memoryRetryAfter; // a commit failed (out of memory): the files take the pages until then
+
         private readonly DisposeOnce<ExceptionRetry> _disposeOnceRunner;
 
         private long _lastLowMemoryEventTicks = 0;
@@ -64,6 +73,8 @@ namespace Voron.Impl.Scratch
 
             _disposeOnceRunner = new DisposeOnce<ExceptionRetry>(() =>
             {
+                var memoryReserved = MemoryReserved;
+
                 foreach (var scratch in _scratchBuffers)
                 {
                     scratch.Value.File.Dispose();
@@ -72,6 +83,9 @@ namespace Voron.Impl.Scratch
 
                 _scratchBuffers.Clear();
                 _scratchBuffersByPager.Clear();
+
+                _memorySegments.Clear();
+                _options.ScratchMemoryBudget.Release(memoryReserved);
 
                 while (_recycleArea.First != null)
                 {
@@ -92,6 +106,9 @@ namespace Voron.Impl.Scratch
             _env = env;
             _options = env.Options;
             _scratchSpaceMonitor = env.Options.ScratchSpaceUsage;
+            _memorySegmentSize = _options.RunningOn32Bits
+                ? 0
+                : RoundUp(Math.Max(_options.MaxScratchBufferSize / 4, Pager.AnonymousGranularity), Pager.AnonymousGranularity);
             _current = NextFile(_options.InitialLogFileSize, null);
 
             LowMemoryNotification.Instance.RegisterLowMemoryHandler(this);
@@ -172,6 +189,9 @@ namespace Voron.Impl.Scratch
                 throw new ArgumentNullException(nameof(tx));
             var size = Bits.NextAllocationSize(numberOfPages);
 
+            if (TryAllocateFromMemory(tx, numberOfPages, size, pageNumber, previousVersion, out var fromMemory))
+                return fromMemory;
+
             var current = _current;
 
             if (current.File.TryGettingFromAllocatedBuffer(tx, numberOfPages, size, pageNumber, previousVersion, out PageFromScratchBuffer result))
@@ -206,6 +226,103 @@ namespace Voron.Impl.Scratch
             {
                 // That's why we update only after exiting. 
                 _current = current;
+            }
+        }
+
+        private long MemoryReserved => _memorySegments.Sum(x => x.ReservedMemory);
+
+        private static long RoundUp(long size, long step) => (size + step - 1) / step * step;
+
+        private bool TryAllocateFromMemory(LowLevelTransaction tx, int numberOfPages, int size, long pageNumber, Page previousVersion,
+            out PageFromScratchBuffer result)
+        {
+            result = default;
+            var requiredSize = (long)size * Constants.Storage.PageSize;
+            if (requiredSize > _memorySegmentSize)
+                return false;
+
+            foreach (var segment in _memorySegments)
+            {
+                if (segment.File.TryGettingFromAllocatedBuffer(tx, numberOfPages, size, pageNumber, previousVersion, out result))
+                    return true;
+
+                if (TryReserveMemory(segment, (segment.File.LastUsedPage + size) * Constants.Storage.PageSize))
+                {
+                    result = segment.File.Allocate(tx, numberOfPages, size, pageNumber, previousVersion);
+                    return true;
+                }
+            }
+
+            if (_memorySegments.Count == MaxMemorySegments || _options.ScratchMemoryBudget.UnderPressure || TryReserveMemory(null, requiredSize) == false)
+                return false;
+
+            result = _memorySegments[^1].File.Allocate(tx, numberOfPages, size, pageNumber, previousVersion);
+            return true;
+        }
+
+        // Charges the segment for at least requiredSize, in MemoryGrowthStep steps up to the segment size, growing its memory
+        // as needed, or adds a segment when it is null.
+        private bool TryReserveMemory(ScratchBufferItem segment, long requiredSize)
+        {
+            if (segment != null && requiredSize <= segment.ReservedMemory)
+                return true;
+
+            var newSize = Math.Min(_memorySegmentSize, RoundUp(requiredSize, MemoryGrowthStep));
+            var currentSize = segment?.ReservedMemory ?? 0;
+            if (newSize < requiredSize || Environment.TickCount64 < _memoryRetryAfter ||
+                _options.ScratchMemoryBudget.TryReserve(newSize - currentSize) == false)
+                return false;
+
+            try
+            {
+                if (segment != null)
+                {
+                    if (newSize > segment.File.Size)
+                        segment.File.Grow(newSize);
+                }
+                else
+                {
+                    var number = _currentScratchNumber + 1;
+                    var (pager, state) = _options.CreateScratchMemoryPager(number, newSize, _memorySegmentSize);
+                    segment = new ScratchBufferItem(number, new ScratchBufferFile(pager, state, number));
+                    _currentScratchNumber = number;
+                    _scratchBuffers.AddOrUpdate(number, segment, (_, __) => segment);
+                    _scratchBuffersByPager.AddOrUpdate(pager, segment, (_, __) => segment);
+                    _memorySegments.Add(segment);
+                }
+            }
+            catch (Exception e)
+            {
+                _options.ScratchMemoryBudget.Release(newSize - currentSize);
+                _memoryRetryAfter = Environment.TickCount64 + (long)TimeSpan.FromMinutes(1).TotalMilliseconds;
+
+                if (_logger.IsWarnEnabled)
+                    _logger.Warn($"Could not get more memory for the scratch buffers of {_env}, using scratch files instead for the next minute", e);
+                return false;
+            }
+
+            segment.ReservedMemory = newSize;
+            _scratchSpaceMonitor.Increase(newSize - currentSize);
+            return true;
+        }
+
+        private void GiveBackIdleMemory(LowLevelTransaction tx)
+        {
+            // Called when no write transaction are running, otherwise may release freed pages in the active write tx (or async commiting ones)
+            Debug.Assert(tx.Flags == TransactionFlags.ReadWrite);
+            Debug.Assert(tx.GetTransactionPages().Count == 0, "The memory must be given back before the transaction takes scratch pages");
+
+            foreach (var segment in _memorySegments)
+            {
+                if (segment.ReservedMemory == 0 || segment.File.HasActivelyUsedBytes(_env.PossibleOldestReadTransaction(null)))
+                    continue;
+
+                segment.File.Reset();
+                segment.File.Pager.DiscardWholeFile(segment.File.GetStateRef());
+
+                _options.ScratchMemoryBudget.Release(segment.ReservedMemory);
+                _scratchSpaceMonitor.Decrease(segment.ReservedMemory);
+                segment.ReservedMemory = 0;
             }
         }
 
@@ -274,6 +391,15 @@ namespace Voron.Impl.Scratch
 
             }
 
+            if (scratch.File.Pager.IsAnonymous)
+            {
+                // memory is never recycled: it resets and keeps its memory, the cleanup gives it back
+                if (scratch.File.HasActivelyUsedBytes(_env.PossibleOldestReadTransaction(tx)) == false)
+                    scratch.File.Reset();
+
+                return;
+            }
+
             if (scratch == _current)
             {
                 if (scratch.File.Size <= _options.MaxScratchBufferSize)
@@ -317,6 +443,8 @@ namespace Voron.Impl.Scratch
             public readonly ScratchBufferFile File = file;
 
             public DateTime RecycledAt;
+
+            public long ReservedMemory; 
         }
 
         
@@ -339,7 +467,8 @@ namespace Voron.Impl.Scratch
 
                 if (scratchBufferItem.File.HasActivelyUsedBytes(_env.PossibleOldestReadTransaction(null)) ||
                     scratchBufferItem == except ||
-                    scratchBufferItem == _current)
+                    scratchBufferItem == _current ||
+                    scratchBufferItem.File.Pager.IsAnonymous)
                     continue;
 
                 if (_scratchBuffers.TryRemove(scratchBufferItem.Number, out var removedFile) == false)
@@ -379,7 +508,7 @@ namespace Voron.Impl.Scratch
 
         public void Cleanup()
         {
-            if (_recycleArea.Count == 0 && _scratchBuffers.Count == 1)
+            if (_recycleArea.Count == 0 && _scratchBuffers.Count == 1 + _memorySegments.Count && MemoryReserved <= MemoryGrowthStep)
                 return;
 
             long txIdAllowingToReleaseOldScratches = -1;
@@ -416,6 +545,8 @@ namespace Voron.Impl.Scratch
                         using (var tx = _env.NewLowLevelTransaction(new TransactionPersistentContext(),
                             TransactionFlags.ReadWrite, timeout: TimeSpan.FromMilliseconds(500), context: byteStringContext))
                         {
+                            GiveBackIdleMemory(tx); // must be before any modifications
+
                             tx.ModifyPage(0);
                             tx.Commit();
                         }
@@ -437,11 +568,13 @@ namespace Voron.Impl.Scratch
                     // we need to ensure that no access to _recycleArea and _scratchBuffers will take place in the same time
                     // and only methods that access this are used within write transaction
 
-                    using (_env.WriteTransaction())
+                    using (var tx = _env.WriteTransaction())
                     {
                         var removedInactive = RemoveInactiveScratches(_current);
 
                         var removedInactiveRecycled = RemoveInactiveRecycledScratches();
+
+                        GiveBackIdleMemory(tx.LowLevelTransaction);
 
                         if (_logger.IsDebugEnabled)
                         {
@@ -562,7 +695,14 @@ namespace Voron.Impl.Scratch
                 CurrentFileNumber = currentFile.Number,
                 CurrentFileSizeInMB = currentFile.Size / 1024L / 1024L,
                 PerScratchFileSizeLimitInMB = _options.MaxScratchBufferSize / 1024L / 1024L,
-                CurrentUtcTime = DateTime.UtcNow
+                CurrentUtcTime = DateTime.UtcNow,
+                MemorySegments = _memorySegments.Count,
+                MemorySegmentSizeInMB = _memorySegmentSize / 1024L / 1024L,
+                MemorySizeInKB = MemoryReserved / 1024,
+                MemoryFailedRecently = Environment.TickCount64 < _memoryRetryAfter,
+                GlobalMemoryUsedInMB = _options.ScratchMemoryBudget.Used / 1024L / 1024L,
+                GlobalMemoryLimitInMB = _options.ScratchMemoryBudget.Limit / 1024L / 1024L,
+                GlobalMemoryUnderPressure = _options.ScratchMemoryBudget.UnderPressure
             };
 
             foreach (var scratchBufferItem in _scratchBuffers.Values.OrderBy(x => x.Number))
@@ -570,11 +710,14 @@ namespace Voron.Impl.Scratch
                 var current = _current;
                 var scratchFileUsage = new ScratchFileUsage
                 {
-                    Name = StorageEnvironmentOptions.ScratchBufferName(scratchBufferItem.File.Number),
+                    Name = scratchBufferItem.File.Pager.IsAnonymous
+                        ? StorageEnvironmentOptions.ScratchMemoryName(scratchBufferItem.File.Number)
+                        : StorageEnvironmentOptions.ScratchBufferName(scratchBufferItem.File.Number),
+                    IsMemory = scratchBufferItem.File.Pager.IsAnonymous,
                     SizeInKB = scratchBufferItem.File.Size / 1024,
                     NumberOfAllocations = scratchBufferItem.File.NumberOfAllocations,
                     AllocatedPagesCount = scratchBufferItem.File.AllocatedPagesCount,
-                    CanBeDeleted = scratchBufferItem != current && scratchBufferItem.File.HasActivelyUsedBytes(oldestActiveTransaction) == false,
+                    CanBeDeleted = scratchBufferItem != current && scratchBufferItem.File.Pager.IsAnonymous == false && scratchBufferItem.File.HasActivelyUsedBytes(oldestActiveTransaction) == false,
                     TxIdAfterWhichLatestFreePagesBecomeAvailable = scratchBufferItem.File.TxIdAfterWhichLatestFreePagesBecomeAvailable,
                     IsInRecycleArea = _recycleArea.Contains(scratchBufferItem),
                     NumberOfResets = scratchBufferItem.File.DebugInfo.NumberOfResets,
@@ -617,6 +760,8 @@ namespace Voron.Impl.Scratch
         {
             _lowMemoryFlag.Lower();
         }
+
+        internal List<ScratchBufferFile> MemorySegmentsForTesting => _memorySegments.Select(x => x.File).ToList();
 
         public ScratchBufferFile GetScratchBufferFile(int number)
         {

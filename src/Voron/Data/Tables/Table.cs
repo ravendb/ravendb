@@ -579,12 +579,13 @@ namespace Voron.Data.Tables
             var largeValue = (id % Constants.Storage.PageSize) == 0;
             if (largeValue)
             {
-                var page = _tx.LowLevelTransaction.GetPage(id / Constants.Storage.PageSize);
+                var pageNumber = id / Constants.Storage.PageSize;
+                var page = _tx.LowLevelTransaction.GetPage(pageNumber);
                 var numberOfPages = Paging.GetNumberOfOverflowPages(page.OverflowSize);
 
                 for (var i = 0; i < numberOfPages; i++)
                 {
-                    _tx.LowLevelTransaction.FreePage(page.PageNumber + i);
+                    _tx.LowLevelTransaction.FreePage(pageNumber + i);
                 }
                 _overflowPageCount -= numberOfPages;
             }

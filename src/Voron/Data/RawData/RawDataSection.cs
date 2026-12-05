@@ -408,12 +408,14 @@ namespace Voron.Data.RawData
 
         internal void FreeRawDataSectionPages()
         {
-            var rawDataSmallPageHeader = PageHeaderFor(_llt, PageNumber);
-            var rawDataSectionPageHeader = (RawDataSmallSectionPageHeader*)rawDataSmallPageHeader;
+            var rawDataSectionPageHeader = (RawDataSmallSectionPageHeader*)PageHeaderFor(_llt, PageNumber);
+            // we must copy to local var, because FreePage destroys the page, and we cannot read it afterward
+            var firstPage = rawDataSectionPageHeader->PageNumber;
+            var numberOfPages = rawDataSectionPageHeader->NumberOfPages;
 
-            for (var i = 0; i < rawDataSectionPageHeader->NumberOfPages; i++)
+            for (var i = 0; i < numberOfPages; i++)
             {
-                _llt.FreePage(rawDataSmallPageHeader->PageNumber + i);
+                _llt.FreePage(firstPage + i);
             }
         }
     }
