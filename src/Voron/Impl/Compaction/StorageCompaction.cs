@@ -57,6 +57,11 @@ namespace Voron.Impl.Compaction
                 CopyTrees(existingEnv, compactedEnv, modifyTableSchema, progressReport, token);
 
                 compactedEnv.FlushLogToDataFile();
+
+                // a failed flush (disk full) does not throw
+                if (compactedEnv.Journal.Applicator.ShouldFlush)
+                    throw new InvalidOperationException("Failed to flush the compacted data to the data file, check the logs for the reason (disk full?)");
+
                 bool synced;
 
                 const int maxNumberOfRetries = 100;
