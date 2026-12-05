@@ -270,9 +270,6 @@ namespace Raven.Server.Routing
             reqCtx.RouteMatch = tryMatch.Match;
             reqCtx.CheckForChanges = tryMatch.Value.CheckForChanges;
 
-            var tuple = tryMatch.Value.TryGetHandler(reqCtx);
-            var handler = tuple.Item1 ?? await tuple.Item2;
-
             // We defer all throughput accounting until the request actually completes so the
             // reported rates track true throughput rather than arrival pressure.
             var requestStartNs = Clock.Nanoseconds;
@@ -281,31 +278,6 @@ namespace Raven.Server.Routing
 
             try
             {
-                if (handler == null)
-                {
-                    var auditLog = LoggingSource.AuditLog.IsInfoEnabled ? LoggingSource.AuditLog.GetLogger("RequestRouter", "Audit") : null;
-
-                    if (auditLog != null)
-                    {
-                        auditLog.Info($"Invalid request {context.Request.Method} {context.Request.Path} by " +
-                            $"(Cert: {context.Connection.ClientCertificate?.GetDisplayName()} ({context.Connection.ClientCertificate?.Thumbprint}) {context.Connection.RemoteIpAddress}:{context.Connection.RemotePort})");
-                    }
-
-                    context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                    using (var ctx = JsonOperationContext.ShortTermSingleUse())
-                    await using (var writer = new AsyncBlittableJsonTextWriter(ctx, context.Response.Body))
-                    {
-                        ctx.Write(writer,
-                            new DynamicJsonValue
-                            {
-                                ["Type"] = "Error",
-                                ["Message"] = $"There is no handler for {context.Request.Method} {context.Request.Path}"
-                            });
-                    }
-
-                    return;
-                }
-
                 var skipAuthorization = false;
 
                 if (tryMatch.Value.CorsMode != CorsMode.None)
@@ -329,7 +301,13 @@ namespace Raven.Server.Routing
                 {
                     if (_ravenServer.Configuration.Security.AuthenticationEnabled && skipAuthorization == false)
                     {
-                        var (authorized, authorizationStatus, thumbprint) = await TryAuthorizeAsync(tryMatch.Value, context, reqCtx.DatabaseName);
+                        // Authorize before the database is resolved (TryGetHandler, below), so a caller who may not access it
+                        // can't tell whether it exists and can't make us load it (RavenDB-28279). Use the name from the URL.
+                        string databaseName = tryMatch.Value.TypeOfRoute == RouteInformation.RouteType.Databases
+                            ? reqCtx.RouteMatch.GetCapture().Value
+                            : null;
+
+                        var (authorized, authorizationStatus, thumbprint) = await TryAuthorizeAsync(tryMatch.Value, context, databaseName);
                         status = authorizationStatus;
                         certificateThumbprint = thumbprint;
 
@@ -380,6 +358,34 @@ namespace Raven.Server.Routing
                             }
                         }
                     }
+                }
+
+                var tuple = tryMatch.Value.TryGetHandler(reqCtx);
+                var handler = tuple.Item1 ?? await tuple.Item2;
+
+                if (handler == null)
+                {
+                    var auditLog = LoggingSource.AuditLog.IsInfoEnabled ? LoggingSource.AuditLog.GetLogger("RequestRouter", "Audit") : null;
+
+                    if (auditLog != null)
+                    {
+                        auditLog.Info($"Invalid request {context.Request.Method} {context.Request.Path} by " +
+                            $"(Cert: {context.Connection.ClientCertificate?.GetDisplayName()} ({context.Connection.ClientCertificate?.Thumbprint}) {context.Connection.RemoteIpAddress}:{context.Connection.RemotePort})");
+                    }
+
+                    context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+                    using (var ctx = JsonOperationContext.ShortTermSingleUse())
+                    await using (var writer = new AsyncBlittableJsonTextWriter(ctx, context.Response.Body))
+                    {
+                        ctx.Write(writer,
+                            new DynamicJsonValue
+                            {
+                                ["Type"] = "Error",
+                                ["Message"] = $"There is no handler for {context.Request.Method} {context.Request.Path}"
+                            });
+                    }
+
+                    return;
                 }
 
                 context.Response.Headers[Constants.Headers.ServerVersion] = RavenServerStartup.ServerVersionHeaderValue;
