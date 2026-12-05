@@ -1044,6 +1044,8 @@ namespace Voron.Impl
             _pagesToFreeOnCommit.Push(pageNumber);
         }
 
+        internal const long FreedPageNumber = long.MinValue / 2;// negative and far from zero, unlikely to overflow / underflow
+
         internal void DiscardScratchModificationOn(long pageNumber)
         {
             if (_scratchPagesInUse.Remove(pageNumber, out var scratchPage)
@@ -1051,14 +1053,23 @@ namespace Voron.Impl
             {
                 RemoveTransactionPage(scratchPage);
 
-                _env.ScratchBufferPool.FreeImmediately(this, scratchPage);
-
+                byte* page;
                 if (_env.Options.Encryption.IsEnabled)
                 {
                     // need to mark buffers as invalid for commit
                     var encryptionBuffers = PagerTransactionState.ForCrypto![scratchPage.File.Pager];
-                    encryptionBuffers[scratchPage.PositionInScratchBuffer].SkipOnTxCommit = true;
+                    var buffer = encryptionBuffers[scratchPage.PositionInScratchBuffer];
+                    buffer.SkipOnTxCommit = true;
+                    page = buffer.Pointer;
                 }
+                else
+                {
+                    var pager = scratchPage.File.Pager;
+                    page = pager.MakeWritable(scratchPage.State, pager.AcquireRawPagePointer(scratchPage.State, ref PagerTransactionState, scratchPage.PositionInScratchBuffer));
+                }
+                ((PageHeader*)page)->PageNumber = FreedPageNumber;
+
+                _env.ScratchBufferPool.FreeImmediately(this, scratchPage);
             }
 
             // The locator caches the page's scratch translation. The discard makes that entry
@@ -1087,7 +1098,8 @@ namespace Voron.Impl
                     TrackOverflowPageRemoval(pageNumber);
 #endif
                 UntrackPage(pageNumber);
-                Debug.Assert(pageNumber >= 0);
+                if (pageNumber < 0)
+                    ThrowNegativePageNumber(pageNumber);
 
                 _pageLocator.Reset(pageNumber); // Remove it from the page locator.
 
@@ -1107,6 +1119,10 @@ namespace Voron.Impl
             }
         }
 
+        [DoesNotReturn]
+        private static void ThrowNegativePageNumber(long pageNumber) =>
+            throw new InvalidOperationException($"Attempted to free page {pageNumber:#,#;-#,#}, that should never happen.");
+    
         internal HashSet<long> GetFreedPages()
         {
             return _freedPages;

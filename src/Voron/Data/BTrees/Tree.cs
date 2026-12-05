@@ -991,16 +991,20 @@ namespace Voron.Data.BTrees
 
             if (p.IsOverflow)
             {
+                // freeing the first page frees the scratch copy that p points into, so nothing is read from p after it
+                var pageNumber = p.PageNumber;
                 var numberOfPages = Paging.GetNumberOfOverflowPages(p.OverflowSize);
+                RecordFreedPage(p, numberOfPages);
+
                 for (int i = 0; i < numberOfPages; i++)
                 {
-                    _llt.FreePage(p.PageNumber + i);
+                    _llt.FreePage(pageNumber + i);
                 }
-
-                RecordFreedPage(p, numberOfPages);
             }
             else
             {
+                RecordFreedPage(p, 1);
+
                 if (_newPageAllocator != null)
                 {
                     if (IsIndexTree == false)
@@ -1015,8 +1019,6 @@ namespace Voron.Data.BTrees
 
                     _llt.FreePage(p.PageNumber);
                 }
-
-                RecordFreedPage(p, 1);
             }
         }
 
@@ -1358,9 +1360,9 @@ namespace Voron.Data.BTrees
                         _llt.FreePage(readOnlyOverflowPage.PageNumber + requestedOverflows + i);
                     }
 
-                    _llt.DiscardScratchModificationOn(readOnlyOverflowPage.PageNumber);
-
                     RecordFreedPage(readOnlyOverflowPage, overflowsToFree);
+
+                    _llt.DiscardScratchModificationOn(readOnlyOverflowPage.PageNumber);
 
                     var page = _llt.AllocatePage(requestedOverflows, updatedNode->PageNumber);
                     var writtableOverflowPage = PrepareTreePage(TreePageFlags.Value, requestedOverflows, page);
