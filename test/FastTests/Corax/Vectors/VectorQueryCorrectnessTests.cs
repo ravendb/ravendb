@@ -30,7 +30,7 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
     public void SearchByDocumentIdUsesEveryStoredVector()
     {
         using var _ = GetMappings(out var mapping, out var getVector);
-        var ids = Index(mapping, getVector, [("a", [[1f, 0f], [-1f, 0f]]), ("a", [[1f, 0.1f]]), ("a", [[-1f, -0.1f]])]);
+        var ids = Index(mapping, getVector, [("a", [[1f, 0f], [-1f, 0f]]), ("a", [[1f, 0.1f]]), ("a", [[-1f, -0.1f]])], seed: 1);
 
         using var indexSearcher = new IndexSearcher(Env, mapping);
         var found = All(indexSearcher.VectorSearch(mapping.GetByFieldId(1).Metadata, "vectors/1", 0.9f, 16, true, false));
@@ -38,12 +38,12 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
     }
 
     [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void StreamedResultsHoldEachEntryOnceNearestFirst(bool isExact)
+    [InlineDataWithRandomSeed(true)]
+    [InlineDataWithRandomSeed(false)]
+    public void StreamedResultsHoldEachEntryOnceNearestFirst(bool isExact, int seed)
     {
         using var _ = GetMappings(out var mapping, out var getVector);
-        var ids = Index(mapping, getVector, [("a", [[1f, 0f], [1f, 0.05f]]), ("a", [[1f, 0.1f]])]);
+        var ids = Index(mapping, getVector, [("a", [[1f, 0f], [1f, 0.05f]]), ("a", [[1f, 0.1f]])], seed);
 
         using var indexSearcher = new IndexSearcher(Env, mapping);
         Span<long> matches = stackalloc long[16];
@@ -57,7 +57,7 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
     public void ExactFilteredSearchReturnsTheNearestMatches(bool streamed)
     {
         using var _ = GetMappings(out var mapping, out var getVector);
-        var ids = Index(mapping, getVector, Enumerable.Range(0, 40).Select(i => (i % 2 == 0 ? "a" : "b", new[] { new[] { MathF.Cos(i * 0.03f), MathF.Sin(i * 0.03f) } })).ToArray());
+        var ids = Index(mapping, getVector, Enumerable.Range(0, 40).Select(i => (i % 2 == 0 ? "a" : "b", new[] { new[] { MathF.Cos(i * 0.03f), MathF.Sin(i * 0.03f) } })).ToArray(), seed: 1);
 
         using var indexSearcher = new IndexSearcher(Env, mapping);
         var found = All(indexSearcher.VectorSearch(mapping.GetByFieldId(1).Metadata, getVector([1f, 0f]), 0f, 4, true, streamed, indexSearcher.TermQuery("Tag", "a")));
@@ -65,12 +65,13 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
         Assert.Equal(streamed ? expected : expected.Order(), found);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax)]
-    public void FilteredApproximateSearchIsDeterministic()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax)]
+    [InlineDataWithRandomSeed]
+    public void FilteredApproximateSearchIsDeterministic(int seed)
     {
-        var random = new Random(3);
+        var random = new Random(seed);
         using var _ = GetMappings(out var mapping, out var getVector);
-        Index(mapping, getVector, Enumerable.Range(0, 1500).Select(_ => (random.Next(3) == 0 ? "a" : "b", new[] { Gaussian(random) })).ToArray());
+        Index(mapping, getVector, Enumerable.Range(0, 1500).Select(_ => (random.Next(3) == 0 ? "a" : "b", new[] { Gaussian(random) })).ToArray(), seed);
         var query = Gaussian(random);
 
         using var indexSearcher = new IndexSearcher(Env, mapping);
@@ -105,9 +106,10 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
     private static float[] Gaussian(Random random) =>
         Enumerable.Range(0, 16).Select(_ => (float)(Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble()))).ToArray();
 
-    private long[] Index(IndexFieldsMapping mapping, Func<float[], VectorValue> getVector, (string Tag, float[][] Vectors)[] docs)
+    private long[] Index(IndexFieldsMapping mapping, Func<float[], VectorValue> getVector, (string Tag, float[][] Vectors)[] docs, int seed)
     {
         var ids = new long[docs.Length];
+        var graphRandom = new Random(seed);
         using var writer = new IndexWriter(Env, mapping, SupportedFeatures.All);
         for (var i = 0; i < docs.Length; i++)
         {
@@ -120,7 +122,7 @@ public class VectorQueryCorrectnessTests(ITestOutputHelper output) : StorageTest
             foreach (var vector in docs[i].Vectors)
             {
                 using var value = getVector(vector);
-                entry.WriteVector(1, "Vector", value.GetEmbedding());
+                entry.WriteVector(1, "Vector", value.GetEmbedding(), graphRandom);
             }
 
             if (docs[i].Vectors.Length > 1)

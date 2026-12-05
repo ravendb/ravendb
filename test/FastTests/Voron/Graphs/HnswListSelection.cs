@@ -16,21 +16,22 @@ public class HnswListSelection(ITestOutputHelper output) : StorageTest(output)
     [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Vector)]
     public void ListsAreSelectedOnceAfterTheBatch()
     {
-        var afterTheBatch = Build("after", selectsOnOverflow: false, batchSize: 300, maxConcurrentBatches: null);
-        var onOverflow = Build("overflow", selectsOnOverflow: true, batchSize: 300, maxConcurrentBatches: null);
+        var afterTheBatch = Build("after", selectsOnOverflow: false, batchSize: 300, maxConcurrentBatches: null, seed: 7);
+        var onOverflow = Build("overflow", selectsOnOverflow: true, batchSize: 300, maxConcurrentBatches: null, seed: 7);
         Assert.True(afterTheBatch * 10 < onOverflow, $"lists were selected {afterTheBatch} times during placement after the batch and {onOverflow} times on overflow");
     }
 
     // Nodes placed at the same time add each other as edges before their candidates, so concurrent placements may start a list over its cap.
-    [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Vector)]
-    public void ListsStayWithinTheirCapWithConcurrentPlacements()
+    [RavenTheory(RavenTestCategory.Voron | RavenTestCategory.Vector)]
+    [InlineDataWithRandomSeed]
+    public void ListsStayWithinTheirCapWithConcurrentPlacements(int seed)
     {
-        Build("concurrent", selectsOnOverflow: false, batchSize: 1200, maxConcurrentBatches: 100);
+        Build("concurrent", selectsOnOverflow: false, batchSize: 1200, maxConcurrentBatches: 100, seed);
     }
 
-    private int Build(string name, bool selectsOnOverflow, int batchSize, int? maxConcurrentBatches)
+    private int Build(string name, bool selectsOnOverflow, int batchSize, int? maxConcurrentBatches, int seed)
     {
-        var random = new Random(7);
+        var random = new Random(seed);
         var vectors = Enumerable.Range(0, 1200).Select(_ => Enumerable.Range(0, 16).Select(_ => random.NextSingle() * 2 - 1).ToArray()).ToArray();
         using var _ = Slice.From(Allocator, name, out var treeName);
         using (var tx = Env.WriteTransaction())

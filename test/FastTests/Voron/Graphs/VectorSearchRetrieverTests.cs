@@ -19,14 +19,14 @@ public class VectorSearchRetrieverTests(ITestOutputHelper output) : StorageTest(
     private const string TreeName = "test";
 
     [RavenTheory(RavenTestCategory.Voron | RavenTestCategory.Vector)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void EntriesOfOneNodeKeepItsDistanceAcrossFillCalls(bool filtered, bool largePostingList)
+    [InlineDataWithRandomSeed(false, false)]
+    [InlineDataWithRandomSeed(true, false)]
+    [InlineDataWithRandomSeed(false, true)]
+    [InlineDataWithRandomSeed(true, true)]
+    public void EntriesOfOneNodeKeepItsDistanceAcrossFillCalls(bool filtered, bool largePostingList, int seed)
     {
         using var _ = Slice.From(Allocator, TreeName, out var treeName);
-        var random = new Random(1);
+        var random = new Random(seed);
         // Node 1 holds many entries and each of the 54 other nodes holds one. Entry ids grow by random gaps so that a large list does not fit in a container page.
         var multiple = Enumerable.Range(0, largePostingList ? 6000 : 5).Select(i => (long)i * 400 + random.Next(1, 400)).ToArray();
         var single = Enumerable.Range(1, 54).Select(i => multiple[^1] + i).ToArray();
