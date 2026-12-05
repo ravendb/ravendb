@@ -58,7 +58,6 @@ namespace Voron.Impl.Scratch
 
         public bool IsMemory { get; set; }
 
-        public bool IsDraining { get; set; }
 
         public long SizeInKB { get; set; }
 
