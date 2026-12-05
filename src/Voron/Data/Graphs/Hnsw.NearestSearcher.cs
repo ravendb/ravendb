@@ -110,7 +110,10 @@ public unsafe partial class Hnsw
                 var held = 0;
                 while (true)
                 {
-                    var ranOutOfNodesToExpand = Walk() == false;
+                    Walk();
+                    // A walk with a full working set drops every neighbor farther than its farthest node and never expands it,
+                    // so only a working set that is not full holds every node the walk could reach.
+                    var reachedEveryNode = nearestEdgesQ.Count < _internalNumberOfCandidates;
                     foreach (var (nodeIndex, _) in nearestEdgesQ.UnorderedItems)
                     {
                         ref var state = ref StateOf(nodeIndex);
@@ -118,7 +121,7 @@ public unsafe partial class Hnsw
                             held++;
                     }
 
-                    if (ranOutOfNodesToExpand || held >= _numberOfCandidates || _vectorReadCounter >= _readLimit)
+                    if (reachedEveryNode || held >= _numberOfCandidates || _vectorReadCounter >= _readLimit)
                         break;
 
                     foreach (var (nodeIndex, _) in nearestEdgesQ.UnorderedItems)
@@ -132,9 +135,9 @@ public unsafe partial class Hnsw
                 return (_candidates, _distances);
             }
 
-            // A walk from the starting point that ends once the nearest unexpanded node is farther than a full working set's farthest node, and returns
-            // false when it ran out of nodes to expand first.
-            private bool Walk()
+            // A walk from the starting point that ends once the nearest unexpanded node is farther than a full working set's farthest node, or when no
+            // node is left to expand.
+            private void Walk()
             {
                 var candidatesQ = _searchState._candidatesQ;
                 var nearestEdgesQ = _searchState._nearestEdgesQ;
@@ -167,7 +170,7 @@ public unsafe partial class Hnsw
                     {
                         // The queues belong to the SearchState, and the next walk on it starts from them empty.
                         candidatesQ.Clear();
-                        return true;
+                        return;
                     }
 
                     _searchState.GetNodeByIndex(cur).Visited = visitedCounter;
@@ -227,8 +230,6 @@ public unsafe partial class Hnsw
                         nearestEdgesQ.TryPeek(out _, out lowerBound);
                     }
                 }
-
-                return false;
             }
 
             // Keeps the requested number of the filter's nearest nodes among every vector read, inside or outside the working set. Only a node nearer than

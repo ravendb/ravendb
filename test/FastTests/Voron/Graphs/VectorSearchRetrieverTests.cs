@@ -84,6 +84,29 @@ public class VectorSearchRetrieverTests(ITestOutputHelper output) : StorageTest(
         Assert.True(returned.Intersect(nearest).Count() >= requested / 2, "the search returns at least half of the nearest filter members");
     }
 
+    // In two dimensions, a walk often expands every node of its full working set without finding a nearer one. It did not reach every node,
+    // so the search grows the working set and walks again.
+    [RavenTheory(RavenTestCategory.Voron | RavenTestCategory.Vector)]
+    [InlineDataWithRandomSeed]
+    public void FilteredSearchOverTwoDimensionalVectorsReturnsTheRequestedMatches(int seed)
+    {
+        using var name = Slice.From(Allocator, TreeName, out var treeName);
+        const int count = 5000, requested = 10;
+        var random = new Random(seed);
+        Build(treeName, random, 2, Enumerable.Range(1, count).Select(i => (new long[] { i }, RandomVector(random, 2))).ToArray());
+        var filter = new GrowableBitArray(Allocator, count + 1);
+        for (var entry = 1; entry <= count; entry += 10)
+            filter.Add(entry);
+        filter.Count = count / 10;
+
+        using var tx = Env.ReadTransaction();
+        for (var i = 0; i < 50; i++)
+        {
+            var query = MemoryMarshal.AsBytes(RandomVector(random, 2).AsSpan()).ToArray();
+            Assert.Equal(requested, Count(Hnsw.ApproximateNearest(tx.LowLevelTransaction, treeName, requested, query, 0f, filter), filter));
+        }
+    }
+
     // None of the filter's matches has a vector, so no walk holds a match and the search stops at its read budget.
     [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Vector)]
     public void FilteredSearchWithoutMatchesInTheGraphStopsAtTheReadBudget()
