@@ -184,7 +184,7 @@ namespace Raven.Server
                 _ = PrefetchRing.Default; // a ring that cannot be created stops the server here, not at the first database
 
             GlobalFlushingBehavior.NumberOfConcurrentSyncs = configuration.Storage.NumberOfConcurrentSyncsPerPhysicalDrive;
-            ScratchMemoryBudget.Global.Limit = configuration.Storage.GlobalScratchMemoryLimit?.GetValue(SizeUnit.Bytes) ?? -1;
+            ScratchMemoryBudget.Global.Limit = configuration.Storage.GlobalScratchMemoryLimit.GetValue(SizeUnit.Bytes);
 
             EncryptionBuffersPool.Instance.Disabled = configuration.Storage.DisableEncryptionBuffersPooling;
 

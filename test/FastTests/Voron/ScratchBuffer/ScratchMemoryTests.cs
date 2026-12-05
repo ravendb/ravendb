@@ -1,6 +1,8 @@
+using Sparrow.Threading;
 using System;
 using System.Linq;
 using Sparrow.Platform;
+using Sparrow.Server;
 using Sparrow.Server.Platform;
 using Tests.Infrastructure;
 using Voron;
@@ -33,7 +35,7 @@ namespace FastTests.Voron.ScratchBuffer
             base.Configure(options);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Pages_come_from_memory_while_it_has_room()
         {
             WriteValues("k", count: 100, size: 1000);
@@ -46,7 +48,7 @@ namespace FastTests.Voron.ScratchBuffer
             Assert.Equal(info.MemorySizeInKB * 1024, _budget.Used);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Allocations_larger_than_a_segment_go_to_the_scratch_files()
         {
             RequireFileBasedPager();
@@ -62,7 +64,7 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 2, size: 2 * (int)Mb);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Memory_grows_in_segments_up_to_the_max_scratch_buffer_size()
         {
             RequireFileBasedPager();
@@ -82,7 +84,7 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 40, size: 100_000);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void A_full_budget_sends_pages_to_the_scratch_files()
         {
             _budget.Limit = 2 * Mb;
@@ -97,16 +99,15 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 30, size: 100_000);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
-        public void Under_pressure_the_larger_environment_gives_back_its_last_segment()
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        public void Under_pressure_the_other_environment_gets_memory_once_the_first_one_is_idle()
         {
             _budget.Limit = 3 * Mb;
             Options.MaxScratchBufferSize = 4 * Mb; // 1 MB segments
 
             // this environment takes the whole budget
             WriteValues("k", count: 20, size: 100_000);
-            var info = Info();
-            Assert.Equal(3, info.MemorySegments);
+            Assert.Equal(3, Info().MemorySegments);
             Assert.Equal(3 * Mb, _budget.Used);
 
             using (var otherOptions = StorageEnvironmentOptions.CreateMemoryOnlyForTests())
@@ -123,14 +124,11 @@ namespace FastTests.Voron.ScratchBuffer
                     Assert.True(ScratchFilesWereUsed(other));
                     Assert.True(_budget.UnderPressure);
 
-                    // more than one segment under pressure: the last one takes no more pages and closes once it is not used
+                    // the first one goes idle: its cleanup gives back all but the step that its own transaction takes
                     Env.FlushLogToDataFile();
-                    for (int i = 0; i < 4; i++)
-                        WriteValues("touch", count: 1, size: 10);
+                    Env.ScratchBufferPool.Cleanup();
 
-                    info = Info();
-                    Assert.Equal(2, info.MemorySegments);
-                    Assert.Equal(2 * Mb, _budget.Used);
+                    Assert.Equal(1 * Mb, _budget.Used);
                     Assert.False(_budget.UnderPressure);
                     AssertValues("k", count: 20, size: 100_000);
 
@@ -142,40 +140,90 @@ namespace FastTests.Voron.ScratchBuffer
                 }
             }
 
-            Assert.Equal(2 * Mb, _budget.Used);
+            Assert.Equal(1 * Mb, _budget.Used);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
-        public void Under_pressure_an_idle_environment_gives_back_its_last_segment_on_cleanup()
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        public void An_idle_environment_gives_back_its_memory_on_cleanup()
         {
-            _budget.Limit = 3 * Mb;
             Options.MaxScratchBufferSize = 4 * Mb; // 1 MB segments
 
             WriteValues("k", count: 20, size: 100_000);
             Assert.Equal(3, Info().MemorySegments);
+            Assert.Equal(3 * Mb, _budget.Used);
 
-            using (var otherOptions = StorageEnvironmentOptions.CreateMemoryOnlyForTests())
+            // no more writes: the cleanup gives back every segment that no transaction can see, and the transaction that
+            // advances the read transaction id takes a single step of one of them
+            Env.FlushLogToDataFile();
+            Env.ScratchBufferPool.Cleanup();
+
+            Assert.Equal(1 * Mb, _budget.Used);
+            Assert.Equal(1024, Info().MemorySizeInKB);
+            AssertValues("k", count: 20, size: 100_000);
+
+            // and the next writes take memory again
+            WriteValues("j", count: 20, size: 100_000);
+            Assert.Equal(3 * Mb, _budget.Used);
+            AssertValues("j", count: 20, size: 100_000);
+        }
+
+        [RavenMultiplatformTheory(RavenTestCategory.Voron | RavenTestCategory.Encryption, RavenArchitecture.AllX64)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_segment_that_drains_in_the_middle_of_a_transaction_stays_open_until_it_ends(bool encrypted)
+        {
+            if (encrypted)
+                _masterKey = Sodium.GenerateRandomBuffer((int)Sodium.crypto_aead_xchacha20poly1305_ietf_keybytes());
+            RequireFileBasedPager();
+            Options.MaxScratchBufferSize = 4 * Mb; // 1 MB segments
+
+            int count = 0;
+            using (var tx = Env.WriteTransaction())
             {
-                otherOptions.ManualFlushing = true;
-                otherOptions.ScratchMemoryBudget = _budget;
-                using (var other = new StorageEnvironment(otherOptions))
-                {
-                    WriteValues(other, "k", count: 5, size: 1000);
-                    Assert.True(_budget.UnderPressure);
+                var tree = tx.CreateTree("t");
 
-                    // no more writes here: the cleanup is what closes the drained segment
-                    Env.FlushLogToDataFile();
-                    Env.ScratchBufferPool.Cleanup();
+                // fill the first segment, the last value lands in a second one
+                while (Env.ScratchBufferPool.MemorySegmentsForTesting.Count < 2)
+                    tree.Add("k" + count++, new byte[100_000]);
 
-                    Assert.Equal(2, Info().MemorySegments);
-                    Assert.Equal(2 * Mb, _budget.Used);
-                    Assert.False(_budget.UnderPressure);
-                    AssertValues("k", count: 20, size: 100_000);
-                }
+                // another environment could not reserve memory
+                Assert.False(_budget.TryReserve(_budget.Limit));
+                Assert.True(_budget.UnderPressure);
+
+                // the value is gone in the same transaction, the second segment has no pages left
+                tree.Delete("k" + (count - 1));
+
+                tx.Commit();
+            }
+
+            using (var tx = Env.ReadTransaction())
+            {
+                var tree = tx.ReadTree("t");
+                Assert.Null(tree.Read("k" + (count - 1)));
+                Assert.NotNull(tree.Read("k0"));
             }
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        public void Low_memory_puts_the_budget_under_pressure_until_it_is_over()
+        {
+            var lowMemory = new MultipleUseFlag();
+            var budget = new ScratchMemoryBudget(limit: 10 * Mb, lowMemory);
+            Assert.True(budget.TryReserve(Mb));
+            Assert.False(budget.UnderPressure);
+
+            lowMemory.Raise();
+            Assert.True(budget.UnderPressure);
+
+            // giving memory back does not end the pressure while memory is low
+            budget.Release(Mb);
+            Assert.True(budget.UnderPressure);
+
+            lowMemory.Lower();
+            Assert.False(budget.UnderPressure);
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Environments_return_their_memory_when_disposed()
         {
             WriteValues("k", count: 10, size: 100_000);
@@ -185,7 +233,7 @@ namespace FastTests.Voron.ScratchBuffer
             Assert.Equal(0, _budget.Used);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Memory_is_reused_after_a_flush()
         {
             Options.MaxScratchBufferSize = 8 * Mb; // 2 MB segments
@@ -202,25 +250,24 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 5, size: 100_000, seed: 19);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
-        public void Cleanup_keeps_the_memory()
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        public void After_a_cleanup_the_next_writes_take_memory_again()
         {
             WriteValues("k", count: 10, size: 10_000);
             Env.FlushLogToDataFile();
 
-            var before = Info();
             Env.ScratchBufferPool.Cleanup();
+            Assert.True(_budget.Used <= 1 * Mb);
 
             WriteValues("j", count: 10, size: 10_000);
 
             var after = Info();
-            Assert.Equal(before.MemorySegments, after.MemorySegments);
             Assert.True(MemoryPages(after) > 0);
             Assert.False(ScratchFilesWereUsed(Env));
             AssertValues("j", count: 10, size: 10_000);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void A_read_transaction_keeps_reading_its_pages_after_the_memory_grows()
         {
             WriteValues("first", count: 1, size: 50_000);
@@ -244,7 +291,7 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 40, size: 100_000);
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void Overflow_shrink_decreases_the_allocated_pages_in_memory()
         {
             using (var tx = Env.WriteTransaction())
@@ -263,7 +310,7 @@ namespace FastTests.Voron.ScratchBuffer
             }
         }
 
-        [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Encryption)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron | RavenTestCategory.Encryption, RavenArchitecture.AllX64)]
         public void Encrypted_environment_keeps_encrypted_pages_in_memory()
         {
             _masterKey = Sodium.GenerateRandomBuffer((int)Sodium.crypto_aead_xchacha20poly1305_ietf_keybytes());
@@ -282,7 +329,7 @@ namespace FastTests.Voron.ScratchBuffer
             AssertValues("k", count: 20, size: 10_000);
         }
 
-        [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Encryption)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron | RavenTestCategory.Encryption, RavenArchitecture.AllX64)]
         public void Encrypted_environment_keeps_its_pages_when_the_memory_grows()
         {
             _masterKey = Sodium.GenerateRandomBuffer((int)Sodium.crypto_aead_xchacha20poly1305_ietf_keybytes());
@@ -306,7 +353,7 @@ namespace FastTests.Voron.ScratchBuffer
                 AssertValues("k" + i, count: 10, size: 100_000, seed: i);
         }
 
-        [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Encryption)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron | RavenTestCategory.Encryption, RavenArchitecture.AllX64)]
         public void Encrypted_environment_can_fill_a_segment_up_to_its_last_page()
         {
             _masterKey = Sodium.GenerateRandomBuffer((int)Sodium.crypto_aead_xchacha20poly1305_ietf_keybytes());
@@ -332,7 +379,7 @@ namespace FastTests.Voron.ScratchBuffer
             }
         }
 
-        [RavenFact(RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public unsafe void Anonymous_pager_maps_two_views_of_the_same_memory_and_grows_up_to_its_max()
         {
             var (pager, state) = Pager.CreateAnonymous(Options, "anonymous-pager-test", Mb, 3 * Mb, Pal.OpenFileFlags.None);

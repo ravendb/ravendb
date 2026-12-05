@@ -1,5 +1,7 @@
 using System.Threading;
 using Sparrow;
+using Sparrow.Threading;
+using Sparrow.LowMemory;
 using Sparrow.Server.LowMemory;
 
 namespace Voron.Impl.Scratch
@@ -7,8 +9,8 @@ namespace Voron.Impl.Scratch
     /// <summary>
     /// Anonymous memory for the scratch buffers of many environments: with no file behind it, the kernel has nothing to
     /// write its dirty pages back to. Without swap it cannot be reclaimed either, so it is limited to keep the OOM killer
-    /// away. When the budget is used up, scratch pages go to files, and the environments that hold more than one segment
-    /// give back their last one once no transaction uses it (see ScratchBufferPool).
+    /// away. When the budget is used up or memory is low, scratch pages go to files, and idle environments give back the
+    /// memory that no transaction can see (see ScratchBufferPool).
     /// </summary>
     public sealed class ScratchMemoryBudget
     {
@@ -25,10 +27,13 @@ namespace Voron.Impl.Scratch
         private long _limit;
         private long _used;
         private int _underPressure;
+        private readonly MultipleUseFlag _lowMemory;
 
-        public ScratchMemoryBudget(long limit = -1)
+        // lowMemory: the process low memory state by default, tests pass their own
+        public ScratchMemoryBudget(long limit = -1, MultipleUseFlag lowMemory = null)
         {
             _limit = limit < 0 ? -1 : limit;
+            _lowMemory = lowMemory ?? LowMemoryNotification.Instance.InLowMemory;
         }
 
         /// <summary>
@@ -55,7 +60,7 @@ namespace Voron.Impl.Scratch
         /// <summary>
         /// A reservation failed, and the used memory has not fallen back yet.
         /// </summary>
-        public bool UnderPressure => Volatile.Read(ref _underPressure) != 0;
+        public bool UnderPressure => Volatile.Read(ref _underPressure) != 0 || _lowMemory;
 
         public bool TryReserve(long bytes)
         {

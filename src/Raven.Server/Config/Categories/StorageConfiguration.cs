@@ -8,6 +8,7 @@ using Raven.Server.Config.Settings;
 using Raven.Server.ServerWide;
 using Sparrow;
 using Sparrow.Platform;
+using Sparrow.Server.LowMemory;
 using Sparrow.Server.Platform;
 
 using Voron;
@@ -27,6 +28,8 @@ namespace Raven.Server.Config.Categories
             // On Windows a hole punch (FSCTL_SET_ZERO_DATA) makes NTFS walk the whole mapped section - seconds on a large file 
             // while holding a kernel level lock. On Posix the equivalent call is cheap, so we keep punching inline there.
             PunchSparseRegionsOnIdleOnly = PlatformDetails.RunningOnWindows;
+
+            GlobalScratchMemoryLimit = MemoryInformation.TotalPhysicalMemory / 10; // ScratchMemoryBudget.DefaultFractionOfPhysicalMemory
 
             // kernel 6.16+ keeps file data in large page-cache folios capped by read_ahead_kb; one dirty page writes back the whole folio
             ReadAheadKbAlertThreshold = PlatformDetails.RunningOnLinux && Environment.OSVersion.Version >= new Version(6, 16) ? 32 : 128;
@@ -115,11 +118,11 @@ namespace Raven.Server.Config.Categories
         public Size? MaxScratchBufferSize { get; set; }
 
 
-        [Description("The most memory that the scratch buffers of all storage environments on the server hold without a file on disk. Scratch pages come from this memory first and from scratch files when it is used up; then the environments that hold the most give back memory once no transaction uses it. Default: 10% of the physical memory (or of the container memory limit). Set 0 to use scratch files only.")]
-        [DefaultValue(null)]
+        [Description("The most memory that the scratch buffers of all storage environments on the server hold without a file on disk. Scratch pages come from this memory first and from scratch files when it is used up or memory is low; idle environments give their memory back. Default: 10% of the physical memory (or of the container memory limit). Set 0 to use scratch files only.")]
+        [DefaultValue(DefaultValueSetInConstructor)]
         [SizeUnit(SizeUnit.Megabytes)]
         [ConfigurationEntry("Storage.GlobalScratchMemoryLimitInMb", ConfigurationEntryScope.ServerWideOnly)]
-        public Size? GlobalScratchMemoryLimit { get; set; }
+        public Size GlobalScratchMemoryLimit { get; set; }
         
         [Description("Max size of write ahead journals that Voron will use.")]
         [DefaultValue(256)]
