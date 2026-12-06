@@ -9,7 +9,7 @@ const detailLabels: Record<string, string> = {
     ConcurrentBackup: "Concurrent backup",
     BackupDisabled: "Backup disabled",
     BackupRunning: "Backup running",
-    ShouldRunOnThisNode: "Should Run On This Node",
+    ShouldRunOnThisNode: "Should run on this node",
     BackupTime: "Backup time",
     DatabaseExists: "Database exists",
     DatabaseLoaded: "Database loaded",

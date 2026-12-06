@@ -1,11 +1,13 @@
 import "./BackupDecisionLogStatusCards.scss";
 import { ReactNode } from "react";
 import classNames from "classnames";
-import moment from "moment";
 import Card from "react-bootstrap/Card";
 import { Icon } from "components/common/Icon";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
+import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
+import generalUtils from "common/generalUtils";
 import { BackupDecisionLogSummary, BackupDecisionOutcome } from "../backupDecisionLogTypes";
+import { getDetailLabel } from "../backupDecisionLogUtils";
 
 interface BackupDecisionLogStatusCardsProps {
     summary: BackupDecisionLogSummary;
@@ -15,12 +17,31 @@ interface BackupDecisionLogStatusCardsProps {
 interface StatusCardProps {
     title: string;
     value: ReactNode;
-    caption: string;
-    tooltip?: string;
+    caption: ReactNode;
+    tooltip?: ReactNode;
     isDanger?: boolean;
 }
 
-const formatTime = (time: string) => moment(time).format("HH:mm");
+// Use a compact date format so timestamps fit in the cards.
+const formatTime = (time: string) => generalUtils.formatUtcDateAsLocal(time, "MMM D, h:mm A");
+
+function TruncatedName({ name }: { name: string }) {
+    return (
+        <span className="d-inline-block text-truncate align-bottom" style={{ maxWidth: "120px" }} title={name}>
+            {name}
+        </span>
+    );
+}
+
+function TaskLabel({ taskName, database }: { taskName: string; database: string }) {
+    return (
+        <>
+            task &apos;
+            <TruncatedName name={taskName} />
+            &apos; (<TruncatedName name={database} />)
+        </>
+    );
+}
 
 function StatusCard({ title, value, caption, tooltip, isDanger }: StatusCardProps) {
     return (
@@ -44,18 +65,31 @@ function StatusCard({ title, value, caption, tooltip, isDanger }: StatusCardProp
     );
 }
 
-function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary) {
+function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary): ReactNode {
     if (ServerBlock) {
-        return `All backups: ${ServerBlock.Reason}`;
+        const caption = `Server-wide: ${getDetailLabel(ServerBlock.Detail)}`;
+        return ServerBlock.Until ? `${caption} - next check after ${formatTime(ServerBlock.Until)}` : caption;
     }
     if (HeldBack.Longest) {
-        return HeldBack.Longest.Reason ?? `Longest: task '${HeldBack.Longest.TaskName}'`;
+        const { TaskName, Database, Reason, Detail } = HeldBack.Longest;
+        return (
+            <>
+                Held back longest: <TaskLabel taskName={TaskName} database={Database} /> -{" "}
+                {Reason ?? getDetailLabel(Detail)}
+            </>
+        );
     }
-    return "Nothing is stopping backups";
+    return "Nothing held back";
 }
 
-const getOutcomeCaption = (latest?: BackupDecisionOutcome) =>
-    latest ? `Latest: task '${latest.TaskName}', ${formatTime(latest.Time)}` : "";
+const getOutcomeCaption = (latest: BackupDecisionOutcome | undefined, emptyText: string) =>
+    latest ? (
+        <>
+            Latest: <TaskLabel taskName={latest.TaskName} database={latest.Database} /> - {formatTime(latest.Time)}
+        </>
+    ) : (
+        emptyText
+    );
 
 export default function BackupDecisionLogStatusCards({ summary, runnerStartTime }: BackupDecisionLogStatusCardsProps) {
     const { Running, WaitingForSchedule, HeldBack, Failed, Completed } = summary;
@@ -68,38 +102,71 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
                 value={`${Running.DatabasesBackingUp}/${Running.Max}`}
                 caption={
                     Running.WaitingForSlot > 0
-                        ? `${Running.WaitingForSlot} waiting for a free slot`
-                        : `Up to ${Running.Max} can run at once`
+                        ? `${pluralizeHelpers.pluralize(Running.WaitingForSlot, "backup", "backups")} waiting for others to finish`
+                        : `Up to ${pluralizeHelpers.pluralize(Running.Max, "database", "databases")} can back up at once`
+                }
+                tooltip={
+                    <>
+                        The <strong>first</strong> number shows how many databases are backing up on this node. Each
+                        database counts once, even if several of its backups are running. The <strong>second</strong>{" "}
+                        number is the maximum allowed at once.
+                    </>
                 }
             />
             <StatusCard
                 title="Waiting for schedule"
                 value={WaitingForSchedule.Count}
                 caption={
-                    WaitingForSchedule.NextBackupTaskName && WaitingForSchedule.NextBackupUtc
-                        ? `Next: task '${WaitingForSchedule.NextBackupTaskName}' - ${formatTime(WaitingForSchedule.NextBackupUtc)}`
-                        : "Nothing scheduled"
+                    WaitingForSchedule.NextBackupTaskName && WaitingForSchedule.NextBackupUtc ? (
+                        <>
+                            Next:{" "}
+                            <TaskLabel
+                                taskName={WaitingForSchedule.NextBackupTaskName}
+                                database={WaitingForSchedule.NextBackupDatabase}
+                            />{" "}
+                            - {formatTime(WaitingForSchedule.NextBackupUtc)}
+                        </>
+                    ) : (
+                        "No backups waiting for their scheduled time"
+                    )
                 }
-                tooltip="Backups that are scheduled and waiting for their time to come."
+                tooltip={<>Enabled backup tasks on this node that are waiting for their scheduled time.</>}
             />
             <StatusCard
                 title="Held back"
                 value={HeldBack.Count}
                 caption={getHeldBackCaption(summary)}
-                tooltip="Backups that are due but not allowed to start right now, for example because of a limit or a resource shortage."
+                tooltip={
+                    <>
+                        The count shows how many backup tasks are currently held back, for example because all of a
+                        task&apos;s backup destinations are disabled. If a problem such as low memory prevents scheduled
+                        backups from starting on this node, the card shows a <strong>Server-wide</strong> message. That
+                        message can appear even when the task count is 0.
+                    </>
+                }
             />
             <StatusCard
                 title={`Failed${since}`}
                 value={Failed.Count}
-                caption={getOutcomeCaption(Failed.Latest)}
-                tooltip="Backups that failed since the backup scheduler started on this node."
+                caption={getOutcomeCaption(Failed.Latest, "No failed backups")}
+                tooltip={
+                    <>
+                        Backups from periodic tasks on this node that failed to start or failed while running. The count
+                        resets when the server restarts.
+                    </>
+                }
                 isDanger={Failed.Count > 0}
             />
             <StatusCard
                 title={`Completed${since}`}
                 value={Completed.Count}
-                caption={getOutcomeCaption(Completed.Latest)}
-                tooltip="Backups that completed successfully since the backup scheduler started on this node."
+                caption={getOutcomeCaption(Completed.Latest, "None yet")}
+                tooltip={
+                    <>
+                        Backups from periodic tasks that finished successfully on this node. The count resets when the
+                        server restarts.
+                    </>
+                }
             />
         </div>
     );
