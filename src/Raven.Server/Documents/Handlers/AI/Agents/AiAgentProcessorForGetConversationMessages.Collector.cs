@@ -31,8 +31,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
-        private readonly Dictionary<(long TimestampTicks, int Hash), AiConversationMessage> _collected = new();
+        private readonly Dictionary<(long TimestampTicks, int Hash), AiConversationMessage> _messagesByKey = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -272,7 +271,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             var msg = messages[index];
 
             var key = CreateDeduplicationKey(msg);
-            if (_seenMessageKeys.Add(key) == false) // already seen this message - skip
+            if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
             {
                 TakeTheSnapshotTokenFromThisCopy(key, msg);
                 return;
@@ -303,14 +302,14 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
-            _collected[key] = converted;
+            _messagesByKey[key] = converted;
             _results.Add(converted);
         }
 
         // either copy's token names the same point
         private void TakeTheSnapshotTokenFromThisCopy((long TimestampTicks, int Hash) key, BlittableJsonReaderObject msg)
         {
-            if (_collected.TryGetValue(key, out var collected) == false || collected.SnapshotToken != null)
+            if (_messagesByKey.TryGetValue(key, out var collected) == false || collected is null || collected.SnapshotToken != null)
                 return;
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken))
