@@ -16,7 +16,11 @@ const heldBackReason = entries.find((x) => x.Detail === "BackupDisabled").Reason
 
 const watchMock = () => mockServices.manageServerService.mock.watchBackupDecisionLog as jest.Mock;
 const lastQuery = () => watchMock().mock.lastCall[0] as string;
-const cardOf = (screen: RtlScreen, title: string) =>
+
+// Timestamps in the test data vary, so match the display format (for example, "Dec 7, 2:36 PM").
+const timePattern = String.raw`\w{3} \d{1,2}, \d{1,2}:\d\d [AP]M`;
+
+const cardOf = (screen: RtlScreen, title: string | RegExp) =>
     within(screen.getByText(title, { selector: ".card-body *" }).closest(".card-body") as HTMLElement);
 
 async function openFilterCategory(fireClick: (element: Element) => Promise<void>, screen: RtlScreen, name: string) {
@@ -110,22 +114,37 @@ describe("BackupDecisionLog", () => {
         const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
 
         expect(screen.getByText("1/4")).toBeInTheDocument();
-        expect(screen.getByText("Up to 4 can run at once")).toBeInTheDocument();
-        expect(screen.getByText(/^Next: task 'Daily backup' - \d\d:\d\d$/)).toBeInTheDocument();
+        expect(screen.getByText("Up to 4 databases can back up at once")).toBeInTheDocument();
+        expect(cardOf(screen, "Waiting for schedule").getByText(/^Next:/)).toHaveTextContent(
+            new RegExp(String.raw`^Next: task 'Daily backup' \(Invoices\) - ${timePattern}$`)
+        );
         expect(cardOf(screen, "Waiting for schedule").getByText("2")).toBeInTheDocument();
-        expect(cardOf(screen, "Held back").getByText(heldBackReason)).toBeInTheDocument();
-        expect(screen.getByText(/^Failed - since \d\d:\d\d$/)).toBeInTheDocument();
-        expect(screen.getByText(/^Latest: task 'Weekly full backup', \d\d:\d\d$/)).toBeInTheDocument();
+        expect(cardOf(screen, "Held back").getByText(/^Held back longest:/)).toHaveTextContent(
+            `Held back longest: task 'Hourly incremental' (Invoices) - ${heldBackReason}`
+        );
+        expect(screen.getByText(new RegExp(`^Failed - since ${timePattern}$`))).toBeInTheDocument();
+        expect(cardOf(screen, /^Failed - since/).getByText(/^Latest:/)).toHaveTextContent(
+            new RegExp(String.raw`^Latest: task 'Weekly full backup' \(Orders\) - ${timePattern}$`)
+        );
+    });
+
+    it("shows backups waiting for others to finish in the running now card", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(
+            <BackupDecisionLogStory
+                details={(x) => {
+                    x.Summary.Running.DatabasesBackingUp = x.Summary.Running.Max;
+                    x.Summary.Running.WaitingForSlot = 3;
+                }}
+            />
+        );
+
+        expect(cardOf(screen, "Running now").getByText("3 backups waiting for others to finish")).toBeInTheDocument();
     });
 
     it("shows a server-wide block in the held back card", async () => {
         const { screen } = await rtlRender_WithWaitForLoad(<ServerBlocked />);
 
-        expect(
-            cardOf(screen, "Held back").getByText(
-                "All backups: The server is low on memory, scheduled backups are held back"
-            )
-        ).toBeInTheDocument();
+        expect(cardOf(screen, "Held back").getByText("Server-wide: Low memory")).toBeInTheDocument();
     });
 
     describe("filters", () => {
