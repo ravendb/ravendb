@@ -115,6 +115,39 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
+        public async Task RewindAsync_ReBaselinesChangeVector_AndContinuesOnSameInstance(Options options, GenAiConfiguration config)
+        {
+            using var store = GetDocumentStore(options);
+            await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
+
+            var agentId = await CreateAssistantAgentAsync(store, config);
+
+            var chat = store.AI.Conversation(agentId, "chats/",
+                new AiConversationCreationOptions { SnapshotEachTurn = true });
+
+            chat.SetUserPrompt("Remember my favorite color is blue.");
+            Assert.Equal(AiConversationResult.Done, (await chat.RunAsync<AssistantAnswer>()).Status);
+
+            chat.SetUserPrompt("And my favorite animal is the fox.");
+            Assert.Equal(AiConversationResult.Done, (await chat.RunAsync<AssistantAnswer>()).Status);
+
+            var messages = await store.AI.GetConversationMessagesAsync(chat.Id);
+            var secondQuestion = messages.Messages[^2];
+            Assert.Equal(AiMessageRole.User, secondQuestion.Role);
+
+            await chat.RewindAsync(secondQuestion.Seq);
+
+            var afterTheRewind = await store.AI.GetConversationMessagesAsync(chat.Id);
+            Assert.True(afterTheRewind.Messages.Count < messages.Messages.Count,
+                $"Expected the rewound conversation ({afterTheRewind.Messages.Count}) to be shorter than it was ({messages.Messages.Count}).");
+
+            // the same instance carries on: the rewind left it holding the version it wrote
+            chat.SetUserPrompt("What is my favorite color?");
+            Assert.Equal(AiConversationResult.Done, (await chat.RunAsync<AssistantAnswer>()).Status);
+        }
+
+        [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
+        [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
         public async Task CreateSnapshotThenFork_ThroughRealClient(Options options, GenAiConfiguration config)
         {
             using var store = GetDocumentStore(options);
