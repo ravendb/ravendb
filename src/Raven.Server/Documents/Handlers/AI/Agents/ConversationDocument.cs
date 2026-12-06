@@ -33,6 +33,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public string Id;
 
     public DateTime LastMessageAt;
+
+    /// <summary>
+    /// Kept on the document rather than read off the live messages: trimming takes them from the
+    /// front and a summary replaces them outright, and an archived copy still carries the number.
+    /// </summary>
+    public long LastMessageSeq;
+
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
@@ -234,6 +241,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(TotalUsage)] = TotalUsage.ToJson(),
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
+            [nameof(LastMessageSeq)] = LastMessageSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -248,6 +256,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     public const string DateProperty = "date";
+    public const string SeqProperty = "seq";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -260,6 +269,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
         msg.Modifications ??= new DynamicJsonValue(msg);
         msg.Modifications[DateProperty] = currentDate;
+        msg.Modifications[SeqProperty] = ++LastMessageSeq;
         if (usage != null)
             msg.Modifications[UsageProperty] = usage.ToJson();
         if (isNoSchema)
@@ -284,6 +294,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             throw new ArgumentException($"Missing Open Tool Calls in '{id}' conversation document");
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
+        document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -308,6 +319,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             TotalUsage = JsonDeserializationClient.AiUsage(usage),
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
+            LastMessageSeq = lastMessageSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,

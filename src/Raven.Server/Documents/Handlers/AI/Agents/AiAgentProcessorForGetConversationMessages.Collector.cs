@@ -31,7 +31,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly Dictionary<(long TimestampTicks, int Hash), AiConversationMessage> _messagesByKey = new();
+        private readonly Dictionary<long, AiConversationMessage> _messagesByKey = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -240,37 +240,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
-        {
-            // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
-            // Add a hash of the serialized blittable message so identical messages dedup correctly,
-            // while distinct messages sharing the same timestamp do not collide.
-            // The snapshot token is left out: it is written onto the live message after the archived
-            // copy was taken, and a message is not a different message for carrying it.
-
-            msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-
-            var hash = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
-                ? WithoutTheSnapshotToken(msg).GetHashCode()
-                : msg.GetHashCode();
-
-            return (timestamp.Ticks, hash);
-        }
-
-        private BlittableJsonReaderObject WithoutTheSnapshotToken(BlittableJsonReaderObject msg)
-        {
-            var copy = msg.Clone(_context);
-            copy.Modifications = new DynamicJsonValue(copy);
-            copy.Modifications.Remove(ChatCompletionClient.Constants.ResponseFields.SnapshotToken);
-
-            return _context.ReadObject(copy, "message-identity");
-        }
-
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            var key = CreateDeduplicationKey(msg);
+            msg.TryGet(ConversationDocument.SeqProperty, out long key);
             if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
             {
                 TakeTheSnapshotTokenFromThisCopy(key, msg);
@@ -307,7 +281,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         }
 
         // either copy's token names the same point
-        private void TakeTheSnapshotTokenFromThisCopy((long TimestampTicks, int Hash) key, BlittableJsonReaderObject msg)
+        private void TakeTheSnapshotTokenFromThisCopy(long key, BlittableJsonReaderObject msg)
         {
             if (_messagesByKey.TryGetValue(key, out var collected) == false || collected is null || collected.SnapshotToken != null)
                 return;
@@ -437,9 +411,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
             msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken);
+            msg.TryGet(ConversationDocument.SeqProperty, out long seq);
 
             var result = new AiConversationMessage
             {
+                Seq = seq,
                 Role = apiRole.Value,
                 Content = content,
                 Attachments = attachments,

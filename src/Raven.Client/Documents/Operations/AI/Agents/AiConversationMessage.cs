@@ -60,6 +60,13 @@ public class AiToolCallResult : IDynamicJson
 public class AiConversationMessage : IDynamicJson
 {
     /// <summary>
+    /// Identifies the message within its conversation, and orders it against the others.
+    /// Name it to rewind: the conversation goes back to the state this message was written into,
+    /// so this message and everything after it are discarded.
+    /// </summary>
+    public long Seq { get; set; }
+
+    /// <summary>
     /// The role of the message sender.
     /// </summary>
     public AiMessageRole Role { get; set; }
@@ -112,6 +119,7 @@ public class AiConversationMessage : IDynamicJson
     {
         return new DynamicJsonValue
         {
+            [nameof(Seq)] = Seq,
             [nameof(Role)] = Role.ToString(),
             [nameof(Content)] = Content,
             [nameof(Attachments)] = Attachments != null ? new DynamicJsonArray(Attachments) : null,
