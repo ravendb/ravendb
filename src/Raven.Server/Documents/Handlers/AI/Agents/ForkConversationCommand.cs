@@ -125,9 +125,13 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             if (rewindingInPlace && string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
 
-            // before the put, or it would rebuild @attachments from the ones still in storage and the
-            // delete below - which does not touch the document - would leave it naming a file that is gone
-            DeleteExistingAttachments(context, adjustedId);
+            var adjustedIdLsv = context.GetLazyString(adjustedId);
+            var lowerAdjustedIdLsv = context.GetLazyString(adjustedId.ToLowerInvariant());
+
+            // the set is replaced, not merged: whatever hangs on the document now goes, and the
+            // revision's own attachments take its place
+            _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, lowerAdjustedIdLsv);
+            _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, adjustedIdLsv, adjustedData, out var hasAttachments);
 
             // a rewind's own version would evict the oldest revision, which can be the one its token
             // names; a copy names the source's revisions and has nothing to lose, so it versions as usual
@@ -135,9 +139,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 ? NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation
                 : NonPersistentDocumentFlags.SkipSchemaValidation;
 
-            var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData, nonPersistentFlags: nonPersistentFlags);
-
-            CopyAttachmentsFromRevision(context, originalId, _revisions[i].ChangeVector, adjustedId);
+            var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
+                flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None, nonPersistentFlags: nonPersistentFlags);
 
             if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
             {
@@ -227,48 +230,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 ActualChangeVector = existingDoc.ChangeVector,
                 Id = targetId
             };
-        }
-    }
-
-    private void DeleteExistingAttachments(DocumentsOperationContext context, string documentId)
-    {
-        using (DocumentIdWorker.GetLoweredIdSliceFromId(context, documentId, out var lowerId))
-        {
-            var existing = _database.DocumentsStorage.AttachmentsStorage.GetAttachmentDetailsForDocument(context, lowerId);
-            if (existing == null || existing.Count == 0)
-                return;
-
-            foreach (var attachment in existing)
-            {
-                _database.DocumentsStorage.AttachmentsStorage.DeleteAttachment(context, documentId, attachment.Name, null, out _, updateDocument: false);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Copies through <c>CopyAttachment</c>, which also updates the target's HasAttachments flag.
-    /// </summary>
-    private void CopyAttachmentsFromRevision(DocumentsOperationContext context, string sourceId, string revisionChangeVector, string targetId)
-    {
-        using var revision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, revisionChangeVector);
-        if (revision == null)
-            return;
-
-        if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) == false || metadata == null)
-            return;
-
-        if (metadata.TryGet(Constants.Documents.Metadata.Attachments, out BlittableJsonReaderArray attachments) == false || attachments == null)
-            return;
-
-        using var changeVectorLsv = context.GetLazyString(revisionChangeVector);
-
-        foreach (BlittableJsonReaderObject attachment in attachments)
-        {
-            if (attachment.TryGet(nameof(AttachmentName.Name), out string name) == false)
-                continue;
-
-            _database.DocumentsStorage.AttachmentsStorage.CopyAttachment(context, sourceId, name,
-                targetId, name, changeVectorLsv, AttachmentType.Revision);
         }
     }
 
