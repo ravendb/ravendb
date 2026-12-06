@@ -9,13 +9,7 @@ export default function PatchSamplesAboutView() {
 
     return (
         <AboutViewFloating className="me-2">
-            <AccordionItemWrapper
-                targetId="about"
-                icon="about"
-                color="info"
-                heading="About this view"
-                description="Get additional info on this feature"
-            >
+            <AccordionItemWrapper targetId="about" icon="about" color="info">
                 <p>
                     <strong>Patching</strong> lets you modify existing documents by running a script directly on the
                     server, without pulling the documents to the client. <strong>From this view</strong>, you can apply

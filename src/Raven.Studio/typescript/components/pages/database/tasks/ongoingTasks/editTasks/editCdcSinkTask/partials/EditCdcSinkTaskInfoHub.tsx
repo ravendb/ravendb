@@ -29,13 +29,7 @@ export default function EditCdcSinkTaskInfoHub() {
 
     return (
         <AboutViewFloating defaultOpen={hasCdcSink ? null : "licensing"}>
-            <AccordionItemWrapper
-                icon="about"
-                color="info"
-                heading="About this view"
-                description="Get additional info on this feature"
-                targetId="about-view"
-            >
+            <AccordionItemWrapper icon="about" color="info" targetId="about-view">
                 <div>
                     A <strong>CDC Sink task</strong> consumes <strong>Change Data Capture</strong> events from tables in
                     an external relational database, including inserts, updates, and deletes. Each captured change is
