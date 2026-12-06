@@ -3,6 +3,7 @@ using System.Net.Http;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Http;
 using Raven.Client.Json;
+using Raven.Client.Json.Serialization;
 using Raven.Client.Util;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
@@ -110,7 +111,7 @@ public class ForkConversationOperation : IMaintenanceOperation<AiForkConversatio
             if (response == null)
                 ThrowInvalidResponse();
 
-            Result = AiForkConversationResult.Convert(response);
+            Result = JsonDeserializationClient.AiForkConversationResult(response);
         }
 
         private string _raftId = string.Empty;

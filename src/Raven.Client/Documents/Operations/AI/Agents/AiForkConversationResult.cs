@@ -1,5 +1,3 @@
-using Sparrow.Json;
-
 namespace Raven.Client.Documents.Operations.AI.Agents;
 
 /// <summary>
@@ -20,16 +18,4 @@ public sealed class AiForkConversationResult
     /// on the first turn after forking.
     /// </summary>
     public string ChangeVector { get; set; }
-
-    internal static AiForkConversationResult Convert(BlittableJsonReaderObject response)
-    {
-        response.TryGet(nameof(ConversationId), out string conversationId);
-        response.TryGet(nameof(ChangeVector), out string changeVector);
-
-        return new AiForkConversationResult
-        {
-            ConversationId = conversationId,
-            ChangeVector = changeVector
-        };
-    }
 }
