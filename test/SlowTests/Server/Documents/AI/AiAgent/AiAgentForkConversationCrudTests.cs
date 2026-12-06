@@ -414,6 +414,20 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K26_ATurnGivenNoExpectedChangeVector_StillRefusesAConcurrentWrite()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnWithConcurrentWriteAsync(
+                database, store, "chats/1", "turn 2", changeVector: null, snapshotEachTurn: true));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the refused turn left nothing behind");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K25_PurgeConversationSnapshots_Before_TakesOnlyTheOlderOnes()
         {
             using var store = GetDocumentStore();
