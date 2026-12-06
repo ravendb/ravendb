@@ -19,23 +19,23 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly LazyStringValue _expectedChangeVector;
         private readonly DocumentDatabase _database;
         private readonly AiAgentConfiguration _configuration;
+        private readonly bool _requireSnapshot;
+        private CreateConversationSnapshotCommand _snapshot;
+
         public MergedBatchCommand Attachments { get; set; }
 
-        /// <summary>
-        /// Taken here rather than in a transaction of its own: the turn is written first, so the snapshot
-        /// freezes the state this turn produced.
-        /// </summary>
-        public CreateConversationSnapshotCommand Snapshot { get; set; }
+        public string SnapshotToken => _snapshot?.SnapshotToken;
 
         private const string AiAgentConversationHistoryIdPrefix = "ConversationHistory";
 
-        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database)
+        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, bool requireSnapshot)
         {
             _conversation = conversation;
             _historyDocs = history;
             _expectedChangeVector = changeVector;
             _database = database;
             _configuration = configuration;
+            _requireSnapshot = requireSnapshot;
         }
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
@@ -62,9 +62,12 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
                 PutResult.ChangeVector = d.Document.ChangeVector;
             }
 
-            if (Snapshot is not null)
+            if (_requireSnapshot)
             {
-                Snapshot.ExecuteDirectly(context);
+                // taken here rather than in a transaction of its own: the turn is written first, so the
+                // snapshot freezes the state this turn produced
+                _snapshot = new CreateConversationSnapshotCommand(_database, _conversation.Id);
+                _snapshot.ExecuteDirectly(context);
                 PutTheSnapshotOnTheLastMessageOfTheTurn(context);
             }
 
@@ -76,7 +79,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         /// </summary>
         private void PutTheSnapshotOnTheLastMessageOfTheTurn(DocumentsOperationContext context)
         {
-            if (Snapshot.SnapshotToken == null || TheTurnLeftNoMessageToCarryTheToken())
+            if (_snapshot.SnapshotToken == null || TheTurnLeftNoMessageToCarryTheToken())
             {
                 // taking the snapshot writes the document itself when it adds HasRevisions
                 var afterTheSnapshot = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);
@@ -86,7 +89,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
             var lastMessage = _conversation.Messages[_conversation.Messages.Count - 1];
             lastMessage.Modifications ??= new DynamicJsonValue(lastMessage);
-            lastMessage.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = Snapshot.SnapshotToken;
+            lastMessage.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshot.SnapshotToken;
 
             _conversationDoc = _conversation.ToBlittable(context);
 
@@ -111,7 +114,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)
         {
-            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database);
+            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _requireSnapshot);
         }
 
         public class PutChatCommandDto : IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, PutConversationCommand>
@@ -121,19 +124,21 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             private readonly LazyStringValue _expectedChangeVector;
             private DocumentDatabase _database;
             private AiAgentConfiguration _configuration;
+            private readonly bool _requireSnapshot;
 
-            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database)
+            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, bool requireSnapshot)
             {
                 _conversation = conversation;
                 _historyDocs = history;
                 _expectedChangeVector = changeVector;
                 _database = database;
                 _configuration = configuration;
+                _requireSnapshot = requireSnapshot;
             }
 
             public PutConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
             {
-                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database);
+                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _requireSnapshot);
             }
         }
     }

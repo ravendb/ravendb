@@ -1056,16 +1056,15 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
-        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
+        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _requireSnapshot)
         {
-            Attachments = _request.AttachmentCommands,
-            Snapshot = _requireSnapshot ? new CreateConversationSnapshotCommand(database, _document.Id) : null
+            Attachments = _request.AttachmentCommands
         };
 
         await database.TxMerger.Enqueue(cmd);
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
-        _snapshotToken = cmd.Snapshot?.SnapshotToken;
+        _snapshotToken = cmd.SnapshotToken;
         return cmd.PutResult.Id;
     }
 
