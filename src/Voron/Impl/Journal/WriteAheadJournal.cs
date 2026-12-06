@@ -2847,7 +2847,12 @@ namespace Voron.Impl.Journal
             ref var matchingJournal = ref CollectionsMarshal.GetValueRefOrAddDefault(journalFile.RegisteredEnvironments, _env, out alreadyExists);
             if (alreadyExists)
             {
-                return matchingJournal;
+                if (_files.Contains(matchingJournal))
+                    return matchingJournal;
+
+                // We may have removed the journal from the list of files (in DeleteCurrentAlreadyFlushedJournal), but in a shared
+                // journal setup, we may end up being linked to the _same_ file, in this case, we need to re-add it.
+                alreadyExists = false;
             }
 
             string existingJournalFileName;
