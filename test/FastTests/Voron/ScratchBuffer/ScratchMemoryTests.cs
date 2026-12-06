@@ -272,6 +272,31 @@ namespace FastTests.Voron.ScratchBuffer
         }
 
         [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        public void Idle_environment_with_one_segment_gives_back_its_memory()
+        {
+            RequireFileBasedPager();
+            Options.MaxScratchBufferSize = 16 * Mb; // 4 MB segments
+
+            using (var tx = Env.WriteTransaction())
+            {
+                var tree = tx.CreateTree("t");
+                for (var i = 0; i < 30; i++) // ~3 MB, fits in one segment
+                    tree.Add("k" + i, new byte[100_000]);
+                tx.Commit();
+            }
+            Assert.Equal(1, Env.ScratchBufferPool.MemorySegmentsForTesting.Count);
+
+            // what an idle server does: flush, then the periodic cleanup
+            for (var i = 0; i < 5; i++)
+            {
+                Env.FlushLogToDataFile();
+                Env.Cleanup();
+            }
+
+            Assert.True(_budget.Used <= 1 * Mb, $"{_budget.Used:N0}");
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
         public void After_a_cleanup_the_next_writes_take_memory_again()
         {
             WriteValues("k", count: 10, size: 10_000);
