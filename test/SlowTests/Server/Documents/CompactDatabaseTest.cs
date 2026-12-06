@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using FastTests;
@@ -32,21 +32,34 @@ namespace SlowTests.Server.Documents
             {
                 await store.Maintenance.SendAsync(new CreateSampleDataOperation(Raven.Client.Documents.Smuggler.DatabaseItemType.Documents | Raven.Client.Documents.Smuggler.DatabaseItemType.Indexes));
 
-                for (int i = 0; i < 3; i++)
+                // attachments that fill the documents data file, then deleted: compaction has most of the file to give back
+                var attachment = new byte[4 * 1024 * 1024];
+                var random = new Random(1);
+                for (int i = 0; i < 64; i++)
                 {
-                    await (await store.Operations.SendAsync(new PatchByQueryOperation(new IndexQuery
+                    using (var session = store.OpenAsyncSession())
                     {
-                        Query = @"FROM Orders UPDATE { put(""orders/"", this); } "
-                    }))).WaitForCompletionAsync(TimeSpan.FromSeconds(300));
+                        await session.StoreAsync(new AttachmentHolder(), $"holders/{i}");
+                        random.NextBytes(attachment);
+                        session.Advanced.Attachments.Store($"holders/{i}", "data", new MemoryStream(attachment));
+                        await session.SaveChangesAsync();
+                    }
+                }
+
+                for (int i = 0; i < 64; i++)
+                {
+                    using (var session = store.OpenAsyncSession())
+                    {
+                        session.Delete($"holders/{i}");
+                        await session.SaveChangesAsync();
+                    }
                 }
 
                 await Indexes.WaitForIndexingAsync(store);
 
-                var deleteOperation = await store.Operations.SendAsync(new DeleteByQueryOperation(new IndexQuery() { Query = "FROM orders" }));
-                await deleteOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
-
-
-                var oldSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                // only the documents data file: compaction reopens every environment, which applies their journals and grows their files
+                var documentsDataFile = new FileInfo(Path.Combine(path, "Raven.voron"));
+                var oldSize = documentsDataFile.Length;
 
                 var compactOperation = await store.Maintenance.Server.SendAsync(new CompactDatabaseOperation(new CompactSettings
                 {
@@ -56,9 +69,12 @@ namespace SlowTests.Server.Documents
                 }));
                 await compactOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
 
-                var newSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                documentsDataFile.Refresh();
+                var newSize = documentsDataFile.Length;
 
-                Assert.True(oldSize > newSize);
+                // the reloaded database may grow the file to the next power of two, which is still a fraction of the size before
+                Assert.True(oldSize >= 256 * 1024 * 1024, $"The attachments took the documents data file to only {oldSize:N0} bytes");
+                Assert.True(newSize <= oldSize / 4, $"The documents data file was {oldSize:N0} bytes before the compaction and {newSize:N0} bytes after it");
             }
         }
 
@@ -169,6 +185,10 @@ namespace SlowTests.Server.Documents
 
                 Assert.True(oldSize > newSize);
             }
+        }
+
+        private class AttachmentHolder
+        {
         }
     }
 }
