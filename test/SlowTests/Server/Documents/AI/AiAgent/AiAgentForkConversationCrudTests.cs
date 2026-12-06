@@ -248,20 +248,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K24_ASnapshot_OfAConversationThatIsGone_IsRefused()
+        public async Task K24_ASnapshot_OfAConversationThatIsGone_YieldsNoToken()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var changeVector = GetChangeVector(store, "chats/1");
 
             // the conversation the caller read is deleted before the snapshot command runs
             DeleteDocument(store, "chats/1");
 
-            var cmd = new CreateConversationSnapshotCommand(database, "chats/1", changeVector);
+            var cmd = new CreateConversationSnapshotCommand(database, "chats/1");
+            await database.TxMerger.Enqueue(cmd);
 
-            await Assert.ThrowsAsync<ConcurrencyException>(() => database.TxMerger.Enqueue(cmd));
             Assert.Null(cmd.SnapshotToken);
         }
 

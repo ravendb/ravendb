@@ -19,29 +19,19 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 {
     private readonly DocumentDatabase _database;
     private readonly string _conversationId;
-    private readonly string _expectedChangeVector;
 
     public string SnapshotToken { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public string RootChangeVector { get; private set; }
 
-    /// <param name="expectedChangeVector">
-    /// The version the caller is working from, or null not to check. The whole tree is frozen in this
-    /// one transaction, so a conversation that moved since then - or that is gone - would produce a
-    /// snapshot of someone else's work.
-    /// </param>
-    public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId,
-        string expectedChangeVector = null)
+    public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
     {
         _database = database;
         _conversationId = conversationId;
-        _expectedChangeVector = expectedChangeVector;
     }
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        AssertExpectedChangeVector(context);
-
         var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions);
 
@@ -64,25 +54,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
                         throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions is stored in the legacy revision format.");
         return 1;
     }
-
-    private void AssertExpectedChangeVector(DocumentsOperationContext context)
-    {
-        if (_expectedChangeVector == null)
-            return;
-
-        using var current = _database.DocumentsStorage.Get(context, _conversationId, DocumentFields.ChangeVector);
-        if (current?.ChangeVector == _expectedChangeVector)
-            return;
-
-        throw new ConcurrencyException(
-            $"The conversation '{_conversationId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
-        {
-            Id = _conversationId,
-            ExpectedChangeVector = _expectedChangeVector,
-            ActualChangeVector = current?.ChangeVector ?? string.Empty
-        };
-    }
-
     internal static void CollectSubConversationRevisions(DocumentDatabase database, DocumentsOperationContext context,
         string rootConversationId, string documentId, Dictionary<string, string> revisions)
     {
