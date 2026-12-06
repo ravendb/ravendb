@@ -169,6 +169,43 @@ namespace Voron.Impl.Scratch
             return _allocatedPagesCount > 0 || oldestActiveTransaction <= _txIdAfterWhichLatestFreePagesBecomeAvailable;
         }
 
+        public long TrimFreeEnd(long oldestActiveTransaction)
+        {
+            var reusableByEnd = new Dictionary<long, LinkedListNode<PendingPage>>();
+            foreach (var (size, list) in _freePagesBySize)
+            {
+                for (var node = list.First; node != null;)
+                {
+                    var next = node.Next;
+                    if (node.Value.ValidAfterTransactionId < oldestActiveTransaction)
+                    {
+                        reusableByEnd[node.Value.Page + size] = node;
+                        // make it likelier that the next page allocation will be at the _start_ of the file
+                        if (node.Value.Page < list.Last!.Value.Page)
+                        {
+                            list.Remove(node);
+                            list.AddLast(node);
+                        }
+                    }
+                    node = next;
+                }
+            }
+            
+            // runs from the end of allocation till it find a gap (means that it is used)
+            while (reusableByEnd.Remove(_lastUsedPage, out var last))
+            {
+                _lastUsedPage = last.Value.Page;
+                last.List!.Remove(last);
+            }
+
+#if DEBUG
+            foreach (var allocated in _allocatedPages.Keys)
+                Debug.Assert(allocated < _lastUsedPage, $"Trimming to {_lastUsedPage} drops the allocated scratch page {allocated}");
+#endif
+
+            return _lastUsedPage;
+        }
+
         public bool Free(LowLevelTransaction tx, in PageFromScratchBuffer value)
         {
             return Free(tx, tx.Id, value);

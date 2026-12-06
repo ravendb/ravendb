@@ -124,7 +124,7 @@ namespace FastTests.Voron.ScratchBuffer
                     Assert.True(ScratchFilesWereUsed(other));
                     Assert.True(_budget.UnderPressure);
 
-                    // the first one goes idle: its cleanup gives back all but the step that its own transaction takes
+                    // the first one goes idle: its cleanup gives back all but the one that its own page keeps: the budget is full, so no new segment for it
                     Env.FlushLogToDataFile();
                     Env.ScratchBufferPool.Cleanup();
 
@@ -152,8 +152,7 @@ namespace FastTests.Voron.ScratchBuffer
             Assert.Equal(3, Info().MemorySegments);
             Assert.Equal(3 * Mb, _budget.Used);
 
-            // no more writes: the cleanup gives back every segment that no transaction can see, and the transaction that
-            // advances the read transaction id takes a single step of one of them
+            // no more writes: the cleanup gives back every segment that no transaction can see; its own page takes a new one, of a single step
             Env.FlushLogToDataFile();
             Env.ScratchBufferPool.Cleanup();
 
@@ -248,6 +247,28 @@ namespace FastTests.Voron.ScratchBuffer
             Assert.False(ScratchFilesWereUsed(Env));
             Assert.True(Info().MemorySizeInKB <= 8 * 1024);
             AssertValues("k", count: 5, size: 100_000, seed: 19);
+        }
+
+        [RavenMultiplatformTheory(RavenTestCategory.Voron, RavenArchitecture.AllX64)]
+        [InlineData(100)]
+        [InlineData(30)]
+        public void The_cleanup_gives_back_segments_larger_than_one_step(int values)
+        {
+            Options.MaxScratchBufferSize = 16 * Mb; // 4 MB segments
+
+            WriteValues("k", count: values, size: 100_000);
+            Assert.True(_budget.Used > Mb);
+
+            // the first cleanup's own pages go to the end of a segment, since its freed pages are still visible to them
+            Env.FlushLogToDataFile();
+            Env.ScratchBufferPool.Cleanup();
+            Assert.True(_budget.Used <= 4 * Mb, $"{_budget.Used:N0}");
+
+            // the next cleanup's own pages take the lowest free slots, so all of that segment after them is given back
+            Env.FlushLogToDataFile();
+            Env.ScratchBufferPool.Cleanup();
+            Assert.True(_budget.Used <= 1 * Mb, $"{_budget.Used:N0}");
+            AssertValues("k", count: values, size: 100_000);
         }
 
         [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]

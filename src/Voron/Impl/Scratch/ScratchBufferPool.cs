@@ -312,17 +312,36 @@ namespace Voron.Impl.Scratch
             Debug.Assert(tx.Flags == TransactionFlags.ReadWrite);
             Debug.Assert(tx.GetTransactionPages().Count == 0, "The memory must be given back before the transaction takes scratch pages");
 
+            var oldestActiveTransaction = _env.PossibleOldestReadTransaction(null);
             foreach (var segment in _memorySegments)
             {
-                if (segment.ReservedMemory == 0 || segment.File.HasActivelyUsedBytes(_env.PossibleOldestReadTransaction(null)))
+                if (segment.ReservedMemory == 0)
                     continue;
 
-                segment.File.Reset();
-                segment.File.Pager.DiscardWholeFile(segment.File.GetStateRef());
+                if (segment.File.HasActivelyUsedBytes(oldestActiveTransaction))
+                {
+                    var end = segment.File.TrimFreeEnd(oldestActiveTransaction);
+                    var reserved = RoundUp(end * Constants.Storage.PageSize, MemoryGrowthStep);
+                    // the free end is out of the lists either way, discarding it is worth it only past half the segment
+                    if (reserved <= segment.ReservedMemory / 2)
+                        ReduceScratchReservation(segment, end, reserved);
+                    continue;
+                }
 
-                _options.ScratchMemoryBudget.Release(segment.ReservedMemory);
-                _scratchSpaceMonitor.Decrease(segment.ReservedMemory);
-                segment.ReservedMemory = 0;
+                segment.File.Reset();
+                ReduceScratchReservation(segment, end: 0, reserved: 0);
+            }
+
+            // We want to start allocating from the segment with the most reserved memory, to reduce the need to reserve more
+            _memorySegments.Sort(static (x, y) => y.ReservedMemory.CompareTo(x.ReservedMemory));
+
+            void ReduceScratchReservation(ScratchBufferItem item, long end, long reserved)
+            {
+                ref var state = ref item.File.GetStateRef();
+                item.File.Pager.DiscardPages(state, end, state.NumberOfAllocatedPages - end);
+                _options.ScratchMemoryBudget.Release(item.ReservedMemory - reserved);
+                _scratchSpaceMonitor.Decrease(item.ReservedMemory - reserved);
+                item.ReservedMemory = reserved;
             }
         }
 
