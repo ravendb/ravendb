@@ -582,5 +582,84 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     return token;
             }
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B20_RewindingByAMessage_DropsThatMessageAndEverythingAfter()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var questionOfTurnThree = before.Messages[^2];
+            Assert.Equal(AiMessageRole.User, questionOfTurnThree.Role);
+
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the third turn is gone, the second is not");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B21_RewindingByTheFirstQuestion_LeavesTheSystemPromptAlone()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var firstQuestion = before.Messages[1];
+            Assert.Equal(AiMessageRole.User, firstQuestion.Role);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(after, 0, "nothing is left but the system prompt");
+            Assert.Equal(AiMessageRole.System, after.Messages[0].Role);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B22_ARewoundConversation_CarriesOnFromWhereItLanded()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            await store.AI.RewindConversationAsync("chats/1", before.Messages[^2].Seq, GetChangeVector(store, "chats/1"));
+
+            await RunTurnAsync(database, "chats/1", "turn 2 again", snapshotEachTurn: true);
+
+            var after = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(after, 2, "the replacement turn took the place of the one dropped");
+            Assert.Contains("turn 2 again", after.Messages[^2].Content);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B23_RewindingTwice_WalksBackOneTurnAtATime()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            await store.AI.RewindConversationAsync("chats/1", before.Messages[^2].Seq, GetChangeVector(store, "chats/1"));
+
+            var afterTheFirst = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(afterTheFirst, 2, "two turns left");
+
+            await store.AI.RewindConversationAsync("chats/1", afterTheFirst.Messages[^2].Seq, GetChangeVector(store, "chats/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "one turn left");
+        }
     }
 }

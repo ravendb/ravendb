@@ -270,6 +270,54 @@ public class AiOperations
     }
 
     /// <summary>
+    /// Takes the conversation back to the state the named message was written into: that message and
+    /// everything after it are discarded, along with the sub-conversations and attachments that came
+    /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/>; naming the
+    /// first one empties the conversation back to its system prompt.
+    /// </summary>
+    /// <param name="conversationId">The conversation to rewind.</param>
+    /// <param name="seq">The message to discard, and with it everything after.</param>
+    /// <param name="expectedChangeVector">The version the caller is working from, or null not to check.</param>
+    /// <param name="token">A cancellation token.</param>
+    public Task<AiForkConversationResult> RewindConversationAsync(
+        string conversationId,
+        long seq,
+        string expectedChangeVector = null,
+        CancellationToken token = default)
+    {
+        return _executor.SendAsync(new RewindConversationOperation(conversationId, seq, expectedChangeVector), token);
+    }
+
+    /// <inheritdoc cref="RewindConversationAsync"/>
+    public AiForkConversationResult RewindConversation(string conversationId, long seq, string expectedChangeVector = null)
+    {
+        return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, seq, expectedChangeVector));
+    }
+
+    /// <summary>
+    /// Takes the conversation back to the state the token names, discarding everything written after
+    /// it. The same as forking onto the conversation itself.
+    /// </summary>
+    /// <param name="conversationId">The conversation to rewind.</param>
+    /// <param name="snapshotToken">The point to come back to.</param>
+    /// <param name="expectedChangeVector">The version the caller is working from, or null not to check.</param>
+    /// <param name="token">A cancellation token.</param>
+    public Task<AiForkConversationResult> RewindConversationAsync(
+        string conversationId,
+        string snapshotToken,
+        string expectedChangeVector = null,
+        CancellationToken token = default)
+    {
+        return ForkConversationAsync(snapshotToken, conversationId, expectedChangeVector, token);
+    }
+
+    /// <inheritdoc cref="RewindConversationAsync(string, string, string, CancellationToken)"/>
+    public AiForkConversationResult RewindConversation(string conversationId, string snapshotToken, string expectedChangeVector = null)
+    {
+        return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, snapshotToken, expectedChangeVector));
+    }
+
+    /// <summary>
     /// Creates a snapshot of the current conversation state without running a conversation turn.
     /// Returns a snapshot token that can be passed to <see cref="ForkConversationAsync"/>.
     ///

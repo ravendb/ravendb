@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Raven.Client;
 using Raven.Client.Documents.Attachments;
+using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
@@ -63,6 +64,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         VerifyExpectedChangeVector(context, targetId);
+
+        // no revisions means there is no earlier state to come back to: the conversation goes back
+        // to the one message it started with, which is derived from what it holds now
+        if (_revisions.Count == 0)
+            return RewindToTheSystemPrompt(context, targetId);
 
         // Note: we trust the token to an extent — there is no trust boundary between generating
         // and consuming it. The scope validation below is a defense against accidental misuse
@@ -236,6 +242,41 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     /// <summary>
     /// Documents not tracked in SubConversationIds are left untouched.
     /// </summary>
+    /// <summary>
+    /// The state before the first turn was never stored - a conversation reaches storage at the end
+    /// of its first turn - so it is built from the system prompt the live document still carries.
+    /// </summary>
+    private long RewindToTheSystemPrompt(DocumentsOperationContext context, string targetId)
+    {
+        using var document = _database.DocumentsStorage.Get(context, targetId);
+        if (document == null)
+            throw new BadRequestException($"Cannot rewind conversation '{targetId}': it does not exist.");
+
+        var conversation = ConversationDocument.ToDocument(targetId, document.Data, maxModelIterationsPerCall: 0);
+        if (conversation.Messages.Count == 0)
+            throw new BadRequestException($"Cannot rewind conversation '{targetId}': it has no messages.");
+
+        CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+        conversation.Messages.RemoveRange(1, conversation.Messages.Count - 1);
+        conversation.OpenActionCalls.Clear();
+        conversation.SubConversationIds.Clear();
+        conversation.CurrentUsage = new AiUsage();
+
+        var data = conversation.ToBlittable(context);
+
+        var lowerTargetId = context.GetLazyString(targetId.ToLowerInvariant());
+        _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, lowerTargetId);
+
+        var putResult = _database.DocumentsStorage.Put(context, targetId, null, data,
+            nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
+
+        ResultConversationId = putResult.Id;
+        ResultChangeVector = putResult.ChangeVector;
+        return 1;
+    }
+
     private void CleanupExistingSubConversations(DocumentsOperationContext context, string documentId, HashSet<string> visited,
         HashSet<string> restoredFromTheToken)
     {

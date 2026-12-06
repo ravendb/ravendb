@@ -79,6 +79,15 @@ public class AiAgentHandler : DatabaseRequestHandler
         }
     }
 
+    [RavenAction("/databases/*/ai/agent/conversation/rewind", "POST", AuthorizationStatus.ValidUser, EndpointType.Write)]
+    public async Task RewindConversation()
+    {
+        using (var processor = new AiAgentProcessorForRewindConversation(this))
+        {
+            await processor.ExecuteAsync();
+        }
+    }
+
     [RavenAction("/databases/*/ai/agent/snapshots", "POST", AuthorizationStatus.ValidUser, EndpointType.Write)]
     public async Task CreateConversationSnapshot()
     {

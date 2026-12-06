@@ -1,0 +1,92 @@
+using System.Net.Http;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Http;
+using Raven.Client.Json;
+using Raven.Client.Json.Serialization;
+using Raven.Client.Util;
+using Sparrow.Json;
+
+namespace Raven.Client.Documents.Operations.AI.Agents;
+
+/// <summary>
+/// Takes a conversation back to the state the named message was written into: that message and
+/// everything after it are discarded, and so are the sub-conversations and attachments that came
+/// with them.
+///
+/// <para>
+/// The message is named by its <see cref="AiConversationMessage.Seq"/>. The server rewinds to the
+/// snapshot the turn before it left behind; naming the first message empties the conversation back
+/// to its system prompt.
+/// </para>
+///
+/// <para>
+/// Under the hood this forks the conversation onto itself, so it requires the revisions behind that
+/// snapshot to still exist. Once they are purged the rewind is refused.
+/// </para>
+/// </summary>
+public class RewindConversationOperation : IMaintenanceOperation<AiForkConversationResult>
+{
+    private readonly string _conversationId;
+    private readonly long _seq;
+    private readonly string _expectedChangeVector;
+
+    public RewindConversationOperation(string conversationId, long seq, string expectedChangeVector = null)
+    {
+        ValidationMethods.AssertNotNullOrEmpty(conversationId, nameof(conversationId));
+        _conversationId = conversationId;
+        _seq = seq;
+        _expectedChangeVector = expectedChangeVector;
+    }
+
+    public RavenCommand<AiForkConversationResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+    {
+        return new RewindConversationCommand(_conversationId, _seq, _expectedChangeVector, conventions);
+    }
+
+    private sealed class RewindConversationCommand : RavenCommand<AiForkConversationResult>
+    {
+        private readonly string _conversationId;
+        private readonly long _seq;
+        private readonly string _expectedChangeVector;
+        private readonly DocumentConventions _conventions;
+
+        public RewindConversationCommand(string conversationId, long seq, string expectedChangeVector, DocumentConventions conventions)
+        {
+            _conversationId = conversationId;
+            _seq = seq;
+            _expectedChangeVector = expectedChangeVector;
+            _conventions = conventions;
+        }
+
+        public override bool IsReadRequest => false;
+
+        public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
+        {
+            url = $"{node.Url}/databases/{node.Database}/ai/agent/conversation/rewind";
+
+            var body = new RewindConversationRequestBody
+            {
+                ConversationId = _conversationId,
+                Seq = _seq,
+                ExpectedChangeVector = _expectedChangeVector
+            }.ToJson();
+
+            return new HttpRequestMessage
+            {
+                Method = HttpMethod.Post,
+                Content = new BlittableJsonContent(async stream =>
+                {
+                    await ctx.WriteAsync(stream, ctx.ReadObject(body, "rewind-conversation")).ConfigureAwait(false);
+                }, _conventions)
+            };
+        }
+
+        public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
+        {
+            if (response == null)
+                ThrowInvalidResponse();
+
+            Result = JsonDeserializationClient.AiForkConversationResult(response);
+        }
+    }
+}
