@@ -1,6 +1,7 @@
 import "./BackupDecisionLogStatusCards.scss";
 import { ReactNode } from "react";
 import classNames from "classnames";
+import moment from "moment";
 import Card from "react-bootstrap/Card";
 import { Icon } from "components/common/Icon";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
@@ -22,8 +23,10 @@ interface StatusCardProps {
     isDanger?: boolean;
 }
 
-// Use a compact date format so timestamps fit in the cards.
-const formatTime = (time: string) => generalUtils.formatUtcDateAsLocal(time, "MMM D, h:mm A");
+function formatTime(utcTime: string) {
+    const isToday = moment.utc(utcTime).local().isSame(moment(), "day");
+    return generalUtils.formatUtcDateAsLocal(utcTime, isToday ? "LT" : "L LT");
+}
 
 function TruncatedName({ name }: { name: string }) {
     return (

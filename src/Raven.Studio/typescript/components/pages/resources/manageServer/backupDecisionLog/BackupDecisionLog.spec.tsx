@@ -17,8 +17,8 @@ const heldBackReason = entries.find((x) => x.Detail === "BackupDisabled").Reason
 const watchMock = () => mockServices.manageServerService.mock.watchBackupDecisionLog as jest.Mock;
 const lastQuery = () => watchMock().mock.lastCall[0] as string;
 
-// Timestamps in the test data vary, so match the display format (for example, "Dec 7, 2:36 PM").
-const timePattern = String.raw`\w{3} \d{1,2}, \d{1,2}:\d\d [AP]M`;
+// Test data times are relative to now, so they may fall on another day and show the date (for example, "2:36 PM" or "12/06/2026 11:50 PM").
+const timePattern = String.raw`(\d{2}/\d{2}/\d{4} )?\d{1,2}:\d\d [AP]M`;
 
 const cardOf = (screen: RtlScreen, title: string | RegExp) =>
     within(screen.getByText(title, { selector: ".card-body *" }).closest(".card-body") as HTMLElement);
