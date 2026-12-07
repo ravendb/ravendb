@@ -59,7 +59,7 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
             key: "name",
             label: "Server name",
             icon: "server",
-            type: "text",
+            type: "search",
             value: name,
             placeholder: "e.g. orders",
             onChange: setName,
