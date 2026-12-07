@@ -31,8 +31,9 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 ///
 /// <para>
 /// The target may not be one of the source conversation's own sub-conversations: the fork
-/// would land the root on top of it. The source conversation itself is allowed, and is how
-/// a conversation is rewound in place.
+/// would land the root on top of it. The source conversation itself is allowed, and is what
+/// <see cref="RewindConversationOperation"/> does with a token; to rewind by naming the message
+/// to discard, that operation takes a message number instead.
 /// </para>
 ///
 /// <para>

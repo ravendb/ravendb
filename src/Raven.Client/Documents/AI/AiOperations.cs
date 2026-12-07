@@ -211,8 +211,11 @@ public class AiOperations
     ///
     /// <para>
     /// The target may not be one of the source conversation's own sub-conversations: the fork
-    /// would land the root on top of it. The source conversation itself is allowed, and is how
-    /// a conversation is rewound in place.
+    /// would land the root on top of it. The source conversation itself is allowed, and is the
+    /// long way of writing
+    /// <see cref="RewindConversationAsync(string, string, string, CancellationToken)"/>; to rewind
+    /// by naming the message to discard, use
+    /// <see cref="RewindConversationAsync(string, long, string, CancellationToken)"/> instead.
     /// </para>
     ///
     /// <para>

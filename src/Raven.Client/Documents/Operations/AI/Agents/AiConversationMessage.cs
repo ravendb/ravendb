@@ -106,9 +106,19 @@ public class AiConversationMessage : IDynamicJson
 
     /// <summary>
     /// The snapshot the turn that produced this message took, which froze the conversation exactly
-    /// as it stands here. Forking it rewinds to this point: afterwards the conversation ends with
-    /// this message. Only the last message of a turn that asked for a snapshot carries one. The
-    /// revisions behind it can be purged, after which forking it is refused.
+    /// as it stands here - this message included. Only the last message of a turn that asked for a
+    /// snapshot carries one.
+    ///
+    /// <para>
+    /// To rewind, prefer naming a message by its <see cref="Seq"/>: that discards the named message
+    /// and everything after it, which is what pressing a button on a message is taken to mean. This
+    /// token is the other direction - it restores the state this message was left in, so the
+    /// conversation then ends here. Forking it onto a new id copies that state instead.
+    /// </para>
+    ///
+    /// <para>
+    /// The revisions behind it can be purged, after which forking it is refused.
+    /// </para>
     /// </summary>
     public string SnapshotToken { get; set; }
 
