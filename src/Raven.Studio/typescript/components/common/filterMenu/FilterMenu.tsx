@@ -25,8 +25,8 @@ interface FilterCategoryBase {
     icon: IconName;
 }
 
-export interface TextFilterCategory extends FilterCategoryBase {
-    type: "text";
+export interface SearchFilterCategory extends FilterCategoryBase {
+    type: "search";
     value: string;
     placeholder?: string;
     onChange(value: string): void;
@@ -58,17 +58,17 @@ export interface DateRangeFilterCategory extends FilterCategoryBase {
 }
 
 export type FilterCategory =
-    | TextFilterCategory
+    | SearchFilterCategory
     | CheckboxListFilterCategory
     | SingleChoiceFilterCategory
     | DateRangeFilterCategory;
 
-const DATE_RANGE_LABEL_FORMAT = "DD/MM/YYYY HH:mm";
+const DATE_RANGE_LABEL_FORMAT = "L LT";
 const TIME_INPUT_FORMAT = "HH:mm";
 
 export function isFilterCategoryActive(category: FilterCategory): boolean {
     switch (category.type) {
-        case "text":
+        case "search":
             return category.value.trim() !== "";
         case "checkboxList":
             return category.selectedValues.length > 0;
@@ -81,7 +81,7 @@ export function isFilterCategoryActive(category: FilterCategory): boolean {
 
 function getFilterValueLabel(category: FilterCategory): string {
     switch (category.type) {
-        case "text":
+        case "search":
             return category.value;
         case "checkboxList":
             return category.options
@@ -99,7 +99,7 @@ function getFilterValueLabel(category: FilterCategory): string {
 
 function clearFilterCategory(category: FilterCategory) {
     switch (category.type) {
-        case "text":
+        case "search":
             return category.onChange("");
         case "checkboxList":
             return category.onChange([]);
@@ -328,8 +328,8 @@ function FilterCategoryMenu({ category, isShown, closeMenu, onBack }: FilterCate
 
 function FilterCategoryControl({ category, closeMenu }: { category: FilterCategory; closeMenu: () => void }) {
     switch (category.type) {
-        case "text":
-            return <TextFilter category={category} onEnter={closeMenu} />;
+        case "search":
+            return <SearchFilter category={category} onEnter={closeMenu} />;
         case "checkboxList":
             return <CheckboxListFilter category={category} onEnter={closeMenu} />;
         case "singleChoice":
@@ -348,11 +348,11 @@ function handleEnterKey(action: () => void) {
     };
 }
 
-function TextFilter({ category, onEnter }: { category: TextFilterCategory; onEnter: () => void }) {
+function SearchFilter({ category, onEnter }: { category: SearchFilterCategory; onEnter: () => void }) {
     return (
         <div className="filter-menu-field">
             <Form.Control
-                type="text"
+                type="search"
                 placeholder={category.placeholder}
                 value={category.value}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => category.onChange(e.target.value)}
@@ -429,10 +429,10 @@ function withTime(date: Date, time: string) {
 function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
     const { value, onChange } = category;
     const idPrefix = useUniqueId("filter-menu-date-range-");
-    const [startTime, setStartTime] = useState(() =>
-        value.start ? moment(value.start).format(TIME_INPUT_FORMAT) : "00:00"
-    );
-    const [endTime, setEndTime] = useState(() => (value.end ? moment(value.end).format(TIME_INPUT_FORMAT) : "23:59"));
+    const [startTimeBeforeDate, setStartTimeBeforeDate] = useState("00:00");
+    const [endTimeBeforeDate, setEndTimeBeforeDate] = useState("23:59");
+    const startTime = value.start ? moment(value.start).format(TIME_INPUT_FORMAT) : startTimeBeforeDate;
+    const endTime = value.end ? moment(value.end).format(TIME_INPUT_FORMAT) : endTimeBeforeDate;
 
     const toRange = (startDate: Date | null, endDate: Date | null, start = startTime, end = endTime): DateRange => ({
         start: startDate && moment(withTime(startDate, start)).startOf("minute").toDate(),
@@ -455,7 +455,7 @@ function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
                         type="time"
                         value={startTime}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                            setStartTime(e.target.value);
+                            setStartTimeBeforeDate(e.target.value);
                             onChange(toRange(value.start, value.end, e.target.value, endTime));
                         }}
                     />
@@ -466,7 +466,7 @@ function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
                         type="time"
                         value={endTime}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                            setEndTime(e.target.value);
+                            setEndTimeBeforeDate(e.target.value);
                             onChange(toRange(value.start, value.end, startTime, e.target.value));
                         }}
                     />
