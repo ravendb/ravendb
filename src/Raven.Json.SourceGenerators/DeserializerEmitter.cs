@@ -275,7 +275,7 @@ namespace Raven.Json.SourceGenerators
                 }
             }
 
-            var seen = new HashSet<string>();
+            var seen = new HashSet<(string, ITypeSymbol)>(new NameAndTypeComparer());
             for (var current = type; IsHierarchyRoot(current) == false; current = current.BaseType)
             {
                 var declaredOnType = SymbolEqualityComparer.Default.Equals(current, type);
@@ -284,7 +284,7 @@ namespace Raven.Json.SourceGenerators
                     if (declaredOnType == false && (property.IsStatic || property.DeclaredAccessibility == Accessibility.Private))
                         continue;
 
-                    if (seen.Add(property.MetadataName) == false)
+                    if (seen.Add((property.MetadataName, property.Type)) == false)
                         continue;
 
                     var getter = VisibleAccessor(property.GetMethod, declaredOnType);
@@ -306,6 +306,14 @@ namespace Raven.Json.SourceGenerators
             }
 
             return members;
+        }
+
+        private sealed class NameAndTypeComparer : IEqualityComparer<(string Name, ITypeSymbol Type)>
+        {
+            public bool Equals((string Name, ITypeSymbol Type) x, (string Name, ITypeSymbol Type) y) =>
+                x.Name == y.Name && SymbolEqualityComparer.Default.Equals(x.Type, y.Type);
+
+            public int GetHashCode((string Name, ITypeSymbol Type) obj) => obj.Name.GetHashCode();
         }
 
         private static IMethodSymbol VisibleAccessor(IMethodSymbol accessor, bool declaredOnType)

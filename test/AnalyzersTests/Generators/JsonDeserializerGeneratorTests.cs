@@ -131,6 +131,34 @@ namespace AnalyzersTests.Generators
             Assert.Contains("\"Forced\"", source);
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void NewPropertyOfAnotherTypeKeepsTheBasePropertyLikeReflection()
+        {
+            var (source, diagnostics) = Generate("""
+                namespace App
+                {
+                    public class Base
+                    {
+                        public string Value { get; set; }
+                    }
+
+                    public sealed class Derived : Base
+                    {
+                        public new int Value => 1;
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, Derived> ReadDerived { get; }
+                    }
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.Contains("((global::App.Base)result).Value", source);
+        }
+
         private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
