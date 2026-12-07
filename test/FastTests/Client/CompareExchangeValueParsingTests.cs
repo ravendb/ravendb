@@ -63,6 +63,45 @@ namespace FastTests.Client
             }
         }
 
+        [RavenFact(RavenTestCategory.ClientApi | RavenTestCategory.CompareExchange)]
+        public void SystemTextJsonFailsLikeAnObjectHolder()
+        {
+            var conventions = new DocumentConventions { Serialization = new SystemTextJsonSerializationConventions() };
+
+            using (var context = JsonOperationContext.ShortTermSingleUse())
+            {
+                AssertFailsLikeHolder<Item>(conventions, context, "{\"Count\":\"abc\"}");
+                AssertFailsLikeHolder<Item>(conventions, context, "{\"Count\":1.5}");
+                AssertFailsLikeHolder<Item>(conventions, context, "{\"Tags\":\"x\"}");
+                AssertFailsLikeHolder<Item>(conventions, context, "[1,2]");
+                AssertFailsLikeHolder<int>(conventions, context, "\"x\"");
+                AssertFailsLikeHolder<Status>(conventions, context, "\"Unknown\"");
+                AssertFailsLikeHolder<Guid>(conventions, context, "\"not-a-guid\"");
+                AssertFailsLikeHolder<DateTime>(conventions, context, "\"yesterday\"");
+                AssertFailsLikeHolder<int[]>(conventions, context, "{\"a\":1}");
+            }
+        }
+
+        private static void AssertFailsLikeHolder<T>(DocumentConventions conventions, JsonOperationContext context, string objectJson)
+        {
+            using var raw = context.Sync.ReadForMemory($"{{\"Object\":{objectJson}}}", "compare-exchange-value");
+
+            var expected = Record.Exception(() => conventions.Serialization.DefaultConverter.FromBlittable<Holder<T>>(raw));
+            var actual = Record.Exception(() => ((SystemTextJsonSerializationConventions)conventions.Serialization).DeserializeMember<T>(raw, "Object"));
+
+            Assert.True(expected != null, $"{typeof(T).Name} {objectJson}: the holder read succeeded");
+            Assert.True(actual != null, $"{typeof(T).Name} {objectJson}: the member read succeeded");
+            Assert.Equal(expected.GetType(), actual is InvalidOperationException ? actual.GetType() : typeof(InvalidOperationException));
+            Assert.Equal(Innermost(expected).GetType(), Innermost(actual).GetType());
+        }
+
+        private static Exception Innermost(Exception e)
+        {
+            while (e.InnerException != null)
+                e = e.InnerException;
+            return e;
+        }
+
         private static void AssertSameAsHolder<T>(DocumentConventions conventions, JsonOperationContext context, string objectJson, string extraMembers = "")
         {
             using var raw = context.Sync.ReadForMemory($"{{\"Object\":{objectJson}{extraMembers}}}", "compare-exchange-value");
