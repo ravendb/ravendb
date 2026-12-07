@@ -726,6 +726,7 @@ function NodeDetailsPanelEdit({
                                 name="httpPort"
                                 placeholder={securityOption === "none" ? "Default: 8080" : "Default: 443"}
                                 control={control}
+                                rules={{ deps: "dnsName" }}
                             />
                         </FormGroup>
                     </Col>
