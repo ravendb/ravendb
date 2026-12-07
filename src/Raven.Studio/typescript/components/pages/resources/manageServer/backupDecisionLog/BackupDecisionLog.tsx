@@ -42,7 +42,7 @@ export default function BackupDecisionLog() {
                             </PopoverWithHoverWrapper>
                         </>
                     }
-                    icon="backup-history"
+                    icon="backup-decision-log"
                     marginBottom={0}
                 />
                 <BackupDecisionLogInfoHub />
