@@ -66,6 +66,7 @@ describe("EditBackupTask", () => {
         expect(screen.getByText("You need Database Admin access to create a backup.")).toBeInTheDocument();
         expect(screen.getByRole("radio", { name: "Backup" })).toHaveAttribute("aria-disabled", "true");
         expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Review backup settings" })).toBeDisabled();
     });
 
     it("shows the error details after a failed destination test", async () => {
@@ -139,6 +140,30 @@ describe("EditBackupTask", () => {
         );
     });
 
+    it("opens the summary from the steps list after the user edits a section", async () => {
+        const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+
+        const settingsSection = screen.getByRole("region", { name: "Configuration settings" });
+        await fireClick(within(settingsSection).getByRole("button", { name: /Edit/ }));
+        await fillInput(screen.getByName("name"), "Weekly backup");
+        await fireClick(screen.getByRole("button", { name: "Review backup settings" }));
+
+        expect(await screen.findByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("stays on the current step when it has an invalid value and the user clicks a later step", async () => {
+        const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+
+        const settingsSection = screen.getByRole("region", { name: "Configuration settings" });
+        await fireClick(within(settingsSection).getByRole("button", { name: /Edit/ }));
+        const maxReadOpsInput = screen.getByName("maxReadOpsPerSecond");
+        await fillInput(maxReadOpsInput, "-5");
+        await fireClick(screen.getByRole("button", { name: "Review backup settings" }));
+
+        await waitFor(() => expect(maxReadOpsInput).toHaveClass("is-invalid"));
+        expect(screen.getByRole("heading", { level: 2, name: /Configure settings/ })).toBeInTheDocument();
+    });
+
     it("clears a validation error after the user fixes the field", async () => {
         const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
 
@@ -177,6 +202,23 @@ describe("EditBackupTask", () => {
             fireEvent.keyDown(screen.getByRole("combobox", { name: "Destination" }), { key: "ArrowDown" });
             await fireClick(await screen.findByText(label));
         }
+    });
+
+    it("keeps the entered values when the user selects the same destination type again", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
+
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+        await wizard.next();
+        await wizard.next();
+        await wizard.toggle("Enable full backup");
+        await wizard.next();
+        await wizard.fireClick(wizard.screen.getByRole("button", { name: "Add destination" }));
+        const destinationTypeSelect = wizard.screen.getByRole("combobox", { name: "Destination" });
+        await wizard.selectOption(destinationTypeSelect, "S3 Compatible");
+        await wizard.fill("destinations.s3.bucketName", "orders-backups");
+        await wizard.selectOption(destinationTypeSelect, "S3 Compatible");
+
+        expect(wizard.screen.getByName("destinations.s3.bucketName")).toHaveValue("orders-backups");
     });
 
     it("shows the chosen destination when the editor is opened again for another destination", async () => {
@@ -293,6 +335,44 @@ describe("EditBackupTask", () => {
         await wizard.toggle("Enable full backup");
 
         expect(wizard.screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    });
+
+    it("disables the later steps while a required field of the current step is empty", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
+        const summaryStepButton = wizard.screen.getByRole("button", { name: "Review backup settings" });
+
+        expect(summaryStepButton).toBeDisabled();
+
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+
+        expect(summaryStepButton).toBeEnabled();
+    });
+
+    it("opens the first step with a missing required field when the user clicks a later step", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
+
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+        await wizard.goToStep("Review backup settings");
+
+        expect(await wizard.screen.findByRole("heading", { level: 2, name: /Schedule backups/ })).toBeInTheDocument();
+        expect(await wizard.getMissingRequiredFields()).toEqual(["Full or incremental backup"]);
+    });
+
+    it("hides the retention alert while the retention period is not valid", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
+        const retentionAlertText = /RavenDB deletes each full backup/;
+
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+        await wizard.next();
+        await wizard.toggle("Set a retention period");
+        const retentionInput = await wizard.screen.findByRole("combobox", { name: "Retention period" });
+        await wizard.fillInput(retentionInput, "3d");
+        expect(wizard.screen.getByText(retentionAlertText)).toBeInTheDocument();
+
+        await wizard.fillInput(retentionInput, "1h");
+
+        expect(await wizard.screen.findByText("The retention period must be at least 1 day")).toBeInTheDocument();
+        expect(wizard.screen.queryByText(retentionAlertText)).not.toBeInTheDocument();
     });
 
     it("lists every missing required field of the step when Next is disabled", async () => {

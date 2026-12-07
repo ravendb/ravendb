@@ -7,6 +7,7 @@ type StepId = "type" | "settings" | "schedule" | "destinations" | "summary";
 
 interface WizardStepsListStoryArgs {
     currentStepId: StepId;
+    canGoForward: boolean;
     hasLongValues: boolean;
     containerWidth: number;
 }
@@ -21,7 +22,12 @@ const STEPS: WizardStepsListItem<StepId>[] = [
 
 const LONG_TITLE_SUFFIX = " for the production orders database in the European region";
 
-function WizardStepsListStory({ currentStepId, hasLongValues, containerWidth }: WizardStepsListStoryArgs) {
+function WizardStepsListStory({
+    currentStepId,
+    canGoForward,
+    hasLongValues,
+    containerWidth,
+}: WizardStepsListStoryArgs) {
     const [currentStep, setCurrentStep] = useState(currentStepId);
 
     const steps: WizardStepsListItem<StepId>[] = hasLongValues
@@ -30,7 +36,12 @@ function WizardStepsListStory({ currentStepId, hasLongValues, containerWidth }: 
 
     return (
         <div className="panel-bg-1 p-4" style={{ width: containerWidth }}>
-            <WizardStepsList<StepId> steps={steps} currentStepId={currentStep} onStepClick={setCurrentStep} />
+            <WizardStepsList<StepId>
+                steps={steps}
+                currentStepId={currentStep}
+                onStepClick={setCurrentStep}
+                canGoForward={canGoForward}
+            />
         </div>
     );
 }
@@ -43,6 +54,7 @@ export default {
     },
     args: {
         currentStepId: "schedule",
+        canGoForward: false,
         hasLongValues: false,
         containerWidth: 380,
     },
@@ -59,6 +71,10 @@ export const FirstStep: Story = {
 
 export const LastStep: Story = {
     args: { currentStepId: "summary" },
+};
+
+export const CanGoForward: Story = {
+    args: { canGoForward: true },
 };
 
 export const LongValues: Story = {

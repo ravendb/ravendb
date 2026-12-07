@@ -25,6 +25,7 @@ export interface EditBackupTaskContext {
     cronServerErrors: CronServerErrors;
     encryptionBeforeSnapshot: RefObject<EncryptionFields | null>;
     goToStep: (stepId: EditBackupTaskStepId) => void;
+    goToStepWithValidation: (stepId: EditBackupTaskStepId) => Promise<void>;
 }
 
 const ALL_STEP_IDS: EditBackupTaskStepId[] = ["type", "settings", "schedule", "destinations", "summary"];

@@ -32,7 +32,8 @@ export function useDestinationTest(type: DestinationType) {
 
         const result = await manageServerService.testPeriodicBackupCredentials(
             connectionType,
-            mapToDto({ ...destination, isEnabled: true })
+            mapToDto({ ...destination, isEnabled: true }),
+            { shouldReportFailedTest: false }
         );
         setIsErrorModalOpen(!!result.Error);
         return { type, destination, result };

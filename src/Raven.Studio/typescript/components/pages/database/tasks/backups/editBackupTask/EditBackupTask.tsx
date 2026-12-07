@@ -16,7 +16,7 @@ import { LoadingView } from "components/common/LoadingView";
 import { LoadError } from "components/common/LoadError";
 import RichAlert from "components/common/RichAlert";
 import WizardLayout from "components/common/wizard/WizardLayout";
-import WizardStepsList from "components/common/wizard/WizardStepsList";
+import WizardStepsList, { WizardStepsListItem } from "components/common/wizard/WizardStepsList";
 import { useViewSheet } from "components/common/splitView/ViewSheet";
 import notificationCenter from "common/notifications/notificationCenter";
 import activeDatabaseTracker from "common/shell/activeDatabaseTracker";
@@ -30,9 +30,11 @@ import { EncryptionFields, editBackupTaskUtils } from "./utils/editBackupTaskUti
 import {
     EditBackupTaskContext,
     EditBackupTaskStepId,
+    getEditBackupTaskRequiredFields,
     getEditBackupTaskStepFields,
     getEditBackupTaskSteps,
 } from "./utils/editBackupTaskSteps";
+import { useEditBackupTaskNextStepAvailability } from "./hooks/useEditBackupTaskNextStepAvailability";
 import EditBackupTaskFooter from "./partials/EditBackupTaskFooter";
 import EditBackupTaskHeader from "./partials/EditBackupTaskHeader";
 import EditBackupTaskStepType from "./steps/EditBackupTaskStepType";
@@ -135,6 +137,34 @@ function EditBackupTaskForm({ dto, serverLimits, taskId, isManual, sourceView }:
 
     const goToStep = (stepId: EditBackupTaskStepId) => closeThen(() => setCurrentStepId(stepId));
 
+    const isStepValid = async (stepId: EditBackupTaskStepId) => {
+        const requiredFields = getEditBackupTaskRequiredFields(stepId, form.getValues(), db.isEncrypted, t);
+        if (requiredFields.some((x) => x.isMissing)) {
+            return false;
+        }
+        return form.trigger(getEditBackupTaskStepFields(stepId));
+    };
+
+    const findFirstInvalidStepIdBefore = async (targetStepId: EditBackupTaskStepId) => {
+        const currentStepIdx = steps.findIndex((x) => x.id === currentStepId);
+        const targetStepIdx = steps.findIndex((x) => x.id === targetStepId);
+
+        for (const step of steps.slice(currentStepIdx, targetStepIdx)) {
+            if (!(await isStepValid(step.id))) {
+                return step.id;
+            }
+        }
+        return null;
+    };
+
+    const goToStepWithValidation = async (targetStepId: EditBackupTaskStepId) => {
+        const invalidStepId = await findFirstInvalidStepIdBefore(targetStepId);
+        if (invalidStepId === currentStepId) {
+            return;
+        }
+        goToStep(invalidStepId ?? targetStepId);
+    };
+
     const close = () => {
         if (sourceView === "OngoingTasks") {
             router.navigate(appUrl.forOngoingTasks(db.name));
@@ -188,6 +218,7 @@ function EditBackupTaskForm({ dto, serverLimits, taskId, isManual, sourceView }:
         cronServerErrors,
         encryptionBeforeSnapshot,
         goToStep,
+        goToStepWithValidation,
     };
 
     return (
@@ -214,15 +245,28 @@ function EditBackupTaskForm({ dto, serverLimits, taskId, isManual, sourceView }:
                         onCancel={close}
                     />
                 }
-                sidebar={
-                    <WizardStepsList<EditBackupTaskStepId>
-                        steps={steps}
-                        currentStepId={currentStepId}
-                        onStepClick={goToStep}
-                    />
-                }
+                sidebar={<StepsList steps={steps} currentStepId={currentStepId} context={context} />}
             />
         </FormProvider>
+    );
+}
+
+interface StepsListProps {
+    steps: WizardStepsListItem<EditBackupTaskStepId>[];
+    currentStepId: EditBackupTaskStepId;
+    context: EditBackupTaskContext;
+}
+
+function StepsList({ steps, currentStepId, context }: StepsListProps) {
+    const { canGoToNextStep } = useEditBackupTaskNextStepAvailability(currentStepId, context);
+
+    return (
+        <WizardStepsList<EditBackupTaskStepId>
+            steps={steps}
+            currentStepId={currentStepId}
+            onStepClick={context.goToStepWithValidation}
+            canGoForward={canGoToNextStep}
+        />
     );
 }
 
