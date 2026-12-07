@@ -1591,6 +1591,27 @@ namespace Raven.Server.Documents
             }
         }
 
+        private SnapshotSize GetSnapshotSize(bool excludeIndexes)
+        {
+            var snapshotSize = new SnapshotSize();
+            foreach (var environment in GetAllStoragesEnvironment(DefaultStorageEnvironmentTypesForBackup))
+            {
+                var sizeReport = environment.Environment.GenerateSizeReport(includeTempBuffers: false);
+                if (environment.Type != StorageEnvironmentWithType.StorageEnvironmentType.Index)
+                {
+                    snapshotSize.DocumentsPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + sizeReport.JournalsInBytes;
+                    snapshotSize.DocumentsAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + sizeReport.JournalsInBytes;
+                }
+                else if (excludeIndexes == false)
+                {
+                    snapshotSize.IndexesPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + sizeReport.JournalsInBytes;
+                    snapshotSize.IndexesAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + sizeReport.JournalsInBytes;
+                }
+            }
+
+            return snapshotSize;
+        }
+
         public SmugglerResult FullBackupTo(Stream stream,
             SnapshotBackupCompressionAlgorithm compressionAlgorithm,
             CompressionLevel compressionLevel = CompressionLevel.Optimal,
@@ -1689,6 +1710,10 @@ namespace Raven.Server.Documents
 
                         writer.WriteEndObject();
                         // end of values
+
+                        writer.WriteComma();
+                        writer.WritePropertyName(nameof(RestoreSettings.SnapshotSize));
+                        serverContext.Write(writer, GetSnapshotSize(excludeIndexes).ToJson());
 
                         writer.WriteEndObject();
                         writer.Flush();
