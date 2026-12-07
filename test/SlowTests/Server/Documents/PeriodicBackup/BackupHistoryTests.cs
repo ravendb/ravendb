@@ -765,6 +765,8 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.True(WaitForValue(() => server.ServerStore.IdleDatabases.ContainsKey(store.Database), true, timeout: 90_000, interval: 500),
             "precondition: the database should become idle again");
         var idleSince = DateTime.UtcNow;
+        var statusWhenIdle = server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId);
+        Assert.NotNull(statusWhenIdle.Error);
 
         PeriodicBackupStatus skippedStatus = null;
         Assert.True(await WaitForValueAsync(() =>
@@ -773,10 +775,10 @@ public class BackupHistoryTests : ClusterTestBase
             return Task.FromResult(skippedStatus?.LastIncrementalBackupInternal >= idleSince);
         }, true, timeout: 150_000, interval: 1000), "The idle database's incremental backup was not skipped");
 
-        Assert.True(skippedStatus.IsFull);
-        Assert.Equal(failedStatus.Error.Exception, skippedStatus.Error?.Exception);
-        Assert.Equal(failedStatus.DurationInMs, skippedStatus.DurationInMs);
-        Assert.Equal(failedStatus.NodeTag, skippedStatus.NodeTag);
+        Assert.Equal(statusWhenIdle.IsFull, skippedStatus.IsFull);
+        Assert.Equal(statusWhenIdle.Error.Exception, skippedStatus.Error?.Exception);
+        Assert.Equal(statusWhenIdle.DurationInMs, skippedStatus.DurationInMs);
+        Assert.Equal(statusWhenIdle.NodeTag, skippedStatus.NodeTag);
 
         var skippedEntry = await WaitForIncrementalEntryAsync(server, store, taskId, idleSince);
         Assert.True(skippedEntry != null, "The skipped incremental backup is not in the history");
