@@ -137,7 +137,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             {
                 // run initial tool calls...
                 await HandleQueryAndAgentCallsAsync(context, queries, token);
-                _document.IncludeTheInitialContextInTheOpening();
             }
         }
         else
@@ -1057,7 +1056,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         return cmd.PutResult.Id;
     }
 
-    // a point belongs to a finished turn, and a call the user has to answer leaves it unfinished.
     private bool TheTurnIsWaitingForTheUser()
     {
         foreach (var openCall in _document.OpenActionCalls.Values)

@@ -1008,7 +1008,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Contains("chats/1", ex.Message);
         }
-[RavenFact(RavenTestCategory.Ai)]
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B39_ARewindToAQuestionTakenBySummarization_StillFindsItsPoint()
         {
             using var store = GetDocumentStore();
@@ -1026,6 +1027,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent);
 
             Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+            // the summary quotes the answers, so the question is pinned by its role, not by its text
+            Assert.DoesNotContain(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)],
+                m => m["role"]?.ToString() == "user");
 
             var before = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var questionOfTurnTwo = before.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
@@ -1045,7 +1049,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             using (var session = store.OpenAsyncSession())
             {
-                await session.StoreAsync(new { Username = "ayende", FirstName = "Oren" }, "users/1");
+                await session.StoreAsync(new { Username = "jane", FirstName = "Jane" }, "users/1");
                 await session.SaveChangesAsync();
             }
 
@@ -1063,21 +1067,93 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             ];
 
-            var parameters = new Dictionary<string, object> { ["username"] = "ayende" };
+            var parameters = new Dictionary<string, object> { ["username"] = "jane" };
 
             // the query runs before the first question, so the opening is longer than a prompt
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
 
-            var opening = GetDocumentAsJObject(store, "chats/1")["Messages"].Count() - 2;
+            var opening = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].Count() - 2;
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
 
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
-            var after = GetDocumentAsJObject(store, "chats/1")["Messages"];
+            var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Equal(opening, after.Count());
             Assert.Contains(after, m => m["role"]?.ToString() == "tool");
-            Assert.DoesNotContain(after.ToString(), "turn 1");
+            Assert.Contains("Jane", after.ToString());
+            Assert.DoesNotContain("turn 1", after.ToString());
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B41_ARewindToAFirstQuestionCarryingAnArtificialAction_EmptiesTheConversation()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // the caller hands the conversation a tool call and its answer along with the question,
+            // so the first question is not the message right after the system prompt
+            await RunTurnCarryingAnArtificialActionAsync(database, "chats/1", "turn 1", "weather", "sunny");
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.DoesNotContain("turn 1", after.ToString());
+            Assert.Contains(after, m => m["role"]?.ToString() == "tool");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B42_AConversationEmptiedByARewind_CanBeEmptiedAgain()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Role == AiMessageRole.User);
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            // the conversation is back to one question, and the numbers it hands out carry on climbing
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+
+            var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Role == AiMessageRole.User);
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "nothing but the opening is left");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B43_ARewindToTheParametersOfAnEarlierOpening_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            // each turn ends in a summary, so the conversation is given a fresh block of parameters
+            // every time and the earlier ones are left behind in the archives
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            var blocks = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Where(m => m.Content?.Contains("customerId = 42") == true).ToList();
+            Assert.True(blocks.Count > 1, "the archives hold the openings of the earlier turns");
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", blocks[0].Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("is one the conversation opens with", ex.Message);
         }
     }
 }

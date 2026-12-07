@@ -51,7 +51,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                 if (target.Found == false)
                     throw new BadRequestException($"Conversation '{conversationId}' has no message numbered {seq} to rewind to.");
 
-                if (seq >= conversation.FirstOpeningSeq && seq <= conversation.LastOpeningSeq)
+                if (target.IsAnOpeningMessage)
                 {
                     throw new BadRequestException(
                         $"Message {seq} of conversation '{conversationId}' is one the conversation opens with, not a question it was asked.");
@@ -65,7 +65,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 snapshotToken = target.TokenBefore;
 
-                if (snapshotToken == null && seq != conversation.LastOpeningSeq + 1)
+                if (snapshotToken == null && target.AQuestionCameBefore)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
@@ -78,7 +78,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                     : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage);
             }
 
-            var cmd = new ForkConversationCommand(RequestHandler.Database, conversationId, conversationId, revisions, expectedChangeVector, snapshotToken);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, conversationId, conversationId, revisions, expectedChangeVector, snapshotToken, seq);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
@@ -98,36 +98,29 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
     }
 
     // trimming moves the message and the point before it into the archives, so those are searched too.
-    private (bool Found, bool IsTheUsers, string TokenBefore) FindTheMessageToRewindTo(
-        DocumentsOperationContext context, ConversationDocument conversation, long seq)
+    private Target FindTheMessageToRewindTo(DocumentsOperationContext context, ConversationDocument conversation, long seq)
     {
-        var (found, isTheUsers, tokenBefore) = ReadTheMessages(conversation.Messages, seq);
+        var target = ReadTheMessages(conversation.Messages, seq);
 
         var storage = RequestHandler.Database.DocumentsStorage;
 
-        for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && (found == false || tokenBefore == null); i--)
+        for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && (target.Found == false || target.TokenBefore == null); i--)
         {
             using var archive = storage.Get(context, conversation.LinkedConversations[i]);
             if (archive?.Data == null)
                 continue;
 
             var archived = ConversationDocument.ToDocument(conversation.LinkedConversations[i], archive.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
-            var inTheArchive = ReadTheMessages(archived.Messages, seq);
 
-            if (found == false)
-                (found, isTheUsers) = (inTheArchive.Found, inTheArchive.IsTheUsers);
-
-            tokenBefore ??= inTheArchive.TokenBefore;
+            target = target.MergedWith(ReadTheMessages(archived.Messages, seq));
         }
 
-        return (found, isTheUsers, tokenBefore);
+        return target;
     }
 
-    private static (bool Found, bool IsTheUsers, string TokenBefore) ReadTheMessages(ConversationDocument.MessagesList messages, long seq)
+    private static Target ReadTheMessages(ConversationDocument.MessagesList messages, long seq)
     {
-        var found = false;
-        var isTheUsers = false;
-        string tokenBefore = null;
+        var target = new Target();
 
         for (int i = messages.Count - 1; i >= 0; i--)
         {
@@ -136,16 +129,52 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
             if (messageSeq == seq)
             {
-                found = true;
-                isTheUsers = IsTheUsers(messages[i]);
+                target.Found = true;
+                target.IsTheUsers = IsTheUsers(messages[i]);
+                target.IsAnOpeningMessage = OpensTheConversation(messages[i]);
                 continue;
             }
 
-            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out tokenBefore))
-                break;
+            if (IsTheUsers(messages[i]) && OpensTheConversation(messages[i]) == false)
+                target.AQuestionCameBefore = true;
+
+            if (target.TokenBefore == null &&
+                messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
+            {
+                target.TokenBefore = token;
+            }
         }
 
-        return (found, isTheUsers, tokenBefore);
+        return target;
+    }
+
+    private struct Target
+    {
+        public bool Found;
+        public bool IsTheUsers;
+        public bool IsAnOpeningMessage;
+        public bool AQuestionCameBefore;
+        public string TokenBefore;
+
+        public Target MergedWith(Target fromAnArchive)
+        {
+            if (Found == false)
+            {
+                Found = fromAnArchive.Found;
+                IsTheUsers = fromAnArchive.IsTheUsers;
+                IsAnOpeningMessage = fromAnArchive.IsAnOpeningMessage;
+            }
+
+            AQuestionCameBefore |= fromAnArchive.AQuestionCameBefore;
+            TokenBefore ??= fromAnArchive.TokenBefore;
+
+            return this;
+        }
+    }
+
+    private static bool OpensTheConversation(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(ConversationDocument.OpeningProperty, out bool opening) && opening;
     }
 
     private static bool IsTheUsers(BlittableJsonReaderObject message)

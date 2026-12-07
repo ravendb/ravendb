@@ -24,6 +24,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     private readonly List<SnapshotRevisionEntry> _revisions;
     private readonly string _expectedChangeVector;
     private readonly string _snapshotToken;
+    private readonly long _rewindFromSeq;
 
     public string ResultConversationId { get; private set; }
     public string ResultChangeVector { get; private set; }
@@ -34,7 +35,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         string newConversationId,
         List<SnapshotRevisionEntry> revisions,
         string expectedChangeVector = null,
-        string snapshotToken = null)
+        string snapshotToken = null,
+        long rewindFromSeq = 0)
     {
         _database = database;
         _sourceConversationId = sourceConversationId;
@@ -42,6 +44,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         _revisions = revisions;
         _expectedChangeVector = expectedChangeVector;
         _snapshotToken = snapshotToken;
+        _rewindFromSeq = rewindFromSeq;
     }
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
@@ -63,10 +66,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // no revisions means there is no earlier state to come back to: the conversation goes back
-        // to the one message it started with, which is derived from what it holds now
+        // no revisions means there is no earlier state to come back to, so the conversation is left
+        // holding what it had before the named message - which is the opening, that being the only
+        // message a rewind without a point is allowed to name
         if (_revisions.Count == 0)
-            return RewindToTheSystemPrompt(context, targetId);
+            return RewindToTheOpening(context, targetId);
 
         // Note: we trust the token to an extent — there is no trust boundary between generating
         // and consuming it. The scope validation below is a defense against accidental misuse
@@ -240,7 +244,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     /// The state before the first turn was never stored - a conversation reaches storage at the end
     /// of its first turn - so it is built from the system prompt the live document still carries.
     /// </summary>
-    private long RewindToTheSystemPrompt(DocumentsOperationContext context, string targetId)
+    private long RewindToTheOpening(DocumentsOperationContext context, string targetId)
     {
         using var document = _database.DocumentsStorage.Get(context, targetId);
         if (document == null)
@@ -253,11 +257,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        // a turn never wrote the opening messages, so a rewind does not drop them
         var opening = 0;
         while (opening < conversation.Messages.Count &&
-               conversation.Messages[opening].TryGet(ConversationDocument.SeqProperty, out long messageSeq) &&
-               messageSeq >= conversation.FirstOpeningSeq && messageSeq <= conversation.LastOpeningSeq)
+               (conversation.Messages[opening].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false ||
+                messageSeq < _rewindFromSeq))
         {
             opening++;
         }

@@ -40,16 +40,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     /// </summary>
     public long LastMessageSeq;
 
-    /// <summary>
-    /// The messages the conversation opens with rather than was given by a turn, as a range of
-    /// numbers: the system prompt, the block of the agent's parameters when there is one, and the
-    /// initial context a query can put there. The first question is the message right after it.
-    /// A summary replaces the opening with a fresh one, so the range moves with it.
-    /// </summary>
-    public long FirstOpeningSeq;
-
-    public long LastOpeningSeq;
-
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
@@ -63,8 +53,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     {
         if (Messages.Count > 0)
             throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
-
-        FirstOpeningSeq = LastMessageSeq + 1;
 
         List<AiAgentParameter> modelParameters = [];
         var configParams = configuration.Parameters ?? [];
@@ -115,21 +103,15 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             AddMessage(context, context.ReadObject(new DynamicJsonValue
             {
                 [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters)
+                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters),
+                [OpeningProperty] = true
             }, "system/msg"), usage: null);
         }
-
-        LastOpeningSeq = LastMessageSeq;
 
         if (resetRemainingToolIterations == false)
             return;
 
         RemainingToolIterations = maxModelIterationsPerCall;
-    }
-
-    public void IncludeTheInitialContextInTheOpening()
-    {
-        LastOpeningSeq = LastMessageSeq;
     }
 
     public List<AiToolCall> InitialOperations(JsonOperationContext context, AiAgentConfiguration configuration)
@@ -261,8 +243,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
             [nameof(LastMessageSeq)] = LastMessageSeq,
-            [nameof(FirstOpeningSeq)] = FirstOpeningSeq,
-            [nameof(LastOpeningSeq)] = LastOpeningSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -278,6 +258,12 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     public const string DateProperty = "date";
     public const string SeqProperty = "seq";
+
+    /// <summary>
+    /// On the block of the agent's parameters, the one message the conversation opens with that
+    /// carries the user's role. Without it a rewind cannot tell it from a question.
+    /// </summary>
+    public const string OpeningProperty = "opening";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -316,8 +302,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
         document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
-        document.TryGet(nameof(FirstOpeningSeq), out long firstOpeningSeq);
-        document.TryGet(nameof(LastOpeningSeq), out long lastOpeningSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -343,8 +327,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
             LastMessageSeq = lastMessageSeq,
-            FirstOpeningSeq = firstOpeningSeq,
-            LastOpeningSeq = lastOpeningSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,

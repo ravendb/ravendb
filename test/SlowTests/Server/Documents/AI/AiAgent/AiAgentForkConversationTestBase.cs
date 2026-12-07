@@ -184,6 +184,41 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        protected async Task<AiInternalConversationResult> RunTurnCarryingAnArtificialActionAsync(
+            DocumentDatabase database, string conversationId, string prompt, string toolId, string response)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var actions = context.ReadObject(new DynamicJsonValue
+                {
+                    ["array"] = new DynamicJsonArray(new[]
+                    {
+                        new DynamicJsonValue { ["ToolId"] = toolId, ["Content"] = response }
+                    })
+                }, "artificial-actions");
+                actions.TryGet("array", out BlittableJsonReaderArray artificialActions);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = null,
+                    CreationOptions = new AiConversationCreationOptions(),
+                    UserPrompt = prompt,
+                    ArtificialActions = artificialActions
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
         protected async Task<AiInternalConversationResult> RunTurnRaisingAnActionCallAsync(
             DocumentDatabase database, string conversationId, string prompt, string actionName,
             AiAgentConfiguration agent, bool snapshotEachTurn)
