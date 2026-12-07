@@ -594,10 +594,7 @@ public unsafe partial class Pager : IDisposable
         long offset = 0;
         while (true)
         {
-            var rc = Pal.rvn_pager_get_next_sparse_region(state.Handle, offset, out var start, out var size, out var errorCode);
-            if (rc is not PalFlags.FailCodes.Success)
-                PalHelper.ThrowLastError(rc, errorCode, "Failed to get sparse regions for " + state.Pager.FileName);
-
+            var (start, size) = GetNextSparseRegion(state, offset);
             if (size == -1 && start == -1)
                 break;
 
@@ -612,6 +609,15 @@ public unsafe partial class Pager : IDisposable
 
         }
         return results;
+    }
+
+    public (long Start, long Size) GetNextSparseRegion(State state, long offset)
+    {
+        var rc = Pal.rvn_pager_get_next_sparse_region(state.Handle, offset, out var start, out var size, out var errorCode);
+        if (rc is not PalFlags.FailCodes.Success)
+            PalHelper.ThrowLastError(rc, errorCode, "Failed to get sparse regions for " + FileName);
+
+        return (start, size);
     }
 
     public void SetSparseRange(State state, long offset, long size)

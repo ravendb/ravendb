@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using Sparrow;
+using Sparrow.Platform;
 using Voron.Global;
 using Voron.Impl;
 using Voron.Impl.Journal;
@@ -49,6 +50,9 @@ namespace Voron.Util
             var totalSw = Stopwatch.StartNew();
             var sw = Stopwatch.StartNew();
 
+            long holeStart = long.MaxValue;
+            long holeEnd = PlatformDetails.RunningOnWindows ? 0 : long.MaxValue;
+
             Pager.PagerTransactionState txState = default;
             try
             {
@@ -65,10 +69,26 @@ namespace Voron.Util
                     }
 
                         var pagesToCopy = (int) (i + steps > numberOfPages ? numberOfPages - i : steps);
-                        src.EnsureMapped(txr.DataPagerState, ref txState, i, pagesToCopy);
-                        var ptr = src.AcquireRawPagePointer(txr.DataPagerState, ref txState, i);
                         var copiedInBytes = pagesToCopy * Constants.Storage.PageSize;
-                        Memory.Copy(pBuffer, ptr, copiedInBytes);
+                        var offset = i * Constants.Storage.PageSize;
+
+                        if (offset >= holeEnd)
+                        {
+                            var (start, size) = src.GetNextSparseRegion(txr.DataPagerState, offset);
+                            (holeStart, holeEnd) = start == -1 ? (long.MaxValue, long.MaxValue) : (start, start + size);
+                        }
+
+                        if (offset >= holeStart && offset + copiedInBytes <= holeEnd)
+                        {
+                            new Span<byte>(pBuffer, copiedInBytes).Clear();
+                        }
+                        else
+                        {
+                            src.EnsureMapped(txr.DataPagerState, ref txState, i, pagesToCopy);
+                            var ptr = src.AcquireRawPagePointer(txr.DataPagerState, ref txState, i);
+                            Memory.Copy(pBuffer, ptr, copiedInBytes);
+                        }
+
                         output.Write(_buffer, 0, copiedInBytes);
 
                         totalCopied += copiedInBytes;
