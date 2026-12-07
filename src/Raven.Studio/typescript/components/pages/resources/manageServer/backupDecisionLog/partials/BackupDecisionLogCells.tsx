@@ -98,14 +98,7 @@ export function TaskCell({ entry }: EntryProps) {
 }
 
 export function ReasonCell({ entry }: EntryProps) {
-    const detail = entry.Category === "Waiting" ? getDetailLabel(entry.Detail) : null;
-
-    const content = (
-        <div className="d-flex flex-column cell-wrap py-1">
-            {detail && <strong>{detail}</strong>}
-            <span>{entry.Reason ?? "-"}</span>
-        </div>
-    );
+    const content = <div className="cell-wrap py-1">{entry.Reason ?? "-"}</div>;
 
     return entry.Reason ? <CellWithCopy value={entry.Reason}>{content}</CellWithCopy> : content;
 }

@@ -1,4 +1,11 @@
-import { BackupDecisionCategory, BackupDecisionFilters, BackupDecisionLogEntry } from "./backupDecisionLogTypes";
+import { countBy, uniqBy } from "lodash";
+import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
+import {
+    BackupDecisionCategory,
+    BackupDecisionFilters,
+    BackupDecisionLogEntry,
+    BackupDecisionLogTask,
+} from "./backupDecisionLogTypes";
 
 const detailLabels: Record<string, string> = {
     Startup: "Startup",
@@ -41,6 +48,18 @@ export function getDetailLabel(detail: string | null): string | null {
 
 export function getEventLabel(category: BackupDecisionCategory): string {
     return category === "HeldBack" ? "Held back" : category;
+}
+
+export function getTaskFilterOptions(tasks: BackupDecisionLogTask[]): { value: string; label: string }[] {
+    const databaseCountByTaskId = countBy(tasks, (x) => x.TaskId);
+
+    return uniqBy(tasks, (x) => x.TaskId).map((task) => {
+        const databaseCount = databaseCountByTaskId[task.TaskId];
+        const location =
+            databaseCount === 1 ? task.Database : pluralizeHelpers.pluralize(databaseCount, "database", "databases");
+
+        return { value: String(task.TaskId), label: `${task.TaskName} (${location})` };
+    });
 }
 
 const newestFirst = (a: BackupDecisionLogEntry, b: BackupDecisionLogEntry) =>
