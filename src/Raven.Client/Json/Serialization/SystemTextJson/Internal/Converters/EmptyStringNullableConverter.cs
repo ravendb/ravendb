@@ -76,7 +76,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             {
                 return (JsonConverter)Activator.CreateInstance(typeof(Inner<>).MakeGenericType(underlying), [inner]);
             }
-            catch (NotSupportedException)
+            catch (Exception e) when (e is NotSupportedException or MissingMethodException)
             {
                 return null;
             }

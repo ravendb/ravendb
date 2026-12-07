@@ -187,7 +187,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                 {
                     return (TypedValue)Activator.CreateInstance(typeof(TypedValue<>).MakeGenericType(t));
                 }
-                catch (NotSupportedException)
+                catch (Exception e) when (e is NotSupportedException or MissingMethodException)
                 {
                     return NoTypedValue.Instance;
                 }
@@ -622,7 +622,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                     {
                         return (DictionaryEntries)Activator.CreateInstance(typeof(DictionaryEntries<,>).MakeGenericType(k.KeyType, k.ValueType));
                     }
-                    catch (NotSupportedException)
+                    catch (Exception e) when (e is NotSupportedException or MissingMethodException)
                     {
                         return NoDictionaryEntries.Instance;
                     }
@@ -658,7 +658,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
                 {
                     return (DictionaryKey)Activator.CreateInstance(typeof(DictionaryKey<>).MakeGenericType(t));
                 }
-                catch (NotSupportedException)
+                catch (Exception e) when (e is NotSupportedException or MissingMethodException)
                 {
                     return new SerializedDictionaryKey(t);
                 }

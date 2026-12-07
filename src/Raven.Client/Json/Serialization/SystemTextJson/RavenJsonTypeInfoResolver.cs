@@ -1898,7 +1898,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             {
                 return (DictionaryComparerKeeper)Activator.CreateInstance(typeof(DictionaryComparerKeeper<,>).MakeGenericType(type.GetGenericArguments()));
             }
-            catch (NotSupportedException)
+            catch (Exception e) when (e is NotSupportedException or MissingMethodException)
             {
                 return InPlaceDictionaryComparerKeeper.Instance;
             }
