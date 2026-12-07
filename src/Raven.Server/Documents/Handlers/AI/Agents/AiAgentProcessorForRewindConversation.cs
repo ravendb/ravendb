@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
+using Raven.Client;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
@@ -44,6 +46,13 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                     return;
                 }
 
+                if (document.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) == false ||
+                    metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection) == false ||
+                    string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    throw new BadRequestException($"'{conversationId}' is not a conversation; only a conversation can be rewound.");
+                }
+
                 var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
                 var target = FindTheMessageToRewindTo(context, conversation, seq);
@@ -65,7 +74,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 snapshotToken = target.TokenBefore;
 
-                if (snapshotToken == null && TheLiveConversationHoldsEverythingBefore(conversation, seq) == false)
+                if (snapshotToken == null && conversation.HoldsEverythingBefore(seq) == false)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
@@ -130,8 +139,8 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
             if (messageSeq == seq)
             {
                 target.Found = true;
-                target.IsTheUsers = IsTheUsers(messages[i]);
-                target.IsAnOpeningMessage = OpensTheConversation(messages[i]);
+                target.IsTheUsers = ConversationDocument.IsTheUsers(messages[i]);
+                target.IsAnOpeningMessage = ConversationDocument.OpensTheConversation(messages[i]);
                 continue;
             }
 
@@ -165,39 +174,5 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
             return this;
         }
-    }
-
-    /// <summary>
-    /// A rewind with no point to return to is only sound when nothing has to be restored: the
-    /// conversation still holds every message before the named one, and all of them are messages it
-    /// opens with. Trimming breaks both - it takes messages out of the live document and leaves a
-    /// gap in their numbers - and what it took is not coming back.
-    /// </summary>
-    private static bool TheLiveConversationHoldsEverythingBefore(ConversationDocument conversation, long seq)
-    {
-        for (int i = 0; i < conversation.Messages.Count; i++)
-        {
-            if (conversation.Messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq != i + 1)
-                return false;
-
-            if (messageSeq == seq)
-                return true;
-
-            if (IsTheUsers(conversation.Messages[i]) && OpensTheConversation(conversation.Messages[i]) == false)
-                return false;
-        }
-
-        return false;
-    }
-
-    private static bool OpensTheConversation(BlittableJsonReaderObject message)
-    {
-        return message.TryGet(ConversationDocument.OpeningProperty, out bool opening) && opening;
-    }
-
-    private static bool IsTheUsers(BlittableJsonReaderObject message)
-    {
-        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
-               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
     }
 }

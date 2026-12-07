@@ -242,7 +242,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     /// <summary>
     /// The state before the named message was never stored, so it is taken from the live document,
-    /// which the caller has already been found to hold whole up to that message.
+    /// which has to hold it whole - checked again here, since the caller checked it on the version it
+    /// read and a turn can have committed since.
     /// </summary>
     private long RewindToTheOpening(DocumentsOperationContext context, string targetId)
     {
@@ -253,6 +254,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         var conversation = ConversationDocument.ToDocument(targetId, document.Data, maxModelIterationsPerCall: 0);
         if (conversation.Messages.Count == 0)
             throw new BadRequestException($"Cannot rewind conversation '{targetId}': it has no messages.");
+
+        // the caller checked this against the version it read; a turn can have committed since, and
+        // what it wrote decides whether there is still anything to come back to
+        if (conversation.HoldsEverythingBefore(_rewindFromSeq) == false)
+        {
+            throw new ConcurrencyException(
+                $"Cannot rewind conversation '{targetId}' to message {_rewindFromSeq}: the conversation changed and no " +
+                "longer holds what came before that message. Read it again and decide where to rewind to.");
+        }
 
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));

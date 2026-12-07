@@ -17,7 +17,8 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// <para>
 /// The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
 /// The server rewinds to the snapshot the turn before it left behind; with no earlier point the rewind
-/// is refused, except for the conversation's first question, which empties it back to its opening.
+/// is refused, unless the conversation still holds every message before the named one - then it is
+/// taken back to its opening, there being nothing to restore.
 /// </para>
 ///
 /// <para>

@@ -338,8 +338,7 @@ public interface IAiConversationOperations
     /// <summary>
     /// Takes this conversation back to the state the named message was written into: that message
     /// and everything after it are discarded. The message is named by its
-    /// <see cref="AiConversationMessage.Seq"/>, and naming the first question leaves the conversation
-    /// with its opening alone. The cached change vector baseline is updated from the result,
+    /// <see cref="AiConversationMessage.Seq"/>. The cached change vector baseline is updated from the result,
     /// so a subsequent <see cref="RunAsync{TAnswer}"/> on this same instance does not report a
     /// conflict against the version the rewind replaced.
     /// </summary>

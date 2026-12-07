@@ -276,8 +276,8 @@ public class AiOperations
     /// Takes the conversation back to the state the named message was written into: that message and
     /// everything after it are discarded, along with the sub-conversations and attachments that came
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
-    /// With no earlier point to come back to the rewind is refused, except for the conversation's
-    /// first question, which empties it back to the opening messages the live conversation still holds.
+    /// With no earlier point to come back to the rewind is refused, unless the conversation still
+    /// holds every message before the named one, which takes it back to its opening.
     /// </summary>
     /// <param name="conversationId">The conversation to rewind.</param>
     /// <param name="seq">The message to discard, and with it everything after.</param>

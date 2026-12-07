@@ -185,6 +185,44 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Whether every message written before the named one is still here, with nothing taken out
+    /// between them, and none of them a question the conversation was asked. A rewind with no
+    /// snapshot to return to is only sound when this holds: what it comes back to is then simply
+    /// what lies before that message. Trimming leaves a gap in the numbers, and what it took is not
+    /// coming back.
+    /// </summary>
+    public bool HoldsEverythingBefore(long seq)
+    {
+        if (Messages.Count == 0 || Messages[0].TryGet(SeqProperty, out long firstSeq) == false)
+            return false;
+
+        for (int i = 0; i < Messages.Count; i++)
+        {
+            if (Messages[i].TryGet(SeqProperty, out long messageSeq) == false || messageSeq != firstSeq + i)
+                return false;
+
+            if (messageSeq == seq)
+                return true;
+
+            if (IsTheUsers(Messages[i]) && OpensTheConversation(Messages[i]) == false)
+                return false;
+        }
+
+        return false;
+    }
+
+    public static bool IsTheUsers(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
+    }
+
+    public static bool OpensTheConversation(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(OpeningProperty, out bool opening) && opening;
+    }
+
     public void EnsureInitialized()
     {
         if (Messages.Count == 0)
