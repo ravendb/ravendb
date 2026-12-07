@@ -111,7 +111,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Equal("{\"answer\":42}", new StreamReader(attachment.Stream).ReadToEnd());
             }
 
-            // the token still points at revisions that exist
             var fork = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.True(DocumentExists(store, "forked/1/sub1"));
@@ -205,7 +204,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Null(messages.Single(m => m.Content.Contains("turn 3 - response")).SnapshotToken);
             Assert.All(messages.Where(m => m.Role == AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
 
-            // rewinding leaves the conversation looking exactly as it does at that message
             await store.AI.ForkConversationAsync(answerToTurn1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
 
             var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
@@ -432,9 +430,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var agent = CreateTestAgentWithTruncation();
 
-            // Run enough turns to trigger truncation (threshold = 5 messages, after truncation = 3)
-            // System prompt = 1 msg, each turn = 2 msgs
-            // After 3 turns: 1 + 6 = 7 messages => exceeds 5 => truncation triggered => LinkedConversations populated
+            // three turns overflow the agent's 5-message threshold, so truncation archives the earlier ones
             for (int i = 1; i <= 3; i++)
             {
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
@@ -447,7 +443,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forkResult = await store.AI.ForkConversationAsync(r4.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
-            // History documents should still exist after rewind
             foreach (string historyId in historyIds)
             {
                 Assert.True(DocumentExists(store, historyId));
@@ -670,14 +665,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
-            // turn 2 parks on a call the user has to answer, and finishes in the request that answers it
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
-            var parked = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            Assert.Null(parked.SnapshotToken);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var finished = await RunActionResponseTurnAsync(database, "chats/1", "call_pending", "done", snapshotEachTurn: true);
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
+
+            // and the point reached a message, so the conversation offers it back
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal(finished.SnapshotToken, messages.Last(m => m.SnapshotToken != null).SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -731,8 +728,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the point it landed on came from an archive, so the conversation keeps its earlier turns
             var after = await GetDetailedMessagesAsync(store, "chats/1");
-            Assert.True(after.Messages.Count > 1,
-                $"expected the rewind to land on a real point, not on the system prompt alone (got {after.Messages.Count} messages)");
+            Assert.Contains(after.Messages, m => m.Content?.Contains("turn 3") == true);
             Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("turn 4") == true);
         }
 
@@ -766,7 +762,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             {
                 var entity = await session.LoadAsync<object>("chats/1");
                 Assert.Empty(session.Advanced.Attachments.GetNames(entity));
+                Assert.Null(await session.Advanced.Attachments.GetAsync("chats/1", "notes.txt"));
             }
+
+            Assert.Empty(GetSubConversationIds(store, "chats/1"));
 
             Assert.False(HasOpenActionCalls(store, "chats/1"));
         }
@@ -847,8 +846,135 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
             var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Contains(after, m => m.Content?.Contains("customerId") == true);
+            Assert.Contains(after, m => m.Content?.Contains("customerId = 42") == true);
             Assert.DoesNotContain(after, m => m.Content?.Contains("turn 1") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B32_ATurnWaitingForTheUser_TakesNoPointOfItsOwn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var revisions = CountRevisions(store, "chats/1");
+
+            // the model asks the user to run a tool, so the turn is not over when it is written
+            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{}");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal(r1.SnapshotToken, messages.Last(m => m.SnapshotToken != null).SnapshotToken);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B33_ARewindToTheFirstQuestionOfATrimmedConversation_DropsItsArchivesToo()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            for (int i = 1; i <= 4; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var firstQuestion = before.Messages.First(m => m.Role == AiMessageRole.User);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            // the conversation is emptied for the model, so the reader must not keep serving the archives
+            Assert.Empty(GetLinkedConversations(store, "chats/1"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "nothing but the opening is left");
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B34_AConversationWhoseParametersAreNotSentToTheModel_StillRefusesARewindWithNoPoint()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // the parameter is kept out of the model input, so the conversation opens with the
+            // system prompt alone and the first question is the message right after it
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId", "the customer", sendToModel: false)];
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false, agent: agent, parameters: parameters);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.DoesNotContain(messages, m => m.Content?.Contains("customerId") == true);
+
+            var questionOfTurnTwo = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is untouched");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B35_ARewindToAMessageTheConversationOpensWith_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // the block of parameters is written with the user's role, so only its number tells it
+            // apart from a question
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var parametersBlock = messages.Single(m => m.Content?.Contains("customerId = 42") == true);
+            Assert.Equal(AiMessageRole.User, parametersBlock.Role);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", parametersBlock.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("is one the conversation opens with", ex.Message);
+            Assert.Equal(messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B36_ARewindInATrimmedConversationWithNoPoint_IsRefusedRatherThanEmptyingIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgentWithTruncation();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            // no snapshots, and trimming empties the live document of everything but the last turn,
+            // so what is left looks exactly like a conversation that has only just started
+            for (int i = 1; i <= 4; i++)
+            {
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent, parameters: parameters);
+            }
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var questionOfTheLastTurn = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4") == true);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", questionOfTheLastTurn.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Equal(messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
     }
 }

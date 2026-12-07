@@ -451,11 +451,5 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var kept = await store.AI.ForkConversationAsync(newer.SnapshotToken, "forked/newer");
             Assert.Equal("forked/newer", kept.ConversationId);
         }
-
-        private int CountRevisions(IDocumentStore store, string documentId)
-        {
-            using var session = store.OpenSession();
-            return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024).Count;
-        }
     }
 }

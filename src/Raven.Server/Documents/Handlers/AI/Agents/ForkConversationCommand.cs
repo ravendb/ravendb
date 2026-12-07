@@ -253,9 +253,14 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        // the opening messages are the conversation's own: the system prompt, and the parameters a
-        // conversation with any is given next. A turn never wrote them, so a rewind does not drop them
-        var opening = conversation.Parameters != null && conversation.Messages.Count > 1 ? 2 : 1;
+        // a turn never wrote the opening messages, so a rewind does not drop them
+        var opening = 0;
+        while (opening < conversation.Messages.Count &&
+               conversation.Messages[opening].TryGet(ConversationDocument.SeqProperty, out long messageSeq) &&
+               messageSeq <= conversation.OpeningSeq)
+        {
+            opening++;
+        }
 
         conversation.Messages.RemoveRange(opening, conversation.Messages.Count - opening);
         conversation.OpenActionCalls.Clear();

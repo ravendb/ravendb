@@ -138,48 +138,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return agent;
         }
 
-        /// <summary>
-        /// Finishes a turn that was parked on an open action call: the request carries the answer to
-        /// the tool and no prompt of its own.
-        /// </summary>
-        protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
-            DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
-        {
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            {
-                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
-                var blittable = context.ReadObject(creation.ToJson(), "params");
-                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
-
-                var responses = context.ReadObject(new DynamicJsonValue
-                {
-                    ["array"] = new DynamicJsonArray(new[]
-                    {
-                        new DynamicJsonValue { ["ToolId"] = toolId, ["Content"] = response }
-                    })
-                }, "action-responses");
-                responses.TryGet("array", out BlittableJsonReaderArray actionResponses);
-
-                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
-                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
-                    {
-                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{response} - acknowledged\""))
-                    })
-                {
-                    Authentication = null
-                };
-
-                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
-                {
-                    Parameters = blittableParams,
-                    CreationOptions = creation,
-                    ActionResponses = actionResponses
-                }, changeVector: null);
-
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
-            }
-        }
-
         protected async Task<AiInternalConversationResult> RunTurnAsync(
             DocumentDatabase database, string conversationId, string prompt,
             bool snapshotEachTurn = false,
@@ -223,6 +181,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var result = await handler.HandleRequestAsync(context, CancellationToken.None);
                 LastReportedChangeVector = handler.ReportedChangeVector;
                 return result;
+            }
+        }
+
+        /// <summary>
+        /// Finishes a turn that was parked on an open action call: the request carries the answer to
+        /// the tool and no prompt of its own.
+        /// </summary>
+        protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
+            DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var responses = context.ReadObject(new DynamicJsonValue
+                {
+                    ["array"] = new DynamicJsonArray(new[]
+                    {
+                        new DynamicJsonValue { ["ToolId"] = toolId, ["Content"] = response }
+                    })
+                }, "action-responses");
+                responses.TryGet("array", out BlittableJsonReaderArray actionResponses);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{response} - acknowledged\""))
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = null,
+                    CreationOptions = creation,
+                    ActionResponses = actionResponses
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
             }
         }
 
@@ -487,6 +484,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var session = store.OpenSession();
             var document = session.Load<JObject>(documentId);
             return document == null ? null : session.Advanced.GetChangeVectorFor(document);
+        }
+
+        protected int CountRevisions(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024).Count;
         }
 
         protected bool HasOpenActionCalls(IDocumentStore store, string conversationId)

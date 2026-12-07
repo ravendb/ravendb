@@ -46,11 +46,26 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
-                AssertTheMessageIsOneToRewindTo(context, conversation, conversationId, seq);
+                var target = FindTheMessageToRewindTo(context, conversation, seq);
 
-                snapshotToken = TheTokenBefore(conversation.Messages, seq) ?? TheTokenInTheArchives(context, conversation, seq);
+                if (target.Found == false)
+                    throw new BadRequestException($"Conversation '{conversationId}' has no message numbered {seq} to rewind to.");
 
-                if (snapshotToken == null && TheMessageOpensTheConversation(conversation, seq) == false)
+                if (seq <= conversation.OpeningSeq)
+                {
+                    throw new BadRequestException(
+                        $"Message {seq} of conversation '{conversationId}' is one the conversation opens with, not a question it was asked.");
+                }
+
+                if (target.IsTheUsers == false)
+                {
+                    throw new BadRequestException(
+                        $"Message {seq} of conversation '{conversationId}' is not one of the user's; a rewind names the question to drop.");
+                }
+
+                snapshotToken = target.TokenBefore;
+
+                if (snapshotToken == null && seq != conversation.OpeningSeq + 1)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
@@ -83,113 +98,63 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
     }
 
     /// <summary>
-    /// A rewind names the question to drop, so the message has to be there - in the live document or
-    /// in an archive trimming left behind, since the caller names what it was shown - and it has to
-    /// be the user's.
+    /// A rewind names the question to drop, and comes back to the point the turn before it left
+    /// behind. Trimming moves both out of the live document, so the archives it left answer the
+    /// same two questions.
     /// </summary>
-    private void AssertTheMessageIsOneToRewindTo(DocumentsOperationContext context, ConversationDocument conversation, string conversationId, long seq)
+    private (bool Found, bool IsTheUsers, string TokenBefore) FindTheMessageToRewindTo(
+        DocumentsOperationContext context, ConversationDocument conversation, long seq)
     {
-        var message = TheMessage(conversation.Messages, seq);
+        var (found, isTheUsers, tokenBefore) = ReadTheMessages(conversation.Messages, seq);
 
-        if (message == null)
-        {
-            var storage = RequestHandler.Database.DocumentsStorage;
-
-            for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && message == null; i--)
-            {
-                using var archive = storage.Get(context, conversation.LinkedConversations[i]);
-                if (archive?.Data == null)
-                    continue;
-
-                var archived = ConversationDocument.ToDocument(conversation.LinkedConversations[i], archive.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
-                message = TheMessage(archived.Messages, seq);
-            }
-        }
-
-        if (message == null)
-            throw new BadRequestException($"Conversation '{conversationId}' has no message numbered {seq} to rewind to.");
-
-        if (IsTheUsers(message) == false)
-        {
-            throw new BadRequestException(
-                $"Message {seq} of conversation '{conversationId}' is not one of the user's; a rewind names the question to drop.");
-        }
-    }
-
-    private static BlittableJsonReaderObject TheMessage(ConversationDocument.MessagesList messages, long seq)
-    {
-        for (int i = messages.Count - 1; i >= 0; i--)
-        {
-            if (messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) && messageSeq == seq)
-                return messages[i];
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// True when nothing but the conversation's opening messages comes before it: the system prompt,
-    /// and the block of the agent's parameters that a conversation with parameters is given next.
-    /// </summary>
-    private static bool TheMessageOpensTheConversation(ConversationDocument conversation, long seq)
-    {
-        var usersBefore = 0;
-
-        for (int i = 0; i < conversation.Messages.Count; i++)
-        {
-            if (conversation.Messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq >= seq)
-                continue;
-
-            if (IsTheUsers(conversation.Messages[i]) == false)
-                continue;
-
-            usersBefore++;
-
-            if (usersBefore > 1 || i != 1 || conversation.Parameters == null)
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsTheUsers(BlittableJsonReaderObject message)
-    {
-        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
-               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
-    }
-
-    private string TheTokenInTheArchives(DocumentsOperationContext context, ConversationDocument conversation, long seq)
-    {
         var storage = RequestHandler.Database.DocumentsStorage;
 
-        // the live document holds only what trimming left; the point asked for can be in an archive
-        for (int i = conversation.LinkedConversations.Count - 1; i >= 0; i--)
+        for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && (found == false || tokenBefore == null); i--)
         {
             using var archive = storage.Get(context, conversation.LinkedConversations[i]);
             if (archive?.Data == null)
                 continue;
 
             var archived = ConversationDocument.ToDocument(conversation.LinkedConversations[i], archive.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+            var inTheArchive = ReadTheMessages(archived.Messages, seq);
 
-            var token = TheTokenBefore(archived.Messages, seq);
-            if (token != null)
-                return token;
+            if (found == false)
+                (found, isTheUsers) = (inTheArchive.Found, inTheArchive.IsTheUsers);
+
+            tokenBefore ??= inTheArchive.TokenBefore;
         }
 
-        return null;
+        return (found, isTheUsers, tokenBefore);
     }
 
-    private static string TheTokenBefore(ConversationDocument.MessagesList messages, long seq)
+    private static (bool Found, bool IsTheUsers, string TokenBefore) ReadTheMessages(ConversationDocument.MessagesList messages, long seq)
     {
+        var found = false;
+        var isTheUsers = false;
+        string tokenBefore = null;
+
         for (int i = messages.Count - 1; i >= 0; i--)
         {
-            if (messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq >= seq)
+            if (messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq > seq)
                 continue;
 
-            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
-                return token;
+            if (messageSeq == seq)
+            {
+                found = true;
+                isTheUsers = IsTheUsers(messages[i]);
+                continue;
+            }
+
+            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out tokenBefore))
+                break;
         }
 
-        return null;
+        return (found, isTheUsers, tokenBefore);
+    }
+
+    private static bool IsTheUsers(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
     }
 }

@@ -40,6 +40,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     /// </summary>
     public long LastMessageSeq;
 
+    /// <summary>
+    /// The number of the last message Initialize wrote: the system prompt, and the block of the
+    /// agent's parameters when there is one to write. Everything above it was said in the
+    /// conversation; the first question is the message right after it.
+    /// </summary>
+    public long OpeningSeq;
+
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
@@ -106,6 +113,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
                 [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters)
             }, "system/msg"), usage: null);
         }
+
+        OpeningSeq = LastMessageSeq;
 
         if (resetRemainingToolIterations == false)
             return;
@@ -242,6 +251,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
             [nameof(LastMessageSeq)] = LastMessageSeq,
+            [nameof(OpeningSeq)] = OpeningSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -295,6 +305,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
         document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
+        document.TryGet(nameof(OpeningSeq), out long openingSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -320,6 +331,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
             LastMessageSeq = lastMessageSeq,
+            OpeningSeq = openingSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,
