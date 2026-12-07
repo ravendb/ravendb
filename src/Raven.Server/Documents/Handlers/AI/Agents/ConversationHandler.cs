@@ -1035,15 +1035,15 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     }
 
 
+    /// <summary>
+    /// A turn finished by an action response carries no prompt of its own - the prompt was in the
+    /// request that parked it - so asking for one here would leave that turn without a point.
+    /// Parking clears the flag, and a request that is neither a prompt nor an action response is
+    /// refused before it reaches the end of a turn.
+    /// </summary>
     private bool IsSnapshotRequired()
     {
-        if (_request.CreationOptions?.SnapshotEachTurn != true)
-            return false;
-
-        return RequestBody.HasUserPrompt(_request.Content) ||
-               _request.Attachments is { Count: > 0 } ||
-               _request.AttachmentCommands?.ParsedCommands is { Count: > 0 } ||
-               _request.ArtificialActions is { Length: > 0 };
+        return _request.CreationOptions?.SnapshotEachTurn == true;
     }
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
@@ -1282,7 +1282,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         foreach (var (key, value) in r.ChildUserCalls)
         {
             AddChildrenUserCall(_childUserCalls, key, value);
-            _document.Messages.Add(context.ReadObject(
+            _document.AddMessage(context, context.ReadObject(
                 new DynamicJsonValue
                 {
                     [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleInternalValue,
@@ -1290,7 +1290,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     [ChatCompletionClient.Constants.ResponseFields.Content] = $"[sub-agent called action-tool '{value.Name}']",
                     [ChatCompletionClient.Constants.ResponseFields.ToolName] = value.Name,
                     [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = value.SubConversationId,
-                }, "tool-call/sub-agent-action-tool"));
+                }, "tool-call/sub-agent-action-tool"), usage: null);
         }
     }
 

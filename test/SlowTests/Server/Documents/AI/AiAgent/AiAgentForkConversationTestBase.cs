@@ -16,6 +16,7 @@ using Raven.Server.Documents;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Json.Parsing;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -135,6 +136,48 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             };
             return agent;
+        }
+
+        /// <summary>
+        /// Finishes a turn that was parked on an open action call: the request carries the answer to
+        /// the tool and no prompt of its own.
+        /// </summary>
+        protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
+            DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var responses = context.ReadObject(new DynamicJsonValue
+                {
+                    ["array"] = new DynamicJsonArray(new[]
+                    {
+                        new DynamicJsonValue { ["ToolId"] = toolId, ["Content"] = response }
+                    })
+                }, "action-responses");
+                responses.TryGet("array", out BlittableJsonReaderArray actionResponses);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{response} - acknowledged\""))
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    ActionResponses = actionResponses
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
         }
 
         protected async Task<AiInternalConversationResult> RunTurnAsync(

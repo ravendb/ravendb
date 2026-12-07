@@ -661,5 +661,49 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "one turn left");
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B24_ATurnFinishedByAnActionResponse_LeavesAPointOfItsOwn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            // turn 2 parks on a call the user has to answer, and finishes in the request that answers it
+            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
+            var parked = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            Assert.Null(parked.SnapshotToken);
+
+            var finished = await RunActionResponseTurnAsync(database, "chats/1", "call_pending", "done", snapshotEachTurn: true);
+
+            Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B25_RewindingTheTurnAfterAnActionCall_LandsBetweenThem()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunActionResponseTurnAsync(database, "chats/1", "call_pending", "done", snapshotEachTurn: true);
+
+            var afterTheSecondTurn = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count;
+
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var questionOfTurnThree = before.Messages[^2];
+            Assert.Equal(AiMessageRole.User, questionOfTurnThree.Role);
+
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.Equal(afterTheSecondTurn, after.Messages.Count);
+        }
     }
 }
