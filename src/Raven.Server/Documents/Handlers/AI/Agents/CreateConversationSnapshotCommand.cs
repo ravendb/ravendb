@@ -21,8 +21,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     private readonly string _conversationId;
 
     public string SnapshotToken { get; private set; }
-    public DateTime CreatedAt { get; private set; }
-    public string RootChangeVector { get; private set; }
 
     public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
     {
@@ -46,12 +44,9 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         foreach (var (id, cv) in subRevisions)
             revisions[id] = cv;
 
-        using var rootRevision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, rootCv);
-        CreatedAt = rootRevision?.LastModified ?? _database.Time.GetUtcNow();
-        RootChangeVector = rootCv;
-
         SnapshotToken = Agents.SnapshotToken.Build(context, _database.DocumentsStorage.RevisionsStorage, _conversationId, revisions) ??
-                        throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions is stored in the legacy revision format.");
+                        throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions cannot be named by a token - " +
+                                                        "it is stored in the legacy revision format, or a revisions policy removed it as it was created.");
         return 1;
     }
 

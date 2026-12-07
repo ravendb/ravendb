@@ -272,10 +272,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             });
 
             var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
-            Assert.Single(answers.Where(m => m.Role == AiMessageRole.Assistant));
+            Assert.Single(answers, m => m.Role == AiMessageRole.Assistant);
             Assert.All(answers.Where(m => m.Role == AiMessageRole.Assistant), m => Assert.NotNull(m.SnapshotToken));
 
-            Assert.Empty(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}").Where(g => g.Count() > 1));
+            Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -300,10 +300,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            var answer = Assert.Single(transcript.Messages.Where(m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true));
+            var answer = Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true);
             Assert.NotNull(answer.SnapshotToken);
 
-            Assert.Empty(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}").Where(g => g.Count() > 1));
+            Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
     }
 }

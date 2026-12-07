@@ -2801,13 +2801,15 @@ namespace Raven.Server.Documents.Revisions
         /// <summary>
         /// The revision's primary key in the form a snapshot token stores it: 24 bytes in base64url
         /// (32 characters). Null when the revision is stored under its legacy key, which a token
-        /// cannot reference.
+        /// cannot reference, and null when it is not there: a revisions policy can delete a revision
+        /// in the transaction that created it, which would mint a token that is already dead.
         /// </summary>
         internal string GetRevisionTokenKey(DocumentsOperationContext context, string changeVector)
         {
+            var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
             using (BuildRevisionKey(context, changeVector, out RevisionKey key, strict: false))
             {
-                if (key.PrefixedHash.Size != RevisionKeySize)
+                if (key.PrefixedHash.Size != RevisionKeySize || table.VerifyKeyExists(key.PrefixedHash) == false)
                     return null;
 
                 return Base64Url.EncodeToString(key.PrefixedHash.AsReadOnlySpan());

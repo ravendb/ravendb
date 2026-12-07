@@ -283,7 +283,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         // either copy's token names the same point
         private void TakeTheSnapshotTokenFromThisCopy(long key, BlittableJsonReaderObject msg)
         {
-            if (_messagesByKey.TryGetValue(key, out var collected) == false || collected is null || collected.SnapshotToken != null)
+            if (_messagesByKey.TryGetValue(key, out var collected) == false || collected == null || collected.SnapshotToken != null)
                 return;
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken))
