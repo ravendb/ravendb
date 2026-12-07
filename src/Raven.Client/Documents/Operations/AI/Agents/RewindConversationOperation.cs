@@ -1,5 +1,6 @@
 using System.Net.Http;
 using Raven.Client.Documents.Conventions;
+using Raven.Client.Exceptions.Documents;
 using Raven.Client.Http;
 using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
@@ -14,9 +15,9 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// with them.
 ///
 /// <para>
-/// The message is named by its <see cref="AiConversationMessage.Seq"/>. The server rewinds to the
-/// snapshot the turn before it left behind; naming the first message empties the conversation back
-/// to its system prompt.
+/// The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
+/// The server rewinds to the snapshot the turn before it left behind; with no earlier point the rewind
+/// is refused, except for the conversation's first question, which empties it back to its opening.
 /// </para>
 ///
 /// <para>
@@ -84,7 +85,7 @@ public class RewindConversationOperation : IMaintenanceOperation<AiForkConversat
         public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
         {
             if (response == null)
-                ThrowInvalidResponse();
+                throw new DocumentDoesNotExistException(_conversationId, "There is nothing to rewind.");
 
             Result = JsonDeserializationClient.AiForkConversationResult(response);
         }
