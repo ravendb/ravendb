@@ -1060,6 +1060,29 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(HttpStatusCode.BadRequest, withTwoDatabases.StatusCode);
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldRejectANullDatabaseName()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = true });
+
+        var timelineQuery = $"from={Uri.EscapeDataString(DateTime.UtcNow.AddDays(-1).ToString("O"))}&bucketSizeInMs=60000";
+
+        using (var history = await PostToEndpointAsync(store, "history", [null], ""))
+            await AssertRejectedAsync(history, "Databases");
+
+        using (var timeline = await PostToEndpointAsync(store, "history/timeline", [null], timelineQuery))
+            await AssertRejectedAsync(timeline, "Databases");
+
+        using (var timelineOverlaps = await PostToEndpointAsync(store, "history/timeline", [store.Database], timelineQuery, overlapDatabases: [null]))
+            await AssertRejectedAsync(timelineOverlaps, "OverlapDatabases");
+
+        static async Task AssertRejectedAsync(HttpResponseMessage response, string parameterName)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains($"'{parameterName}' must not contain an empty database name", await response.Content.ReadAsStringAsync());
+        }
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates | RavenTestCategory.Sharding)]
     public async Task BackupHistory_ShouldRejectAShardNumberWithoutADatabaseForAUserWithOneDatabase()
     {
