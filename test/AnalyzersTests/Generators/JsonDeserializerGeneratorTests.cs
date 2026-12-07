@@ -183,6 +183,35 @@ namespace AnalyzersTests.Generators
             Assert.Contains("global::App.Shape.CreateFromBlittableJson(json)", source);
         }
 
+        [RavenTheory(RavenTestCategory.ClientApi)]
+        [InlineData("string[]")]
+        [InlineData("double[]")]
+        [InlineData("System.Collections.Generic.List<string>")]
+        [InlineData("System.Collections.Generic.Dictionary<string, string[]>")]
+        [InlineData("System.Collections.Generic.Dictionary<string, double[]>")]
+        [InlineData("System.DayOfWeek")]
+        [InlineData("long")]
+        public void StringKeyedDictionaryHelpersRejectOtherKeys(string valueType)
+        {
+            var (_, diagnostics) = Generate($$"""
+                namespace App
+                {
+                    public sealed class WithMap
+                    {
+                        public System.Collections.Generic.Dictionary<int, {{valueType}}> Map { get; set; }
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, WithMap> ReadWithMap { get; }
+                    }
+                }
+                """);
+
+            Assert.Contains(diagnostics, d => d.Id == "RVNJSON001" && d.GetMessage().Contains("App.WithMap.Map"));
+        }
+
         private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);

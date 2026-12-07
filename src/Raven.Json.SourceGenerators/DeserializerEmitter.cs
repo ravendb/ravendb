@@ -437,6 +437,15 @@ namespace Raven.Json.SourceGenerators
 
         private string DictionaryExpression(Member member, string subject, ITypeSymbol key, ITypeSymbol value, string name)
         {
+            string StringKeyed(string expression)
+            {
+                if (key.SpecialType == SpecialType.System_String)
+                    return expression;
+
+                Report(member.Symbol, subject, $"dictionaries of '{value.ToDisplayString()}' values keyed by '{key.ToDisplayString()}' are not supported by the deserializer");
+                return null;
+            }
+
             if (value.SpecialType == SpecialType.System_String)
             {
                 if (key.SpecialType == SpecialType.System_String)
@@ -455,22 +464,22 @@ namespace Raven.Json.SourceGenerators
             if (value is INamedTypeSymbol namedValue && IsGeneric(namedValue, Collections, "Dictionary`2", out var inner) && inner[0].SpecialType == SpecialType.System_String)
             {
                 if (IsArrayOf(inner[1], SpecialType.System_String))
-                    return $"ToDictionaryOfDictionaryOfStringArray(json, {name}, {DictionaryAttribute(member)})";
+                    return StringKeyed($"ToDictionaryOfDictionaryOfStringArray(json, {name}, {DictionaryAttribute(member)})");
 
                 if (IsArrayOf(inner[1], SpecialType.System_Double))
-                    return $"ToDictionaryOfDictionaryOfDoubleArray(json, {name}, {DictionaryAttribute(member)})";
+                    return StringKeyed($"ToDictionaryOfDictionaryOfDoubleArray(json, {name}, {DictionaryAttribute(member)})");
             }
 
             if (IsArrayOf(value, SpecialType.System_String))
-                return $"ToDictionaryOfStringArray(json, {name}, {DictionaryAttribute(member)})";
+                return StringKeyed($"ToDictionaryOfStringArray(json, {name}, {DictionaryAttribute(member)})");
 
             if (IsArrayOf(value, SpecialType.System_Double))
-                return $"ToDictionaryOfDoubleArray(json, {name}, {DictionaryAttribute(member)})";
+                return StringKeyed($"ToDictionaryOfDoubleArray(json, {name}, {DictionaryAttribute(member)})");
 
             if (value is INamedTypeSymbol listValue && IsGeneric(listValue, Collections, "List`1", out var listElements))
             {
                 if (listElements[0].SpecialType == SpecialType.System_String)
-                    return $"ToDictionaryOfStringList(json, {name}, {DictionaryAttribute(member)})";
+                    return StringKeyed($"ToDictionaryOfStringList(json, {name}, {DictionaryAttribute(member)})");
 
                 var converter = Converter(member, subject, listElements[0]);
                 if (converter == null)
@@ -480,10 +489,10 @@ namespace Raven.Json.SourceGenerators
             }
 
             if (value.TypeKind == TypeKind.Enum)
-                return $"ToDictionaryOfEnum<{Display(value)}>(json, {name}, {DictionaryAttribute(member)})";
+                return StringKeyed($"ToDictionaryOfEnum<{Display(value)}>(json, {name}, {DictionaryAttribute(member)})");
 
             if (value.SpecialType is SpecialType.System_Int64 or SpecialType.System_Double)
-                return $"ToDictionaryOfPrimitive<{Display(value)}>(json, {name}, {DictionaryAttribute(member)})";
+                return StringKeyed($"ToDictionaryOfPrimitive<{Display(value)}>(json, {name}, {DictionaryAttribute(member)})");
 
             var valueConverter = IsNamed(value, "Sparrow.Json", "BlittableJsonReaderObject") ? "null" : Converter(member, subject, value);
             if (valueConverter == null)
