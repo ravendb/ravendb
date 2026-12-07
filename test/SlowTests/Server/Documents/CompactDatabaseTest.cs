@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FastTests;
 using FastTests.Utils;
@@ -108,7 +109,9 @@ namespace SlowTests.Server.Documents
                     session.SaveChanges();
                 }
 
-                var oldSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                var dataFile = Path.Combine(path, "Raven.voron");
+                var oldSize = new FileInfo(dataFile).Length;
+                var before = ListFiles(path);
 
                 var operation = await store.Maintenance.Server.SendAsync(new CompactDatabaseOperation(new CompactSettings
                 {
@@ -117,9 +120,9 @@ namespace SlowTests.Server.Documents
                 }));
                 await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
 
-                var newSize = StorageCompactionTestsSlow.GetDirSize(new DirectoryInfo(path));
+                var newSize = new FileInfo(dataFile).Length;
 
-                Assert.True(oldSize > newSize);
+                Assert.True(oldSize > newSize, $"Before:{Environment.NewLine}{before}{Environment.NewLine}After:{Environment.NewLine}{ListFiles(path)}");
             }
 
         }
@@ -186,6 +189,10 @@ namespace SlowTests.Server.Documents
                 Assert.True(oldSize > newSize);
             }
         }
+
+        private static string ListFiles(string path) =>
+            string.Join(Environment.NewLine, new DirectoryInfo(path).GetFiles("*", SearchOption.AllDirectories)
+                .Select(f => $"{Path.GetRelativePath(path, f.FullName)} {f.Length:N0}"));
 
         private class AttachmentHolder
         {

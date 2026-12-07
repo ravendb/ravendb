@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Sparrow.Logging;
 using Sparrow.LowMemory;
 using Sparrow.Server;
@@ -229,7 +230,12 @@ namespace Voron.Impl.Scratch
             }
         }
 
-        private long MemoryReserved => _memorySegments.Sum(x => x.ReservedMemory);
+        private long _memoryReserved;
+
+        private long MemoryReserved => Volatile.Read(ref _memoryReserved);
+
+        // We may need a cycle of cleanups + flushes to release memory back to the system
+        public bool NeedsCleanup => _recycleArea.Count > 0 || _scratchBuffers.Count > 1 + _memorySegments.Count || MemoryReserved > MemoryGrowthStep;
 
         private static long RoundUp(long size, long step) => (size + step - 1) / step * step;
 
@@ -302,6 +308,7 @@ namespace Voron.Impl.Scratch
             }
 
             segment.ReservedMemory = newSize;
+            Interlocked.Add(ref _memoryReserved, newSize - currentSize);
             _scratchSpaceMonitor.Increase(newSize - currentSize);
             return true;
         }
@@ -322,8 +329,7 @@ namespace Voron.Impl.Scratch
                 {
                     var end = segment.File.TrimFreeEnd(oldestActiveTransaction);
                     var reserved = RoundUp(end * Constants.Storage.PageSize, MemoryGrowthStep);
-                    // the free end is out of the lists either way, discarding it is worth it only past half the segment
-                    if (reserved <= segment.ReservedMemory / 2)
+                    if (reserved < segment.ReservedMemory)
                         ReduceScratchReservation(segment, end, reserved);
                     continue;
                 }
@@ -341,6 +347,7 @@ namespace Voron.Impl.Scratch
                 item.File.Pager.DiscardPages(state, end, state.NumberOfAllocatedPages - end);
                 _options.ScratchMemoryBudget.Release(item.ReservedMemory - reserved);
                 _scratchSpaceMonitor.Decrease(item.ReservedMemory - reserved);
+                Interlocked.Add(ref _memoryReserved, reserved - item.ReservedMemory);
                 item.ReservedMemory = reserved;
             }
         }
@@ -527,7 +534,7 @@ namespace Voron.Impl.Scratch
 
         public void Cleanup()
         {
-            if (_recycleArea.Count == 0 && _scratchBuffers.Count == 1 + _memorySegments.Count && MemoryReserved <= MemoryGrowthStep)
+            if (NeedsCleanup == false)
                 return;
 
             long txIdAllowingToReleaseOldScratches = -1;

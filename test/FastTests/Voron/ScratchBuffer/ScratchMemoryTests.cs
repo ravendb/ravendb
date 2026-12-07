@@ -294,6 +294,7 @@ namespace FastTests.Voron.ScratchBuffer
             }
 
             Assert.True(_budget.Used <= 1 * Mb, $"{_budget.Used:N0}");
+            Assert.False(Env.ScratchBufferPool.NeedsCleanup);
         }
 
         [RavenMultiplatformFact(RavenTestCategory.Voron, RavenArchitecture.AllX64)]

@@ -2208,7 +2208,8 @@ namespace Raven.Server.Documents.Indexes
                 var indexingStats = _indexingThreadStats ?? NativeMemory.CurrentThreadStats;
 
                 var allocatedBeforeCleanup = indexingStats.TotalAllocated;
-                if (allocatedBeforeCleanup == _allocatedAfterPreviousCleanup)
+                // an idle index gives back its scratch memory over a few cleanups, with a flush between them
+                if (allocatedBeforeCleanup == _allocatedAfterPreviousCleanup && environment?.ScratchBufferPool.NeedsCleanup != true)
                     return;
 
                 DocumentDatabase.DocumentsStorage.ContextPool.Clean();
