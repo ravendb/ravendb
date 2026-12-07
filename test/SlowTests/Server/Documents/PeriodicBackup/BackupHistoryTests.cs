@@ -1686,6 +1686,10 @@ public class BackupHistoryTests : ClusterTestBase
                 Assert.Equal(1, GetLong(groupOfTheRenamedIncremental, "IncrementalBackupsCount"));
             }
 
+            var timelineQuery = GetTimelineQuery(firstFullBackup.AddHours(-1));
+            Assert.Equal(3, GetLong(GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{timelineQuery}&taskName=bef"), "Counts"), "Total"));
+            Assert.Equal(1, GetLong(GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{timelineQuery}&taskName=aft"), "Counts"), "Total"));
+
             async Task<List<string>> GetRunNamesAsync(string query) =>
                 GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Runs").Select(run => GetString(run, "TaskName")).ToList();
         }
