@@ -8,6 +8,7 @@ using Raven.Server.Documents.Revisions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Server.Logging;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -19,6 +20,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 {
     private readonly DocumentDatabase _database;
     private readonly string _conversationId;
+    private readonly RavenLogger _logger;
 
     public string SnapshotToken { get; private set; }
 
@@ -26,6 +28,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     {
         _database = database;
         _conversationId = conversationId;
+        _logger = database.Loggers.GetLogger<CreateConversationSnapshotCommand>();
     }
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
@@ -44,9 +47,15 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         foreach (var (id, cv) in subRevisions)
             revisions[id] = cv;
 
-        SnapshotToken = Agents.SnapshotToken.Build(context, _database.DocumentsStorage.RevisionsStorage, _conversationId, revisions) ??
-                        throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions cannot be named by a token - " +
-                                                        "it is stored in the legacy revision format, or a revisions policy removed it as it was created.");
+        SnapshotToken = Agents.SnapshotToken.Build(context, _database.DocumentsStorage.RevisionsStorage, _conversationId, revisions);
+
+        if (SnapshotToken == null && _logger.IsInfoEnabled)
+        {
+            // the turn is kept and answered without a point rather than rolled back: the model has
+            // already been paid for, and the caller sees the missing token in its own answer
+            _logger.Info($"Conversation '{_conversationId}' was left without a snapshot: one of its revisions cannot be named by a token - " +
+                         "it is stored in the legacy revision format, or a revisions policy removed it as it was created.");
+        }
         return 1;
     }
 
