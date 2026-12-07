@@ -225,8 +225,9 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
             {
                 content: this.isSharded
                     ? `<small class="margin-top-xs no-padding-left">
-                              Vector search highlighting is not supported in sharded databases.<br/>
-                              When enabled, the task stores chunk text alongside embeddings so you can inspect it in the embeddings documents.<br/>
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search highlighting can return matching chunk text in query results only on non-sharded databases.
+                              On sharded databases, you can inspect the stored text in the embeddings documents.<br/>
                               Storing the text uses more disk space.
                           </small>`
                     : `<small class="margin-top-xs no-padding-left">
