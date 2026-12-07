@@ -27,7 +27,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryGroups : 
         await base.ExecuteAsync();
     }
 
-    protected override List<string> RequestedDatabaseNames => _request.Groups.Select(group => group.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    protected override string[] RequestedDatabaseNames => _request.Groups.Select(group => group.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     protected override Func<DynamicJsonValue> GetRequestBodyForNode() => _request.ToJson;
 
