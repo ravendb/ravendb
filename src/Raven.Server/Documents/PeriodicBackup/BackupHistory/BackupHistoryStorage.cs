@@ -969,7 +969,7 @@ public class BackupHistoryStorage
             return false;
 
         var entry = GetBackupEntry(reader);
-        if (query.Matches(entry, entry.TaskName) == false)
+        if (query.Matches(entry) == false)
             return false;
 
         if (query.GroupBy == BackupHistoryGroupBy.None)
@@ -1017,21 +1017,19 @@ public class BackupHistoryStorage
                         continue;
                     }
 
-                    var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
-                    timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
+                    timeline.AddRun(runBeforeRange, task.DatabaseName, isRequestedTask && query.Matches(runBeforeRange), buckets);
                 }
 
                 foreach (var entry in entriesOverlappingRange)
                 {
-                    var taskName = task.GetTaskName(entry);
-                    if (isRequestedTask && query.MatchesTaskName(taskName))
+                    if (isRequestedTask && query.MatchesTaskName(entry.TaskName))
                         timeline.Counts.Add(entry, query);
 
-                    var isMatching = isRequestedTask && query.Matches(entry, taskName);
+                    var isMatching = isRequestedTask && query.Matches(entry);
                     if (isMatching)
-                        timeline.AddCell(entry, task, taskName, buckets);
+                        timeline.AddCell(entry, task, buckets);
 
-                    timeline.AddRun(entry, task.DatabaseName, taskName, isMatching, buckets);
+                    timeline.AddRun(entry, task.DatabaseName, isMatching, buckets);
                 }
             }
         }

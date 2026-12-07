@@ -18,7 +18,7 @@ public sealed class BackupHistoryTimeline
     private readonly Dictionary<(string NodeTag, string DatabaseName, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
 
-    internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, string taskName, BackupTimelineBuckets buckets)
+    internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, BackupTimelineBuckets buckets)
     {
         var key = (entry.NodeTag, task.DatabaseName, task.TaskId, task.ShardNumber);
         if (_rowsByKey.TryGetValue(key, out var row) == false)
@@ -35,10 +35,10 @@ public sealed class BackupHistoryTimeline
             Rows.Add(row);
         }
 
-        row.Add(entry, task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : taskName, buckets);
+        row.Add(entry, task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : entry.TaskName, buckets);
     }
 
-    internal void AddRun(BackupHistoryEntry entry, string databaseName, string taskName, bool isMatching, BackupTimelineBuckets buckets)
+    internal void AddRun(BackupHistoryEntry entry, string databaseName, bool isMatching, BackupTimelineBuckets buckets)
     {
         var status = entry.Status.Value;
         if (status == BackupRunStatus.Skipped || (status == BackupRunStatus.Failed && (entry.DurationInMs ?? 0) == 0))
@@ -54,7 +54,7 @@ public sealed class BackupHistoryTimeline
         if (_runsByNode.TryGetValue(nodeTag, out var runs) == false)
             _runsByNode.Add(nodeTag, runs = []);
 
-        runs.Add(new TimedRun(startTicks, endTicks, new OverlapTaskKey(databaseName, taskName ?? string.Empty), isMatching));
+        runs.Add(new TimedRun(startTicks, endTicks, new OverlapTaskKey(databaseName, entry.TaskName ?? string.Empty), isMatching));
     }
 
     internal void AddOverlaps(BackupTimelineBuckets buckets)
