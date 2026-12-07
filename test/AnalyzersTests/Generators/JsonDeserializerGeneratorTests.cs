@@ -23,6 +23,14 @@ namespace AnalyzersTests.Generators
                 {
                 }
 
+                public sealed class JsonDeserializationIgnoreAttribute : System.Attribute
+                {
+                }
+
+                internal sealed class CreateFromBlittableJsonAttribute : System.Attribute
+                {
+                }
+
                 public sealed class BlittableJsonReaderObject
                 {
                 }
@@ -86,6 +94,41 @@ namespace AnalyzersTests.Generators
                 """);
 
             Assert.Contains(diagnostics, d => d.Id == "RVNJSON001" && d.GetMessage().Contains("App.WithReadOnlyField.Value"));
+        }
+
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void AttributesOnOverriddenPropertiesApplyLikeReflection()
+        {
+            var (source, diagnostics) = Generate("""
+                namespace App
+                {
+                    public class Base
+                    {
+                        [Sparrow.Json.JsonDeserializationIgnore]
+                        public virtual string Ignored { get; set; }
+
+                        [Sparrow.Json.ForceJsonSerialization]
+                        public virtual string Forced { internal get; set; }
+                    }
+
+                    public sealed class Derived : Base
+                    {
+                        public override string Ignored { get; set; }
+
+                        public override string Forced { internal get; set; }
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, Derived> ReadDerived { get; }
+                    }
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.DoesNotContain("\"Ignored\"", source);
+            Assert.Contains("\"Forced\"", source);
         }
 
         private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)

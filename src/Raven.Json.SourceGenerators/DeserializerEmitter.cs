@@ -289,10 +289,10 @@ namespace Raven.Json.SourceGenerators
 
                     var getter = VisibleAccessor(property.GetMethod, declaredOnType);
                     if (getter != null && getter.DeclaredAccessibility != Accessibility.Public &&
-                        HasAttribute(property, "Sparrow.Json", "ForceJsonSerializationAttribute") == false)
+                        HasPropertyAttribute(property, "Sparrow.Json", "ForceJsonSerializationAttribute") == false)
                         continue;
 
-                    if (VisibleAccessor(property.SetMethod, declaredOnType) == null || HasAttribute(property, "Sparrow.Json", "JsonDeserializationIgnoreAttribute"))
+                    if (VisibleAccessor(property.SetMethod, declaredOnType) == null || HasPropertyAttribute(property, "Sparrow.Json", "JsonDeserializationIgnoreAttribute"))
                         continue;
 
                     if (property.IsIndexer || property.IsStatic)
@@ -691,6 +691,17 @@ namespace Raven.Json.SourceGenerators
         private static bool HasAttribute(ISymbol symbol, string ns, string name)
         {
             return symbol.GetAttributes().Any(a => IsAttribute(a, ns, name));
+        }
+
+        private static bool HasPropertyAttribute(IPropertySymbol property, string ns, string name)
+        {
+            for (var current = property; current != null; current = current.OverriddenProperty)
+            {
+                if (HasAttribute(current, ns, name))
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool IsAttribute(AttributeData attribute, string ns, string name)
