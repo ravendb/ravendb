@@ -1049,7 +1049,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
-        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _requireSnapshot)
+        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database,
+            _requireSnapshot && TheTurnIsWaitingForTheUser() == false)
         {
             Attachments = _request.AttachmentCommands
         };
@@ -1059,6 +1060,22 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         _document.ChangeVector = cmd.PutResult.ChangeVector;
         _snapshotToken = cmd.SnapshotToken;
         return cmd.PutResult.Id;
+    }
+
+    /// <summary>
+    /// A call the user has to answer leaves the turn unfinished, whether the model raised it now or
+    /// the request came back into a conversation already holding one. A point belongs to a finished
+    /// turn, so neither takes one.
+    /// </summary>
+    private bool TheTurnIsWaitingForTheUser()
+    {
+        foreach (var openCall in _document.OpenActionCalls.Values)
+        {
+            if (openCall.IsInternalToolCall() == false)
+                return true;
+        }
+
+        return false;
     }
 
     private async Task<string> GetDocumentIdAsync()
@@ -1187,10 +1204,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     // We have pending tool-call results from the user;
                     // skip reduction - persist the document now without history,
                     // ensuring we can recover if TalkAsync fails.
-
-                    // a snapshot belongs to the turn that produced the message it sits on
-                    _requireSnapshot = false;
-
                     await TryPersistAsync(context, historyDocs: null);
                     return false;
                 }

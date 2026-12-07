@@ -36,8 +36,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// snapshot cannot be taken back.
     ///
     /// <para>
-    /// This does not apply when handling action responses — only for user prompts and attachments.
-    /// Action responses are considered part of the previous <c>RunAsync</c> turn.
+    /// A turn that asks the user to run a tool spans two calls, and takes its point in the one that
+    /// finishes it: while it waits for the answer there is nothing to come back to.
     /// </para>
     ///
     /// <para>
