@@ -10,7 +10,7 @@ type actionColumnOpts<T> = {
     extraClass?: (item: T) => string;
     title?: (item:T) => string;
 }
-type provider<T> = (item: T) => string;
+type textProvider<T> = (item: T) => string;
 
 class actionColumn<T extends object> implements virtualColumn {
     private readonly action: (obj: T, idx: number, event: JQuery.TriggeredEvent, actionId: string) => void;
@@ -18,7 +18,7 @@ class actionColumn<T extends object> implements virtualColumn {
     protected gridController: virtualGridController<T>;
 
     header: string;
-    private buttonText: (item: T) => string;
+    private buttonHtml: (item: T) => string;
     width: string;
     extraClass: string;
 
@@ -26,11 +26,13 @@ class actionColumn<T extends object> implements virtualColumn {
     
     actionUniqueId = _.uniqueId("action-");
 
-    constructor(gridController: virtualGridController<T>, action: (obj: T, idx: number, event: JQuery.TriggeredEvent) => void, header: string, buttonText: provider<T> | string, width: string, opts: actionColumnOpts<T> = {}) {
+    constructor(gridController: virtualGridController<T>, action: (obj: T, idx: number, event: JQuery.TriggeredEvent) => void, header: string, staticButtonHtmlOrItemText: string | textProvider<T>, width: string, opts: actionColumnOpts<T> = {}) {
         this.gridController = gridController;
         this.action = action;
         this.header = header;
-        this.buttonText = typeof buttonText === "string" ? (item: T) => buttonText : buttonText;
+        this.buttonHtml = typeof staticButtonHtmlOrItemText === "string"
+            ? () => staticButtonHtmlOrItemText
+            : (item: T) => generalUtils.escapeHtml(staticButtonHtmlOrItemText(item));
         this.width = width;
         this.opts = opts || {};
     }
@@ -65,7 +67,7 @@ class actionColumn<T extends object> implements virtualColumn {
         }
         
         return `<div class="cell action-cell padding padding-xs" style="width: ${this.width}; ${extraStyle}">
-            <button type="button" ${extraButtonHtml} data-action="${this.actionUniqueId}" class="btn btn-sm btn-block ${extraCssClasses}">${this.buttonText(item)}</button>
+            <button type="button" ${extraButtonHtml} data-action="${this.actionUniqueId}" class="btn btn-sm btn-block ${extraCssClasses}">${this.buttonHtml(item)}</button>
         </div>`;
     }
 
