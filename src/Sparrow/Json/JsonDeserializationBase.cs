@@ -469,7 +469,7 @@ namespace Sparrow.Json
                     var methodInfo = typeof(JsonDeserializationBase)
                         .GetMethod("ToDictionary", BindingFlags.NonPublic | BindingFlags.Static);
                     var method = methodInfo.MakeGenericMethod(keyType, valueType);
-                    var result = method.Invoke(null, new object[] { obj, key, newConverter });
+                    var result = method.Invoke(null, new object[] { obj, propertyName, jsonDeserializationDictionaryAttribute, newConverter });
                     dictionary[key] = (TV)Convert.ChangeType(result, typeOfValue);
                 }
                 else

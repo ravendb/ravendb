@@ -68,6 +68,41 @@ namespace FastTests.Client
             }
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void RuntimeBuilderReadsDictionariesOfDictionaries()
+        {
+            using (var context = JsonOperationContext.ShortTermSingleUse())
+            {
+                var json = context.ReadObject(new DynamicJsonValue
+                {
+                    [nameof(NestedDictionaries.Map)] = new DynamicJsonValue
+                    {
+                        ["outer"] = new DynamicJsonValue
+                        {
+                            ["inner"] = new DynamicJsonValue { [nameof(NestedValue.Name)] = "a" }
+                        }
+                    }
+                }, "nested-dictionaries");
+
+                var builder = typeof(JsonDeserializationBase).GetMethod("GenerateJsonDeserializationRoutine", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                var deserialize = (Func<BlittableJsonReaderObject, NestedDictionaries>)builder.MakeGenericMethod(typeof(NestedDictionaries)).Invoke(null, null);
+
+                var result = deserialize(json);
+
+                Assert.Equal("a", result.Map["outer"]["inner"].Name);
+            }
+        }
+
+        private class NestedDictionaries
+        {
+            public Dictionary<string, Dictionary<string, NestedValue>> Map { get; set; }
+        }
+
+        private class NestedValue
+        {
+            public string Name { get; set; }
+        }
+
         private static void AssertAllMatch(Func<Type, DynamicJsonValue> createJson)
         {
             var failures = new List<string>();
