@@ -748,11 +748,11 @@ public class BackupHistoryTests : ClusterTestBase
 
     // #7: an idle database's skipped incremental keeps the previous status (IsFull, Error, NodeTag, duration)
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task IdleSkippedIncrementalBackupStatusShouldBeAnIncrementalOfThisNode()
+    public async Task IdleSkippedIncrementalBackup_ShouldKeepTheStatusOfTheFailedBackupAndStoreASkippedRun()
     {
         using var server = GetServerThatUnloadsIdleDatabases();
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
-        var (taskId, _) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
+        var (taskId, lastFullBackup) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
 
         var database = await server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(store.Database);
         server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[database.Name] =
@@ -773,10 +773,19 @@ public class BackupHistoryTests : ClusterTestBase
             return Task.FromResult(skippedStatus?.LastIncrementalBackupInternal >= idleSince);
         }, true, timeout: 150_000, interval: 1000), "The idle database's incremental backup was not skipped");
 
-        Assert.False(skippedStatus.IsFull);
-        Assert.Equal(server.ServerStore.NodeTag, skippedStatus.NodeTag);
-        Assert.Null(skippedStatus.Error);
-        Assert.Equal(0, skippedStatus.DurationInMs);
+        Assert.True(skippedStatus.IsFull);
+        Assert.Equal(failedStatus.Error.Exception, skippedStatus.Error?.Exception);
+        Assert.Equal(failedStatus.DurationInMs, skippedStatus.DurationInMs);
+        Assert.Equal(failedStatus.NodeTag, skippedStatus.NodeTag);
+
+        var skippedEntry = await WaitForIncrementalEntryAsync(server, store, taskId, idleSince);
+        Assert.True(skippedEntry != null, "The skipped incremental backup is not in the history");
+        Assert.Equal(BackupRunStatus.Skipped, skippedEntry.Status);
+        Assert.Equal(BackupKind.Incremental, skippedEntry.BackupKind);
+        Assert.Null(skippedEntry.Error);
+        Assert.Equal(0, skippedEntry.DurationInMs);
+        Assert.Equal(server.ServerStore.NodeTag, skippedEntry.NodeTag);
+        Assert.Equal(lastFullBackup, skippedEntry.LastFullBackup);
     }
 
     // #1: the history endpoint loads the database, so opening the page wakes an idle database
