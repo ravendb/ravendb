@@ -146,7 +146,7 @@ describe("EditBackupTask", () => {
         await fireClick(within(settingsSection).getByRole("button", { name: /Edit/ }));
 
         const maxReadOpsInput = screen.getByName("maxReadOpsPerSecond");
-        await fillInput(maxReadOpsInput, "");
+        await fillInput(maxReadOpsInput, "-5");
         await fireClick(screen.getByRole("button", { name: "Next" }));
         expect(maxReadOpsInput).toHaveClass("is-invalid");
 
@@ -156,11 +156,9 @@ describe("EditBackupTask", () => {
 
     it("adds a destination after the user changes the destination type in the editor", async () => {
         const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<DestinationsEmpty />);
-        const noDestinationError = "Please select at least one destination";
 
         await fireClick(screen.getByRole("button", { name: "Define destinations" }));
-        await fireClick(screen.getByRole("button", { name: "Next" }));
-        expect(await screen.findByText(noDestinationError)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
 
         await fireClick(screen.getByRole("button", { name: "Add destination" }));
         await selectDestinationType("Azure");
@@ -173,7 +171,7 @@ describe("EditBackupTask", () => {
         await fireClick(screen.getByRole("button", { name: "Apply configuration" }));
 
         expect(await screen.findByTitle("Remove the Local destination")).toBeInTheDocument();
-        await waitFor(() => expect(screen.queryByText(noDestinationError)).not.toBeInTheDocument());
+        expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
 
         async function selectDestinationType(label: string) {
             fireEvent.keyDown(screen.getByRole("combobox", { name: "Destination" }), { key: "ArrowDown" });
@@ -282,19 +280,31 @@ describe("EditBackupTask", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    it("clears the schedule error after the user enables the full backup", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<NewPeriodicBackup />);
-        const noScheduleError = "Enable a full or an incremental backup to continue";
+    it("disables Next until the user enables a full or an incremental backup", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
 
-        await fireClick(screen.getByRole("radio", { name: "Backup" }));
-        await fireClick(screen.getByRole("button", { name: "Next" }));
-        await fireClick(await screen.findByRole("button", { name: "Next" }));
-        await screen.findByRole("heading", { level: 2, name: /Schedule backups/ });
-        await fireClick(screen.getByRole("button", { name: "Next" }));
-        expect(await screen.findByText(noScheduleError)).toBeInTheDocument();
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+        await wizard.next();
+        await wizard.next();
 
-        await fireClick(screen.getByRole("checkbox", { name: "Enable full backup" }));
-        await waitFor(() => expect(screen.queryByText(noScheduleError)).not.toBeInTheDocument());
+        expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
+        expect(await wizard.getMissingRequiredFields()).toEqual(["Full or incremental backup"]);
+
+        await wizard.toggle("Enable full backup");
+
+        expect(wizard.screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    });
+
+    it("lists every missing required field of the step when Next is disabled", async () => {
+        const wizard = await renderBackupTask({ mode: "newPeriodic" });
+
+        await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+        await wizard.next();
+        await wizard.toggle("Set responsible node");
+        await wizard.toggle("Set max read operations per second");
+
+        expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
+        expect(await wizard.getMissingRequiredFields()).toEqual(["Responsible node", "Max read operations per second"]);
     });
 
     it("does not let a user without database admin access change the task", async () => {
@@ -635,6 +645,7 @@ describe("EditBackupTask saved configuration", () => {
             await wizard.screen.findByRole("checkbox", { name: "I have saved the encryption key" });
 
             expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
+            expect(await wizard.getMissingRequiredFields()).toEqual(["I have saved the encryption key"]);
 
             await wizard.confirmEncryptionKeySaved();
 
@@ -1468,6 +1479,22 @@ describe("EditBackupTask saved configuration", () => {
             });
         });
 
+        it("keeps the encryption settings after the user switches to a snapshot and back", async () => {
+            const wizard = await renderBackupTask({ mode: "editPeriodic", dto: existingTaskDto() });
+
+            await wizard.goToStep("Select backup type");
+            await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Snapshot" }));
+            await wizard.fireClick(wizard.screen.getByRole("radio", { name: "Backup" }));
+            await wizard.next();
+            await wizard.fill("name", "Renamed backup");
+            await wizard.saveFromCurrentStep();
+
+            expect((await getSavedPeriodicDto()).BackupEncryptionSettings).toEqual({
+                EncryptionMode: "UseProvidedKey",
+                Key: originalEncryptionKey,
+            });
+        });
+
         it("sends the database key when the task has no encryption settings and the database is encrypted", async () => {
             const wizard = await renderBackupTask({
                 mode: "editPeriodic",
@@ -1663,6 +1690,18 @@ describe("EditBackupTask saved configuration", () => {
             });
         });
 
+        it("keeps the state that the user sets on the destination panel while the destination editor is open", async () => {
+            const wizard = await renderBackupTask({ mode: "editPeriodic", dto: existingTaskDto() });
+
+            await wizard.goToStep("Define destinations");
+            await wizard.fireClick(wizard.screen.getByTitle("Edit the FTP destination"));
+            await wizard.setDestinationState("FTP", "Disable");
+            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Apply configuration" }));
+            await waitFor(() => expect(wizard.screen.queryByName("destinations.ftp.userName")).not.toBeInTheDocument());
+
+            expect(wizard.getDestinationStateButton("FTP")).toHaveTextContent("Disabled");
+        });
+
         it("does not show or send a disabled destination that has no settings", async () => {
             const wizard = await renderBackupTask({
                 mode: "editPeriodic",
@@ -1687,7 +1726,7 @@ describe("EditBackupTask saved configuration", () => {
             expect((await getSavedPeriodicDto()).GlacierSettings).toBeUndefined();
         });
 
-        it("does not open the next step when every destination is disabled", async () => {
+        it("disables Next when every destination is disabled", async () => {
             const wizard = await renderBackupTask({
                 mode: "editPeriodic",
                 dto: existingTaskDto({
@@ -1701,10 +1740,9 @@ describe("EditBackupTask saved configuration", () => {
 
             await wizard.goToStep("Define destinations");
             await wizard.setDestinationState("Local", "Disable");
-            await wizard.fireClick(wizard.screen.getByRole("button", { name: "Next" }));
 
-            expect(await wizard.screen.findByText("Enable at least one destination to continue")).toBeInTheDocument();
-            expect(wizard.screen.getByRole("heading", { level: 2 })).toHaveTextContent("Define destinations");
+            expect(wizard.screen.getByRole("button", { name: "Next" })).toBeDisabled();
+            expect(await wizard.getMissingRequiredFields()).toEqual(["At least one enabled destination"]);
         });
 
         it("saves a task with a disabled destination that has invalid settings", async () => {
@@ -1904,6 +1942,14 @@ async function renderBackupTask(setup: BackupTaskSetup) {
 
     const goToStep = (title: string) => fireClick(screen.getByRole("button", { name: title }));
 
+    const getMissingRequiredFields = async () => {
+        fireEvent.mouseEnter(screen.getByRole("button", { name: "Next" }).parentElement);
+        const popoverBody = await screen.findByText("Complete the required fields to continue:");
+        return within(popoverBody)
+            .getAllByRole("listitem")
+            .map((x) => x.textContent);
+    };
+
     const toggle = (name: string | RegExp) => fireClick(screen.getByRole("checkbox", { name }));
 
     const fill = (name: string, value: string) => fillInput(screen.getByName(name), value);
@@ -2005,7 +2051,9 @@ async function renderBackupTask(setup: BackupTaskSetup) {
         screen,
         fireClick,
         fillInput,
+        next,
         goToStep,
+        getMissingRequiredFields,
         toggle,
         fill,
         selectOption,

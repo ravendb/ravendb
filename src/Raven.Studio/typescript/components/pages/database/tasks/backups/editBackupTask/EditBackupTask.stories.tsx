@@ -184,6 +184,19 @@ export const Schedule: Story = {
     play: async ({ canvasElement }) => goToStep(canvasElement, "schedule"),
 };
 
+export const ScheduleNotEnabled: Story = {
+    args: { mode: "newPeriodic" },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        await userEvent.click(await canvas.findByRole("radio", { name: t("type.backup.title") }));
+        await userEvent.click(canvas.getByRole("button", { name: commonT("next") }));
+        await canvas.findByRole("heading", { level: 2, name: new RegExp(t("steps.settings")) });
+        await userEvent.click(canvas.getByRole("button", { name: commonT("next") }));
+        await canvas.findByRole("heading", { level: 2, name: new RegExp(t("steps.schedule")) });
+        await showMissingRequiredFields(canvasElement);
+    },
+};
+
 export const Destinations: Story = {
     play: async ({ canvasElement }) => goToStep(canvasElement, "destinations"),
 };
@@ -202,7 +215,7 @@ export const DestinationsAllDisabled: Story = {
     args: { disabledDestinations: "all" },
     play: async ({ canvasElement }) => {
         await goToStep(canvasElement, "destinations");
-        await userEvent.click(await within(canvasElement).findByRole("button", { name: commonT("next") }));
+        await showMissingRequiredFields(canvasElement);
     },
 };
 
@@ -309,6 +322,12 @@ export const NewBackupWithoutDatabaseAdminAccess: Story = {
 async function goToStep(canvasElement: HTMLElement, stepId: EditBackupTaskStepId) {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: t(`steps.${stepId}`) }));
+}
+
+async function showMissingRequiredFields(canvasElement: HTMLElement) {
+    const nextButton = await within(canvasElement).findByRole("button", { name: commonT("next") });
+    await userEvent.hover(nextButton.parentElement);
+    await screen.findByText(commonT("wizard.missingRequiredFields"));
 }
 
 function getQueryParams(mode: EditBackupTaskMode, taskId: string) {

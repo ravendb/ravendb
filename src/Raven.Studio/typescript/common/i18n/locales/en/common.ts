@@ -15,6 +15,9 @@ export default {
     whenToUse: "When to use?",
     connectionTestFailed: "Connection test failed",
     stepsCompleted: "{{completed}}/{{total}} steps completed",
+    wizard: {
+        missingRequiredFields: "Complete the required fields to continue:",
+    },
     responsibleNode: {
         setLabel: "Set responsible node",
         shardedInfo: "This option is not available for sharded databases.",

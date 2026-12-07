@@ -150,6 +150,14 @@
         "confirmUnencrypted": "Potwierdź, że chcesz nieszyfrowaną kopię zapasową szyfrowanej bazy danych",
         "enableSchedule": "Aby przejść dalej, włącz pełną lub przyrostową kopię zapasową"
     },
+    "requiredFields": {
+        "responsibleNode": "Węzeł odpowiedzialny",
+        "encryptionKey": "Klucz szyfrowania",
+        "schedule": "Pełna lub przyrostowa kopia zapasowa",
+        "fullBackupSchedule": "Harmonogram pełnej kopii zapasowej",
+        "incrementalBackupSchedule": "Harmonogram przyrostowej kopii zapasowej",
+        "enabledDestination": "Co najmniej jedno włączone miejsce docelowe"
+    },
     "infoHub": {
         "optionsIntro": "Dostępne opcje konfiguracji:",
         "typeItem": "Wybór typu kopii zapasowej (Kopia zapasowa lub Migawka)",

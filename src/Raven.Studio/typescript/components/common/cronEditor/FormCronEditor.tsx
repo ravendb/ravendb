@@ -169,10 +169,10 @@ export default function FormCronEditor<TFieldValues extends FieldValues, TName e
                 </FormGroup>
             ) : (
                 <div className="vstack gap-2">
-                    <div className="vstack gap-1">
+                    <div className="vstack gap-2">
                         <Button
                             variant="link"
-                            className="cron-editor-link md-label text-decoration-none align-self-start p-0"
+                            className="cron-editor-link md-label mb-0 text-decoration-none align-self-start p-0"
                             onClick={toggleSyntaxChart}
                             aria-expanded={isSyntaxChartVisible}
                         >

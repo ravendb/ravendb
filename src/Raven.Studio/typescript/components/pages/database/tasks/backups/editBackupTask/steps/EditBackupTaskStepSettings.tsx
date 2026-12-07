@@ -195,7 +195,7 @@ function SettingRow({ children }: { children: ReactNode }) {
 function InfoPopover({ message }: { message: string }) {
     return (
         <PopoverWithHoverWrapper message={message}>
-            <Icon icon="info-new" color="info" margin="ms-1" />
+            <Icon icon="info-new" margin="ms-1" />
         </PopoverWithHoverWrapper>
     );
 }

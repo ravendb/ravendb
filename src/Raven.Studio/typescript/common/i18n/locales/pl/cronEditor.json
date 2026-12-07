@@ -59,7 +59,7 @@
     "expressionPlaceholder": "np. 0 2 * * 1 (w każdy poniedziałek o 02:00)",
     "nextRun": "Szacowane następne uruchomienie (Twój czas):",
     "nextRunNotAvailable": "brak",
-    "runOnSave": "termin już minął",
+    "runOnSave": "uruchomi się po zapisaniu",
     "serverTime": "Czas serwera: {{time}}",
     "serverTimeNote": "(czas serwera)",
     "partsCount_one": "Wyrażenie cron musi mieć dokładnie 5 pól. To wyrażenie ma {{count}}.",

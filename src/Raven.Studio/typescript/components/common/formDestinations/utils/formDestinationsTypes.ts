@@ -1,3 +1,5 @@
+import { DistributiveOmit } from "components/utils/common";
+
 export interface BackupConfigurationScript {
     isOverrideConfig?: boolean;
     arguments?: string;
@@ -79,6 +81,8 @@ export type FormDestinationData =
     | GoogleCloudDestination
     | GlacierDestination
     | FtpDestination;
+
+export type FormDestinationSettings = DistributiveOmit<FormDestinationData, "isEnabled">;
 
 export interface DestinationsDto {
     AzureSettings: Raven.Client.Documents.Operations.Backups.AzureSettings;

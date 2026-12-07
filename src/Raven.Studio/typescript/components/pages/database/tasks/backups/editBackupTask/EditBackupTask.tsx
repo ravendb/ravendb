@@ -1,5 +1,5 @@
 import "./EditBackupTask.scss";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAsync } from "react-async-hook";
 import { FormProvider, SubmitErrorHandler, SubmitHandler, useForm } from "react-hook-form";
 import router from "plugins/router";
@@ -26,7 +26,7 @@ import {
     editBackupTaskYupResolver,
     EditBackupTaskValidationContext,
 } from "./utils/editBackupTaskValidation";
-import { editBackupTaskUtils } from "./utils/editBackupTaskUtils";
+import { EncryptionFields, editBackupTaskUtils } from "./utils/editBackupTaskUtils";
 import {
     EditBackupTaskContext,
     EditBackupTaskStepId,
@@ -109,6 +109,7 @@ function EditBackupTaskForm({ dto, serverLimits, taskId, isManual, sourceView }:
 
     const isEditing = taskId != null;
     const [cronServerErrors] = useState<CronServerErrors>(() => new Map());
+    const encryptionBeforeSnapshot = useRef<EncryptionFields>(null);
 
     const form = useForm<EditBackupTaskFormData>({
         mode: "all",
@@ -185,6 +186,7 @@ function EditBackupTaskForm({ dto, serverLimits, taskId, isManual, sourceView }:
         taskId,
         serverLimits,
         cronServerErrors,
+        encryptionBeforeSnapshot,
         goToStep,
     };
 

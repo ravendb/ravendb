@@ -1,11 +1,14 @@
 import Button from "react-bootstrap/Button";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Icon } from "components/common/Icon";
-import { FormValidationMessage } from "components/common/Form";
 import { useViewSheet, ViewSheet } from "components/common/splitView/ViewSheet";
 import DestinationPanel from "components/common/formDestinations/DestinationPanel";
 import DestinationEditorSheet from "components/common/formDestinations/DestinationEditorSheet";
-import { DestinationType, FormDestinationData } from "components/common/formDestinations/utils/formDestinationsTypes";
+import {
+    DestinationType,
+    FormDestinationData,
+    FormDestinationSettings,
+} from "components/common/formDestinations/utils/formDestinationsTypes";
 import { formDestinationsUtils } from "components/common/formDestinations/utils/formDestinationsUtils";
 import { AccessPopover } from "components/common/AccessPopover";
 import { useAppSelector } from "components/store";
@@ -19,7 +22,7 @@ interface EditBackupTaskStepDestinationsProps {
 }
 
 export default function EditBackupTaskStepDestinations({ context }: EditBackupTaskStepDestinationsProps) {
-    const { control, setValue, getValues, trigger, formState } = useFormContext<EditBackupTaskFormData>();
+    const { control, setValue, getValues, trigger } = useFormContext<EditBackupTaskFormData>();
     const destinations = useWatch({ control, name: "destinations" });
     const { open } = useViewSheet();
     const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
@@ -30,7 +33,6 @@ export default function EditBackupTaskStepDestinations({ context }: EditBackupTa
     const hasAllowedUnusedType = unusedTypes.some((type) =>
         formDestinationsUtils.isDestinationAllowed(type, context.serverLimits.AllowedDestinations)
     );
-    const destinationsError = formState.errors.destinations?.message;
 
     const setDestination = (type: DestinationType, data: FormDestinationData) => {
         setValue(`destinations.${type}`, data, { shouldDirty: true });
@@ -47,13 +49,21 @@ export default function EditBackupTaskStepDestinations({ context }: EditBackupTa
 
     const applyDestination = (
         type: DestinationType,
-        data: FormDestinationData,
+        settings: FormDestinationSettings,
         previousType: DestinationType | null
     ) => {
         if (previousType && previousType !== type) {
             removeDestination(previousType);
         }
-        setDestination(type, data);
+
+        const currentDestinations = getValues("destinations");
+        const isEditedDestinationKept =
+            type === previousType && formDestinationsUtils.getAddedDestinationTypes(currentDestinations).includes(type);
+
+        setDestination(type, {
+            ...settings,
+            isEnabled: isEditedDestinationKept ? currentDestinations[type].isEnabled : true,
+        });
         trigger("destinations");
     };
 
@@ -112,7 +122,6 @@ export default function EditBackupTaskStepDestinations({ context }: EditBackupTa
                     </AccessPopover>
                 </div>
             )}
-            {destinationsError && <FormValidationMessage>{destinationsError}</FormValidationMessage>}
         </div>
     );
 }
