@@ -238,8 +238,6 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
         {
             Debug.Assert(onProgress != null);
 
-            RestoreSettings restoreSettings = null;
-
             var fullBackupPath = RestoreSource.GetBackupPath(backupPath);
             _zipArchive = await RestoreSource.GetZipArchiveForSnapshot(fullBackupPath, onProgress: message =>
             {
@@ -251,51 +249,22 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
             if (Directory.Exists(restorePath.FullPath) == false)
                 Directory.CreateDirectory(restorePath.FullPath);
 
+            var settingsEntry = _zipArchive.Entries.FirstOrDefault(x => string.Equals(x.FullName, RestoreSettings.SettingsFileName, StringComparison.OrdinalIgnoreCase));
+            if (settingsEntry == null)
+                throw new InvalidDataException("Cannot restore the snapshot without the settings file!");
+
+            var restoreSettings = await ReadRestoreSettingsAsync(context, settingsEntry);
+            var sparseRegionsSupported = IsSparseRegionsSupported();
+
             // validate free space
-            var snapshotSize = _zipArchive.Entries.Sum(entry => entry.Length);
-            BackupHelper.AssertFreeSpaceForSnapshot(restorePath.FullPath, snapshotSize, "restore a backup", Logger);
+            BackupHelper.AssertFreeSpaceForSnapshot(restorePath.FullPath, GetSnapshotSizeInBytes(restoreSettings.SnapshotSize, sparseRegionsSupported), "restore a backup", Logger);
 
             foreach (var zipEntries in _zipArchive.Entries.GroupBy(x => x.FullName.Substring(0, x.FullName.Length - x.Name.Length)))
             {
                 var directory = zipEntries.Key;
 
                 if (string.IsNullOrWhiteSpace(directory))
-                {
-                    foreach (var zipEntry in zipEntries)
-                    {
-                        if (string.Equals(zipEntry.Name, RestoreSettings.SettingsFileName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            await using (var entryStream = zipEntry.Open())
-                            {
-                                var snapshotEncryptionKey = RestoreConfiguration.EncryptionKey != null
-                                    ? Convert.FromBase64String(RestoreConfiguration.EncryptionKey)
-                                    : null;
-
-                                await using (var decompressionStream = FullBackup.GetDecompressionStream(entryStream))
-                                await using (var stream = await GetInputStreamAsync(decompressionStream, snapshotEncryptionKey))
-                                {
-                                    var json = await context.ReadForMemoryAsync(stream, "read database settings for restore");
-                                    json.BlittableValidation();
-
-                                    restoreSettings = JsonDeserializationServer.RestoreSettings(json);
-                                    FilterOutServerWideTasks(restoreSettings.DatabaseRecord);
-                                    FilterOutServerWideConnectionStrings(restoreSettings.DatabaseRecord);
-                                    RemoveSubscriptionFromDatabaseValues(restoreSettings);
-                                    restoreSettings.DatabaseRecord.DatabaseName = RestoreConfiguration.DatabaseName;
-                                    DatabaseHelper.Validate(RestoreConfiguration.DatabaseName, restoreSettings.DatabaseRecord, ServerStore.Configuration);
-
-                                    if (restoreSettings.DatabaseRecord.Encrypted && HasEncryptionKey == false)
-                                        throw new ArgumentException("Database snapshot is encrypted but the encryption key is missing!");
-
-                                    if (restoreSettings.DatabaseRecord.Encrypted == false && HasEncryptionKey)
-                                        throw new ArgumentException("Cannot encrypt a non encrypted snapshot backup during restore!");
-                                }
-                            }
-                        }
-                    }
-
                     continue;
-                }
 
                 if (RestoreConfiguration.SkipIndexes && zipEntries.Key.StartsWith(Constants.Documents.PeriodicBackup.Folders.Indexes))
                 {
@@ -331,7 +300,7 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
                 BackupMethods.Full.Restore(
                     zipEntries,
                     restoreDirectory,
-                    IsSparseRegionsSupported(),
+                    sparseRegionsSupported,
                     journalDir: null,
                     onProgress: message =>
                     {
@@ -343,14 +312,11 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
                     cancellationToken: OperationCancelToken.Token);
             }
 
-            if (restoreSettings == null)
-                throw new InvalidDataException("Cannot restore the snapshot without the settings file!");
-
             return restoreSettings;
 
             bool IsSparseRegionsSupported()
             {
-                if (restoreSettings?.DatabaseRecord?.Settings?.TryGetValue(
+                if (restoreSettings.DatabaseRecord.Settings?.TryGetValue(
                         RavenConfiguration.GetKey(x => x.Storage.DisableSparseRegions), out var value) == true
                     && bool.TryParse(value, out var disableSparseRegions))
                 {
@@ -359,6 +325,48 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
 
                 return ServerStore.Configuration.Storage.DisableSparseRegions == false;
             }
+        }
+
+        private async Task<RestoreSettings> ReadRestoreSettingsAsync(JsonOperationContext context, ZipArchiveEntry settingsEntry)
+        {
+            var snapshotEncryptionKey = RestoreConfiguration.EncryptionKey != null
+                ? Convert.FromBase64String(RestoreConfiguration.EncryptionKey)
+                : null;
+
+            await using (var entryStream = settingsEntry.Open())
+            await using (var decompressionStream = FullBackup.GetDecompressionStream(entryStream))
+            await using (var stream = await GetInputStreamAsync(decompressionStream, snapshotEncryptionKey))
+            {
+                var json = await context.ReadForMemoryAsync(stream, "read database settings for restore");
+                json.BlittableValidation();
+
+                var restoreSettings = JsonDeserializationServer.RestoreSettings(json);
+                FilterOutServerWideTasks(restoreSettings.DatabaseRecord);
+                FilterOutServerWideConnectionStrings(restoreSettings.DatabaseRecord);
+                RemoveSubscriptionFromDatabaseValues(restoreSettings);
+                restoreSettings.DatabaseRecord.DatabaseName = RestoreConfiguration.DatabaseName;
+                DatabaseHelper.Validate(RestoreConfiguration.DatabaseName, restoreSettings.DatabaseRecord, ServerStore.Configuration);
+
+                if (restoreSettings.DatabaseRecord.Encrypted && HasEncryptionKey == false)
+                    throw new ArgumentException("Database snapshot is encrypted but the encryption key is missing!");
+
+                if (restoreSettings.DatabaseRecord.Encrypted == false && HasEncryptionKey)
+                    throw new ArgumentException("Cannot encrypt a non encrypted snapshot backup during restore!");
+
+                return restoreSettings;
+            }
+        }
+
+        private long GetSnapshotSizeInBytes(SnapshotSize snapshotSize, bool sparseRegionsSupported)
+        {
+            if (snapshotSize == null)
+                return _zipArchive.Entries.Sum(entry => entry.Length);
+
+            var (documents, indexes) = sparseRegionsSupported
+                ? (snapshotSize.DocumentsPhysicalSizeInBytes, snapshotSize.IndexesPhysicalSizeInBytes)
+                : (snapshotSize.DocumentsAllocatedSizeInBytes, snapshotSize.IndexesAllocatedSizeInBytes);
+
+            return RestoreConfiguration.SkipIndexes ? documents : documents + indexes;
         }
 
         private async Task RestoreFromSmugglerFileAsync(Action<IOperationProgress> onProgress, DocumentDatabase database, string smugglerFile, JsonOperationContext context, int? maxReadOpsPerSecond)
