@@ -255,5 +255,24 @@
       <ResolvedFileToPublish ExcludeFromSingleFile="true" Condition="'%(ResolvedFileToPublish.Identity)' == '$(ProjectRuntimeConfigFilePath)'" />
     </ItemGroup>
   </Target>
+  <!-- NuGet packages precompiled with ReadyToRun next to RavenDB's own assemblies; other packages stay JIT-compiled -->
+  <ItemGroup>
+    <ReadyToRunPackage Include="Microsoft.CodeAnalysis.Common" />
+    <ReadyToRunPackage Include="Microsoft.CodeAnalysis.CSharp" />
+    <ReadyToRunPackage Include="Microsoft.CodeAnalysis.Workspaces.Common" />
+    <ReadyToRunPackage Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <ReadyToRunPackage Include="Lucene.Net" />
+    <ReadyToRunPackage Include="Lucene.Net.Contrib.Spatial.NTS" />
+    <ReadyToRunPackage Include="Jint" />
+    <ReadyToRunPackage Include="Acornima" />
+  </ItemGroup>
+  <Target Name="ExcludePackageAssembliesFromReadyToRun" BeforeTargets="_PrepareForReadyToRunCompilation" Condition="'$(PublishReadyToRun)' == 'true'">
+    <ItemGroup>
+      <_ReadyToRunAllowedPackage Include="@(ReadyToRunPackage)" NuGetPackageId="%(ReadyToRunPackage.Identity)" />
+      <_ReadyToRunExcludedAssembly Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' AND '%(ResolvedFileToPublish.NuGetPackageId)' != '' AND '%(ResolvedFileToPublish.ReferenceSourceTarget)' != 'ProjectReference'" />
+      <_ReadyToRunExcludedAssembly Remove="@(_ReadyToRunAllowedPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <PublishReadyToRunExclude Include="@(_ReadyToRunExcludedAssembly->'%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
   <Import Project="../DownloadEmbeddings.targets" />
 </Project>
