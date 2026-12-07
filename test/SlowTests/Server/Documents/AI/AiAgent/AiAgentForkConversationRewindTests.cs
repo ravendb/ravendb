@@ -9,6 +9,8 @@ using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
+using Raven.Client.Exceptions.Documents;
+using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -672,7 +674,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
 
-            // and the point reached a message, so the conversation offers it back
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.Equal(finished.SnapshotToken, messages.Last(m => m.SnapshotToken != null).SnapshotToken);
         }
@@ -859,7 +860,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var revisions = CountRevisions(store, "chats/1");
 
-            // the model asks the user to run a tool, so the turn is not over when it is written
+            // the conversation already holds a call the user has to answer, so this request parks without a turn of its own.
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{}");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
@@ -896,14 +897,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Empty(GetLinkedConversations(store, "chats/1"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "nothing but the opening is left");
         }
-[RavenFact(RavenTestCategory.Ai)]
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B34_AConversationWhoseParametersAreNotSentToTheModel_StillRefusesARewindWithNoPoint()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            // the parameter is kept out of the model input, so the conversation opens with the
-            // system prompt alone and the first question is the message right after it
+            // sendToModel: false, so no parameters block is written and the opening is the system prompt alone.
             var agent = CreateTestAgent();
             agent.Parameters = [new AiAgentParameter("customerId", "the customer", sendToModel: false)];
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
@@ -958,14 +959,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
-            // no snapshots, and trimming empties the live document of everything but the last turn,
-            // so what is left looks exactly like a conversation that has only just started
+            // no snapshots, and trimming leaves only the last turn in the live document.
             for (int i = 1; i <= 4; i++)
             {
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent, parameters: parameters);
             }
 
             Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var live = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString();
+            Assert.DoesNotContain("turn 1", live);
+            Assert.Contains("turn 4", live);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var questionOfTheLastTurn = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4") == true);

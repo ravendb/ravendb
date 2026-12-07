@@ -1036,12 +1036,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     }
 
 
-    /// <summary>
-    /// A turn finished by an action response carries no prompt of its own - the prompt was in the
-    /// request that parked it - so asking for one here would leave that turn without a point.
-    /// Parking clears the flag, and a request that is neither a prompt nor an action response is
-    /// refused before it reaches the end of a turn.
-    /// </summary>
     private bool IsSnapshotRequired()
     {
         return _request.CreationOptions?.SnapshotEachTurn == true;
@@ -1063,11 +1057,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         return cmd.PutResult.Id;
     }
 
-    /// <summary>
-    /// A call the user has to answer leaves the turn unfinished, whether the model raised it now or
-    /// the request came back into a conversation already holding one. A point belongs to a finished
-    /// turn, so neither takes one.
-    /// </summary>
+    // a point belongs to a finished turn, and a call the user has to answer leaves it unfinished.
     private bool TheTurnIsWaitingForTheUser()
     {
         foreach (var openCall in _document.OpenActionCalls.Values)

@@ -97,11 +97,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         }
     }
 
-    /// <summary>
-    /// A rewind names the question to drop, and comes back to the point the turn before it left
-    /// behind. Trimming moves both out of the live document, so the archives it left answer the
-    /// same two questions.
-    /// </summary>
+    // trimming moves the message and the point before it into the archives, so those are searched too.
     private (bool Found, bool IsTheUsers, string TokenBefore) FindTheMessageToRewindTo(
         DocumentsOperationContext context, ConversationDocument conversation, long seq)
     {

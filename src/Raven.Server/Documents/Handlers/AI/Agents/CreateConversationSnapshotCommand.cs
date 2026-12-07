@@ -47,15 +47,16 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         foreach (var (id, cv) in subRevisions)
             revisions[id] = cv;
 
+        // the turn is kept and answered without a point rather than rolled back: the model has
+        // already been paid for, and the caller sees the missing token in its own answer
         SnapshotToken = Agents.SnapshotToken.Build(context, _database.DocumentsStorage.RevisionsStorage, _conversationId, revisions);
 
         if (SnapshotToken == null && _logger.IsInfoEnabled)
         {
-            // the turn is kept and answered without a point rather than rolled back: the model has
-            // already been paid for, and the caller sees the missing token in its own answer
             _logger.Info($"Conversation '{_conversationId}' was left without a snapshot: one of its revisions cannot be named by a token - " +
                          "it is stored in the legacy revision format, or a revisions policy removed it as it was created.");
         }
+
         return 1;
     }
 

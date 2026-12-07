@@ -277,8 +277,7 @@ public class AiOperations
     /// everything after it are discarded, along with the sub-conversations and attachments that came
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
     /// With no earlier point to come back to the rewind is refused, except for the conversation's
-    /// first question, which empties it back to its opening - the system prompt and the agent's
-    /// parameters.
+    /// first question, which empties it back to the opening messages the live conversation still holds.
     /// </summary>
     /// <param name="conversationId">The conversation to rewind.</param>
     /// <param name="seq">The message to discard, and with it everything after.</param>

@@ -184,6 +184,33 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        protected async Task<AiInternalConversationResult> RunTurnRaisingAnActionCallAsync(
+            DocumentDatabase database, string conversationId, string prompt, string actionName,
+            AiAgentConfiguration agent, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(MockLlm.CreateToolCallResponse(actionName))
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(agent, conversationId, new RequestBody
+                {
+                    Parameters = null,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
         /// <summary>
         /// Finishes a turn that was parked on an open action call: the request carries the answer to
         /// the tool and no prompt of its own.
