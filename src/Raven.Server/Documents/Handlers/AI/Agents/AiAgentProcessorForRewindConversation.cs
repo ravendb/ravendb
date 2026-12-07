@@ -65,12 +65,12 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 snapshotToken = target.TokenBefore;
 
-                if (snapshotToken == null && target.AQuestionCameBefore)
+                if (snapshotToken == null && TheLiveConversationHoldsEverythingBefore(conversation, seq) == false)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
-                        "so the state it would come back to was never kept. Only the conversation's first question can be " +
-                        "rewound to without one, which empties it.");
+                        "so the state it would come back to was never kept. Only a message the conversation still holds " +
+                        "everything before can be rewound to without one, which takes it back to its opening.");
                 }
 
                 revisions = snapshotToken == null
@@ -135,13 +135,10 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                 continue;
             }
 
-            if (IsTheUsers(messages[i]) && OpensTheConversation(messages[i]) == false)
-                target.AQuestionCameBefore = true;
-
-            if (target.TokenBefore == null &&
-                messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
+            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
             {
                 target.TokenBefore = token;
+                break;
             }
         }
 
@@ -153,7 +150,6 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         public bool Found;
         public bool IsTheUsers;
         public bool IsAnOpeningMessage;
-        public bool AQuestionCameBefore;
         public string TokenBefore;
 
         public Target MergedWith(Target fromAnArchive)
@@ -165,11 +161,33 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                 IsAnOpeningMessage = fromAnArchive.IsAnOpeningMessage;
             }
 
-            AQuestionCameBefore |= fromAnArchive.AQuestionCameBefore;
             TokenBefore ??= fromAnArchive.TokenBefore;
 
             return this;
         }
+    }
+
+    /// <summary>
+    /// A rewind with no point to return to is only sound when nothing has to be restored: the
+    /// conversation still holds every message before the named one, and all of them are messages it
+    /// opens with. Trimming breaks both - it takes messages out of the live document and leaves a
+    /// gap in their numbers - and what it took is not coming back.
+    /// </summary>
+    private static bool TheLiveConversationHoldsEverythingBefore(ConversationDocument conversation, long seq)
+    {
+        for (int i = 0; i < conversation.Messages.Count; i++)
+        {
+            if (conversation.Messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq != i + 1)
+                return false;
+
+            if (messageSeq == seq)
+                return true;
+
+            if (IsTheUsers(conversation.Messages[i]) && OpensTheConversation(conversation.Messages[i]) == false)
+                return false;
+        }
+
+        return false;
     }
 
     private static bool OpensTheConversation(BlittableJsonReaderObject message)

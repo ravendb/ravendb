@@ -241,8 +241,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// The state before the first turn was never stored - a conversation reaches storage at the end
-    /// of its first turn - so it is built from the system prompt the live document still carries.
+    /// The state before the named message was never stored, so it is taken from the live document,
+    /// which the caller has already been found to hold whole up to that message.
     /// </summary>
     private long RewindToTheOpening(DocumentsOperationContext context, string targetId)
     {
@@ -268,8 +268,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         conversation.Messages.RemoveRange(opening, conversation.Messages.Count - opening);
         conversation.OpenActionCalls.Clear();
         conversation.SubConversationIds.Clear();
-        conversation.LinkedConversations.Clear();
         conversation.CurrentUsage = new AiUsage();
+
+        // the messages this drops were the last ones numbered, and nothing else refers to their
+        // numbers any more, so the conversation carries on counting from where it is left
+        conversation.LastMessageSeq = _rewindFromSeq - 1;
 
         var data = conversation.ToBlittable(context);
 

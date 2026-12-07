@@ -871,7 +871,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B33_ARewindToTheFirstQuestionOfATrimmedConversation_DropsItsArchivesToo()
+        public async Task B33_ARewindToTheFirstQuestionOfATrimmedConversation_IsRefused()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -891,11 +891,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var before = await GetDetailedMessagesAsync(store, "chats/1");
             var firstQuestion = before.Messages.First(m => m.Role == AiMessageRole.User);
 
-            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+            // trimming took the first turn out of the live document, so there is nothing to take the
+            // conversation back to - the opening it would return to is only in an archive
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1")));
 
-            // the conversation is emptied for the model, so the reader must not keep serving the archives
-            Assert.Empty(GetLinkedConversations(store, "chats/1"));
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "nothing but the opening is left");
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Equal(before.Messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1084,7 +1086,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("Jane", after.ToString());
             Assert.DoesNotContain("turn 1", after.ToString());
         }
-[RavenFact(RavenTestCategory.Ai)]
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B41_ARewindToAFirstQuestionCarryingAnArtificialAction_EmptiesTheConversation()
         {
             using var store = GetDocumentStore();
@@ -1154,6 +1157,61 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 store.AI.RewindConversationAsync("chats/1", blocks[0].Seq, GetChangeVector(store, "chats/1")));
 
             Assert.Contains("is one the conversation opens with", ex.Message);
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B44_ARewindToAQuestionASummaryTookAway_IsRefusedRatherThanEmptyingTheDocument()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            // the summary leaves the conversation with an opening of its own, numbered above the
+            // question it replaced, so the live document holds nothing that came before it
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent);
+
+            var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B45_ARewindInAConversationTrimmedWithNoArchive_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // no History means trimming keeps no copy, so what it took is gone without a trace
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 }
+            };
+
+            for (int i = 1; i <= 3; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent);
+
+            Assert.Empty(GetLinkedConversations(store, "chats/1"));
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.DoesNotContain(before.Messages, m => m.Content?.Contains("turn 1") == true);
+
+            var earliestQuestion = before.Messages.First(m => m.Role == AiMessageRole.User);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", earliestQuestion.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Equal(before.Messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
     }
 }
