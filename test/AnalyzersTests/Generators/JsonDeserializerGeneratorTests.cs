@@ -212,6 +212,21 @@ namespace AnalyzersTests.Generators
             Assert.Contains(diagnostics, d => d.Id == "RVNJSON001" && d.GetMessage().Contains("App.WithMap.Map"));
         }
 
+        [RavenTheory(RavenTestCategory.ClientApi)]
+        [InlineData("public static partial class Outer { [Sparrow.Json.GenerateJsonDeserializers] internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase { } }")]
+        [InlineData("[Sparrow.Json.GenerateJsonDeserializers] internal sealed partial class Holder<T> : Sparrow.Json.JsonDeserializationBase { }")]
+        public void NestedOrGenericHolderIsReported(string holder)
+        {
+            var (_, diagnostics) = Generate($$"""
+                namespace App
+                {
+                    {{holder}}
+                }
+                """);
+
+            Assert.Contains(diagnostics, d => d.Id == "RVNJSON001" && d.GetMessage().Contains("top-level, non-generic"));
+        }
+
         private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);

@@ -17,12 +17,21 @@ namespace Raven.Json.SourceGenerators
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true);
 
+        private static string MetadataName(INamedTypeSymbol type)
+        {
+            var name = type.MetadataName;
+            for (var containing = type.ContainingType; containing != null; containing = containing.ContainingType)
+                name = containing.MetadataName + "+" + name;
+
+            return type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() + "." + name : name;
+        }
+
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             var holders = context.SyntaxProvider.ForAttributeWithMetadataName(
                     TriggerAttributeName,
                     static (node, _) => node is ClassDeclarationSyntax,
-                    static (ctx, _) => ctx.TargetSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted)))
+                    static (ctx, _) => MetadataName((INamedTypeSymbol)ctx.TargetSymbol))
                 .Collect();
 
             context.RegisterSourceOutput(holders.Combine(context.CompilationProvider), static (spc, input) =>
