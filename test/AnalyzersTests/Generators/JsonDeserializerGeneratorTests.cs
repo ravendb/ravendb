@@ -159,6 +159,30 @@ namespace AnalyzersTests.Generators
             Assert.Contains("((global::App.Base)result).Value", source);
         }
 
+        [RavenFact(RavenTestCategory.ClientApi)]
+        public void AbstractClassWithFactoryIsCreatedThroughTheFactory()
+        {
+            var (source, diagnostics) = Generate("""
+                namespace App
+                {
+                    [Sparrow.Json.CreateFromBlittableJson]
+                    public abstract class Shape
+                    {
+                        internal static Shape CreateFromBlittableJson(Sparrow.Json.BlittableJsonReaderObject json) => null;
+                    }
+
+                    [Sparrow.Json.GenerateJsonDeserializers]
+                    internal sealed partial class Holder : Sparrow.Json.JsonDeserializationBase
+                    {
+                        public static partial System.Func<Sparrow.Json.BlittableJsonReaderObject, Shape> ReadShape { get; }
+                    }
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.Contains("global::App.Shape.CreateFromBlittableJson(json)", source);
+        }
+
         private static (string Source, ImmutableArray<Diagnostic> Diagnostics) Generate(string source)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);

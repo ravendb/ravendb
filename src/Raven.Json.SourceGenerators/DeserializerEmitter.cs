@@ -138,13 +138,6 @@ namespace Raven.Json.SourceGenerators
                 return;
             }
 
-            if (type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter || type.TypeKind == TypeKind.Class && type.IsAbstract)
-            {
-                Report(type, type.ToDisplayString(), "abstract classes and interfaces cannot be instantiated");
-                EmitFailure(name, display);
-                return;
-            }
-
             if (HasAttribute(type, "Sparrow.Json", "CreateFromBlittableJsonAttribute"))
             {
                 var factory = FindFactory(type);
@@ -156,6 +149,13 @@ namespace Raven.Json.SourceGenerators
 
                 body.AppendLine($"            return {display}.CreateFromBlittableJson(json);");
                 EmitMethod(name, display, body);
+                return;
+            }
+
+            if (type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter || type.TypeKind == TypeKind.Class && type.IsAbstract)
+            {
+                Report(type, type.ToDisplayString(), "abstract classes and interfaces cannot be instantiated");
+                EmitFailure(name, display);
                 return;
             }
 
