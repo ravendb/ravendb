@@ -336,12 +336,11 @@
                         <input id="storeChunkText" type="checkbox" data-bind="checked: storeChunkText">
                         <label for="storeChunkText">
                             Store chunk text
-                            <i class="icon-info text-info store-chunk-text"></i>
+                            <i class="store-chunk-text" data-bind="css: $root.isSharded ? 'icon-warning text-warning' : 'icon-info text-info'"></i>
                         </label>
                     </div>
-                    <div class="text-muted small margin-top-xs" data-bind="visible: !isNew()">
-                        If you change this setting, turn on <strong>"Regenerate embeddings for all documents"</strong> before saving
-                        to apply the change to documents the task has already processed.
+                    <div class="text-muted small toggle-hint" data-bind="visible: !isNew()">
+                        To apply this setting to documents the task has already processed, turn on <strong>"Regenerate embeddings for all documents"</strong> before saving.
                     </div>
                     <div class="toggle margin-top-sm mb-0" data-bind="visible: !isNew()">
                         <input id="reset" type="checkbox" data-bind="checked: resetScript">
