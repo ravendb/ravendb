@@ -15,6 +15,9 @@
     "whenToUse": "Kiedy używać?",
     "connectionTestFailed": "Test połączenia nie powiódł się",
     "stepsCompleted": "Ukończone kroki: {{completed}}/{{total}}",
+    "wizard": {
+        "missingRequiredFields": "Aby przejść dalej, uzupełnij wymagane pola:"
+    },
     "responsibleNode": {
         "setLabel": "Ustaw węzeł odpowiedzialny",
         "shardedInfo": "Ta opcja jest niedostępna w bazach danych z shardingiem.",

@@ -96,7 +96,9 @@ const DESTINATION_TYPE_INFO: Record<DestinationType, DestinationTypeInfo> = {
     },
 };
 
-function getEnabledDestinationTypes(destinations: FormDestinations["destinations"]): DestinationType[] {
+function getEnabledDestinationTypes(
+    destinations: Partial<Record<DestinationType, { isEnabled?: boolean }>>
+): DestinationType[] {
     return DESTINATION_TYPES.filter((type) => destinations?.[type]?.isEnabled);
 }
 

@@ -76,7 +76,7 @@ function getBackupTypeLabel(backupType: BackupType, t: Translate): string | null
     }
 }
 
-type EncryptionFields = Pick<EditBackupTaskFormData, "isEncrypted" | "encryptionMode">;
+export type EncryptionFields = Pick<EditBackupTaskFormData, "isEncrypted" | "encryptionMode">;
 
 type EncryptionLockReason = "snapshotOfEncryptedDatabase" | "snapshotOfUnencryptedDatabase" | "unencryptedDatabase";
 

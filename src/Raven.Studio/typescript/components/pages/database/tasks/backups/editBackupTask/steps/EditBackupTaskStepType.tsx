@@ -25,10 +25,22 @@ export default function EditBackupTaskStepType({ context }: EditBackupTaskStepTy
     const t = useStudioTranslation("editBackupTask");
 
     const selectBackupType = (type: BackupType) => {
-        const encryption = editBackupTaskUtils.getEncryptionForBackupType(type, db.isEncrypted, {
+        const previousType = getValues("backupType");
+        const currentEncryption = {
             isEncrypted: getValues("isEncrypted"),
             encryptionMode: getValues("encryptionMode"),
-        });
+        };
+
+        if (type === "Snapshot" && previousType !== "Snapshot") {
+            context.encryptionBeforeSnapshot.current = currentEncryption;
+        }
+
+        const isLeavingSnapshot = previousType === "Snapshot" && type !== "Snapshot";
+        const encryption = editBackupTaskUtils.getEncryptionForBackupType(
+            type,
+            db.isEncrypted,
+            isLeavingSnapshot ? (context.encryptionBeforeSnapshot.current ?? currentEncryption) : currentEncryption
+        );
 
         setValue("backupType", type, { shouldDirty: true, shouldValidate: true });
         setValue("isEncrypted", encryption.isEncrypted, { shouldDirty: true });

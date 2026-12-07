@@ -162,6 +162,14 @@ export default {
         confirmUnencrypted: "Confirm that you want an unencrypted backup of an encrypted database",
         enableSchedule: "Enable a full or an incremental backup to continue",
     },
+    requiredFields: {
+        responsibleNode: "Responsible node",
+        encryptionKey: "Encryption key",
+        schedule: "Full or incremental backup",
+        fullBackupSchedule: "Full backup schedule",
+        incrementalBackupSchedule: "Incremental backup schedule",
+        enabledDestination: "At least one enabled destination",
+    },
     infoHub: {
         optionsIntro: "Configuration options available:",
         typeItem: "Customize the backup type (Backup or Snapshot)",

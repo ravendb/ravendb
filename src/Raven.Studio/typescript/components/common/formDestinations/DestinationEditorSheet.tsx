@@ -26,7 +26,7 @@ import { FtpFields } from "./Ftp";
 import DestinationTestButton from "./DestinationTestButton";
 import { useDestinationTest } from "./useDestinationTest";
 import { destinationsSchema } from "./utils/formDestinationsValidation";
-import { DestinationType, FormDestinationData, FormDestinations } from "./utils/formDestinationsTypes";
+import { DestinationType, FormDestinations, FormDestinationSettings } from "./utils/formDestinationsTypes";
 import { formDestinationsUtils } from "./utils/formDestinationsUtils";
 import { useStudioTranslation } from "hooks/useStudioTranslation";
 
@@ -40,7 +40,7 @@ export interface DestinationEditorSheetProps {
     localRootPath?: string;
     isAwsSessionTokenVisible?: boolean;
     isS3StorageClassVisible?: boolean;
-    onApply: (type: DestinationType, data: FormDestinationData, previousType: DestinationType | null) => void;
+    onApply: (type: DestinationType, settings: FormDestinationSettings, previousType: DestinationType | null) => void;
 }
 
 export default function DestinationEditorSheet(props: DestinationEditorSheetProps) {
@@ -120,12 +120,7 @@ function DestinationEditorForm({
     };
 
     const handleApply: SubmitHandler<FormDestinations> = (data) => {
-        const isEditedDestinationDisabled = selectedType === editedType && !destinations[editedType].isEnabled;
-        onApply(
-            selectedType,
-            { ...data.destinations[selectedType], isEnabled: !isEditedDestinationDisabled },
-            editedType
-        );
+        onApply(selectedType, data.destinations[selectedType], editedType);
         forceClose();
     };
 

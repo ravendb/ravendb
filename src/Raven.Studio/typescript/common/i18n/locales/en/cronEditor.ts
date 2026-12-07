@@ -59,7 +59,7 @@ export default {
     expressionPlaceholder: "e.g. 0 2 * * 1 (every Monday at 02:00 AM)",
     nextRun: "Estimated next run (your time):",
     nextRunNotAvailable: "N/A",
-    runOnSave: "already passed",
+    runOnSave: "runs on save",
     serverTime: "Server time: {{time}}",
     serverTimeNote: "(server time)",
     partsCount_one: "A cron expression must have exactly 5 fields. This one has {{count}}.",

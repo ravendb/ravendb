@@ -1,6 +1,6 @@
 import classNames from "classnames";
 import { useFormContext, useWatch } from "react-hook-form";
-import { FormSwitch, FormValidationMessage } from "components/common/Form";
+import { FormSwitch } from "components/common/Form";
 import FormCronEditor, { CronServerValidationHandler } from "components/common/cronEditor/FormCronEditor";
 import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
@@ -16,10 +16,7 @@ interface EditBackupTaskStepScheduleProps {
 }
 
 export default function EditBackupTaskStepSchedule({ context }: EditBackupTaskStepScheduleProps) {
-    const { formState } = useFormContext<EditBackupTaskFormData>();
     const t = useStudioTranslation("editBackupTask");
-
-    const scheduleError = formState.errors.isIncrementalBackupEnabled?.message;
 
     return (
         <div className="vstack gap-4">
@@ -43,7 +40,6 @@ export default function EditBackupTaskStepSchedule({ context }: EditBackupTaskSt
                 frequencyFieldName="incrementalBackupFrequency"
                 isFullBackup={false}
             />
-            {scheduleError && <FormValidationMessage>{scheduleError}</FormValidationMessage>}
         </div>
     );
 }

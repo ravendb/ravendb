@@ -33,6 +33,10 @@ export function isNewEncryptionKey(encryptionKey: string, originalEncryptionKey:
     return !!encryptionKey && encryptionKey !== originalEncryptionKey;
 }
 
+export function isEncryptedWithProvidedKey(isEncrypted: boolean, encryptionMode: EncryptionMode): boolean {
+    return isEncrypted && encryptionMode === "UseProvidedKey";
+}
+
 export function hasNewEncryptionKey(
     isEncrypted: boolean,
     encryptionMode: EncryptionMode,
@@ -40,7 +44,8 @@ export function hasNewEncryptionKey(
     originalEncryptionKey: string
 ): boolean {
     return (
-        isEncrypted && encryptionMode === "UseProvidedKey" && isNewEncryptionKey(encryptionKey, originalEncryptionKey)
+        isEncryptedWithProvidedKey(isEncrypted, encryptionMode) &&
+        isNewEncryptionKey(encryptionKey, originalEncryptionKey)
     );
 }
 
@@ -124,8 +129,7 @@ const editBackupTaskSchema = yup
             .string()
             .nullable()
             .when(["isEncrypted", "encryptionMode"], {
-                is: (isEncrypted: boolean, encryptionMode: EncryptionMode) =>
-                    isEncrypted && encryptionMode === "UseProvidedKey",
+                is: isEncryptedWithProvidedKey,
                 then: (schema) => schema.required().base64(),
             }),
         originalEncryptionKey: yup.string().nullable(),

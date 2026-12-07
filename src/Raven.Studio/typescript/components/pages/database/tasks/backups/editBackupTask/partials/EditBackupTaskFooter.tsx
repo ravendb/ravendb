@@ -7,14 +7,16 @@ import { ConditionalPopover } from "components/common/ConditionalPopover";
 import { getAccessRequiredMessage } from "components/utils/accessUtils";
 import { useStudioTranslation } from "hooks/useStudioTranslation";
 import { WizardStepsListItem } from "components/common/wizard/WizardStepsList";
+import { wizardUtils } from "components/common/wizard/wizardUtils";
 import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
+import { EditBackupTaskFormData } from "../utils/editBackupTaskValidation";
 import {
-    EditBackupTaskFormData,
-    hasNewEncryptionKey,
-    isUnencryptedBackupOfEncryptedDatabase,
-} from "../utils/editBackupTaskValidation";
-import { EditBackupTaskContext, EditBackupTaskStepId, getEditBackupTaskStepFields } from "../utils/editBackupTaskSteps";
+    EditBackupTaskContext,
+    EditBackupTaskStepId,
+    getEditBackupTaskRequiredFields,
+    getEditBackupTaskStepFields,
+} from "../utils/editBackupTaskSteps";
 import { useEditBackupTaskRestrictions } from "../hooks/useEditBackupTaskRestrictions";
 
 interface EditBackupTaskFooterProps {
@@ -26,26 +28,7 @@ interface EditBackupTaskFooterProps {
 
 export default function EditBackupTaskFooter({ steps, currentStepId, context, onCancel }: EditBackupTaskFooterProps) {
     const { control, trigger, formState } = useFormContext<EditBackupTaskFormData>();
-    const [
-        backupType,
-        isEncrypted,
-        isUnencryptedBackupAllowed,
-        encryptionMode,
-        encryptionKey,
-        originalEncryptionKey,
-        isEncryptionKeySaved,
-    ] = useWatch({
-        control,
-        name: [
-            "backupType",
-            "isEncrypted",
-            "isUnencryptedBackupAllowed",
-            "encryptionMode",
-            "encryptionKey",
-            "originalEncryptionKey",
-            "isEncryptionKeySaved",
-        ],
-    });
+    const formValues = useWatch({ control });
     const isDatabaseEncrypted = useAppSelector(databaseSelectors.activeDatabase).isEncrypted;
     const { restrictionReason, hasDatabaseAdminAccess, isPeriodicRestricted, isCreationBlocked } =
         useEditBackupTaskRestrictions(context);
@@ -57,23 +40,11 @@ export default function EditBackupTaskFooter({ steps, currentStepId, context, on
     const previousStep = steps[currentStepIdx - 1];
     const nextStep = steps[currentStepIdx + 1];
 
-    const isSettingsStep = currentStepId === "settings";
+    const requiredFieldsCondition = wizardUtils.getRequiredFieldsCondition(
+        getEditBackupTaskRequiredFields(currentStepId, formValues, isDatabaseEncrypted, t)
+    );
 
-    const isEncryptionKeyNotConfirmed =
-        isSettingsStep &&
-        hasNewEncryptionKey(isEncrypted, encryptionMode, encryptionKey, originalEncryptionKey) &&
-        !isEncryptionKeySaved;
-
-    const isUnencryptedBackupNotConfirmed =
-        isSettingsStep &&
-        isUnencryptedBackupOfEncryptedDatabase(isDatabaseEncrypted, isEncrypted) &&
-        !isUnencryptedBackupAllowed;
-
-    const isNextDisabled =
-        isCreationBlocked ||
-        (currentStepId === "type" && !backupType) ||
-        isEncryptionKeyNotConfirmed ||
-        isUnencryptedBackupNotConfirmed;
+    const isNextDisabled = isCreationBlocked || requiredFieldsCondition.isActive;
 
     const handleNext = async () => {
         const isValid = await trigger(getEditBackupTaskStepFields(currentStepId));
@@ -109,14 +80,7 @@ export default function EditBackupTaskFooter({ steps, currentStepId, context, on
                                 isActive: isCreationBlocked && isPeriodicRestricted,
                                 message: restrictionReason,
                             },
-                            {
-                                isActive: isEncryptionKeyNotConfirmed,
-                                message: t("validation.confirmKeySaved"),
-                            },
-                            {
-                                isActive: isUnencryptedBackupNotConfirmed,
-                                message: t("validation.confirmUnencrypted"),
-                            },
+                            requiredFieldsCondition,
                         ]}
                         popoverPlacement="top"
                     >
