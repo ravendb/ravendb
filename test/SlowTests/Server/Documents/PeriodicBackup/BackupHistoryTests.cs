@@ -1029,7 +1029,12 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(follower.ServerStore.NodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
 
             var followerHistory = await GetHistoryJsonAsync(context, userStore, [], $"nodeTag={follower.ServerStore.NodeTag}");
-            Assert.Equal(allowedDatabases[0], GetString(Assert.Single(GetObjects(followerHistory, "Groups")), "DatabaseName"));
+            var followerGroup = Assert.Single(GetObjects(followerHistory, "Groups"));
+            Assert.Equal(allowedDatabases[0], GetString(followerGroup, "DatabaseName"));
+            Assert.Equal(1, GetLong(followerGroup, "IncrementalBackupsCount"));
+
+            var followerTimeline = await GetTimelineJsonAsync(context, userStore, [], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}&nodeTag={follower.ServerStore.NodeTag}");
+            Assert.Equal(2, GetObjects(followerTimeline, "Rows").Count);
 
             var timeline = await GetTimelineJsonAsync(context, userStore, [], $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}");
             Assert.Empty(GetObjects(timeline, "UnreachableNodes"));
