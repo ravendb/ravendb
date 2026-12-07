@@ -30,6 +30,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
         private readonly BlittableJsonConverter _defaultConverter;
         private readonly ConcurrentDictionary<Type, JsonPropertyMap> _jsonProperties = new();
         private readonly ConcurrentDictionary<Type, MissingPropertiesShape> _missingPropertiesShapes = new();
+        private readonly ConcurrentDictionary<Type, bool> _missingFromSourceGenerationContext = new();
         private Action<JsonSerializerOptions> _customizeJsonSerializerOptions;
         private Func<Type, BlittableJsonReaderObject, object> _deserializeEntityFromBlittable;
         private bool _ignoreByRefMembers;
@@ -117,6 +118,13 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 #endif
 
         internal bool IsMissingFromSourceGenerationContext(Type type)
+        {
+            return _missingFromSourceGenerationContext.TryGetValue(type, out bool missing)
+                ? missing
+                : _missingFromSourceGenerationContext.GetOrAdd(type, IsMissingFromSourceGenerationContextUncached);
+        }
+
+        private bool IsMissingFromSourceGenerationContextUncached(Type type)
         {
             if (type == typeof(object))
                 return false;
