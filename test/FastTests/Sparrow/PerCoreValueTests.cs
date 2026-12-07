@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Sparrow.Binary;
 using Sparrow.Server.Threading;
@@ -136,13 +134,17 @@ namespace FastTests.Sparrow
         [RavenFact(RavenTestCategory.Core)]
         public void SharedValuesTakeTheNextSlotsOfTheLineOfEachCore()
         {
-            var shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine];
-            shared[0] = new PerCoreValue<PerCoreSum>();
-            for (int i = 1; i < shared.Length; i++)
-                shared[i] = shared[i - 1].CreateShared<PerCoreSum>();
+            PerCoreValue<PerCoreSum> v0, v1, v2, v3, v4, v5, v6, v7;
+            (v0, v1, v2, v3, v4, v5, v6, v7) = PerCoreValue<PerCoreSum>.CreateShared();
+            PerCoreValue<PerCoreSum>[] shared = [v0, v1, v2, v3, v4, v5, v6, v7];
+            Assert.Equal(PerCoreValue<PerCoreSum>.SlotsPerCacheLine, shared.Length);
 
+            // the first value at the start of the aligned line of each core, the others a slot further each
             int cores = Bits.PowerOf2(Environment.ProcessorCount);
-            nuint[] lines = AddressesOf(shared[0], cores);
+            nuint[] lines = AddressesOf(v0, cores);
+            foreach (nuint line in lines)
+                Assert.Equal((nuint)0, line % 64);
+
             for (int i = 1; i < shared.Length; i++)
             {
                 nuint[] slots = AddressesOf(shared[i], cores);
@@ -152,111 +154,25 @@ namespace FastTests.Sparrow
         }
 
         [RavenFact(RavenTestCategory.Core)]
-        public void NoMoreValuesThanSlotsShareTheCacheLines()
+        public void DeconstructingTwiceGivesTheSameValues()
         {
-            var shared = new PerCoreValue<PerCoreMax>[PerCoreValue<PerCoreMax>.SlotsPerCacheLine];
-            shared[0] = new PerCoreValue<PerCoreMax>();
-            // each starts at its index, so a value that took the slot of another one would show
-            for (int i = 1; i < shared.Length; i++)
-                shared[i] = shared[i - 1].CreateShared<PerCoreMax>(i);
+            PerCoreValue<PerCoreSum>.Shared shared = PerCoreValue<PerCoreSum>.CreateShared();
 
-            Assert.Throws<InvalidOperationException>(() => shared[^1].CreateShared<PerCoreSum>());
+            // created on deconstruction, the second one would put two values in one slot
+            PerCoreValue<PerCoreSum> first, second, again, secondAgain, third;
+            (first, second) = shared;
+            (again, secondAgain, third) = shared;
 
-            for (int i = 0; i < shared.Length; i++)
-                Assert.Equal(i, shared[i].Value);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void SharingFromTheSameValueTwiceTakesTwoSlots()
-        {
-            PerCoreValue<PerCoreSum> first = new();
-            PerCoreValue<PerCoreSum> second = first.CreateShared<PerCoreSum>();
-            second.Apply(5);
-
-            // in the same slot as the second one, it would reset it
-            PerCoreValue<PerCoreSum> third = first.CreateShared<PerCoreSum>();
-            third.Apply(3);
-
-            Assert.Equal(0, first.Value);
-            Assert.Equal(5, second.Value);
-            Assert.Equal(3, third.Value);
-
-            int cores = Bits.PowerOf2(Environment.ProcessorCount);
-            Assert.NotEqual(AddressesOf(second, cores), AddressesOf(third, cores));
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void NoMoreValuesThanSlotsShareTheCacheLinesWhicheverValueSharesThem()
-        {
-            PerCoreValue<PerCoreMax>[] shared = new PerCoreValue<PerCoreMax>[PerCoreValue<PerCoreMax>.SlotsPerCacheLine];
-            shared[0] = new PerCoreValue<PerCoreMax>();
-
-            // shared from different values, most of them twice. Each starts at its index, so a value that took the slot of
-            // another one would show
-            for (int i = 1; i < shared.Length; i++)
-                shared[i] = shared[i / 2].CreateShared<PerCoreMax>(i);
-
-            foreach (PerCoreValue<PerCoreMax> value in shared)
-                Assert.Throws<InvalidOperationException>(() => value.CreateShared<PerCoreSum>());
-
-            for (int i = 0; i < shared.Length; i++)
-                Assert.Equal(i, shared[i].Value);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void ValuesSharedConcurrentlyTakeDifferentSlots()
-        {
-            PerCoreValue<PerCoreSum> first = new();
-            PerCoreValue<PerCoreSum>[] shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine - 1];
-
-            // threads, not the thread pool, so that all of them reach the barrier and share at the same time
-            Thread[] threads = new Thread[shared.Length];
-            using (Barrier start = new(threads.Length))
-            {
-                for (int i = 0; i < threads.Length; i++)
-                {
-                    int index = i;
-                    threads[i] = new Thread(() =>
-                    {
-                        start.SignalAndWait();
-                        shared[index] = first.CreateShared<PerCoreSum>();
-                    });
-                    threads[i].Start();
-                }
-
-                foreach (Thread thread in threads)
-                    thread.Join();
-            }
-
-            int cores = Bits.PowerOf2(Environment.ProcessorCount);
-            HashSet<nuint> slots = [AddressesOf(first, cores)[0]];
-            foreach (PerCoreValue<PerCoreSum> value in shared)
-                Assert.True(slots.Add(AddressesOf(value, cores)[0]));
-
-            Assert.Throws<InvalidOperationException>(() => first.CreateShared<PerCoreSum>());
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void ResettingEverySlotKeepsTheSlotsTaken()
-        {
-            PerCoreValue<PerCoreSum>[] shared = new PerCoreValue<PerCoreSum>[PerCoreValue<PerCoreSum>.SlotsPerCacheLine];
-            shared[0] = new PerCoreValue<PerCoreSum>();
-            for (int i = 1; i < shared.Length; i++)
-                shared[i] = shared[0].CreateShared<PerCoreSum>();
-
-            // the count of the shared values is after the lines of the cores, a write to a slot must not reach it
-            foreach (PerCoreValue<PerCoreSum> value in shared)
-                value.Reset(0);
-
-            Assert.Throws<InvalidOperationException>(() => shared[0].CreateShared<PerCoreSum>());
+            Assert.Same(first, again);
+            Assert.Same(second, secondAgain);
+            Assert.NotSame(second, third);
         }
 
         [RavenFact(RavenTestCategory.Core)]
         public void ValuesThatShareTheCacheLinesAreIndependent()
         {
-            var first = new PerCoreValue<PerCoreSum>();
-            var second = first.CreateShared<PerCoreSum>();
-            var third = second.CreateShared<PerCoreSum>();
+            PerCoreValue<PerCoreSum> first, second, third;
+            (first, second, third) = PerCoreValue<PerCoreSum>.CreateShared();
 
             Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 16 }, _ =>
             {
@@ -276,32 +192,6 @@ namespace FastTests.Sparrow
             Assert.True(second.IsZero);
             Assert.Equal(64_000, first.Value);
             Assert.Equal(-64_000, third.Value);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void SumAndMaxShareTheCacheLines()
-        {
-            var sum = new PerCoreValue<PerCoreSum>();
-            var max = sum.CreateShared<PerCoreMax>(10);
-            var otherSum = max.CreateShared<PerCoreSum>();
-            Assert.Equal(10, max.Value);
-
-            int cores = Bits.PowerOf2(Environment.ProcessorCount);
-            Parallel.For(0, cores, core =>
-            {
-                // one writer per slot of max, it is racy on purpose
-                var maxSlot = new PerCoreValue<PerCoreMax>.Slot(max, core);
-                for (int j = 1; j <= 1000; j++)
-                {
-                    sum.Apply(1);
-                    maxSlot.Apply(core * 1000 + j);
-                    otherSum.Apply(-2);
-                }
-            });
-
-            Assert.Equal(cores * 1000, sum.Value);
-            Assert.Equal(cores * 1000, max.Value);
-            Assert.Equal(-2 * cores * 1000, otherSum.Value);
         }
 
         private static unsafe nuint[] AddressesOf<TOp>(PerCoreValue<TOp> value, int cores) where TOp : struct, IPerCoreOp

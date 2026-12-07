@@ -291,7 +291,7 @@ public unsafe partial class Pager : IDisposable
         ReadRunAhead(state, runStart, runPages);
         requested += runPages;
         if (skipped != 0)
-            ReadAheadPagesSkippedCount.Apply(skipped);
+            PrefetchCounters.ReadAheadPagesSkipped.Apply(skipped);
         return (int)requested;
     }
 

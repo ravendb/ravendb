@@ -24,18 +24,23 @@ public unsafe partial class Pager
     /// <summary>An iterator reads ahead this many of the pages its next entries refer to.</summary>
     internal const int IteratorReadAheadPages = 8;
 
-    private static readonly PerCoreValue<PerCoreSum> PagesHintedCount = new();
-    private static readonly PerCoreValue<PerCoreSum> PagesReadAheadCount = PagesHintedCount.CreateShared<PerCoreSum>();
-    private static readonly PerCoreValue<PerCoreSum> ReadAheadPagesSkippedCount = PagesReadAheadCount.CreateShared<PerCoreSum>();
+    // updated together and read rarely, so they share the cache lines. Deconstructing them needs a static constructor, which
+    // on Pager would take beforefieldinit off the whole class, so they are in a class of their own.
+    private static class PrefetchCounters
+    {
+        public static readonly PerCoreValue<PerCoreSum> PagesHinted, PagesReadAhead, ReadAheadPagesSkipped;
+
+        static PrefetchCounters() => (PagesHinted, PagesReadAhead, ReadAheadPagesSkipped) = PerCoreValue<PerCoreSum>.CreateShared();
+    }
 
     /// <summary>Data file pages hinted on a read since the process started.</summary>
-    public static long PagesHinted => PagesHintedCount.Value;
+    public static long PagesHinted => PrefetchCounters.PagesHinted.Value;
 
     /// <summary>Data file pages read ahead of sequential reads since the process started.</summary>
-    public static long PagesReadAhead => PagesReadAheadCount.Value;
+    public static long PagesReadAhead => PrefetchCounters.PagesReadAhead.Value;
 
     /// <summary>Data file pages not read ahead since the process started, because they were hinted within the stale time.</summary>
-    public static long ReadAheadPagesSkipped => ReadAheadPagesSkippedCount.Value;
+    public static long ReadAheadPagesSkipped => PrefetchCounters.ReadAheadPagesSkipped.Value;
 
     internal bool HintsPages => _hintsReads;
 
@@ -48,7 +53,7 @@ public unsafe partial class Pager
             return;
 
         Pal.rvn_pager_will_need(state.Handle, pageNumber * Constants.Storage.PageSize, Constants.Storage.PageSize);
-        PagesHintedCount.Apply(1);
+        PrefetchCounters.PagesHinted.Apply(1);
     }
 
     /// <summary>
@@ -64,7 +69,7 @@ public unsafe partial class Pager
         var first = hints.Mark(firstPage, numberOfPages);
         var skipped = first == -1 ? numberOfPages : (int)(first - firstPage);
         if (skipped != 0)
-            ReadAheadPagesSkippedCount.Apply(skipped);
+            PrefetchCounters.ReadAheadPagesSkipped.Apply(skipped);
         if (first == -1)
             return 0;
 
@@ -73,7 +78,7 @@ public unsafe partial class Pager
         var bytes = (long)pages * Constants.Storage.PageSize;
         if (onCallingThread || Pal.rvn_pager_prefetch(state.Handle, offset, bytes) == 0) // 0: not queued, the ring is full
             Pal.rvn_pager_will_need(state.Handle, offset, bytes);
-        PagesReadAheadCount.Apply(pages);
+        PrefetchCounters.PagesReadAhead.Apply(pages);
         return pages;
     }
 
@@ -89,7 +94,7 @@ public unsafe partial class Pager
         if (first == -1)
             return;
         Pal.rvn_pager_will_need(state.Handle, first * Constants.Storage.PageSize, (pageNumber + numberOfPages - first) * Constants.Storage.PageSize);
-        PagesHintedCount.Apply(pageNumber + numberOfPages - first);
+        PrefetchCounters.PagesHinted.Apply(pageNumber + numberOfPages - first);
     }
 
     /// <summary>False where <see cref="ReadPagesAhead"/> and <see cref="HintPage"/> do nothing: callers can skip finding the pages.</summary>

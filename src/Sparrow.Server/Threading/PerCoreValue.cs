@@ -40,7 +40,7 @@ public struct PerCoreMax : IPerCoreOp
 /// <summary>
 /// A value that many threads update and few threads read, each core updates its own cache line and <see cref="Value"/>
 /// combines them. A cache line has <see cref="SlotsPerCacheLine"/> slots, so that many values can share the cache lines,
-/// see <see cref="CreateShared{TOther}"/>.
+/// see <see cref="CreateShared"/>.
 /// </summary>
 public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
 {
@@ -58,19 +58,14 @@ public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
     private readonly int _mask;
 
     // the slot of this value in the line of core 0, in the line of core c it is c * CacheLine further. At the start of the
-    // aligned line for a new value, a slot further for each value shared after it. PERF: unsigned, so that the offset of
+    // aligned line, a slot further for each value before it in a group of shared values. PERF: unsigned, so that the offset of
     // the slot of a core widens to 64 bits for free instead of with a sign extension on the way to its address, and 32 bits,
     // so that it fits next to _mask and the object stays 32 bytes.
     private readonly uint _firstLine;
 
     public PerCoreValue(long initialValue = 0)
     {
-        int count = Bits.PowerOf2(Environment.ProcessorCount);
-        _mask = count - 1;
-
-        // A line more, so that count aligned lines fit after the first aligned address
-        _lines = GC.AllocateArray<byte>((count + 1) * CacheLine, pinned: true);
-        _firstLine = FirstAlignedLine(_lines);
+        _lines = AllocateLines(out _mask, out _firstLine);
         Reset(initialValue);
     }
 
@@ -83,29 +78,20 @@ public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
     }
 
     /// <summary>
-    /// Creates a new instance in a thread-safe manner that reuses the underlying memory.
-    /// This allows to pack the per-core-value in a more dense way which should lead to less CPU caches lines occupied.
-    /// It also does not care about the order as the counter is shared between all the instances.
+    /// <see cref="SlotsPerCacheLine"/> values that share the line of each core, a slot each, so they cost the cache lines of
+    /// one and a core that updates several of them touches one line. Share only values that are updated together and read
+    /// rarely: reading one pulls in the lines that the others are updated in.
     /// </summary>
-    /// <remarks>
-    /// Up to <see cref="SlotsPerCacheLine"/> values cost the cache lines of one, and a core that updates several of them touches one line.
-    /// A read of <see cref="Value"/> pulls in the lines that the other values are being updated in, so share them between values that are updated
-    /// together and read rarely. It can be called on any of the values that share the lines, also concurrently, each call takes a slot of its own.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">All the slots of the lines are taken.</exception>
-    public PerCoreValue<TOther> CreateShared<TOther>(long initialValue = 0) where TOther : struct, IPerCoreOp
+    public static Shared CreateShared(long initialValue = 0)
     {
-        // The value that created the lines has slot 0, the shared ones are counted in the last 4 bytes of the array, past the line of the last core.
-        Debug.Assert(FirstAlignedLine(_lines) + (uint)(_mask + 1) * CacheLine <= (uint)_lines.Length - sizeof(uint));
+        byte[] lines = AllocateLines(out int mask, out uint firstLine);
 
-        ref uint sharedCount = ref Unsafe.As<byte, uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_lines), _lines.Length - sizeof(uint)));
-        uint slot = Interlocked.Increment(ref sharedCount);
+        // all of them up front, so that deconstructing twice gives the same values instead of two values in one slot
+        PerCoreValue<TOp>[] values = new PerCoreValue<TOp>[SlotsPerCacheLine];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = new PerCoreValue<TOp>(lines, mask, firstLine + (uint)(i * sizeof(long)), initialValue);
 
-        // The slots past the line would be in the line of the next core
-        if (slot >= SlotsPerCacheLine)
-            throw new InvalidOperationException($"All the {SlotsPerCacheLine} slots of the cache lines are taken.");
-
-        return new PerCoreValue<TOther>(_lines, _mask, FirstAlignedLine(_lines) + slot * sizeof(long), initialValue);
+        return new Shared(values);
     }
 
     /// <summary>
@@ -194,11 +180,18 @@ public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
         return ref Unsafe.As<byte, long>(ref Unsafe.AddByteOffset(ref MemoryMarshal.GetArrayDataReference(_lines), (nuint)(_firstLine + (uint)core * CacheLine)));
     }
 
-    private static unsafe uint FirstAlignedLine(byte[] lines)
+    // A line per core and a line more, so that the aligned lines of all the cores fit after the first aligned address.
+    private static unsafe byte[] AllocateLines(out int mask, out uint firstLine)
     {
+        int count = Bits.PowerOf2(Environment.ProcessorCount);
+        mask = count - 1;
+
+        byte[] lines = GC.AllocateArray<byte>((count + 1) * CacheLine, pinned: true);
+
         // the array is pinned, so its address never changes
         nuint address = (nuint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(lines));
-        return (uint)((CacheLine - (address & (CacheLine - 1))) & (CacheLine - 1));
+        firstLine = (uint)((CacheLine - (address & (CacheLine - 1))) & (CacheLine - 1));
+        return lines;
     }
 
     public readonly struct Slot
@@ -218,5 +211,61 @@ public sealed class PerCoreValue<TOp> where TOp : struct, IPerCoreOp
         }
 
         public void Apply(long value) => default(TOp).Apply(ref _owner.SlotOf(_core), value);
+    }
+
+    /// <summary>
+    /// The values of <see cref="CreateShared"/>. Deconstructs into as many of them as needed, the others stay unused.
+    /// </summary>
+    public readonly struct Shared
+    {
+        private readonly PerCoreValue<TOp>[] _values;
+
+        internal Shared(PerCoreValue<TOp>[] values) => _values = values;
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1)
+        {
+            v0 = _values[0];
+            v1 = _values[1];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2)
+        {
+            Deconstruct(out v0, out v1);
+            v2 = _values[2];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2, out PerCoreValue<TOp> v3)
+        {
+            Deconstruct(out v0, out v1, out v2);
+            v3 = _values[3];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2, out PerCoreValue<TOp> v3,
+            out PerCoreValue<TOp> v4)
+        {
+            Deconstruct(out v0, out v1, out v2, out v3);
+            v4 = _values[4];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2, out PerCoreValue<TOp> v3,
+            out PerCoreValue<TOp> v4, out PerCoreValue<TOp> v5)
+        {
+            Deconstruct(out v0, out v1, out v2, out v3, out v4);
+            v5 = _values[5];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2, out PerCoreValue<TOp> v3,
+            out PerCoreValue<TOp> v4, out PerCoreValue<TOp> v5, out PerCoreValue<TOp> v6)
+        {
+            Deconstruct(out v0, out v1, out v2, out v3, out v4, out v5);
+            v6 = _values[6];
+        }
+
+        public void Deconstruct(out PerCoreValue<TOp> v0, out PerCoreValue<TOp> v1, out PerCoreValue<TOp> v2, out PerCoreValue<TOp> v3,
+            out PerCoreValue<TOp> v4, out PerCoreValue<TOp> v5, out PerCoreValue<TOp> v6, out PerCoreValue<TOp> v7)
+        {
+            Deconstruct(out v0, out v1, out v2, out v3, out v4, out v5, out v6);
+            v7 = _values[7];
+        }
     }
 }
