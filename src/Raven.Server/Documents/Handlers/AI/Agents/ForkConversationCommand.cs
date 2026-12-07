@@ -480,7 +480,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             NewConversationId = _newConversationId,
             Revisions = _revisions,
             ExpectedChangeVector = _expectedChangeVector,
-            SnapshotToken = _snapshotToken
+            SnapshotToken = _snapshotToken,
+            RewindFromSeq = _rewindFromSeq
         };
     }
 
@@ -491,10 +492,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         public List<SnapshotRevisionEntry> Revisions;
         public string ExpectedChangeVector;
         public string SnapshotToken;
+        public long RewindFromSeq;
 
         public ForkConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
         {
-            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector, SnapshotToken);
+            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector, SnapshotToken, RewindFromSeq);
         }
     }
 }
