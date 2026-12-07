@@ -307,8 +307,8 @@ class connectedDocuments {
                             }
 
                             const attachmentMetadataHtml = `<div><strong>Upload time:</strong> ${moment(remoteParametersValue.At).format(genUtils.dateFormat)}
-<strong>Destination ID:</strong> ${remoteParametersValue.Identifier}
-<strong>Flags:</strong> ${remoteParametersValue.Flags}</div>`
+<strong>Destination ID:</strong> ${genUtils.escapeHtml(remoteParametersValue.Identifier)}
+<strong>Flags:</strong> ${genUtils.escapeHtml(remoteParametersValue.Flags)}</div>`
                             onValue(attachmentMetadataHtml, value);
                             break;
                         }
