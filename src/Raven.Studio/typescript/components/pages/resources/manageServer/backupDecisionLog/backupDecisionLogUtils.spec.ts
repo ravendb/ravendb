@@ -1,5 +1,10 @@
 import { BackupDecisionLogEntry, emptyBackupDecisionFilters } from "./backupDecisionLogTypes";
-import { getDetailLabel, mergeDecisionLogEntries, toDecisionLogQuery } from "./backupDecisionLogUtils";
+import {
+    getDetailLabel,
+    getTaskFilterOptions,
+    mergeDecisionLogEntries,
+    toDecisionLogQuery,
+} from "./backupDecisionLogUtils";
 
 const entry = (
     Id: number,
@@ -73,5 +78,18 @@ describe("backupDecisionLogUtils", () => {
         expect(getDetailLabel("task-deleted")).toBe("Task deleted");
         expect(getDetailLabel("SomethingNew")).toBe("SomethingNew");
         expect(getDetailLabel(null)).toBeNull();
+    });
+
+    it("getTaskFilterOptions lists a server-wide task once with its database count", () => {
+        const tasks = [
+            { Database: "Invoices", TaskId: 7, TaskName: "Server Wide Backup, Nightly" },
+            { Database: "Orders", TaskId: 7, TaskName: "Server Wide Backup, Nightly" },
+            { Database: "Orders", TaskId: 2, TaskName: "Daily" },
+        ];
+
+        expect(getTaskFilterOptions(tasks)).toEqual([
+            { value: "7", label: "Server Wide Backup, Nightly (2 databases)" },
+            { value: "2", label: "Daily (Orders)" },
+        ]);
     });
 });

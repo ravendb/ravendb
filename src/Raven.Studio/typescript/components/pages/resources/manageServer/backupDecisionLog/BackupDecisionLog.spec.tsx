@@ -6,7 +6,7 @@ import { RtlScreen, rtlRender_WithWaitForLoad } from "test/rtlTestUtils";
 import { ManageServerStubs } from "test/stubs/ManageServerStubs";
 import * as stories from "./BackupDecisionLog.stories";
 
-const { BackupDecisionLogStory, ServerBlocked } = composeStories(stories);
+const { Default, ServerBlocked } = composeStories(stories);
 
 const details = ManageServerStubs.backupDecisionLog();
 const { Entries: entries } = details;
@@ -30,7 +30,7 @@ async function openFilterCategory(fireClick: (element: Element) => Promise<void>
 
 describe("BackupDecisionLog", () => {
     it("renders the snapshot of the current node", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         expect(lastQuery()).toBe("take=512");
         expect(screen.getByText("Node A")).toBeInTheDocument();
@@ -39,20 +39,13 @@ describe("BackupDecisionLog", () => {
     });
 
     it("shows empty state when there are no decisions", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(
-            <BackupDecisionLogStory
-                details={(x) => {
-                    x.Entries = [];
-                    x.TotalResults = 0;
-                }}
-            />
-        );
+        const { screen } = await rtlRender_WithWaitForLoad(<Default isEmpty />);
 
         expect(screen.getByText("No decisions yet")).toBeInTheDocument();
     });
 
     it("shows load error when the connection fails before the snapshot and reconnects", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory isLoadFailing />);
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default isLoadFailing />);
 
         expect(screen.getByText(/Unable to load the backup decision log/)).toBeInTheDocument();
 
@@ -63,7 +56,7 @@ describe("BackupDecisionLog", () => {
     });
 
     it("merges updates by id, adds new decisions and shows the running total", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
         const onMessage = watchMock().mock.lastCall[1];
         const now = moment().toISOString();
 
@@ -99,21 +92,21 @@ describe("BackupDecisionLog", () => {
     });
 
     it("renders repeats with range and count", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         expect(screen.getAllByText("x 5")).toHaveLength(3);
         expect(screen.getAllByText(/\d [AP]M - \d/)).toHaveLength(3);
     });
 
     it("renders server-wide and shard markers", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         expect(screen.getAllByText("Server-wide")).toHaveLength(2);
         expect(screen.getAllByText("$0").length).toBeGreaterThan(0);
     });
 
     it("shows the server summary in cards", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         expect(screen.getByText("1/4")).toBeInTheDocument();
         expect(screen.getByText("Up to 4 databases can back up at once")).toBeInTheDocument();
@@ -131,14 +124,7 @@ describe("BackupDecisionLog", () => {
     });
 
     it("shows backups waiting for others to finish in the running now card", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(
-            <BackupDecisionLogStory
-                details={(x) => {
-                    x.Summary.Running.DatabasesBackingUp = x.Summary.Running.Max;
-                    x.Summary.Running.WaitingForSlot = 3;
-                }}
-            />
-        );
+        const { screen } = await rtlRender_WithWaitForLoad(<Default hasBackupsWaitingForSlot />);
 
         expect(cardOf(screen, "Running now").getByText("3 backups waiting for others to finish")).toBeInTheDocument();
     });
@@ -151,7 +137,7 @@ describe("BackupDecisionLog", () => {
 
     describe("filters", () => {
         it("sends the selected events to the server", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
             await openFilterCategory(fireClick, screen, "Event");
             expect(screen.queryByRole("checkbox", { name: "Info" })).not.toBeInTheDocument();
@@ -162,7 +148,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("sends the reason text to the server", async () => {
-            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
 
             await openFilterCategory(fireClick, screen, "Reason");
             await fillInput(screen.getByPlaceholderText("e.g. Task disabled"), "unreachable");
@@ -172,7 +158,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("offers databases and tasks from the snapshot and sends the selection", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
             await openFilterCategory(fireClick, screen, "Database");
             await fireClick(screen.getByRole("checkbox", { name: "Invoices" }));
@@ -186,7 +172,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("shows load error when the filtered connection fails and reconnects", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
             mockServices.manageServerService.withFailingBackupDecisionLog();
             await openFilterCategory(fireClick, screen, "Database");
@@ -203,7 +189,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("shows load error when the server reports an error for the filtered query", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
             watchMock().mockImplementation((_query, onMessage) => {
                 const timeout = setTimeout(() => onMessage({ Type: "Error", Exception: "Invalid task id" }));
@@ -216,7 +202,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("ignores a failure of the connection closed by a filter change", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
             const onClosedConnectionError = watchMock().mock.lastCall[2];
 
             watchMock().mockImplementation(() => ({ dispose: jest.fn() }));
@@ -228,7 +214,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("sends the date range picked in the calendar with its start and end times", async () => {
-            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
             const today = moment();
             const todayOption = { name: new RegExp(`Choose ${today.format("dddd, MMMM Do, YYYY")}`) };
 
@@ -238,15 +224,15 @@ describe("BackupDecisionLog", () => {
             await fillInput(screen.getByLabelText("Start time"), "08:00");
             await fillInput(screen.getByLabelText("End time"), "17:30");
 
-            const day = today.format("DD/MM/YYYY");
-            expect(screen.getByRole("button", { name: `Date range: ${day} 08:00 - ${day} 17:30` })).toBeInTheDocument();
+            const range = `${today.clone().set({ h: 8, m: 0 }).format("L LT")} - ${today.clone().set({ h: 17, m: 30 }).format("L LT")}`;
+            expect(screen.getByRole("button", { name: `Date range: ${range}` })).toBeInTheDocument();
             const query = new URLSearchParams(lastQuery());
             expect(query.get("from")).toBe(today.clone().set({ h: 8, m: 0 }).startOf("minute").toISOString());
             expect(query.get("to")).toBe(today.clone().set({ h: 17, m: 30 }).endOf("minute").toISOString());
         });
 
         it("sends the whole last day when the end time is not changed", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
             const today = moment();
             const todayOption = { name: new RegExp(`Choose ${today.format("dddd, MMMM Do, YYYY")}`) };
 
@@ -254,14 +240,14 @@ describe("BackupDecisionLog", () => {
             await fireClick(screen.getByRole("gridcell", todayOption));
             await fireClick(screen.getByRole("gridcell", todayOption));
 
-            const day = today.format("DD/MM/YYYY");
-            expect(screen.getByRole("button", { name: `Date range: ${day} 00:00 - ${day} 23:59` })).toBeInTheDocument();
+            const range = `${today.clone().startOf("day").format("L LT")} - ${today.clone().endOf("day").format("L LT")}`;
+            expect(screen.getByRole("button", { name: `Date range: ${range}` })).toBeInTheDocument();
             const query = new URLSearchParams(lastQuery());
             expect(query.get("to")).toBe(today.clone().endOf("day").toISOString());
         });
 
         it("clearing the reason chip removes the reason from the query and the input", async () => {
-            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
 
             await openFilterCategory(fireClick, screen, "Reason");
             await fillInput(screen.getByPlaceholderText("e.g. Task disabled"), "no such reason");
@@ -276,7 +262,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("shows empty set when filters match nothing", async () => {
-            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
 
             mockServices.manageServerService.withBackupDecisionLog((x) => {
                 x.Entries = [];
@@ -289,7 +275,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("clear removes all filters", async () => {
-            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupDecisionLogStory />);
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
             await openFilterCategory(fireClick, screen, "Event");
             await fireClick(screen.getByRole("checkbox", { name: "Failed" }));

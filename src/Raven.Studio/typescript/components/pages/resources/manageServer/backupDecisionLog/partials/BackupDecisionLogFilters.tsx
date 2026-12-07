@@ -9,7 +9,7 @@ import {
 } from "components/common/filterMenu/FilterMenu";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
 import { BackupDecisionCategory, BackupDecisionFilters, BackupDecisionLogTask } from "../backupDecisionLogTypes";
-import { backupDecisionCategories, getEventLabel } from "../backupDecisionLogUtils";
+import { backupDecisionCategories, getEventLabel, getTaskFilterOptions } from "../backupDecisionLogUtils";
 
 interface BackupDecisionLogFiltersProps {
     filters: BackupDecisionFilters;
@@ -36,7 +36,7 @@ export default function BackupDecisionLogFilters({
             key: "reason",
             label: "Reason",
             icon: "search",
-            type: "text",
+            type: "search",
             value: reason,
             placeholder: "e.g. Task disabled",
             onChange: handleReasonChange,
@@ -64,7 +64,7 @@ export default function BackupDecisionLogFilters({
             label: "Task",
             icon: "tasks",
             type: "checkboxList",
-            options: tasks.map((x) => ({ value: String(x.TaskId), label: `${x.TaskName} (${x.Database})` })),
+            options: getTaskFilterOptions(tasks),
             selectedValues: filters.taskIds,
             onChange: (taskIds) => onChange((prev) => ({ ...prev, taskIds })),
         },
