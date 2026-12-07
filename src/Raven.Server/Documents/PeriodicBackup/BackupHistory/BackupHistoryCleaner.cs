@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.ServerWide;
 using Raven.Server.Background;
@@ -43,54 +44,71 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
         }
     }
 
-    internal long DeleteDatabaseHistory(string databaseName) =>
-        AsyncHelpers.RunSync(() => DeleteExpiredEntriesAsync(new DatabaseToClean(databaseName, DateTime.MaxValue, [])));
-
-    internal async Task<long> CleanupAsync(DateTime utcNow)
+    internal long DeleteDatabaseHistory(string databaseName)
     {
-        var deleted = 0L;
+        var databasesToClean = new Queue<DatabaseToClean>();
 
-        foreach (var database in GetDatabasesToClean(utcNow))
-        {
-            CancellationToken.ThrowIfCancellationRequested();
+        using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+            databasesToClean.Enqueue(new DatabaseToClean(databaseName, DateTime.MaxValue,
+                BackupHistoryStorage.GetTasksToClean(context, databaseName, DateTime.MaxValue, tasksToKeepNewestFullBackup: [])));
 
-            try
-            {
-                var deletedFromDatabase = await DeleteExpiredEntriesAsync(database);
-                deleted += deletedFromDatabase;
-
-                if (Logger.IsDebugEnabled)
-                    Logger.Debug($"Removed {deletedFromDatabase} backup history entries of '{database.DatabaseName}' that are older than {database.CutoffTime:O}.");
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                if (Logger.IsWarnEnabled)
-                    Logger.Warn($"Failed to remove the expired backup history of '{database.DatabaseName}'.", e);
-            }
-        }
-
-        return deleted;
+        return AsyncHelpers.RunSync(() => DeleteExpiredEntriesAsync(databasesToClean, CancellationToken.None));
     }
 
-    private async Task<long> DeleteExpiredEntriesAsync(DatabaseToClean database)
+    internal Task<long> CleanupAsync(DateTime utcNow) =>
+        DeleteExpiredEntriesAsync(GetDatabasesToClean(utcNow), CancellationToken);
+
+    private async Task<long> DeleteExpiredEntriesAsync(Queue<DatabaseToClean> databasesToClean, CancellationToken token)
     {
         var maxEntriesToDelete = _forTestingPurposes?.MaxEntriesToDeletePerCommand ?? MaxEntriesToDeletePerCommand;
         var deleted = 0L;
 
         while (true)
         {
-            var command = new DeleteExpiredBackupHistoryCommand(database.DatabaseName, database.CutoffTime, database.TasksToKeepNewestFullBackup, maxEntriesToDelete);
-            await _serverStore.Engine.TxMerger.Enqueue(command);
+            token.ThrowIfCancellationRequested();
 
-            deleted += command.DeletedEntries;
-            if (command.DeletedEntries < maxEntriesToDelete)
+            var expiredEntries = TakeNextExpiredEntries(databasesToClean, maxEntriesToDelete);
+            if (expiredEntries.Count == 0)
                 return deleted;
+
+            var command = new DeleteExpiredBackupHistoryCommand(expiredEntries);
+            await _serverStore.Engine.TxMerger.Enqueue(command);
+            deleted += command.DeletedEntries;
+
+            if (Logger.IsDebugEnabled)
+                Logger.Debug($"Removed {command.DeletedEntries} expired backup history entries of '{string.Join("', '", expiredEntries.Select(entry => entry.DatabaseName).Distinct())}'.");
         }
     }
 
-    private List<DatabaseToClean> GetDatabasesToClean(DateTime utcNow)
+    private List<ExpiredBackupHistoryEntry> TakeNextExpiredEntries(Queue<DatabaseToClean> databasesToClean, int maxEntries)
     {
-        var databasesToClean = new List<DatabaseToClean>();
+        var expiredEntries = new List<ExpiredBackupHistoryEntry>();
+
+        using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            while (databasesToClean.TryPeek(out var database))
+            {
+                while (database.TasksToClean.TryPeek(out var task))
+                {
+                    BackupHistoryStorage.CollectExpiredEntries(context, database.DatabaseName, task.TaskId, database.CutoffTime, task.KeptFullBackupTicks, maxEntries, expiredEntries);
+                    if (expiredEntries.Count == maxEntries)
+                        return expiredEntries;
+
+                    database.TasksToClean.Dequeue();
+                }
+
+                databasesToClean.Dequeue();
+            }
+        }
+
+        return expiredEntries;
+    }
+
+    private Queue<DatabaseToClean> GetDatabasesToClean(DateTime utcNow)
+    {
+        var databasesToClean = new Queue<DatabaseToClean>();
 
         using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         using (context.OpenReadTransaction())
@@ -108,10 +126,8 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
                             ? databaseRecord.PeriodicBackupsTaskIds.ToHashSet()
                             : [];
 
-                        if (BackupHistoryStorage.HasExpiredEntries(context, databaseName, cutoffTime, tasksToKeepNewestFullBackup) == false)
-                            continue;
-
-                        databasesToClean.Add(new DatabaseToClean(databaseName, cutoffTime, tasksToKeepNewestFullBackup));
+                        databasesToClean.Enqueue(new DatabaseToClean(databaseName, cutoffTime,
+                            BackupHistoryStorage.GetTasksToClean(context, databaseName, cutoffTime, tasksToKeepNewestFullBackup)));
                     }
                 }
                 catch (Exception e)
@@ -142,7 +158,7 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
     internal static TimeSpan GetRetentionPeriod(ServerStore serverStore, RawDatabaseRecord databaseRecord) =>
         ((TimeSetting)RavenConfiguration.GetValue(x => x.Backup.BackupHistoryRetentionPeriod, serverStore.Configuration, databaseRecord.Settings)).AsTimeSpan;
 
-    private readonly record struct DatabaseToClean(string DatabaseName, DateTime CutoffTime, HashSet<long> TasksToKeepNewestFullBackup);
+    private readonly record struct DatabaseToClean(string DatabaseName, DateTime CutoffTime, Queue<(long TaskId, long? KeptFullBackupTicks)> TasksToClean);
 
     private TestingStuff _forTestingPurposes;
 
