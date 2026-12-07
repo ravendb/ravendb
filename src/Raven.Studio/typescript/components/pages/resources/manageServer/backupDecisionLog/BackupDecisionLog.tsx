@@ -91,15 +91,17 @@ function BackupDecisionLogContent({ details, isError, isFiltering, onRefresh }: 
     }
 
     const shownCount = details.Entries.length;
+    const isSubsetShown = shownCount < details.TotalResults;
     const eventsText = pluralizeHelpers.pluralize(details.TotalResults, "event", "events", true);
 
     return (
         <>
-            <div className="text-muted mb-2">
-                {shownCount < details.TotalResults
-                    ? `Showing the newest ${shownCount} of ${details.TotalResults} ${eventsText}. Use filters to see older ones.`
-                    : `Showing ${shownCount} ${eventsText}.`}
-            </div>
+            {isSubsetShown && (
+                <div className="text-muted mb-2">
+                    Showing the newest {shownCount.toLocaleString()} of {details.TotalResults.toLocaleString()}{" "}
+                    {eventsText}. Use filters to see older ones.
+                </div>
+            )}
             <BackupDecisionLogTable entries={details.Entries} />
         </>
     );

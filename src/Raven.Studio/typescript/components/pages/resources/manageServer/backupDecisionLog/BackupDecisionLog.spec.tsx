@@ -35,7 +35,7 @@ describe("BackupDecisionLog", () => {
         expect(lastQuery()).toBe("take=512");
         expect(screen.getByText("Node A")).toBeInTheDocument();
         expect(screen.getByText(failedReason)).toBeInTheDocument();
-        expect(screen.getByText(`Showing ${entries.length} events.`)).toBeInTheDocument();
+        expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
     });
 
     it("shows empty state when there are no decisions", async () => {
@@ -86,14 +86,16 @@ describe("BackupDecisionLog", () => {
                         Count: 1,
                     },
                 ],
-                TotalResults: entries.length + 1,
+                TotalResults: 800,
             })
         );
 
         expect(screen.getByText("x 6")).toBeInTheDocument();
         expect(screen.getAllByText("x 5")).toHaveLength(2);
         expect(screen.getByText("Started now")).toBeInTheDocument();
-        expect(screen.getByText(`Showing ${entries.length + 1} events.`)).toBeInTheDocument();
+        expect(
+            screen.getByText(`Showing the newest ${entries.length + 1} of 800 events. Use filters to see older ones.`)
+        ).toBeInTheDocument();
     });
 
     it("renders repeats with range and count", async () => {
@@ -196,7 +198,7 @@ describe("BackupDecisionLog", () => {
             mockServices.manageServerService.withBackupDecisionLog();
             await fireClick(screen.getByRole("button", { name: /Refresh/ }));
 
-            expect(await screen.findByText(`Showing ${entries.length} events.`)).toBeInTheDocument();
+            expect(await screen.findByText(failedReason)).toBeInTheDocument();
             expect(lastQuery()).toBe("take=512&database=Invoices");
         });
 
