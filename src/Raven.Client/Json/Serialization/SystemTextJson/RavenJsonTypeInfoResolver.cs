@@ -20,6 +20,7 @@ using System.Text.Json.Serialization.Metadata;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Identity;
 using Raven.Client.Documents.Operations.Backups.Sharding;
+using Raven.Client.Documents.Queries.Facets;
 using Raven.Client.Extensions;
 using Raven.Client.Json.Serialization.SystemTextJson.Internal;
 using Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters;
@@ -1920,7 +1921,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             [typeof(Dictionary<string, DeletionInProgressStatus>)] = new DictionaryComparerKeeper<string, DeletionInProgressStatus>(),
             [typeof(Dictionary<int, DatabaseTopology>)] = new DictionaryComparerKeeper<int, DatabaseTopology>(),
             [typeof(Dictionary<int, ShardBucketMigration>)] = new DictionaryComparerKeeper<int, ShardBucketMigration>(),
-            [typeof(Dictionary<int, SingleShardRestoreSetting>)] = new DictionaryComparerKeeper<int, SingleShardRestoreSetting>()
+            [typeof(Dictionary<int, SingleShardRestoreSetting>)] = new DictionaryComparerKeeper<int, SingleShardRestoreSetting>(),
+            [typeof(Dictionary<FacetAggregation, HashSet<FacetAggregationField>>)] = new DictionaryComparerKeeper<FacetAggregation, HashSet<FacetAggregationField>>()
         };
 
         internal static IEnumerable<Type> KnownComparerKeeperTypes => KnownComparerKeepers.Keys;

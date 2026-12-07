@@ -54,6 +54,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
     [JsonSerializable(typeof(global::Raven.Client.Documents.Operations.TimeSeries.GetMultipleTimeSeriesRangesCommand.RequestBody))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Operations.TransactionsRecording.StartTransactionsRecordingOperation.Parameters), TypeInfoPropertyName = "StartTransactionsRecordingOperationParameters")]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Facets.FacetResult))]
+    [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Facets.FacetSetup))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Sorting.SorterDefinition))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.Suggestions.SuggestionResult))]
     [JsonSerializable(typeof(global::Raven.Client.Documents.Queries.TimeSeries.TimeSeriesAggregationResult))]

@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Raven.Client.Documents.Queries.Facets;
 using Raven.Client.Util;
 using Sparrow.Extensions;
 
@@ -53,7 +54,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal.Converters
             [typeof(decimal)] = new DictionaryKey<decimal>(),
             [typeof(Guid)] = new DictionaryKey<Guid>(),
             [typeof(DateTime)] = new DictionaryKey<DateTime>(),
-            [typeof(DateTimeOffset)] = new DictionaryKey<DateTimeOffset>()
+            [typeof(DateTimeOffset)] = new DictionaryKey<DateTimeOffset>(),
+            [typeof(FacetAggregation)] = new DictionaryKey<FacetAggregation>()
         };
 
         internal static IEnumerable<Type> KnownDictionaryKeyTypes => KnownDictionaryKeys.Keys;
