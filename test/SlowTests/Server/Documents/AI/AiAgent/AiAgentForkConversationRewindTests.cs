@@ -705,5 +705,150 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var after = await GetDetailedMessagesAsync(store, "chats/1");
             Assert.Equal(afterTheSecondTurn, after.Messages.Count);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B26_ARewindByAMessageWhosePointIsInAnArchive_FindsItThere()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            for (int i = 1; i <= 4; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var questionOfTheLastTurn = before.Messages.Last(m => m.Role == AiMessageRole.User);
+
+            await store.AI.RewindConversationAsync("chats/1", questionOfTheLastTurn.Seq, GetChangeVector(store, "chats/1"));
+
+            // the point it landed on came from an archive, so the conversation keeps its earlier turns
+            var after = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.True(after.Messages.Count > 1,
+                $"expected the rewind to land on a real point, not on the system prompt alone (got {after.Messages.Count} messages)");
+            Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("turn 4") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B27_ARewindToTheSystemPrompt_TakesTheSubConversationsAndAttachmentsWithIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "notes.txt",
+                    new MemoryStream(Encoding.UTF8.GetBytes("hello")), "text/plain");
+                await session.SaveChangesAsync();
+            }
+
+            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{}");
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            var firstQuestion = before.Messages[1];
+            Assert.Equal(AiMessageRole.User, firstQuestion.Role);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            Assert.False(DocumentExists(store, "chats/1/sub1"), "the sub-conversation went with the turns");
+            using (var session = store.OpenAsyncSession())
+            {
+                var entity = await session.LoadAsync<object>("chats/1");
+                Assert.Empty(session.Advanced.Attachments.GetNames(entity));
+            }
+
+            Assert.False(HasOpenActionCalls(store, "chats/1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B28_ARewindToAMessageThatIsNotTheUsers_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var answer = messages[^1];
+            Assert.Equal(AiMessageRole.Assistant, answer.Role);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", answer.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("not one of the user's", ex.Message);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the refused rewind changed nothing");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B29_ARewindToAMessageThatIsNotThere_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", 9999, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no message numbered", ex.Message);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the refused rewind changed nothing");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B30_ARewindWithNoPointBeforeIt_IsRefusedRatherThanEmptyingTheConversation()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // no snapshots at all, so no message carries a point
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var questionOfTurnTwo = messages[^2];
+            Assert.Equal(AiMessageRole.User, questionOfTurnTwo.Role);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is untouched");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B31_ARewindToTheFirstQuestion_KeepsTheAgentsParameters()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            var before = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var firstQuestion = before.First(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Contains(after, m => m.Content?.Contains("customerId") == true);
+            Assert.DoesNotContain(after, m => m.Content?.Contains("turn 1") == true);
+        }
     }
 }

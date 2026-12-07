@@ -130,11 +130,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
 
             var adjustedIdLsv = context.GetLazyString(adjustedId);
-            var lowerAdjustedIdLsv = context.GetLazyString(adjustedId.ToLowerInvariant());
 
             // the set is replaced, not merged: whatever hangs on the document now goes, and the
             // revision's own attachments take its place
-            _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, lowerAdjustedIdLsv);
+            _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, adjustedIdLsv);
             _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, adjustedIdLsv, adjustedData, out var hasAttachments);
 
             // a rewind's own version would evict the oldest revision, which can be the one its token
@@ -254,15 +253,20 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        conversation.Messages.RemoveRange(1, conversation.Messages.Count - 1);
+        // the opening messages are the conversation's own: the system prompt, and the parameters a
+        // conversation with any is given next. A turn never wrote them, so a rewind does not drop them
+        var opening = conversation.Parameters != null && conversation.Messages.Count > 1 ? 2 : 1;
+
+        conversation.Messages.RemoveRange(opening, conversation.Messages.Count - opening);
         conversation.OpenActionCalls.Clear();
         conversation.SubConversationIds.Clear();
+        conversation.LinkedConversations.Clear();
         conversation.CurrentUsage = new AiUsage();
 
         var data = conversation.ToBlittable(context);
 
-        var lowerTargetId = context.GetLazyString(targetId.ToLowerInvariant());
-        _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, lowerTargetId);
+        var targetIdLsv = context.GetLazyString(targetId);
+        _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, targetIdLsv);
 
         var putResult = _database.DocumentsStorage.Put(context, targetId, null, data,
             nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
