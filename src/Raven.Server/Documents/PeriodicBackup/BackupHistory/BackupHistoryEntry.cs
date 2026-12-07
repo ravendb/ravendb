@@ -56,6 +56,20 @@ public class BackupHistoryEntry : IDynamicJson
             Status = error == null ? BackupRunStatus.Canceled : BackupRunStatus.Failed
         };
 
+    internal static BackupHistoryEntry CreateForSkippedIncrementalBackup(PeriodicBackupStatus status, DateTime skippedAtUtc, string nodeTag, string taskName) =>
+        new()
+        {
+            CreatedAt = skippedAtUtc,
+            DurationInMs = 0,
+            BackupType = status.BackupType,
+            BackupKind = BackupKind.Incremental,
+            NodeTag = nodeTag,
+            LastFullBackup = status.LastFullBackup,
+            TaskName = taskName,
+            Trigger = BackupTrigger.Scheduled,
+            Status = BackupRunStatus.Skipped
+        };
+
     public DateTime CreatedAt { get; set; }
     public long? DurationInMs { get; set; }
     public string Error { get; set; }

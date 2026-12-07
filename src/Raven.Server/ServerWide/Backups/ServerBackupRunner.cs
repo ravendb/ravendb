@@ -374,10 +374,8 @@ public class ServerBackupRunner : IDisposable
             backupState.BackupStatus = backupState.GetMostUpdatedLocalBackupStatus(backupState.BackupStatus);
             backupState.BackupStatus.Version++;
             backupState.BackupStatus.Error = new Error { Exception = e.ToString(), At = DateTime.UtcNow };
-            backupState.BackupStatus.BackupType = backupState.Configuration.BackupType;
             backupState.BackupStatus.IsFull = isFullBackup;
             backupState.BackupStatus.NodeTag = _serverStore.NodeTag;
-            backupState.BackupStatus.DurationInMs = 0;
             if (isFullBackup)
                 backupState.BackupStatus.LastFullBackupInternal = startTimeInUtc;
             else
@@ -385,7 +383,8 @@ public class ServerBackupRunner : IDisposable
 
             BackupUtils.SaveBackupStatus(backupState.BackupStatus, backupState.DatabaseName, _serverStore, backupState.Logger);
 
-            var historyEntry = new BackupHistoryEntry(backupState.BackupStatus, backupState.Configuration.Name, trigger, skipped: false);
+            var historyEntry = BackupHistoryEntry.CreateForInterruptedBackup(backupState.BackupStatus, startTimeInUtc, isFullBackup, durationInMs: 0, _serverStore.NodeTag,
+                backupState.Configuration.Name, trigger, error: e.ToString());
             BackupHistoryStorage.UpdateBackupHistory(backupState.DatabaseName, _serverStore, backupState.Configuration.TaskId, historyEntry, backupResult: null, onProgress: null, backupState.Logger, operationCancelToken: null);
 
             AddDatabaseAlert(backupState.DatabaseName, AlertRaised.Create(
@@ -1616,7 +1615,8 @@ public class ServerBackupRunner : IDisposable
         try
         {
             await BackupHistoryStorage.UpdateBackupHistoryAsync(_serverStore, updates.Select(update => new BackupHistoryUpdate(update.BackupState.DatabaseName, update.BackupStatus.TaskId,
-                new BackupHistoryEntry(update.BackupStatus, update.BackupState.Configuration.Name, BackupTrigger.Scheduled, skipped: true), Result: null)).ToList());
+                BackupHistoryEntry.CreateForSkippedIncrementalBackup(update.BackupStatus, update.BackupStatus.LastIncrementalBackupInternal.Value, _serverStore.NodeTag,
+                    update.BackupState.Configuration.Name), Result: null)).ToList());
         }
         catch (Exception e) when (_serverStore.ServerShutdown.IsCancellationRequested == false)
         {
@@ -1641,10 +1641,6 @@ public class ServerBackupRunner : IDisposable
                 var backupStatus = JsonDeserializationClient.PeriodicBackupStatus(context.ReadObject(currentStatus.ToJson(), "skipped-incremental-backup-status"));
 
                 backupStatus.Version++;
-                backupStatus.IsFull = false;
-                backupStatus.NodeTag = _serverStore.NodeTag;
-                backupStatus.Error = null;
-                backupStatus.DurationInMs = 0;
                 backupStatus.LastIncrementalBackup = backupStatus.LastIncrementalBackupInternal = nextBackup.DateTime;
 
                 if (backupStatus.LocalBackup != null)
