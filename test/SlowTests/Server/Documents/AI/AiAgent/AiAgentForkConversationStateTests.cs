@@ -25,7 +25,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
             var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            
+
             Assert.NotNull(snapshotToken);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");

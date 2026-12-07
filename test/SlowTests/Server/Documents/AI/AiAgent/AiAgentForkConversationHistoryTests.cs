@@ -27,7 +27,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Take a snapshot after history docs have been created
             var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            
+
 
             var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);

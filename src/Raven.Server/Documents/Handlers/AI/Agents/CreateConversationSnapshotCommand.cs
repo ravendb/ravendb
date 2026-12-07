@@ -54,6 +54,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
                         throw new NotSupportedException($"Cannot take a snapshot of conversation '{_conversationId}': one of its revisions is stored in the legacy revision format.");
         return 1;
     }
+
     internal static void CollectSubConversationRevisions(DocumentDatabase database, DocumentsOperationContext context,
         string rootConversationId, string documentId, Dictionary<string, string> revisions)
     {

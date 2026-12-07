@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Raven.Client;
-using Raven.Client.Documents.Attachments;
 using Raven.Client.Documents.Operations.AI;
-using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.TransactionMerger.Commands;
@@ -240,9 +238,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// Documents not tracked in SubConversationIds are left untouched.
-    /// </summary>
-    /// <summary>
     /// The state before the first turn was never stored - a conversation reaches storage at the end
     /// of its first turn - so it is built from the system prompt the live document still carries.
     /// </summary>
@@ -277,6 +272,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         return 1;
     }
 
+    /// <summary>
+    /// Documents not tracked in SubConversationIds are left untouched.
+    /// </summary>
     private void CleanupExistingSubConversations(DocumentsOperationContext context, string documentId, HashSet<string> visited,
         HashSet<string> restoredFromTheToken)
     {

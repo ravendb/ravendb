@@ -291,7 +291,7 @@ public class AiOperations
         return _executor.SendAsync(new RewindConversationOperation(conversationId, seq, expectedChangeVector), token);
     }
 
-    /// <inheritdoc cref="RewindConversationAsync"/>
+    /// <inheritdoc cref="RewindConversationAsync(string, long, string, CancellationToken)"/>
     public AiForkConversationResult RewindConversation(string conversationId, long seq, string expectedChangeVector = null)
     {
         return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, seq, expectedChangeVector));

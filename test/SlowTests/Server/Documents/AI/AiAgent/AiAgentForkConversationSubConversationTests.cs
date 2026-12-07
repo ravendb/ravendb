@@ -26,7 +26,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
             var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            
+
             Assert.NotNull(snapshotToken);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
@@ -123,7 +123,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/A");
 
             var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            
+
             Assert.NotNull(snapshotToken);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");

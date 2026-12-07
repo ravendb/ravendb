@@ -31,7 +31,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
             var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            
+
             Assert.NotNull(snapshotToken);
 
             var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "from-snapshot");
