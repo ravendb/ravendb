@@ -44,6 +44,20 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
+        [RavenAction("/admin/periodic-backup/history/node", "POST", AuthorizationStatus.ClusterAdmin)]
+        public async Task GetBackupHistoryOfNode()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryOfNode(this))
+                await processor.ExecuteAsync();
+        }
+
+        [RavenAction("/admin/periodic-backup/history/timeline/node", "POST", AuthorizationStatus.ClusterAdmin)]
+        public async Task GetBackupHistoryTimelineOfNode()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryTimelineOfNode(this))
+                await processor.ExecuteAsync();
+        }
+
         [RavenAction("/admin/periodic-backup/history/groups", "POST", AuthorizationStatus.ClusterAdmin)]
         public async Task GetBackupHistoryGroups()
         {

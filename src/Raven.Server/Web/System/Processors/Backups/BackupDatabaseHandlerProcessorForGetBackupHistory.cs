@@ -14,6 +14,8 @@ namespace Raven.Server.Web.System.Processors.Backups;
 
 internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : AbstractBackupHistoryHandlerProcessor
 {
+    private const string NodePath = "/admin/periodic-backup/history/node";
+
     private const string GroupsPath = "/admin/periodic-backup/history/groups";
 
     private const string FullBackupsPath = "/admin/periodic-backup/history/full-backups";
@@ -52,7 +54,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
                     : new BackupHistory();
             }
 
-            var otherNodeTags = IsNodeRequest() ? [] : GetOtherNodeTags();
+            var otherNodeTags = GetOtherNodeTags();
             var (answeredNodeTags, nodeTagsWithResultsNotReturned) =
                 await JoinOtherNodesHistoryAsync(backupHistory, query, otherNodeTags.Where(query.MatchesNode).ToList());
             var fullBackupNodeTags = answeredNodeTags.Concat(otherNodeTags.Where(nodeTag => query.MatchesNode(nodeTag) == false)).ToList();
@@ -69,7 +71,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             if (query.SortNeedsFullBackups)
                 await CompleteFullBackupsFromOtherNodesAsync(backupHistory, fullBackupNodeTags);
 
-            backupHistory.SortAndPage(query, keepGroupsWithoutFullBackup: IsNodeRequest());
+            backupHistory.SortAndPage(query, keepGroupsWithoutFullBackup: false);
 
             if (query.SortNeedsFullBackups == false)
                 await CompleteFullBackupsFromOtherNodesAsync(backupHistory, fullBackupNodeTags);
@@ -91,7 +93,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
             ? int.MaxValue
             : (int)Math.Min((long)query.Start + query.PageSize, int.MaxValue);
 
-        var pathAndQuery = GetPathAndQueryForNode(RequestHandler, HttpContext.Request.Path, (RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
+        var pathAndQuery = GetPathAndQueryForNode(RequestHandler, NodePath, (RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
 
         foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, GetRequestBodyForNode(), nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))
