@@ -67,7 +67,6 @@
         "ajv": "^8.16.0",
         "antlr4ts-cli": "^0.5.0-alpha.4",
         "circular-dependency-plugin": "^5.2.2",
-        "clean-webpack-plugin": "^4.0.0",
         "copy-webpack-plugin": "^14.0.0",
         "css-loader": "^7.1.2",
         "css-minimizer-webpack-plugin": "^8.0.0",
@@ -141,7 +140,7 @@
         "lodash": "^4.17.23",
         "moment": "^2.31.0",
         "motion": "^12.38.0",
-        "node-forge": "^1.4.3",
+        "node-forge": "^1.4.4",
         "packery": "^2.1.2",
         "prismjs": "^1.30.0",
         "rbush": "^2.0.2",
@@ -168,10 +167,8 @@
             "moment-timezone": "^0.6.0"
         },
         "@storybook/test-runner": {
-            "jest-playwright-preset": {
-                "jest-process-manager": {
-                    "wait-on": "^9.0.1"
-                }
+            "jest-process-manager": {
+                "wait-on": "^9.5.1"
             },
             "uuid": "^11.1.1"
         },
