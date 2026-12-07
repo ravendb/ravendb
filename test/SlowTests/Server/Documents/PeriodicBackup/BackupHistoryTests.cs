@@ -142,7 +142,10 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(expectedBackupDirectory, fullBackupResult.LocalBackup.BackupDirectory);
 
         // IncrementalBackupResult fields assertions
-        Assert.True(incrementalBackupResult.Documents.Processed);
+        Assert.Equal(BackupRunStatus.Skipped, incrementalBackupHistoryEntry.Status);
+        Assert.Equal(1, incrementalBackupHistoryEntry.SkippedCount);
+        Assert.Equal(incrementalBackupHistoryEntry.CreatedAt, incrementalBackupHistoryEntry.LastSkippedAt);
+        Assert.Contains(incrementalBackupResult.Messages, message => message.EndsWith(BackupTask.GetSkippedIncrementalBackupMessage(fullBackupHistoryEntry.CreatedAt)));
         Assert.Equal(0, incrementalBackupResult.Documents.ReadCount);
         Assert.Null(incrementalBackupResult.LocalBackup.BackupDirectory);
     }
@@ -373,8 +376,11 @@ public class BackupHistoryTests : ClusterTestBase
                 });
             }
 
-            Assert.Equal(expectedBackupHistory.Groups.Single().IncrementalBackupsCount, incrementalRuns.TotalResults);
-            Assert.All(incrementalRuns.Runs, run => Assert.Equal(BackupKind.Incremental, run.BackupKind));
+            var skipSeries = Assert.Single(incrementalRuns.Runs);
+            Assert.Equal(1, incrementalRuns.TotalResults);
+            Assert.Equal(BackupKind.Incremental, skipSeries.BackupKind);
+            Assert.Equal(BackupRunStatus.Skipped, skipSeries.Status);
+            Assert.Equal(expectedBackupHistory.Groups.Single().IncrementalBackupsCount, skipSeries.SkippedCount);
         }
     }
 
@@ -3160,6 +3166,323 @@ public class BackupHistoryTests : ClusterTestBase
         public BackupRunType? RunType { get; set; }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldStoreConsecutiveSkippedRunsOfATaskAsOneSeries()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        const string taskName = "Daily backup";
+        const string query = "taskId=1&groupBy=None&runType=Incremental&sortBy=Date&descending=false";
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: taskName);
+        foreach (var minutes in new[] { 1, 2, 3 })
+            await StoreSkippedRunAsync(start.AddMinutes(minutes), start);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(1, GetLong(history, "TotalResults"));
+            Assert.Equal(new[] { DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)) }, GetObjects(history, "Runs").Select(DescribeSeries));
+            Assert.Equal(2, CountStoredEntries(server));
+            Assert.Equal(1, CountStoredDetails(server));
+
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(4), lastFullBackup: start, isFull: false, taskName: taskName);
+            await StoreSkippedRunAsync(start.AddMinutes(5), start);
+
+            history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(3, GetLong(history, "TotalResults"));
+            Assert.Equal(new[]
+            {
+                DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)),
+                DescribeSeries(start.AddMinutes(4), "Completed", "Scheduled", skippedCount: null, lastSkippedAt: null),
+                DescribeSeries(start.AddMinutes(5), "Skipped", "Scheduled", 1, start.AddMinutes(5))
+            }, GetObjects(history, "Runs").Select(DescribeSeries));
+
+            var fullBackupOfAnotherNode = start.AddMinutes(6).AddSeconds(30);
+            await StoreSkippedRunAsync(start.AddMinutes(6), start);
+            await StoreSkippedRunAsync(start.AddMinutes(7), fullBackupOfAnotherNode);
+            await StoreSkippedRunAsync(start.AddMinutes(8), fullBackupOfAnotherNode, trigger: BackupTrigger.BackupNow);
+            await StoreSkippedRunAsync(start.AddMinutes(9), fullBackupOfAnotherNode, trigger: BackupTrigger.BackupNow, name: $"{taskName} renamed");
+
+            history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(6, GetLong(history, "TotalResults"));
+            Assert.Equal(new[]
+            {
+                DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)),
+                DescribeSeries(start.AddMinutes(4), "Completed", "Scheduled", skippedCount: null, lastSkippedAt: null),
+                DescribeSeries(start.AddMinutes(5), "Skipped", "Scheduled", 2, start.AddMinutes(6)),
+                DescribeSeries(start.AddMinutes(7), "Skipped", "Scheduled", 1, start.AddMinutes(7)),
+                DescribeSeries(start.AddMinutes(8), "Skipped", "BackupNow", 1, start.AddMinutes(8)),
+                DescribeSeries(start.AddMinutes(9), "Skipped", "BackupNow", 1, start.AddMinutes(9))
+            }, GetObjects(history, "Runs").Select(DescribeSeries));
+            Assert.Equal([taskName, taskName, taskName, taskName, taskName, $"{taskName} renamed"], GetObjects(history, "Runs").Select(run => GetString(run, "TaskName")));
+            Assert.Equal(7, CountStoredEntries(server));
+            Assert.Equal(2, CountStoredDetails(server));
+        }
+
+        Task StoreSkippedRunAsync(DateTime createdAt, DateTime lastFullBackup, BackupTrigger trigger = BackupTrigger.Scheduled, string name = taskName) =>
+            StoreHistoryEntryAsync(server, store.Database, taskId: 1, createdAt, lastFullBackup, isFull: false, taskName: name, durationInMs: 0, skipped: true, trigger: trigger);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldNotCountARetriedOrALateSkippedRunTwice()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        const string query = "taskId=1&groupBy=None&runType=Incremental";
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            await StoreSkippedRunAsync(start.AddMinutes(1));
+            await StoreSkippedRunAsync(start.AddMinutes(1));
+
+            var history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(new[] { DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 1, start.AddMinutes(1)) }, GetObjects(history, "Runs").Select(DescribeSeries));
+            Assert.Equal(1, CountStoredEntries(server));
+
+            await StoreSkippedRunAsync(start.AddMinutes(2));
+            await StoreSkippedRunAsync(start.AddMinutes(2));
+
+            history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(new[] { DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 2, start.AddMinutes(2)) }, GetObjects(history, "Runs").Select(DescribeSeries));
+
+            await StoreSkippedRunAsync(start.AddSeconds(90));
+
+            history = await GetHistoryJsonAsync(context, store, [store.Database], query);
+            Assert.Equal(new[] { DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 2, start.AddMinutes(2)) }, GetObjects(history, "Runs").Select(DescribeSeries));
+            Assert.Equal(1, CountStoredEntries(server));
+            Assert.Equal(0, CountStoredDetails(server));
+        }
+
+        Task StoreSkippedRunAsync(DateTime createdAt) =>
+            StoreHistoryEntryAsync(server, store.Database, taskId: 1, createdAt, lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldCountEverySkippedRunOfASeriesInTheCountsButListTheSeriesOnce()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        var nodeTag = server.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start);
+        foreach (var minutes in new[] { 1, 2, 3 })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(minutes), lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(4), lastFullBackup: start, isFull: false);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var countTotal in new[] { true, false })
+            {
+                var history = await GetHistoryJsonAsync(context, store, [store.Database], $"countTotal={countTotal}");
+                Assert.Equal(countTotal ? 1 : -1, GetLong(history, "TotalResults"));
+
+                var group = Assert.Single(GetObjects(history, "Groups"));
+                Assert.Equal(4, GetLong(group, "IncrementalBackupsCount"));
+                Assert.Equal(3, GetLong(GetObject(group, "IncrementalBackupsByStatus"), "Skipped"));
+                Assert.Equal(1, GetLong(GetObject(group, "IncrementalBackupsByStatus"), "Completed"));
+            }
+
+            var incrementals = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&runType=Incremental");
+            Assert.Equal(2, GetLong(incrementals, "TotalResults"));
+            Assert.Equal(2, GetObjects(incrementals, "Runs").Count);
+
+            var counts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start.AddMinutes(-1))), "Counts");
+            Assert.Equal(5, GetLong(counts, "Total"));
+            Assert.Equal(3, GetLong(GetObject(counts, "ByStatus"), "Skipped"));
+            Assert.Equal(2, GetLong(GetObject(counts, "ByStatus"), "Completed"));
+            Assert.Equal(4, GetLong(GetObject(counts, "ByRunType"), "Incremental"));
+            Assert.Equal(1, GetLong(GetObject(counts, "ByRunType"), "Full"));
+            Assert.Equal(5, GetLong(GetObject(counts, "ByTrigger"), "Scheduled"));
+            Assert.Equal(5, GetLong(GetObject(counts, "ByNode"), nodeTag));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldReturnASkipSeriesThatStartedBeforeTheRangeAndContinuesIntoIt()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+        foreach (var (taskId, skippedHours) in new[] { (1L, new[] { 1, 2, 3 }), (2L, new[] { 1, 2 }) })
+        {
+            await StoreHistoryEntryAsync(server, store.Database, taskId, start, lastFullBackup: start);
+            foreach (var hours in skippedHours)
+                await StoreHistoryEntryAsync(server, store.Database, taskId, start.AddHours(hours), lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+        }
+
+        var from = start.AddMinutes(150);
+        var range = $"from={Uri.EscapeDataString(from.ToString("O"))}";
+        var expectedSeries = DescribeSeries(start.AddHours(1), "Skipped", "Scheduled", 3, start.AddHours(3));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            foreach (var databases in new[] { new[] { store.Database }, Array.Empty<string>() })
+            {
+                foreach (var sortBy in new[] { "Date", "TaskName", "Duration", "Database" })
+                {
+                    foreach (var descending in new[] { true, false })
+                    {
+                        var query = $"{range}&sortBy={sortBy}&descending={descending}";
+
+                        var runs = await GetHistoryJsonAsync(context, store, databases, $"groupBy=None&{query}");
+                        Assert.Equal(1, GetLong(runs, "TotalResults"));
+                        Assert.Equal(new[] { expectedSeries }, GetObjects(runs, "Runs").Select(DescribeSeries));
+
+                        var pageOfRuns = await GetHistoryJsonAsync(context, store, databases, $"groupBy=None&{query}&countTotal=false");
+                        Assert.Equal(new[] { expectedSeries }, GetObjects(pageOfRuns, "Runs").Select(DescribeSeries));
+
+                        foreach (var countTotal in new[] { true, false })
+                        {
+                            var group = Assert.Single(GetObjects(await GetHistoryJsonAsync(context, store, databases, $"groupBy=FullBackup&{query}&countTotal={countTotal}"), "Groups"));
+                            Assert.Equal(1, GetLong(group, "TaskId"));
+                            Assert.Equal(start, GetDateTime(GetObject(group, "FullBackup"), "CreatedAt"));
+                            Assert.Equal(3, GetLong(group, "IncrementalBackupsCount"));
+                            Assert.Equal(3, GetLong(GetObject(group, "IncrementalBackupsByStatus"), "Skipped"));
+                        }
+                    }
+                }
+            }
+
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(from)}&to={Uri.EscapeDataString(start.AddHours(4).ToString("O"))}");
+            var row = Assert.Single(GetObjects(timeline, "Rows"));
+            Assert.Equal(1, GetLong(row, "TaskId"));
+
+            var bucket = Assert.Single(GetObjects(row, "Buckets"));
+            Assert.Equal(from, GetDateTime(bucket, "Start"));
+            Assert.Equal(from, GetDateTime(bucket, "FirstRunAt"));
+            Assert.Equal(1, GetLong(GetObject(bucket, "ByStatus"), "Skipped"));
+            Assert.Equal(3, GetLong(GetObject(timeline, "Counts"), "Total"));
+            Assert.Equal(3, GetLong(GetObject(GetObject(timeline, "Counts"), "ByStatus"), "Skipped"));
+
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddHours(4), lastFullBackup: start, isFull: false, taskName: "Weekly backup", durationInMs: 60_000);
+            var expectedRun = DescribeSeries(start.AddHours(4), "Completed", "Scheduled", skippedCount: null, lastSkippedAt: null);
+
+            foreach (var databases in new[] { new[] { store.Database }, Array.Empty<string>() })
+            {
+                foreach (var sortBy in new[] { "Date", "TaskName", "Duration", "Database" })
+                {
+                    foreach (var descending in new[] { true, false })
+                    {
+                        var expectedOrder = descending || sortBy == "Database" ? new[] { expectedRun, expectedSeries } : new[] { expectedSeries, expectedRun };
+                        var query = $"groupBy=None&{range}&sortBy={sortBy}&descending={descending}";
+
+                        foreach (var countTotal in new[] { true, false })
+                        {
+                            var pagedRuns = new List<string>();
+                            foreach (var pageStart in new[] { 0, 1, 2 })
+                            {
+                                var page = await GetHistoryJsonAsync(context, store, databases, $"{query}&countTotal={countTotal}&start={pageStart}&pageSize=1");
+                                pagedRuns.AddRange(GetObjects(page, "Runs").Select(DescribeSeries));
+
+                                if (countTotal)
+                                    Assert.Equal(2, GetLong(page, "TotalResults"));
+                            }
+
+                            Assert.Equal(expectedOrder, pagedRuns);
+                        }
+
+                        var completedRuns = await GetHistoryJsonAsync(context, store, databases, $"{query}&status=Completed");
+                        Assert.Equal(1, GetLong(completedRuns, "TotalResults"));
+                        Assert.Equal(new[] { expectedRun }, GetObjects(completedRuns, "Runs").Select(DescribeSeries));
+
+                        var skippedRuns = await GetHistoryJsonAsync(context, store, databases, $"{query}&status=Skipped");
+                        Assert.Equal(1, GetLong(skippedRuns, "TotalResults"));
+                        Assert.Equal(new[] { expectedSeries }, GetObjects(skippedRuns, "Runs").Select(DescribeSeries));
+                    }
+                }
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldMarkEveryBucketOfASkipSeriesOnce()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 5 * 60_000);
+        foreach (var minutes in new[] { 10, 25, 40, 70 })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(minutes), lastFullBackup: start, isFull: false, taskName: "Daily backup", durationInMs: 0, skipped: true);
+        foreach (var minutes in new[] { 16, 17, 18 })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(minutes), lastFullBackup: start, isFull: false, taskName: "Hourly backup", durationInMs: 0, skipped: true);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(50).ToString("O"))}&bucketSizeInMs={15 * 60_000}";
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], query);
+
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { 1L, 2L }, rows.Select(row => GetLong(row, "TaskId")).ToList());
+
+            var dailyBuckets = GetObjects(rows[0], "Buckets");
+            var dailyBucketStarts = new[] { start, start.AddMinutes(15), start.AddMinutes(30), start.AddMinutes(45) };
+            Assert.Equal(dailyBucketStarts, dailyBuckets.Select(bucket => GetDateTime(bucket, "Start")).ToList());
+            Assert.Equal(dailyBucketStarts, dailyBuckets.Select(bucket => GetDateTime(bucket, "FirstRunAt")).ToList());
+            Assert.Equal(1, GetLong(GetObject(dailyBuckets[0], "ByStatus"), "Completed"));
+            Assert.All(dailyBuckets, bucket => Assert.Equal(1, GetLong(GetObject(bucket, "ByStatus"), "Skipped")));
+            Assert.All(dailyBuckets.Skip(1), bucket => Assert.Equal(1, GetObject(bucket, "ByStatus").Count));
+
+            var hourlyBucket = Assert.Single(GetObjects(rows[1], "Buckets"));
+            Assert.Equal(start.AddMinutes(15), GetDateTime(hourlyBucket, "Start"));
+            Assert.Equal(start.AddMinutes(16), GetDateTime(hourlyBucket, "FirstRunAt"));
+            Assert.Equal(1, GetLong(GetObject(hourlyBucket, "ByStatus"), "Skipped"));
+
+            Assert.Equal(8, GetLong(GetObject(timeline, "Counts"), "Total"));
+            Assert.Equal(7, GetLong(GetObject(GetObject(timeline, "Counts"), "ByStatus"), "Skipped"));
+            Assert.Equal(1, GetLong(GetObject(GetObject(timeline, "Counts"), "ByStatus"), "Completed"));
+            Assert.Empty(GetObjects(timeline, "Overlaps"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldKeepASkipSeriesUntilItsLastSkippedRunExpires()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        const string query = "taskId=1&groupBy=None&runType=Incremental";
+        var start = DateTime.UtcNow;
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start);
+        foreach (var skippedAt in new[] { start.AddHours(1), start.AddDays(5), start.AddDays(10) })
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, skippedAt, lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+
+        Assert.Equal(2, CountStoredEntries(server));
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
+            Assert.Equal(1, CountStoredEntries(server));
+            Assert.Equal(new[] { DescribeSeries(start.AddHours(1), "Skipped", "Scheduled", 3, start.AddDays(10)) },
+                GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Runs").Select(DescribeSeries));
+
+            Assert.Equal(0, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(35)));
+            Assert.Equal(1, CountStoredEntries(server));
+
+            Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(41)));
+            Assert.Equal(0, CountStoredEntries(server));
+            Assert.Empty(GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], query), "Runs"));
+        }
+    }
+
+    private static string DescribeSeries(BlittableJsonReaderObject run)
+    {
+        run.TryGet("SkippedCount", out long? skippedCount);
+        DateTime? lastSkippedAt = GetString(run, "LastSkippedAt") == null ? null : GetDateTime(run, "LastSkippedAt");
+
+        return DescribeSeries(GetDateTime(run, "CreatedAt"), GetString(run, "Status"), GetString(run, "Trigger"), skippedCount, lastSkippedAt);
+    }
+
+    private static string DescribeSeries(DateTime createdAt, string status, string trigger, long? skippedCount, DateTime? lastSkippedAt) =>
+        $"{createdAt:O}/{status}/{trigger}/{skippedCount}/{lastSkippedAt:O}";
+
     private static BackupResult GetBackupResultFromEndpoint(JsonOperationContext context, DocumentStore store, string databaseName, long taskId, DateTime createdAt)
     {
         using var response = AsyncHelpers.RunSync(() => GetFromEndpointAsync(store, "result", $"database={databaseName}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt.ToString("O"))}"));
@@ -3266,7 +3589,7 @@ public class BackupHistoryTests : ClusterTestBase
                     GroupBy = BackupHistoryGroupBy.None,
                     RunType = BackupRunType.Incremental
                 });
-                entry = backupHistory?.Runs.FirstOrDefault(incremental => incremental.CreatedAt >= since);
+                entry = backupHistory?.Runs.FirstOrDefault(incremental => (incremental.LastSkippedAt ?? incremental.CreatedAt) >= since);
                 return Task.FromResult(entry != null);
             }
         }, true, timeout: 150_000, interval: 1000);
@@ -3303,7 +3626,7 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     private static Task StoreHistoryEntryAsync(RavenServer server, string databaseName, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull = true, string error = null,
-        string taskName = "RavenDB-19358", long? durationInMs = null, bool skipped = false)
+        string taskName = "RavenDB-19358", long? durationInMs = null, bool skipped = false, BackupTrigger trigger = BackupTrigger.Scheduled)
     {
         var status = new PeriodicBackupStatus
         {
@@ -3318,7 +3641,7 @@ public class BackupHistoryTests : ClusterTestBase
             Error = error == null ? null : new Error { Exception = error, At = createdAt }
         };
 
-        var entry = new BackupHistoryEntry(status, taskName, BackupTrigger.Scheduled, skipped);
+        var entry = new BackupHistoryEntry(status, taskName, trigger, skipped);
         return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
     }
 
