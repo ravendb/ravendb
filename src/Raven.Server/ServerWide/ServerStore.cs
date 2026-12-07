@@ -2951,6 +2951,9 @@ namespace Raven.Server.ServerWide
 
                 try
                 {
+                    if (_env.ScratchBufferPool.NeedsCleanup)
+                        _env.Cleanup();
+
                     _server.Statistics.MaybePersist(ContextPool, Logger);
 
                     foreach (var databaseKvp in DatabasesLandlord.LastRecentlyUsed.ForceEnumerateInThreadSafeManner())
