@@ -198,8 +198,6 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         };
     }
 
-    protected bool IsNodeRequest() => GetNodeTag(required: false) != null;
-
     protected List<string> GetOtherNodeTags() =>
         HasNoDatabases
             ? []
