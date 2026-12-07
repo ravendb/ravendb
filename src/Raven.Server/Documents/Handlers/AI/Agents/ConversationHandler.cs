@@ -1035,13 +1035,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     }
 
 
-    internal static async Task<(string Token, DateTime CreatedAt, string RootChangeVector)> CreateSnapshotForConversationAsync(DocumentDatabase db, string conversationId)
-    {
-        var cmd = new CreateConversationSnapshotCommand(db, conversationId);
-        await db.TxMerger.Enqueue(cmd);
-        return (cmd.SnapshotToken, cmd.CreatedAt, cmd.RootChangeVector);
-    }
-
     private bool IsSnapshotRequired()
     {
         if (_request.CreationOptions?.SnapshotEachTurn != true)

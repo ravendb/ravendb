@@ -48,7 +48,7 @@ public sealed class GetConversationMessagesOptions
     public AiConversationDetailLevel DetailLevel { get; set; } = AiConversationDetailLevel.Simple;
 
     /// <summary>
-    /// Read the conversation as it was in this snapshot (from a snapshot, a fork point or <c>CreateSnapshotAsync</c>)
+    /// Read the conversation as it was in this snapshot (from a turn that took one, or a fork point)
     /// instead of its current state. <see cref="ConversationId"/> may then be omitted (the snapshot's conversation) or
     /// be one of its sub-conversations.
     /// </summary>

@@ -55,13 +55,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
 
             // the conversation ID, then 32 characters per revision: the root and its sub-conversation
-            Assert.StartsWith("chats/1.", snapshot.Token);
-            Assert.Equal("chats/1.".Length + 2 * SnapshotToken.RevisionKeyLength, snapshot.Token.Length);
+            Assert.StartsWith("chats/1.", snapshotToken);
+            Assert.Equal("chats/1.".Length + 2 * SnapshotToken.RevisionKeyLength, snapshotToken.Length);
 
-            var (conversationId, revisions) = ParseToken(store, snapshot.Token);
+            var (conversationId, revisions) = ParseToken(store, snapshotToken);
             Assert.Equal("chats/1", conversationId);
             Assert.Equal(new[] { "chats/1", "chats/1/sub1" }, revisions.Select(r => r.Id));
         }
@@ -86,13 +86,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var mine = await store.AI.CreateSnapshotAsync("chats/1");
+            var mine = await TakeASnapshotAsync(database, "chats/1");
 
             await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
-            var other = await store.AI.CreateSnapshotAsync("chats/2");
+            var other = await TakeASnapshotAsync(database, "chats/2");
 
             // every key is real and resolves, but one of them is of a document this conversation does not own
-            var spliced = mine.Token + other.Token[^SnapshotToken.RevisionKeyLength..];
+            var spliced = mine + other[^SnapshotToken.RevisionKeyLength..];
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/1"));
             Assert.Contains("outside the scope of conversation 'chats/1'", ex.Message);
@@ -155,7 +155,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
 
             using (var session = store.OpenSession())
             {
@@ -169,7 +169,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var inSnapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
                 ConversationId = "chats/1/sub1",
-                SnapshotToken = snapshot.Token
+                SnapshotToken = snapshotToken
             });
 
             Assert.Equal("chats/1/sub1", inSnapshot.ConversationId);
@@ -183,13 +183,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var mine = await store.AI.CreateSnapshotAsync("chats/1");
+            var mine = await TakeASnapshotAsync(database, "chats/1");
 
             await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
-            var other = await store.AI.CreateSnapshotAsync("chats/2");
+            var other = await TakeASnapshotAsync(database, "chats/2");
 
             // the key of another conversation's revision, spliced onto this conversation's token
-            var forged = mine.Token + other.Token[^SnapshotToken.RevisionKeyLength..];
+            var forged = mine + other[^SnapshotToken.RevisionKeyLength..];
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
                 store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions

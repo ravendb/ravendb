@@ -41,9 +41,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// This is functionally equivalent to calling <see cref="IAiConversationOperations.RunAsync{TAnswer}"/>
-    /// followed by <see cref="AiOperations.CreateSnapshotAsync"/>, but in a single server roundtrip
-    /// and a single transaction.
+    /// The snapshot is taken in the turn's own transaction, so a turn that is refused leaves no
+    /// point behind.
     /// </para>
     ///
     /// <para>

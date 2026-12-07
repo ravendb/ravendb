@@ -25,11 +25,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            Assert.NotNull(snapshot);
-            Assert.NotNull(snapshot.Token);
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            
+            Assert.NotNull(snapshotToken);
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Verify SubConversationIds via client API (exposed on GetConversationMessagesAsync)
@@ -77,8 +77,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
 
             var forked = GetDocumentAsJObject(store, "forked/1");
             Assert.Contains("forked/1/sub1", forked["SubConversationIds"].Values<string>());
@@ -122,11 +122,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/A");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            Assert.NotNull(snapshot);
-            Assert.NotNull(snapshot.Token);
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            
+            Assert.NotNull(snapshotToken);
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Verify via client API that SubConversationIds is adjusted
@@ -150,10 +150,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync(snapshot.Token, "chats/1/Search/abc", GetChangeVector(store, "chats/1/Search/abc")));
+                store.AI.ForkConversationAsync(snapshotToken, "chats/1/Search/abc", GetChangeVector(store, "chats/1/Search/abc")));
 
             Assert.Contains("one of its own", ex.Message);
 
@@ -164,7 +164,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("chats/1/Search/abc", GetSubConversationIds(store, "chats/1"));
 
             // the same snapshot still forks to a target outside the conversation
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
             Assert.True(DocumentExists(store, "forked/1/Search/abc"));
         }

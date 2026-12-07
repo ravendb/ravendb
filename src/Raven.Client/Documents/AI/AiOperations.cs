@@ -317,36 +317,6 @@ public class AiOperations
         return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, snapshotToken, expectedChangeVector));
     }
 
-    /// <summary>
-    /// Creates a snapshot of the current conversation state without running a conversation turn.
-    /// Returns a snapshot token that can be passed to <see cref="ForkConversationAsync"/>.
-    ///
-    /// <para>
-    /// This is useful when you want to capture the current state for potential forking
-    /// without sending a new prompt to the model.
-    /// </para>
-    ///
-    /// <para>
-    /// If the conversation has pending actions (open tool calls awaiting user responses),
-    /// they remain open in the forked conversation and need to be resolved separately.
-    /// </para>
-    /// </summary>
-    /// <param name="conversationId">The conversation document ID to snapshot.</param>
-    /// <param name="token">A cancellation token.</param>
-    /// <returns>
-    /// An <see cref="AiConversationSnapshot"/> containing the token and creation timestamp.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">Thrown when the conversation does not exist.</exception>
-    public Task<AiConversationSnapshot> CreateSnapshotAsync(string conversationId, CancellationToken token = default)
-    {
-        return _executor.SendAsync(new CreateConversationSnapshotOperation(conversationId), token);
-    }
-
-    /// <inheritdoc cref="CreateSnapshotAsync"/>
-    public AiConversationSnapshot CreateSnapshot(string conversationId)
-    {
-        return AsyncHelpers.RunSync(() => CreateSnapshotAsync(conversationId));
-    }
 
     /// <summary>
     /// Deletes the snapshots taken for the specified conversation. The conversation itself is not

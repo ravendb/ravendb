@@ -391,6 +391,18 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 });
         }
 
+        /// <summary>
+        /// Freezes the tree as it stands, without running a turn. The client API for this was dropped -
+        /// a turn with SnapshotEachTurn is how a point is taken - but a test that builds a state by hand
+        /// still needs to freeze exactly that state.
+        /// </summary>
+        protected static async Task<string> TakeASnapshotAsync(DocumentDatabase database, string conversationId)
+        {
+            var cmd = new CreateConversationSnapshotCommand(database, conversationId);
+            await database.TxMerger.Enqueue(cmd);
+            return cmd.SnapshotToken;
+        }
+
         protected static void AssertExactMessageCount(AiConversationMessagesResult result, int expectedTurnCount, string description)
         {
             // System prompt = 1 message, each turn = 2 messages (user + assistant)

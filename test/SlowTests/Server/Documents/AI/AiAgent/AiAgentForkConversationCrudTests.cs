@@ -30,11 +30,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            Assert.NotNull(snapshot);
-            Assert.NotNull(snapshot.Token);
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            
+            Assert.NotNull(snapshotToken);
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "from-snapshot");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "from-snapshot");
             Assert.Equal("from-snapshot", forkResult.ConversationId);
 
             var messages = await store.AI.GetConversationMessagesAsync("from-snapshot");
@@ -160,13 +160,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            var token = ParseToken(store, snapshot.Token);
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            var token = ParseToken(store, snapshotToken);
 
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub1");
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub2");
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "chats/forked");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "chats/forked");
             Assert.Equal("chats/forked", forkResult.ConversationId);
 
             Assert.True(DocumentExists(store, "chats/forked/sub1"));
@@ -289,14 +289,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var changeVector = GetChangeVector(store, "companies/1");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
 
             // the snapshot neither wrote to it nor gave it a history
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
             Assert.Equal(0, CountRevisions(store, "companies/1"));
 
             // and the token it returned is one the fork accepts
-            var fork = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var fork = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.False(DocumentExists(store, "forked/1/companies/1"));
         }

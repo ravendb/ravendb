@@ -24,11 +24,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
-            Assert.NotNull(snapshot);
-            Assert.NotNull(snapshot.Token);
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            
+            Assert.NotNull(snapshotToken);
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             Assert.True(HasOpenActionCalls(store, "forked/1"), "Forked doc should have open action calls from the snapshot");
@@ -46,9 +46,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             InjectOpenActionCallWithSubConversation(store, "chats/1",
                 "call_sub", "SubAgentTool", "{}", "chats/1/SubAgent/hash123");
 
-            var snapshot = await store.AI.CreateSnapshotAsync("chats/1");
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshot.Token, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
 
             var openCalls = GetOpenActionCalls(store, "forked/1");
             Assert.NotNull(openCalls);

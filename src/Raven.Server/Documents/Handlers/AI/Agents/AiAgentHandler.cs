@@ -88,15 +88,6 @@ public class AiAgentHandler : DatabaseRequestHandler
         }
     }
 
-    [RavenAction("/databases/*/ai/agent/snapshots", "POST", AuthorizationStatus.ValidUser, EndpointType.Write)]
-    public async Task CreateConversationSnapshot()
-    {
-        using (var processor = new AiAgentProcessorForCreateConversationSnapshot(this))
-        {
-            await processor.ExecuteAsync();
-        }
-    }
-
     // Write access on purpose: deleting revisions is otherwise DatabaseAdmin (admin/revisions),
     // but these are the conversation's own and removing them is part of using it.
     [RavenAction("/databases/*/ai/agent/snapshots", "DELETE", AuthorizationStatus.ValidUser, EndpointType.Write)]
