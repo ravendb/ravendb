@@ -332,7 +332,7 @@ function getManageServerMenuItem() {
             moduleId: reactUtils.bridgeToReact(BackupDecisionLog.default, "nonShardedView"),
             title: 'Backup Decision Log',
             nav: true,
-            css: 'icon-backup-history',
+            css: 'icon-backup-decision-log',
             dynamicHash: appUrl.forBackupDecisionLog,
             requiredAccess: "Operator",
         }),
