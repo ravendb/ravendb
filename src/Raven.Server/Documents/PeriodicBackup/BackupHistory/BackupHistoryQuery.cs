@@ -37,7 +37,7 @@ public sealed class BackupHistoryQuery
     internal bool IsInTimeRange(DateTime createdAt, DateTime? lastSkippedAt) =>
         (From.HasValue == false || (lastSkippedAt ?? createdAt) >= From.Value) && (To.HasValue == false || createdAt <= To.Value);
 
-    internal bool Matches(BackupHistoryEntry entry, string taskName) => MatchesTaskName(taskName) && MatchesValues(entry);
+    internal bool Matches(BackupHistoryEntry entry) => MatchesTaskName(entry.TaskName) && MatchesValues(entry);
 
     internal bool MatchesTask(long taskId, int? shardNumber) =>
         (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || shardNumber.HasValue == false || ShardNumber == shardNumber);
