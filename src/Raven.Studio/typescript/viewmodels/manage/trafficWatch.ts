@@ -677,7 +677,8 @@ class trafficWatch extends viewModelBase {
                 if (column.header === "Duration") {
                     onValue(trafficWatch.isHttpItem(item) ? item.ElapsedMilliseconds.toLocaleString() + " ms" : "n/a");
                 } else if (column.header === "Details") {
-                    onValue(trafficWatch.formatDetails(item));
+                    const details = trafficWatch.formatDetails(item);
+                    onValue(generalUtils.escapeHtml(details), details);
                 } else if (column.header === "Timestamp") {
                     onValue(moment.utc(item.TimeStamp), item.TimeStamp);
                 } else if (column.header === "Custom Info") {
@@ -685,7 +686,8 @@ class trafficWatch extends viewModelBase {
                 } else if (column.header === "Source") {
                     onValue(this.formatSource(item, true), this.formatSource(item, false), false);
                 } else if (column.header === "Username") {
-                    onValue(trafficWatch.isPostgresItem(item) ? item.Username : "n/a");
+                    const username = trafficWatch.isPostgresItem(item) ? item.Username : "n/a";
+                    onValue(generalUtils.escapeHtml(username), username);
                 }
             }, {
                 additionalFeatures: [runQuery]
