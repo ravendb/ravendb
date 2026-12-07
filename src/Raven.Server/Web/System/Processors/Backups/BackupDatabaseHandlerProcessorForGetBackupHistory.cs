@@ -31,7 +31,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
         await base.ExecuteAsync();
     }
 
-    protected override List<string> RequestedDatabaseNames => _request.Databases;
+    protected override string[] RequestedDatabaseNames => _request.Databases;
 
     protected override Func<DynamicJsonValue> GetRequestBodyForNode() =>
         () => new BackupHistoryRequest { Databases = DatabaseNamesForNodes }.ToJson();

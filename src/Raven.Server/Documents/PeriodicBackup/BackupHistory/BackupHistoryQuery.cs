@@ -58,5 +58,5 @@ public sealed class BackupHistoryQuery
         NodeTags.Count == 0 || (nodeTag != null && NodeTags.Contains(nodeTag));
 
     internal bool MatchesStatus(BackupRunStatus? status) =>
-        Statuses.Count == 0 || Statuses.Contains(status.Value);
+        Statuses.Count == 0 || (status.HasValue && Statuses.Contains(status.Value));
 }

@@ -40,13 +40,13 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected override bool SupportsCurrentNode => true;
 
-    protected abstract List<string> RequestedDatabaseNames { get; }
+    protected abstract string[] RequestedDatabaseNames { get; }
 
     protected abstract Func<DynamicJsonValue> GetRequestBodyForNode();
 
     protected HashSet<string> DatabaseNames => _databaseNames;
 
-    protected List<string> DatabaseNamesForNodes => _databaseNames?.ToList() ?? [];
+    protected string[] DatabaseNamesForNodes => _databaseNames?.ToArray() ?? [];
 
     protected bool IsAllDatabases => _databaseNames == null;
 

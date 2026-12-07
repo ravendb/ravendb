@@ -35,17 +35,17 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         await base.ExecuteAsync();
     }
 
-    protected override List<string> RequestedDatabaseNames => _request.Databases;
+    protected override string[] RequestedDatabaseNames => _request.Databases;
 
     protected override Func<DynamicJsonValue> GetRequestBodyForNode() =>
-        () => new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToList() ?? [] }.ToJson();
+        () => new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToArray() ?? [] }.ToJson();
 
     protected override async Task<bool> TryResolveDatabaseNamesAsync()
     {
         if (await base.TryResolveDatabaseNamesAsync() == false)
             return false;
 
-        if (_request.OverlapDatabases.Count == 0)
+        if (_request.OverlapDatabases.Length == 0)
         {
             (_, _overlapDatabaseNames) = await GetAllowedDatabaseNamesAsync();
             return true;
