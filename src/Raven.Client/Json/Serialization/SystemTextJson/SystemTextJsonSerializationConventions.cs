@@ -118,10 +118,15 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
         internal bool IsMissingFromSourceGenerationContext(Type type)
         {
-            if (type == typeof(object) || type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
+            if (type == typeof(object))
                 return false;
 
             if (_sourceGenerationContext?.GetTypeInfo(type) != null)
+                return false;
+
+            if (UseClientSourceGenerationContext
+                    ? RavenClientJsonContext.Default.GetTypeInfo(type) != null
+                    : type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
                 return false;
 
             try

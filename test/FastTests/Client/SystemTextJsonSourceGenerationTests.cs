@@ -262,6 +262,8 @@ namespace FastTests.Client
             Assert.True(withoutContext.IsMissingFromSourceGenerationContext(typeof(Order)));
             Assert.False(withContext.IsMissingFromSourceGenerationContext(typeof(Raven.Client.Documents.Indexes.IndexDefinition)));
             Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(Raven.Client.Documents.Indexes.IndexDefinition)));
+            Assert.False(withoutContext.IsMissingFromSourceGenerationContext(typeof(global::Sparrow.Size)));
+            Assert.True(withoutContext.IsMissingFromSourceGenerationContext(typeof(Raven.Client.Documents.Subscriptions.SubscriptionBatch<Order>.Item)));
         }
 
         [RavenFact(RavenTestCategory.ClientApi)]
