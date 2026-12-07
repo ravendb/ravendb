@@ -27,15 +27,21 @@ public sealed class BackupTimelineRow : IDynamicJson
         ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
         BackupType = entry.BackupType;
 
-        var start = buckets.GetStart(buckets.GetIndex(entry.CreatedAt.Ticks));
-        var bucket = Buckets.Count > 0 && Buckets[^1].Start == start ? Buckets[^1] : null;
-        if (bucket == null)
-        {
-            bucket = new BackupTimelineBucket { Start = start, FirstRunAt = entry.CreatedAt };
-            Buckets.Add(bucket);
-        }
+        var firstIndex = buckets.GetIndex(Math.Max(entry.CreatedAt.Ticks, buckets.From.Ticks));
+        var lastIndex = buckets.GetIndex(Math.Min((entry.LastSkippedAt ?? entry.CreatedAt).Ticks, buckets.To.Ticks));
 
-        bucket.Add(entry);
+        for (var index = firstIndex; index <= lastIndex; index++)
+        {
+            var start = buckets.GetStart(index);
+            var bucket = Buckets.Count > 0 && Buckets[^1].Start == start ? Buckets[^1] : null;
+            if (bucket == null)
+            {
+                bucket = new BackupTimelineBucket { Start = start, FirstRunAt = entry.CreatedAt > start ? entry.CreatedAt : start };
+                Buckets.Add(bucket);
+            }
+
+            bucket.Add(entry);
+        }
     }
 
     public DynamicJsonValue ToJson()

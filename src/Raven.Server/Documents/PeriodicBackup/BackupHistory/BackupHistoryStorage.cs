@@ -118,6 +118,28 @@ public class BackupHistoryStorage
     {
         var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
 
+        if (entry.Status != BackupRunStatus.Skipped)
+        {
+            SetBackupHistoryEntry(context, table, databaseName, taskId, entry, lastSkippedAtTicks: BackupHistorySchema.NoValue, skippedCount: BackupHistorySchema.NoValue);
+            return;
+        }
+
+        var newestEntry = TryReadLastEntryBefore(context.Allocator, table, databaseName, taskId, long.MaxValue, out var newestEntryReader) ? GetBackupEntry(newestEntryReader) : null;
+        if (newestEntry == null || entry.CanJoinSkipSeries(newestEntry) == false)
+        {
+            SetBackupHistoryEntry(context, table, databaseName, taskId, entry, lastSkippedAtTicks: entry.CreatedAt.Ticks, skippedCount: 1);
+            return;
+        }
+
+        if (entry.CreatedAt <= newestEntry.LastSkippedAt)
+            return;
+
+        SetBackupHistoryEntry(context, table, databaseName, taskId, newestEntry, lastSkippedAtTicks: entry.CreatedAt.Ticks, skippedCount: newestEntry.SkippedCount.Value + 1);
+    }
+
+    private static void SetBackupHistoryEntry(ClusterOperationContext context, Table table, string databaseName, long taskId, BackupHistoryEntry entry, long lastSkippedAtTicks,
+        long skippedCount)
+    {
         using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, entry.CreatedAt.Ticks, out var primaryKeySlice))
         using (BackupHistorySchema.GetGroupKey(context.Allocator, databaseName, entry.GetFullBackupTicks(), taskId, entry.BackupKind, out var groupKeySlice))
         using (BackupHistorySchema.GetTimeKey(context.Allocator, databaseName, entry.CreatedAt.Ticks, taskId, out var timeKeySlice))
@@ -147,6 +169,8 @@ public class BackupHistoryStorage
             tvb.Add(entry.CreatedAt.Ticks);
             tvb.Add(entry.LastFullBackup?.Ticks ?? BackupHistorySchema.NoValue);
             tvb.Add(errorSlice);
+            tvb.Add(lastSkippedAtTicks);
+            tvb.Add(skippedCount);
 
             table.Set(tvb);
         }
@@ -433,7 +457,8 @@ public class BackupHistoryStorage
 
             if (query.GroupBy == BackupHistoryGroupBy.None)
             {
-                AddRunsOfPage(ReadRunsOfAllDatabases(context, table, sourcesByName, descendingByDate, fromTicks, toTicks), query, limit, backupHistory);
+                var runsInRange = ReadRunsOfAllDatabases(context, table, sourcesByName, descendingByDate, fromTicks, toTicks);
+                AddRunsOfPage(WithSkipSeriesStartedBeforeRange(context, table, sources, runsInRange, descendingByDate, query), query, limit, backupHistory);
             }
             else
             {
@@ -446,7 +471,8 @@ public class BackupHistoryStorage
         else if (query.GroupBy == BackupHistoryGroupBy.None)
         {
             var runsOfDatabases = sources.Select(source => ReadRunsOfDatabase(context, table, source, descendingByDate, fromTicks, toTicks));
-            AddRunsOfPage(MergeByTicks(runsOfDatabases, run => run.CreatedAtTicks, descendingByDate), query, limit, backupHistory);
+            var runsInRange = MergeByTicks(runsOfDatabases, run => run.CreatedAtTicks, descendingByDate);
+            AddRunsOfPage(WithSkipSeriesStartedBeforeRange(context, table, sources, runsInRange, descendingByDate, query), query, limit, backupHistory);
         }
         else
         {
@@ -473,7 +499,8 @@ public class BackupHistoryStorage
     {
         if (query.GroupBy == BackupHistoryGroupBy.None)
         {
-            AddRunsOfPage(ReadRunsOfDatabase(context, table, source, descending, fromTicks, toTicks), query, limit, backupHistory);
+            var runsInRange = ReadRunsOfDatabase(context, table, source, descending, fromTicks, toTicks);
+            AddRunsOfPage(WithSkipSeriesStartedBeforeRange(context, table, [source], runsInRange, descending, query), query, limit, backupHistory);
             return;
         }
 
@@ -580,7 +607,9 @@ public class BackupHistoryStorage
     private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadBySortValue(TransactionOperationContext context,
         Table table, List<PageSource> sources, BackupKind[] backupKinds, BackupHistoryQuery query, long fromTicks, long toTicks)
     {
-        var indexName = query.SortBy == BackupHistorySortBy.TaskName ? ByTaskNameSlice : ByDurationSlice;
+        var (indexName, sortKeyColumn) = query.SortBy == BackupHistorySortBy.TaskName
+            ? (ByTaskNameSlice, BackupHistorySchema.BackupHistoryColumns.TaskNameKey)
+            : (ByDurationSlice, BackupHistorySchema.BackupHistoryColumns.DurationKey);
         var order = Comparer<(byte[] SortValue, long CreatedAtTicks)>.Create((x, y) =>
         {
             var bySortValue = BackupHistory.SortValueComparer.Compare(x.SortValue, y.SortValue);
@@ -590,21 +619,24 @@ public class BackupHistoryStorage
             return y.CreatedAtTicks.CompareTo(x.CreatedAtTicks);
         });
 
+        var rowsOfCursors = sources.SelectMany(source =>
+            backupKinds.Select(backupKind => ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks)));
+
+        if (backupKinds.Contains(BackupKind.Incremental) && query.CanMatchSkipSeriesStartedBeforeFrom)
+            rowsOfCursors = rowsOfCursors.Append(ReadSkipSeriesStartedBeforeRangeBySortValue(context, table, sources, sortKeyColumn, order, query));
+
         var cursors = new List<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>>();
         var cursorsByNextRow = new PriorityQueue<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>, (byte[], long)>(order);
 
         try
         {
-            foreach (var source in sources)
+            foreach (var rows in rowsOfCursors)
             {
-                foreach (var backupKind in backupKinds)
-                {
-                    var cursor = ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks).GetEnumerator();
-                    cursors.Add(cursor);
+                var cursor = rows.GetEnumerator();
+                cursors.Add(cursor);
 
-                    if (cursor.MoveNext())
-                        cursorsByNextRow.Enqueue(cursor, (cursor.Current.SortValue, cursor.Current.CreatedAtTicks));
-                }
+                if (cursor.MoveNext())
+                    cursorsByNextRow.Enqueue(cursor, (cursor.Current.SortValue, cursor.Current.CreatedAtTicks));
             }
 
             while (cursorsByNextRow.TryDequeue(out var cursor, out _))
@@ -620,6 +652,34 @@ public class BackupHistoryStorage
             foreach (var cursor in cursors)
                 cursor.Dispose();
         }
+    }
+
+    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSkipSeriesStartedBeforeRangeBySortValue(
+        TransactionOperationContext context, Table table, List<PageSource> sources, BackupHistorySchema.BackupHistoryColumns sortKeyColumn,
+        IComparer<(byte[] SortValue, long CreatedAtTicks)> order, BackupHistoryQuery query) =>
+        sources
+            .SelectMany(source => ReadSkipSeriesStartedBeforeRangeOfSourceBySortValue(context, table, source, sortKeyColumn, query))
+            .OrderBy(series => (series.SortValue, series.CreatedAtTicks), order);
+
+    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>
+        ReadSkipSeriesStartedBeforeRangeOfSourceBySortValue(TransactionOperationContext context, Table table, PageSource source,
+            BackupHistorySchema.BackupHistoryColumns sortKeyColumn, BackupHistoryQuery query)
+    {
+        int backupKindPrefixSize;
+        using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, source.Source.DatabaseName, BackupKind.Incremental, [], out var backupKindPrefixSlice))
+            backupKindPrefixSize = backupKindPrefixSlice.Size;
+
+        foreach (var series in ReadSkipSeriesStartedBeforeRange(context, table, source, query))
+            yield return (ReadSortValue(context, series.Reader, sortKeyColumn, backupKindPrefixSize), series.CreatedAtTicks, series.TaskId, series.Source, series.Reader);
+    }
+
+    private static unsafe byte[] ReadSortValue(TransactionOperationContext context, TableValueReader reader, BackupHistorySchema.BackupHistoryColumns sortKeyColumn,
+        int backupKindPrefixSize)
+    {
+        var sortKey = reader.Read((int)sortKeyColumn, out var sortKeySize);
+
+        using (Slice.External(context.Allocator, sortKey, sortKeySize, out var sortKeySlice))
+            return BackupHistorySchema.ReadSortValue(sortKeySlice, backupKindPrefixSize);
     }
 
     private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSourceBySortValue(
@@ -809,7 +869,7 @@ public class BackupHistoryStorage
             if (TryGetTask(source, query, taskId, out var task) == false)
                 continue;
 
-            var firstEntryInRange = ReadTaskEntries(context, table, source.Source.DatabaseName, taskId, query.From, query.To).Select(GetBackupEntry).FirstOrDefault();
+            var firstEntryInRange = ReadTaskEntriesOverlappingRange(context, table, source.Source.DatabaseName, taskId, query).Select(GetBackupEntry).FirstOrDefault();
             if (firstEntryInRange == null)
                 continue;
 
@@ -912,7 +972,7 @@ public class BackupHistoryStorage
         var runType = BackupHistoryEntry.GetRunType((BackupKind)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind),
             (BackupType)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType));
 
-        if (query.IsInTimeRange(ReadCreatedAt(reader)) == false || query.MatchesValues(ReadTrigger(reader), runType, ReadStatus(reader)) == false)
+        if (query.IsInTimeRange(ReadCreatedAt(reader), ReadLastSkippedAt(reader)) == false || query.MatchesValues(ReadTrigger(reader), runType, ReadStatus(reader)) == false)
             return false;
 
         var entry = GetBackupEntry(reader);
@@ -939,7 +999,7 @@ public class BackupHistoryStorage
                 .SelectMany(fullBackupTicks => ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks));
         }
 
-        return ReadTaskEntries(context, table, databaseName, task.TaskId, query.From, query.To);
+        return ReadTaskEntriesOverlappingRange(context, table, databaseName, task.TaskId, query);
     }
 
     internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
@@ -954,13 +1014,21 @@ public class BackupHistoryStorage
             {
                 var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
 
+                var entriesOverlappingRange = ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry);
+
                 foreach (var runBeforeRange in ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From))
                 {
+                    if (runBeforeRange.LastSkippedAt >= buckets.From)
+                    {
+                        entriesOverlappingRange = entriesOverlappingRange.Prepend(runBeforeRange);
+                        continue;
+                    }
+
                     var taskNameBeforeRange = task.GetTaskName(runBeforeRange);
                     timeline.AddRun(runBeforeRange, task.DatabaseName, taskNameBeforeRange, isRequestedTask && query.Matches(runBeforeRange, taskNameBeforeRange), buckets);
                 }
 
-                foreach (var entry in ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry))
+                foreach (var entry in entriesOverlappingRange)
                 {
                     var taskName = task.GetTaskName(entry);
                     if (isRequestedTask && query.MatchesTaskName(taskName))
@@ -1072,18 +1140,56 @@ public class BackupHistoryStorage
         }
     }
 
-    private static BackupHistoryEntry ReadLastEntryBefore(TransactionOperationContext context, Table table, string databaseName, long taskId, DateTime before)
+    private static bool TryReadLastEntryBefore(ByteStringContext allocator, Table table, string databaseName, long taskId, long beforeTicks, out TableValueReader reader)
     {
-        if (before.Ticks == 0)
-            return null;
+        reader = default;
+        if (beforeTicks == 0)
+            return false;
 
-        using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
-        using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, before.Ticks - 1, out var lastSlice))
+        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
+        using (BackupHistorySchema.GetPrimaryKey(allocator, databaseName, taskId, beforeTicks - 1, out var lastSlice))
+            return table.SeekOneBackwardByPrimaryKeyPrefix(taskPrefixSlice, lastSlice, out reader);
+    }
+
+    private static IEnumerable<TableValueReader> ReadTaskEntriesOverlappingRange(TransactionOperationContext context, Table table, string databaseName, long taskId,
+        BackupHistoryQuery query)
+    {
+        var entriesInRange = ReadTaskEntries(context, table, databaseName, taskId, query.From, query.To);
+
+        return query.CanMatchSkipSeriesStartedBeforeFrom && TryReadSkipSeriesStartedBeforeRange(context.Allocator, table, databaseName, taskId, query.From.Value.Ticks, out var series)
+            ? entriesInRange.Prepend(series)
+            : entriesInRange;
+    }
+
+    private static bool TryReadSkipSeriesStartedBeforeRange(ByteStringContext allocator, Table table, string databaseName, long taskId, long fromTicks, out TableValueReader series) =>
+        TryReadLastEntryBefore(allocator, table, databaseName, taskId, fromTicks, out series) &&
+        series.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt) >= fromTicks;
+
+    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSkipSeriesStartedBeforeRange(TransactionOperationContext context,
+        Table table, PageSource source, BackupHistoryQuery query)
+    {
+        var taskIds = query.TaskId.HasValue
+            ? [query.TaskId.Value]
+            : GetTaskIds(context.Allocator, table, source.Source.DatabaseName);
+
+        foreach (var taskId in taskIds)
         {
-            return table.SeekOneBackwardByPrimaryKeyPrefix(taskPrefixSlice, lastSlice, out var reader)
-                ? GetBackupEntry(reader)
-                : null;
+            if (TryReadSkipSeriesStartedBeforeRange(context.Allocator, table, source.Source.DatabaseName, taskId, query.From.Value.Ticks, out var series))
+                yield return (ReadCreatedAt(series).Ticks, taskId, source, series);
         }
+    }
+
+    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> WithSkipSeriesStartedBeforeRange(TransactionOperationContext context,
+        Table table, IEnumerable<PageSource> sources, IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> runsInRange, bool descending,
+        BackupHistoryQuery query)
+    {
+        if (query.CanMatchSkipSeriesStartedBeforeFrom == false)
+            return runsInRange;
+
+        var seriesStartedBeforeRange = BackupHistory.OrderBy(sources.SelectMany(source => ReadSkipSeriesStartedBeforeRange(context, table, source, query)),
+            series => series.CreatedAtTicks, Comparer<long>.Default, descending);
+
+        return descending ? runsInRange.Concat(seriesStartedBeforeRange) : seriesStartedBeforeRange.Concat(runsInRange);
     }
 
     private static IEnumerable<BackupHistoryEntry> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
@@ -1091,8 +1197,7 @@ public class BackupHistoryStorage
         if (task.IsOneTimeBackup)
             return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1)).Select(GetBackupEntry);
 
-        var lastRun = ReadLastEntryBefore(context, table, databaseName, task.TaskId, before);
-        return lastRun == null ? [] : [lastRun];
+        return TryReadLastEntryBefore(context.Allocator, table, databaseName, task.TaskId, before.Ticks, out var lastRun) ? [GetBackupEntry(lastRun)] : [];
     }
 
     private static IEnumerable<TableValueReader> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
@@ -1141,13 +1246,13 @@ public class BackupHistoryStorage
     {
         using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
         {
-            foreach (var (key, _) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
+            foreach (var (key, value) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
             {
                 var createdAtTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 0);
                 if (createdAtTicks >= cutoffTicks)
                     return;
 
-                if (createdAtTicks == keptFullBackupTicks)
+                if (createdAtTicks == keptFullBackupTicks || value.Reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt) >= cutoffTicks)
                     continue;
 
                 expiredEntries.Add((taskId, createdAtTicks));
@@ -1187,6 +1292,7 @@ public class BackupHistoryStorage
     {
         var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
         var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
+        var skippedCount = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.SkippedCount);
 
         return new BackupHistoryEntry
         {
@@ -1199,12 +1305,20 @@ public class BackupHistoryStorage
             LastFullBackup = lastFullBackupTicks == BackupHistorySchema.NoValue ? null : new DateTime(lastFullBackupTicks, DateTimeKind.Utc),
             TaskName = ReadString(result, BackupHistorySchema.BackupHistoryColumns.TaskName),
             Trigger = ReadTrigger(result),
-            Status = ReadStatus(result)
+            Status = ReadStatus(result),
+            LastSkippedAt = ReadLastSkippedAt(result),
+            SkippedCount = skippedCount == BackupHistorySchema.NoValue ? null : skippedCount
         };
     }
 
     private static DateTime ReadCreatedAt(TableValueReader result) =>
         new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
+
+    private static DateTime? ReadLastSkippedAt(TableValueReader result)
+    {
+        var lastSkippedAtTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt);
+        return lastSkippedAtTicks == BackupHistorySchema.NoValue ? null : new DateTime(lastSkippedAtTicks, DateTimeKind.Utc);
+    }
 
     private static BackupTrigger? ReadTrigger(TableValueReader result)
     {
@@ -1265,7 +1379,9 @@ public class BackupHistoryStorage
             TaskName = 13,
             CreatedAt = 14,
             LastFullBackup = 15,
-            Error = 16
+            Error = 16,
+            LastSkippedAt = 17,
+            SkippedCount = 18
         }
 
         public const long NoValue = -1;

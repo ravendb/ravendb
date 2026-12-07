@@ -36,6 +36,8 @@ public class BackupHistoryEntry : IDynamicJson
         TaskName = entry.TaskName;
         Trigger = entry.Trigger;
         Status = entry.Status;
+        LastSkippedAt = entry.LastSkippedAt;
+        SkippedCount = entry.SkippedCount;
     }
 
     internal static BackupHistoryEntry CreateForInterruptedBackup(PeriodicBackupStatus status, DateTime startTimeUtc, bool isFullBackup, long durationInMs, string nodeTag,
@@ -64,8 +66,15 @@ public class BackupHistoryEntry : IDynamicJson
     public string TaskName { get; set; }
     public BackupTrigger? Trigger { get; set; }
     public BackupRunStatus? Status { get; set; }
+    public DateTime? LastSkippedAt { get; set; }
+    public long? SkippedCount { get; set; }
 
     internal long GetFullBackupTicks() => BackupKind == BackupKind.Full ? CreatedAt.Ticks : LastFullBackup?.Ticks ?? 0;
+
+    internal long GetRunsCount() => SkippedCount ?? 1;
+
+    internal bool CanJoinSkipSeries(BackupHistoryEntry series) =>
+        series.Status == BackupRunStatus.Skipped && series.GetFullBackupTicks() == GetFullBackupTicks() && series.Trigger == Trigger && series.TaskName == TaskName;
 
     internal BackupRunType GetRunType() => GetRunType(BackupKind, BackupType);
 
@@ -90,5 +99,7 @@ public class BackupHistoryEntry : IDynamicJson
             [nameof(TaskName)] = TaskName,
             [nameof(Trigger)] = Trigger,
             [nameof(Status)] = Status,
+            [nameof(LastSkippedAt)] = LastSkippedAt,
+            [nameof(SkippedCount)] = SkippedCount,
         };
 }

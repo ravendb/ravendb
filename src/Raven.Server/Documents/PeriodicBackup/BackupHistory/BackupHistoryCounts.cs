@@ -13,7 +13,8 @@ public sealed class BackupHistoryCounts
 
     internal void Add(BackupHistoryEntry entry, BackupHistoryQuery query)
     {
-        Total++;
+        var runsCount = entry.GetRunsCount();
+        Total += runsCount;
 
         var runType = entry.GetRunType();
         var matchesTrigger = query.MatchesTrigger(entry.Trigger);
@@ -22,16 +23,16 @@ public sealed class BackupHistoryCounts
         var matchesStatus = query.MatchesStatus(entry.Status);
 
         if (entry.Trigger.HasValue && matchesRunType && matchesNode && matchesStatus)
-            AddCount(ByTrigger, entry.Trigger.Value.ToString());
+            AddCount(ByTrigger, entry.Trigger.Value.ToString(), runsCount);
 
         if (matchesTrigger && matchesNode && matchesStatus)
-            AddCount(ByRunType, runType.ToString());
+            AddCount(ByRunType, runType.ToString(), runsCount);
 
         if (entry.NodeTag != null && matchesTrigger && matchesRunType && matchesStatus)
-            AddCount(ByNode, entry.NodeTag);
+            AddCount(ByNode, entry.NodeTag, runsCount);
 
         if (matchesTrigger && matchesRunType && matchesNode)
-            AddCount(ByStatus, entry.Status.Value.ToString());
+            AddCount(ByStatus, entry.Status.Value.ToString(), runsCount);
     }
 
     internal void Add(BackupHistoryCounts other)
