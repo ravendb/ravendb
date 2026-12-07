@@ -1402,6 +1402,25 @@ return docs[0];`,
         };
     }
 
+    static remoteAttachmentsConfigurationWithAzureDestination(): Raven.Client.Documents.Attachments.RemoteAttachmentsConfiguration {
+        return {
+            ...this.remoteAttachmentsConfiguration(),
+            Destinations: {
+                "azure-main": {
+                    Disabled: false,
+                    S3Settings: null,
+                    AzureSettings: {
+                        AccountName: "ravendbaccount",
+                        AccountKey: "account-key",
+                        SasToken: "",
+                        StorageContainer: "attachments",
+                        RemoteFolderName: "",
+                    },
+                },
+            },
+        };
+    }
+
     static emptyRemoteAttachmentsConfiguration(): Raven.Client.Documents.Attachments.RemoteAttachmentsConfiguration {
         return {
             Disabled: true,

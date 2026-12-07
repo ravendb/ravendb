@@ -109,6 +109,10 @@ function DestinationEditorForm({
         });
 
     const selectType = (type: DestinationType) => {
+        if (type === selectedType) {
+            return;
+        }
+
         const initialDestinations = getEditorDestinations(destinations, editedType, isS3StorageClassVisible);
         formDestinationsUtils.DESTINATION_TYPES.forEach((x) => {
             setValue(`destinations.${x}`, { ...initialDestinations[x], isEnabled: x === type }, { shouldDirty: true });

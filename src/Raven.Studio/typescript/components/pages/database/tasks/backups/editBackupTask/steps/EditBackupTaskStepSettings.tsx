@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import Collapse from "react-bootstrap/Collapse";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useFormContext, useFormState, useWatch } from "react-hook-form";
 import moment from "moment";
 import genUtils from "common/generalUtils";
 import { FormDurationPicker, FormGroup, FormInput, FormLabel, FormSelect, FormSwitch } from "components/common/Form";
@@ -27,12 +27,14 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
         control,
         name: ["backupType", "isSetMaxReadOpsPerSecond", "isSetRetentionPolicy", "minimumBackupAgeToKeepInSec"],
     });
+    const { errors } = useFormState({ control, name: "minimumBackupAgeToKeepInSec" });
     const { hasDatabaseAdminAccess } = useEditBackupTaskRestrictions(context);
     const t = useStudioTranslation("editBackupTask");
 
     const isSnapshot = backupType === "Snapshot";
     const isPeriodic = !context.isManual;
     const isReadOnly = !hasDatabaseAdminAccess;
+    const isRetentionAlertVisible = minimumBackupAgeToKeepInSec > 0 && !errors.minimumBackupAgeToKeepInSec;
 
     return (
         <div>
@@ -153,7 +155,7 @@ export default function EditBackupTaskStepSettings({ context }: EditBackupTaskSt
                                         disabled={isReadOnly}
                                     />
                                 </div>
-                                {minimumBackupAgeToKeepInSec > 0 && (
+                                {isRetentionAlertVisible && (
                                     <RichAlert variant="info">
                                         <StudioTrans
                                             ns="editBackupTask"
