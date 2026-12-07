@@ -6,7 +6,6 @@ using System.Linq;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
-using Raven.Client.Json.Serialization.SystemTextJson;
 using Sparrow.Json;
 
 namespace Raven.Client.Documents.Operations.CompareExchange
@@ -137,11 +136,12 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                 ;
             }
 
-            if (SystemTextJsonSerializationConventions.IsDynamicCodeSupported == false && conventions.Serialization is SystemTextJsonSerializationConventions systemTextJson)
+            if (conventions.Serialization is IMemberDeserializer memberDeserializer)
             {
                 try
                 {
-                    return systemTextJson.DeserializeMember<T>(raw, Constants.CompareExchange.ObjectFieldName);
+                    if (memberDeserializer.TryDeserializeMember(raw, Constants.CompareExchange.ObjectFieldName, out T value))
+                        return value;
                 }
                 catch (Exception e) when (e is not InvalidOperationException)
                 {

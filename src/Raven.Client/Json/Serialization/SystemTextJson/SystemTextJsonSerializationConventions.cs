@@ -21,7 +21,7 @@ using Sparrow.Json;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson
 {
-    public class SystemTextJsonSerializationConventions : ISerializationConventions, IJsonPropertyNameResolver, IEntityStreamWriter
+    public class SystemTextJsonSerializationConventions : ISerializationConventions, IJsonPropertyNameResolver, IEntityStreamWriter, IMemberDeserializer
     {
         internal static readonly JsonWriterOptions WriterOptions = new() { Encoder = SupplementaryPlaneJavaScriptEncoder.Instance };
 
@@ -337,6 +337,18 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             throw new NotSupportedException(
                 $"{nameof(JsonSerializerOptions)}.{nameof(JsonSerializerOptions.PropertyNamingPolicy)} renames document fields, while queries, indexes and patches address them by member name. " +
                 $"Set {nameof(DocumentConventions)}.{nameof(DocumentConventions.PropertyNameConverter)} instead, which RavenDB applies to both.");
+
+        bool IMemberDeserializer.TryDeserializeMember<T>(BlittableJsonReaderObject json, string propertyName, out T value)
+        {
+            if (IsDynamicCodeSupported)
+            {
+                value = default;
+                return false;
+            }
+
+            value = DeserializeMember<T>(json, propertyName);
+            return true;
+        }
 
         bool IEntityStreamWriter.TryWriteEntityToStream(Stream stream, object entity, IMetadataDictionary metadata, IJsonSerializer serializer, JsonOperationContext context)
         {
