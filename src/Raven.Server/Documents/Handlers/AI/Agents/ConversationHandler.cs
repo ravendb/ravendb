@@ -137,6 +137,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             {
                 // run initial tool calls...
                 await HandleQueryAndAgentCallsAsync(context, queries, token);
+                _document.IncludeTheInitialContextInTheOpening();
             }
         }
         else

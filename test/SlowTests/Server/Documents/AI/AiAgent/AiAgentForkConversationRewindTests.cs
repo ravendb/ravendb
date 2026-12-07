@@ -976,5 +976,104 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("no snapshot was taken before it", ex.Message);
             Assert.Equal(messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B37_ATurnTheModelEndsByCallingAUserActionTool_TakesNoPointOfItsOwn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Actions = [new AiAgentToolAction("UserAction", "something only the user can run") { ParametersSampleObject = "{}" }];
+
+            var parked = await RunTurnRaisingAnActionCallAsync(database, "chats/1", "turn 1", "UserAction", agent, snapshotEachTurn: true);
+
+            Assert.True(HasOpenActionCalls(store, "chats/1"), "the model left a call for the user to answer");
+            Assert.Null(parked.SnapshotToken);
+            Assert.Equal(0, CountRevisions(store, "chats/1"));
+            Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "chats/1")).Messages, m => m.SnapshotToken != null);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B38_ARewindOfAConversationThatIsNotThere_SaysSo()
+        {
+            using var store = GetDocumentStore();
+
+            var ex = await Assert.ThrowsAsync<DocumentDoesNotExistException>(() =>
+                store.AI.RewindConversationAsync("chats/1", 1));
+
+            Assert.Contains("chats/1", ex.Message);
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B39_ARewindToAQuestionTakenBySummarization_StillFindsItsPoint()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            // every turn ends in a summary, which replaces the opening messages with fresh ones
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            var before = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var questionOfTurnTwo = before.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
+
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.DoesNotContain(after, m => m.Content?.Contains("turn 2") == true);
+            Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B40_ARewindToTheFirstQuestion_KeepsTheInitialContextTheConversationOpensWith()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new { Username = "ayende", FirstName = "Oren" }, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("username", "the current user")];
+            agent.Queries =
+            [
+                new AiAgentToolQuery
+                {
+                    Name = "GetUserDetails",
+                    Description = "Gets the current user's first name",
+                    ParametersSampleObject = "{}",
+                    Query = "from @all_docs where Username = $username select FirstName",
+                    Options = new AiAgentToolQueryOptions { AddToInitialContext = true, AllowModelQueries = false }
+                }
+            ];
+
+            var parameters = new Dictionary<string, object> { ["username"] = "ayende" };
+
+            // the query runs before the first question, so the opening is longer than a prompt
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
+
+            var opening = GetDocumentAsJObject(store, "chats/1")["Messages"].Count() - 2;
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = GetDocumentAsJObject(store, "chats/1")["Messages"];
+            Assert.Equal(opening, after.Count());
+            Assert.Contains(after, m => m["role"]?.ToString() == "tool");
+            Assert.DoesNotContain(after.ToString(), "turn 1");
+        }
     }
 }

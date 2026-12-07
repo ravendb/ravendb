@@ -257,7 +257,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         var opening = 0;
         while (opening < conversation.Messages.Count &&
                conversation.Messages[opening].TryGet(ConversationDocument.SeqProperty, out long messageSeq) &&
-               messageSeq <= conversation.OpeningSeq)
+               messageSeq >= conversation.FirstOpeningSeq && messageSeq <= conversation.LastOpeningSeq)
         {
             opening++;
         }

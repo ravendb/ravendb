@@ -51,7 +51,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
                 if (target.Found == false)
                     throw new BadRequestException($"Conversation '{conversationId}' has no message numbered {seq} to rewind to.");
 
-                if (seq <= conversation.OpeningSeq)
+                if (seq >= conversation.FirstOpeningSeq && seq <= conversation.LastOpeningSeq)
                 {
                     throw new BadRequestException(
                         $"Message {seq} of conversation '{conversationId}' is one the conversation opens with, not a question it was asked.");
@@ -65,7 +65,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 snapshotToken = target.TokenBefore;
 
-                if (snapshotToken == null && seq != conversation.OpeningSeq + 1)
+                if (snapshotToken == null && seq != conversation.LastOpeningSeq + 1)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
