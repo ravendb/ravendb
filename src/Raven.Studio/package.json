@@ -64,7 +64,6 @@
         "ajv": "^8.16.0",
         "antlr4ts-cli": "^0.5.0-alpha.4",
         "circular-dependency-plugin": "^5.2.2",
-        "clean-webpack-plugin": "^4.0.0",
         "copy-webpack-plugin": "^14.0.0",
         "css-loader": "^7.1.2",
         "css-minimizer-webpack-plugin": "^8.0.0",
