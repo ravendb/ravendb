@@ -2986,6 +2986,85 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(0, CountStoredEntries(server));
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task DeleteExpiredBackupHistoryCommand_ShouldDeleteOnlyTheGivenEntriesOfEveryDatabaseThatAreStillExpired()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+
+        const string firstDatabase = "RavenDB-19358-first";
+        const string secondDatabase = "RavenDB-19358-second";
+        var start = DateTime.UtcNow;
+        var cutoffTime = start.AddDays(1);
+        foreach (var databaseName in new[] { firstDatabase, secondDatabase })
+        {
+            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, start, lastFullBackup: start);
+            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, start.AddMinutes(1), lastFullBackup: start, isFull: false);
+        }
+
+        ExpiredBackupHistoryEntry[] entriesOfBothDatabases =
+        [
+            new(firstDatabase, TaskId: 1, start.Ticks, cutoffTime),
+            new(secondDatabase, TaskId: 1, start.AddMinutes(1).Ticks, cutoffTime)
+        ];
+        var command = new DeleteExpiredBackupHistoryCommand(entriesOfBothDatabases);
+        await server.ServerStore.Engine.TxMerger.Enqueue(command);
+
+        Assert.Equal(2, command.DeletedEntries);
+        Assert.Equal(2, CountStoredEntries(server));
+        Assert.Equal(2, CountStoredDetails(server));
+        Assert.False(HasStoredEntry(server, firstDatabase, start));
+        Assert.True(HasStoredEntry(server, firstDatabase, start.AddMinutes(1)));
+        Assert.True(HasStoredEntry(server, secondDatabase, start));
+        Assert.False(HasStoredEntry(server, secondDatabase, start.AddMinutes(1)));
+
+        var alreadyDeleted = new DeleteExpiredBackupHistoryCommand(entriesOfBothDatabases);
+        await server.ServerStore.Engine.TxMerger.Enqueue(alreadyDeleted);
+
+        Assert.Equal(0, alreadyDeleted.DeletedEntries);
+        Assert.Equal(2, CountStoredEntries(server));
+        Assert.Equal(2, CountStoredDetails(server));
+
+        var seriesStart = start.AddMinutes(2);
+        await StoreHistoryEntryAsync(server, firstDatabase, taskId: 1, seriesStart, lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+
+        var collected = new List<ExpiredBackupHistoryEntry>();
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+            BackupHistoryStorage.CollectExpiredEntries(context, firstDatabase, taskId: 1, cutoffTime, keptFullBackupTicks: null, maxEntriesToDelete: 10, collected);
+
+        Assert.Equal(new[]
+        {
+            new ExpiredBackupHistoryEntry(firstDatabase, TaskId: 1, start.AddMinutes(1).Ticks, cutoffTime),
+            new ExpiredBackupHistoryEntry(firstDatabase, TaskId: 1, seriesStart.Ticks, cutoffTime)
+        }, collected);
+
+        await StoreHistoryEntryAsync(server, firstDatabase, taskId: 1, cutoffTime.AddMinutes(1), lastFullBackup: start, isFull: false, durationInMs: 0, skipped: true);
+        Assert.Equal(3, CountStoredEntries(server));
+
+        var seriesExtendedAfterCollecting = new DeleteExpiredBackupHistoryCommand(collected);
+        await server.ServerStore.Engine.TxMerger.Enqueue(seriesExtendedAfterCollecting);
+
+        Assert.Equal(1, seriesExtendedAfterCollecting.DeletedEntries);
+        Assert.Equal(2, CountStoredEntries(server));
+        Assert.Equal(1, CountStoredDetails(server));
+        Assert.False(HasStoredEntry(server, firstDatabase, start.AddMinutes(1)));
+        Assert.True(HasStoredEntry(server, firstDatabase, seriesStart));
+
+        await StoreHistoryEntryAsync(server, secondDatabase, taskId: 1, start.AddMinutes(3), lastFullBackup: start, isFull: false);
+        server.ServerStore.BackupHistoryCleaner.ForTestingPurposesOnly().MaxEntriesToDeletePerCommand = 2;
+
+        Assert.Equal(3, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(0, CountStoredEntries(server));
+        Assert.Equal(0, CountStoredDetails(server));
+    }
+
+    private static bool HasStoredEntry(RavenServer server, string databaseName, DateTime createdAt)
+    {
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+            return BackupHistoryStorage.TryFindBackupEntry(context, databaseName, taskId: 1, createdAt.Ticks, out _);
+    }
+
     // #28: a cleanup interval of 0 makes the cleaner run without a pause
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public void BackupHistoryCleanupInterval_ShouldBeAtLeastOneMinute()

@@ -301,48 +301,41 @@ public class BackupHistoryStorage
             backupResult, onProgress, operationCancelToken);
     }
 
-    internal static int DeleteExpiredEntries(ClusterOperationContext context, string databaseName, DateTime cutoffTime, HashSet<long> tasksToKeepNewestFullBackup, int maxEntriesToDelete)
+    internal static int DeleteExpiredEntries(ClusterOperationContext context, IReadOnlyList<ExpiredBackupHistoryEntry> expiredEntries)
     {
         var historyTable = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
         var detailsTable = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
 
-        var expiredEntries = GetExpiredEntries(context.Allocator, historyTable, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntriesToDelete);
-
-        foreach (var (taskId, createdAtTicks) in expiredEntries)
+        var deletedEntries = 0;
+        foreach (var expiredEntry in expiredEntries)
         {
-            using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, createdAtTicks, out var primaryKeySlice))
+            using (BackupHistorySchema.GetPrimaryKey(context.Allocator, expiredEntry.DatabaseName, expiredEntry.TaskId, expiredEntry.CreatedAtTicks, out var primaryKeySlice))
             {
-                historyTable.DeleteByKey(primaryKeySlice);
+                if (historyTable.ReadByKey(primaryKeySlice, out var reader) == false || HasSkippedRunSince(reader, expiredEntry.CutoffTime.Ticks))
+                    continue;
+
+                historyTable.Delete(reader.Id);
                 detailsTable.DeleteByKey(primaryKeySlice);
+                deletedEntries++;
             }
         }
 
-        return expiredEntries.Count;
+        return deletedEntries;
     }
 
-    internal static bool HasExpiredEntries(TransactionOperationContext context, string databaseName, DateTime cutoffTime, HashSet<long> tasksToKeepNewestFullBackup)
+    internal static Queue<(long TaskId, long? KeptFullBackupTicks)> GetTasksToClean(TransactionOperationContext context, string databaseName, DateTime cutoffTime,
+        HashSet<long> tasksToKeepNewestFullBackup)
     {
         var table = OpenHistoryTable(context);
 
-        return GetExpiredEntries(context.Allocator, table, databaseName, cutoffTime, tasksToKeepNewestFullBackup, maxEntries: 1).Count > 0;
-    }
+        var taskIds = GetTaskIds(context.Allocator, table, databaseName).Where(taskId => HasEntryOlderThan(context.Allocator, table, databaseName, taskId, cutoffTime.Ticks)).ToList();
+        var keptFullBackupTicksByTask = GetNewestSuccessfulFullBackupTicks(context.Allocator, table, databaseName, taskIds.Where(tasksToKeepNewestFullBackup.Contains).ToHashSet());
 
-    private static List<(long TaskId, long CreatedAtTicks)> GetExpiredEntries(ByteStringContext allocator, Table table, string databaseName, DateTime cutoffTime,
-        HashSet<long> tasksToKeepNewestFullBackup, int maxEntries)
-    {
-        var expiredEntries = new List<(long TaskId, long CreatedAtTicks)>();
-        var taskIds = GetTaskIds(allocator, table, databaseName).Where(taskId => HasEntryOlderThan(allocator, table, databaseName, taskId, cutoffTime.Ticks)).ToList();
-        var keptFullBackupTicksByTask = GetNewestSuccessfulFullBackupTicks(allocator, table, databaseName, taskIds.Where(tasksToKeepNewestFullBackup.Contains).ToHashSet());
+        var tasksToClean = new Queue<(long TaskId, long? KeptFullBackupTicks)>();
         foreach (var taskId in taskIds)
-        {
-            long? keptFullBackupTicks = keptFullBackupTicksByTask.TryGetValue(taskId, out var fullBackupTicks) ? fullBackupTicks : null;
+            tasksToClean.Enqueue((taskId, keptFullBackupTicksByTask.TryGetValue(taskId, out var fullBackupTicks) ? fullBackupTicks : null));
 
-            CollectExpiredEntries(allocator, table, databaseName, taskId, cutoffTime.Ticks, keptFullBackupTicks, maxEntries, expiredEntries);
-            if (expiredEntries.Count == maxEntries)
-                break;
-        }
-
-        return expiredEntries;
+        return tasksToClean;
     }
 
     private static bool HasEntryOlderThan(ByteStringContext allocator, Table table, string databaseName, long taskId, long cutoffTicks)
@@ -1163,7 +1156,7 @@ public class BackupHistoryStorage
 
     private static bool TryReadSkipSeriesStartedBeforeRange(ByteStringContext allocator, Table table, string databaseName, long taskId, long fromTicks, out TableValueReader series) =>
         TryReadLastEntryBefore(allocator, table, databaseName, taskId, fromTicks, out series) &&
-        series.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt) >= fromTicks;
+        HasSkippedRunSince(series, fromTicks);
 
     private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSkipSeriesStartedBeforeRange(TransactionOperationContext context,
         Table table, PageSource source, BackupHistoryQuery query)
@@ -1241,26 +1234,31 @@ public class BackupHistoryStorage
         return false;
     }
 
-    private static void CollectExpiredEntries(ByteStringContext allocator, Table table, string databaseName, long taskId, long cutoffTicks, long? keptFullBackupTicks,
-        int maxEntriesToDelete, List<(long TaskId, long CreatedAtTicks)> expiredEntries)
+    internal static void CollectExpiredEntries(TransactionOperationContext context, string databaseName, long taskId, DateTime cutoffTime, long? keptFullBackupTicks,
+        int maxEntriesToDelete, List<ExpiredBackupHistoryEntry> expiredEntries)
     {
-        using (BackupHistorySchema.GetTaskKeyPrefix(allocator, databaseName, taskId, out var taskPrefixSlice))
+        var table = OpenHistoryTable(context);
+
+        using (BackupHistorySchema.GetTaskKeyPrefix(context.Allocator, databaseName, taskId, out var taskPrefixSlice))
         {
             foreach (var (key, value) in table.SeekByPrimaryKeyPrefix(taskPrefixSlice, Slices.Empty, skip: 0))
             {
                 var createdAtTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 0);
-                if (createdAtTicks >= cutoffTicks)
+                if (createdAtTicks >= cutoffTime.Ticks)
                     return;
 
-                if (createdAtTicks == keptFullBackupTicks || value.Reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt) >= cutoffTicks)
+                if (createdAtTicks == keptFullBackupTicks || HasSkippedRunSince(value.Reader, cutoffTime.Ticks))
                     continue;
 
-                expiredEntries.Add((taskId, createdAtTicks));
+                expiredEntries.Add(new ExpiredBackupHistoryEntry(databaseName, taskId, createdAtTicks, cutoffTime));
                 if (expiredEntries.Count == maxEntriesToDelete)
                     return;
             }
         }
     }
+
+    private static bool HasSkippedRunSince(TableValueReader reader, long ticks) =>
+        reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastSkippedAt) >= ticks;
 
     private static Dictionary<long, long> GetNewestSuccessfulFullBackupTicks(ByteStringContext allocator, Table table, string databaseName, HashSet<long> taskIds)
     {
