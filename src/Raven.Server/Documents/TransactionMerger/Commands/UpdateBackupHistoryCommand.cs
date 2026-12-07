@@ -19,7 +19,7 @@ public sealed class UpdateBackupHistoryCommand : MergedTransactionCommand<Cluste
         {
             BackupHistoryStorage.StoreBackupHistoryEntry(context, update.DatabaseName, update.TaskId, update.Entry);
 
-            if (update.Result != null)
+            if (update.Result != null && update.Entry.Status != BackupRunStatus.Skipped)
                 BackupHistoryStorage.StoreBackupResultDetails(context, update.DatabaseName, update.TaskId, update.Entry, update.Result);
         }
 
