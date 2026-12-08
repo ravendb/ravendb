@@ -280,9 +280,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         conversation.SubConversationIds.Clear();
         conversation.CurrentUsage = new AiUsage();
 
-        // the messages this drops were the last ones numbered, and nothing else refers to their
-        // numbers any more, so the conversation carries on counting from where it is left
-        conversation.LastMessageSeq = _rewindFromSeq - 1;
 
         var data = conversation.ToBlittable(context);
 

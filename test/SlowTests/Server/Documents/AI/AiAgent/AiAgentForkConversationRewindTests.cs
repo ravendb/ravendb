@@ -1106,7 +1106,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B42_AConversationEmptiedByARewind_CanBeEmptiedAgain()
+        public async Task B42_AConversationTakenBackToItsOpening_CannotBeTakenThereAgain()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1117,14 +1117,18 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 .Single(m => m.Role == AiMessageRole.User);
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
-            // the conversation is back to one question, and the numbers it hands out carry on climbing
+            // the numbers the conversation hands out carry on past the ones it dropped, so what it
+            // holds no longer runs unbroken - a message keeps its number for good, rewound or not
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
             var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User);
-            await store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1"));
+            Assert.True(questionOfTurnTwo.Seq > firstQuestion.Seq);
 
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "nothing but the opening is left");
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1315,6 +1319,32 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(before.Count, after.Count);
             Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
             Assert.Contains(after, m => m.Content?.Contains("turn 2") == true);
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B50_ARewindToAMessageNothingComesBefore_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+
+            // a conversation document can be written by hand, and then its first message is whatever
+            // was put there - cutting at it would leave nothing at all
+            using (var session = store.OpenSession())
+            {
+                var conversation = session.Load<JObject>("chats/1");
+                ((JArray)conversation[nameof(ConversationDocument.Messages)]).RemoveAt(0);
+                session.SaveChanges();
+            }
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var question = messages.Single(m => m.Role == AiMessageRole.User);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
         }
     }
 }

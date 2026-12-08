@@ -203,7 +203,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
                 return false;
 
             if (messageSeq == seq)
-                return true;
+                return i > 0; // nothing comes before the conversation's first message
 
             if (IsTheUsers(Messages[i]) && OpensTheConversation(Messages[i]) == false)
                 return false;
