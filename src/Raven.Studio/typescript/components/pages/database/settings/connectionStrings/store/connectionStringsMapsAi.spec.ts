@@ -99,7 +99,7 @@ describe("AI connection string maps", () => {
         });
     });
 
-    it("loads an unset chat API as null, the value of the Default option", () => {
+    it("loads an unset chat API and prompt cache as null, the value of the Default option", () => {
         const [connection] = mapAiConnectionsFromDto({
             gpt: chatDtoWith({
                 OpenAiSettings: {
@@ -113,7 +113,7 @@ describe("AI connection string maps", () => {
             }),
         });
 
-        expect(connection.openAiSettings.chatApi).toBeNull();
+        expect(connection.openAiSettings).toMatchObject({ chatApi: null, enablePromptCache: null });
     });
 
     it("drops the chat API from a text embeddings connection string", () => {
