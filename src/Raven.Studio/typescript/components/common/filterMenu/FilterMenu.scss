@@ -76,6 +76,10 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         color: colors.$text-emphasis-var;
+
+        &.filter-chip-value-full {
+            max-width: none;
+        }
     }
 }
 
@@ -97,6 +101,15 @@
 
     .form-check-label {
         line-height: inherit;
+    }
+
+    .filter-menu-checkbox-list {
+        max-height: 320px;
+        overflow-y: auto;
+    }
+
+    .filter-menu-empty {
+        padding: var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x);
     }
 
     .filter-menu-checkbox {
@@ -158,6 +171,10 @@
 
 .filter-menu-field {
     padding: sizes.$gutter-xxxs;
+
+    input[type="search"] {
+        box-sizing: border-box;
+    }
 }
 
 .filter-menu-date-range {

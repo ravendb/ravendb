@@ -36,6 +36,7 @@ export interface CheckboxListFilterCategory<T extends string = string> extends F
     type: "checkboxList";
     options: FilterOption<T>[];
     selectedValues: T[];
+    searchPlaceholder?: string;
     onChange(values: T[]): void;
 }
 
@@ -261,7 +262,13 @@ function FilterChip({ category, isOpen, setIsOpen }: FilterChipProps) {
                 >
                     <Icon icon={category.icon} />
                     <span className="filter-chip-label">{category.label}:</span>
-                    <span className="filter-chip-value">{getFilterValueLabel(category)}</span>
+                    <span
+                        className={classNames("filter-chip-value", {
+                            "filter-chip-value-full": category.type === "dateRange",
+                        })}
+                    >
+                        {getFilterValueLabel(category)}
+                    </span>
                 </Dropdown.Toggle>
                 <button
                     type="button"
@@ -363,7 +370,12 @@ function SearchFilter({ category, onEnter }: { category: SearchFilterCategory; o
 }
 
 function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilterCategory; onEnter: () => void }) {
-    const { options, selectedValues, onChange } = category;
+    const { options, selectedValues, searchPlaceholder, onChange } = category;
+    const [searchText, setSearchText] = useState("");
+    const optionsListRef = useRef<HTMLDivElement>(null);
+
+    const normalizedSearchText = searchText.trim().toLowerCase();
+    const visibleOptions = options.filter((x) => x.label.toLowerCase().includes(normalizedSearchText));
 
     const toggleValue = (value: string) => {
         onChange(
@@ -371,23 +383,45 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
         );
     };
 
+    const focusFirstOption = (e: React.KeyboardEvent) => {
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            optionsListRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+        }
+    };
+
     return (
-        <div>
-            {options.map((option) => (
-                <div key={option.value} className="filter-menu-checkbox">
-                    <Checkbox
-                        selected={selectedValues.includes(option.value)}
-                        toggleSelection={() => toggleValue(option.value)}
-                        onKeyDown={handleEnterKey(() => {
-                            toggleValue(option.value);
-                            onEnter();
-                        })}
-                    >
-                        {option.label}
-                    </Checkbox>
+        <>
+            {searchPlaceholder != null && (
+                <div className="filter-menu-field">
+                    <Form.Control
+                        type="search"
+                        placeholder={searchPlaceholder}
+                        aria-label={`Search ${category.label.toLowerCase()}`}
+                        value={searchText}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchText(e.target.value)}
+                        onKeyDown={focusFirstOption}
+                    />
                 </div>
-            ))}
-        </div>
+            )}
+            <div ref={optionsListRef} className="filter-menu-checkbox-list">
+                {visibleOptions.map((option) => (
+                    <div key={option.value} className="filter-menu-checkbox">
+                        <Checkbox
+                            selected={selectedValues.includes(option.value)}
+                            toggleSelection={() => toggleValue(option.value)}
+                            onKeyDown={handleEnterKey(() => {
+                                toggleValue(option.value);
+                                onEnter();
+                            })}
+                        >
+                            {option.label}
+                        </Checkbox>
+                    </div>
+                ))}
+                {visibleOptions.length === 0 && <div className="filter-menu-empty text-muted">No results</div>}
+            </div>
+        </>
     );
 }
 
