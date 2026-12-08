@@ -15,16 +15,18 @@
         min-width: 0;
     }
 
-    .backup-history-range-label {
-        margin-left: sizes.$gutter-xs;
-        color: colors.$text-muted-var;
-        font-size: bs5variables.$font-size-base;
-    }
-
     .backup-history-reloading {
         opacity: 0.5;
         pointer-events: none;
         transition: opacity 0.2s 0.3s;
+    }
+
+    .backup-history-timeline-container {
+        min-height: 0;
+    }
+
+    .backup-history-timeline {
+        flex: 0 1 auto;
     }
 }
 

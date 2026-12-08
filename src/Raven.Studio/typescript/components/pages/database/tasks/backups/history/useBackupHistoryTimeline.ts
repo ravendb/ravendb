@@ -75,5 +75,5 @@ export function useBackupHistoryTimeline({
         }
     );
 
-    return { containerRef, zoom, serverQuery, asyncTimeline };
+    return { containerRef, zoom, stepInMs, serverQuery, asyncTimeline };
 }

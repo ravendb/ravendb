@@ -1,5 +1,5 @@
 import moment from "moment";
-import { groupBy, sum, sumBy } from "lodash";
+import { groupBy, maxBy, minBy, orderBy, partition, sum, sumBy } from "lodash";
 import genUtils from "common/generalUtils";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import { FilterOption } from "components/common/filterMenu/FilterMenu";
@@ -11,6 +11,8 @@ import {
     TimelineLegendItem,
     TimelineOverlap,
     TimelineRow,
+    TimelineSection,
+    TimelineSubgroup,
 } from "components/common/timeline/Timeline";
 import {
     formatTimelineDate,
@@ -271,27 +273,33 @@ export function mapToTimelineGroups(
     stepInMs: number,
     isServerWide: boolean
 ): TimelineGroup<BackupTimelineCell>[] {
-    const getBucketRange = (bucketStart: string) => {
-        const start = new Date(bucketStart);
-        return intersectRanges({ start, end: new Date(start.getTime() + stepInMs) }, range);
+    const mapping: TimelineMapping = {
+        range,
+        isServerWide,
+        getBucketRange: (bucketStart) => {
+            const start = new Date(bucketStart);
+            return intersectRanges({ start, end: new Date(start.getTime() + stepInMs) }, range);
+        },
     };
 
     const overlapsByNode = groupBy(timeline.Overlaps, (overlap) => overlap.NodeTag);
 
     return Object.entries(groupBy(timeline.Rows, (row) => row.NodeTag))
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([nodeTag, rows]) => ({
-            id: nodeTag,
-            title: `Node ${nodeTag}`,
-            icon: "node",
-            iconColor: "node",
-            rows: rows
-                .map((row) => mapToTimelineRow(row, getBucketRange, range, isServerWide))
-                .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
-            overlaps: (overlapsByNode[nodeTag] ?? []).map((overlap) =>
-                mapToTimelineOverlap(overlap, getBucketRange, isServerWide)
-            ),
-        }));
+        .map(([nodeTag, rows]) => {
+            const overlaps = (overlapsByNode[nodeTag] ?? []).map((overlap) => mapToNodeOverlap(overlap, mapping));
+            const hasSubgroups = isServerWide || rows.some((row) => row.ShardNumber != null);
+
+            return {
+                id: nodeTag,
+                title: `Node ${nodeTag}`,
+                icon: "node",
+                iconColor: "node",
+                overlaps: overlaps.map((x) => x.overlap),
+                sections: hasSubgroups ? [] : mapToTimelineSections(rows, mapping),
+                subgroups: hasSubgroups ? mapToTimelineSubgroups(rows, overlaps, mapping) : [],
+            };
+        });
 }
 
 export function getRunLocation(row: BackupTimelineRow, bucket: BackupTimelineBucket): BackupRunLocation {
@@ -324,7 +332,8 @@ export function getStatusCounts(byStatus: Record<string, number>) {
 }
 
 export interface RangeTexts {
-    title: string;
+    timespanTitle: string;
+    zoomedRangeTitle: string | null;
     emptyText: string;
 }
 
@@ -338,53 +347,159 @@ interface GetRangeTextsArgs {
 export function getRangeTexts({ range, isZoomed, timespanInDays, hasActiveFilters }: GetRangeTextsArgs): RangeTexts {
     const emptyTextStart = hasActiveFilters ? "No backups match the filters in" : "No backups found in";
 
+    const days = formatDays(timespanInDays);
+    const timespanTitle = `Last ${days}`;
+
     if (!isZoomed) {
-        const days = formatDays(timespanInDays);
-        return { title: `Last ${days}`, emptyText: `${emptyTextStart} the last ${days}` };
+        return { timespanTitle, zoomedRangeTitle: null, emptyText: `${emptyTextStart} the last ${days}` };
     }
 
-    const formattedRange = formatTimelineRange(range);
+    const zoomedRangeTitle = formatTimelineRange(range);
 
-    return { title: formattedRange, emptyText: `${emptyTextStart} ${formattedRange}` };
+    return { timespanTitle, zoomedRangeTitle, emptyText: `${emptyTextStart} ${zoomedRangeTitle}` };
 }
 
 function formatDays(days: number) {
     return pluralizeHelpers.pluralize(days, "day", "days");
 }
 
-type GetBucketRange = (bucketStart: string) => TimeRange;
+interface TimelineMapping {
+    range: TimeRange;
+    isServerWide: boolean;
+    getBucketRange: (bucketStart: string) => TimeRange;
+}
 
-function mapToTimelineRow(
-    row: BackupTimelineRow,
-    getBucketRange: GetBucketRange,
-    range: TimeRange,
-    isServerWide: boolean
-): TimelineRow<BackupTimelineCell> {
-    const taskName = getTaskName(row);
-    const subtitleParts = [
-        ...(isServerWide ? [taskName] : []),
-        row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
-        ...getTaskNotes(row.ShardNumber, row.IsTaskDeleted),
+interface NodeOverlap {
+    databaseNames: ReadonlySet<string>;
+    overlap: TimelineOverlap;
+}
+
+interface RowBucket {
+    row: BackupTimelineRow;
+    bucket: BackupTimelineBucket;
+    taskLabel: string;
+}
+
+const SERVER_WIDE_SECTION_TITLE = "Server-wide";
+
+function mapToTimelineSubgroups(
+    rows: BackupTimelineRow[],
+    nodeOverlaps: NodeOverlap[],
+    mapping: TimelineMapping
+): TimelineSubgroup<BackupTimelineCell>[] {
+    const rowsBySubgroup = orderBy(
+        Object.values(groupBy(rows, (row) => `${row.DatabaseName}/${row.ShardNumber ?? ""}`)),
+        [([row]) => row.DatabaseName.toLowerCase(), ([row]) => row.ShardNumber ?? -1]
+    );
+
+    return rowsBySubgroup.map((subgroupRows) => {
+        const { DatabaseName: databaseName, ShardNumber: shardNumber } = subgroupRows[0];
+        const isShard = shardNumber != null;
+        const title = isShard && !mapping.isServerWide ? `Shard #${shardNumber}` : databaseName;
+        const note = isShard && mapping.isServerWide ? `shard #${shardNumber}` : undefined;
+        const databaseOverlaps = isShard
+            ? []
+            : nodeOverlaps.filter((x) => x.databaseNames.has(databaseName)).map((x) => x.overlap);
+
+        return {
+            id: `${databaseName}/${shardNumber ?? ""}`,
+            title,
+            note,
+            icon: mapping.isServerWide ? "database" : "shard",
+            overlaps: databaseOverlaps,
+            summaryCells: mapToSummaryCells(subgroupRows, [title, note].filter(Boolean).join(", "), mapping),
+            sections: mapToTimelineSections(subgroupRows, mapping),
+        };
+    });
+}
+
+function mapToTimelineSections(
+    rows: BackupTimelineRow[],
+    mapping: TimelineMapping
+): TimelineSection<BackupTimelineCell>[] {
+    const [serverWideRows, databaseRows] = partition(rows, (row) => row.ServerWideTaskName != null);
+    const sections: TimelineSection<BackupTimelineCell>[] = [
+        { id: "database", rows: mapToTimelineRows(databaseRows, mapping) },
+        { id: "server-wide", title: SERVER_WIDE_SECTION_TITLE, rows: mapToTimelineRows(serverWideRows, mapping) },
     ];
-    const taskLabel = getTaskLabel(taskName, isServerWide ? row.DatabaseName : null);
-    const bucketRanges = row.Buckets.map((bucket) => getBucketRange(bucket.Start));
+
+    return sections.filter((section) => section.rows.length > 0);
+}
+
+function mapToTimelineRows(rows: BackupTimelineRow[], mapping: TimelineMapping): TimelineRow<BackupTimelineCell>[] {
+    return rows
+        .map((row) => mapToTimelineRow(row, mapping))
+        .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}
+
+function mapToTimelineRow(row: BackupTimelineRow, mapping: TimelineMapping): TimelineRow<BackupTimelineCell> {
+    const taskName = getTaskName(row);
+    const details = [
+        row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
+        ...(row.IsTaskDeleted ? ["deleted task"] : []),
+    ];
 
     return {
         id: `${row.DatabaseName}/${row.TaskId}/${row.ShardNumber ?? ""}`,
-        title: isServerWide ? row.DatabaseName : taskName,
-        subtitle: subtitleParts.join(", "),
-        cells: row.Buckets.map((bucket, index) =>
-            mapToTimelineCell(row, bucket, bucketRanges[index], bucketRanges[index + 1]?.start ?? range.end, taskLabel)
-        ),
+        title: row.ServerWideTaskName ?? taskName,
+        hint: `${taskName}\n${details.join(", ")}`,
+        isMuted: row.IsTaskDeleted,
+        cells: mapToTimelineCells(getRowBuckets(row, mapping), mapping),
     };
 }
 
+function getRowBuckets(row: BackupTimelineRow, mapping: TimelineMapping): RowBucket[] {
+    const taskLabel = getTaskLabel(getTaskName(row), mapping.isServerWide ? row.DatabaseName : null);
+
+    return row.Buckets.map((bucket) => ({ row, bucket, taskLabel }));
+}
+
+function mapToSummaryCells(rows: BackupTimelineRow[], title: string, mapping: TimelineMapping): BackupTimelineCell[] {
+    const bucketsByStart = groupBy(
+        rows.flatMap((row) => getRowBuckets(row, mapping)),
+        ({ bucket }) => bucket.Start
+    );
+    const mergedBuckets = Object.values(bucketsByStart).map((rowBuckets) =>
+        rowBuckets.length === 1 ? rowBuckets[0] : mergeBuckets(rowBuckets, title)
+    );
+
+    return mapToTimelineCells(
+        orderBy(mergedBuckets, ({ bucket }) => bucket.Start),
+        mapping
+    );
+}
+
+function mergeBuckets(rowBuckets: RowBucket[], taskLabel: string): RowBucket {
+    const first = minBy(rowBuckets, ({ bucket }) => bucket.FirstRunAt);
+    const statuses = new Set(rowBuckets.flatMap(({ bucket }) => Object.keys(bucket.ByStatus)));
+
+    return {
+        row: first.row,
+        taskLabel,
+        bucket: {
+            Start: first.bucket.Start,
+            FirstRunAt: first.bucket.FirstRunAt,
+            SnapshotsCount: sumBy(rowBuckets, ({ bucket }) => bucket.SnapshotsCount),
+            MaxDurationInMs: maxBy(rowBuckets, ({ bucket }) => bucket.MaxDurationInMs ?? -1).bucket.MaxDurationInMs,
+            ByStatus: Object.fromEntries(
+                [...statuses].map((status) => [status, sumBy(rowBuckets, ({ bucket }) => bucket.ByStatus[status] ?? 0)])
+            ),
+        },
+    };
+}
+
+function mapToTimelineCells(rowBuckets: RowBucket[], mapping: TimelineMapping): BackupTimelineCell[] {
+    const bucketRanges = rowBuckets.map(({ bucket }) => mapping.getBucketRange(bucket.Start));
+
+    return rowBuckets.map((rowBucket, index) =>
+        mapToTimelineCell(rowBucket, bucketRanges[index], bucketRanges[index + 1]?.start ?? mapping.range.end)
+    );
+}
+
 function mapToTimelineCell(
-    row: BackupTimelineRow,
-    bucket: BackupTimelineBucket,
+    { row, bucket, taskLabel }: RowBucket,
     bucketRange: TimeRange,
-    nextCellStart: Date,
-    taskLabel: string
+    nextCellStart: Date
 ): BackupTimelineCell {
     const statusCounts = getStatusCounts(bucket.ByStatus);
     const count = sum(statusCounts.map((x) => x.count));
@@ -407,7 +522,7 @@ function mapToTimelineCell(
 }
 
 function getCellEnd(bucket: BackupTimelineBucket, bucketRange: TimeRange, nextCellStart: Date) {
-    const longestRunEndInMs = moment.utc(bucket.FirstRunAt).valueOf() + (bucket.MaxDurationInMs ?? 0);
+    const longestRunEndInMs = Date.parse(bucket.FirstRunAt) + (bucket.MaxDurationInMs ?? 0);
     const endInMs = Math.max(bucketRange.end.getTime(), longestRunEndInMs);
 
     return new Date(Math.min(endInMs, nextCellStart.getTime()));
@@ -417,7 +532,7 @@ type StatusCounts = ReturnType<typeof getStatusCounts>;
 
 function getCellSummary(range: TimeRange, firstRunAt: string, statusCounts: StatusCounts, count: number) {
     if (count === 1) {
-        return `${formatTimelineDate(firstRunAt)}: ${STATUS_INFO[statusCounts[0].status].label}`;
+        return `${formatTimelineDate(new Date(firstRunAt))}: ${STATUS_INFO[statusCounts[0].status].label}`;
     }
 
     const statuses = statusCounts.map(
@@ -426,15 +541,20 @@ function getCellSummary(range: TimeRange, firstRunAt: string, statusCounts: Stat
     return `${formatTimelineRange(range)}: ${count.toLocaleString()} backups, ${statuses.join(", ")}`;
 }
 
-function mapToTimelineOverlap(
-    overlap: BackupTimelineOverlap,
-    getBucketRange: GetBucketRange,
-    isServerWide: boolean
-): TimelineOverlap {
+function mapToNodeOverlap(overlap: BackupTimelineOverlap, mapping: TimelineMapping): NodeOverlap {
+    return {
+        databaseNames: new Set(overlap.Tasks.map((task) => task.DatabaseName)),
+        overlap: mapToTimelineOverlap(overlap, mapping),
+    };
+}
+
+function mapToTimelineOverlap(overlap: BackupTimelineOverlap, mapping: TimelineMapping): TimelineOverlap {
     return {
         id: overlap.Start,
-        ...getBucketRange(overlap.Start),
+        ...mapping.getBucketRange(overlap.Start),
         durationInMs: overlap.DurationInMs,
-        names: overlap.Tasks.map((task) => getTaskLabel(getTaskName(task), isServerWide ? task.DatabaseName : null)),
+        names: overlap.Tasks.map((task) =>
+            getTaskLabel(getTaskName(task), mapping.isServerWide ? task.DatabaseName : null)
+        ),
     };
 }

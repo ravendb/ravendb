@@ -12,7 +12,7 @@ export interface TimelineTick {
     position: number;
 }
 
-export const TIMELINE_LABEL_WIDTH_IN_PX = 160;
+export const TIMELINE_LABEL_WIDTH_IN_PX = 200;
 
 const MIN_CELL_WIDTH_IN_PX = 8;
 
@@ -86,13 +86,23 @@ export function moveRangeInto(range: TimeRange, bounds: TimeRange): TimeRange {
 }
 
 export function shiftRange(range: TimeRange, stepsCount: number): TimeRange {
-    const offsetInMs = stepsCount * getDurationInMs(range);
-
-    return { start: new Date(range.start.getTime() + offsetInMs), end: new Date(range.end.getTime() + offsetInMs) };
+    return shiftRangeBy(range, stepsCount * getDurationInMs(range));
 }
 
 export function getDurationInMs({ start, end }: TimeRange) {
     return end.getTime() - start.getTime();
+}
+
+export function getLaterHalf(range: TimeRange): TimeRange {
+    return { start: new Date(range.start.getTime() + getDurationInMs(range) / 2), end: range.end };
+}
+
+export function moveRangeToStart(range: TimeRange, bounds: TimeRange): TimeRange {
+    return moveRangeInto(shiftRangeBy(range, bounds.start.getTime() - range.start.getTime()), bounds);
+}
+
+export function moveRangeToEnd(range: TimeRange, bounds: TimeRange): TimeRange {
+    return moveRangeInto(shiftRangeBy(range, bounds.end.getTime() - range.end.getTime()), bounds);
 }
 
 export function createTimelineScale({ start, end }: TimeRange) {
@@ -132,6 +142,10 @@ export function formatTimelineRange({ start, end }: TimeRange) {
     const endFormat = startValue.isSame(endValue, "day") ? timeFormat : `MMM D, ${timeFormat}`;
 
     return `${startValue.format(`MMM D, ${timeFormat}`)} - ${endValue.format(endFormat)}`;
+}
+
+function shiftRangeBy(range: TimeRange, offsetInMs: number): TimeRange {
+    return { start: new Date(range.start.getTime() + offsetInMs), end: new Date(range.end.getTime() + offsetInMs) };
 }
 
 function getTimeFormat(value: moment.Moment) {

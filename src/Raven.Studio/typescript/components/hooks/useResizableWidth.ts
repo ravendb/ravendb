@@ -8,6 +8,8 @@ interface useResizableWidthProps {
     placement?: "left" | "right";
 }
 
+const KEYBOARD_STEP_IN_PX = 16;
+
 export default function useResizableWidth({
     initialWidth,
     minWidth,
@@ -25,39 +27,51 @@ export default function useResizableWidth({
         setWidth(initialWidth);
     }, [initialWidth]);
 
+    const clampWidth = useCallback(
+        (value: number) => Math.max(minWidth, Math.min(maxWidth, value)),
+        [maxWidth, minWidth]
+    );
+
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
             dragStartRef.current = {
                 x: e.clientX,
-                width,
+                width: clampWidth(width),
             };
             setIsDragging(true);
             e.preventDefault();
         },
-        [setIsDragging, width]
+        [clampWidth, setIsDragging, width]
     );
 
     const handleMouseMove = useCallback(
         (e: MouseEvent) => {
             if (isDragging) {
                 const deltaX = e.clientX - dragStartRef.current.x;
-                let newWidth = dragStartRef.current.width + deltaX;
+                const newWidth =
+                    placement === "left" ? dragStartRef.current.width - deltaX : dragStartRef.current.width + deltaX;
 
-                if (placement === "left") {
-                    newWidth = dragStartRef.current.width - deltaX;
-                }
-
-                const fixedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth));
-
-                setWidth(fixedWidth);
+                setWidth(clampWidth(newWidth));
             }
         },
-        [isDragging, maxWidth, minWidth, placement]
+        [clampWidth, isDragging, placement]
     );
 
     const handleMouseUp = useCallback(() => {
         setIsDragging(false);
     }, []);
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        const offset = getKeyboardOffset(e.key);
+        if (offset == null) {
+            return;
+        }
+
+        e.preventDefault();
+        setWidth(clampWidth(width + (placement === "left" ? -offset : offset)));
+    };
+
+    const resetWidth = () => setWidth(initialWidth);
 
     useEffect(() => {
         if (isDragging) {
@@ -74,5 +88,18 @@ export default function useResizableWidth({
         width,
         isDragging,
         handleMouseDown,
+        handleKeyDown,
+        resetWidth,
     };
+}
+
+function getKeyboardOffset(key: string): number | null {
+    switch (key) {
+        case "ArrowLeft":
+            return -KEYBOARD_STEP_IN_PX;
+        case "ArrowRight":
+            return KEYBOARD_STEP_IN_PX;
+        default:
+            return null;
+    }
 }
