@@ -331,7 +331,17 @@ public static class CdcSinkSourceVerifier
                 FROM sys.dm_server_services dss
                 WHERE dss.[servicename] LIKE N'SQL Server Agent (%'";
 
-            var agentStatus = await cmd.ExecuteScalarAsync(token);
+            object agentStatus;
+            try
+            {
+                agentStatus = await cmd.ExecuteScalarAsync(token);
+            }
+            catch (DbException)
+            {
+                // Azure SQL Database has no sys.dm_server_services, and a login without
+                // VIEW SERVER STATE is denied: we can't check the Agent, which is fine.
+                agentStatus = null;
+            }
 
             // agentStatus = 4 means running. Null means we can't check (insufficient permissions, which is fine).
             if (agentStatus != null && agentStatus != DBNull.Value && Convert.ToInt32(agentStatus) != 4)
