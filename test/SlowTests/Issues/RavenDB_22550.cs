@@ -6,6 +6,7 @@ using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Server.Config;
+using Raven.Server.NotificationCenter.Notifications;
 using Raven.Tests.Core.Utils.Entities;
 using Sparrow.Server;
 using Tests.Infrastructure;
@@ -100,7 +101,7 @@ namespace SlowTests.Issues
 
                 // restart the server in the middle of the restore
                 var (dataDirectory, url, _) = await DisposeServerAndWaitForFinishOfDisposalAsync(server);
-                GetNewServer(new ServerCreationOptions
+                server = GetNewServer(new ServerCreationOptions
                 {
                     DeletePrevious = false,
                     RunInMemory = false,
@@ -115,6 +116,16 @@ namespace SlowTests.Issues
                 record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(databaseName));
                 Assert.True(deleted,
                     $"After the restart, the database '{databaseName}' is still in the {record?.DatabaseState} state, but no restore is running anymore");
+
+                // the alert is raised right after the delete, under an id of its own, so it doesn't replace the alert of another restore
+                var alertId = AlertRaised.GetKey(AlertType.RestoreError, databaseName);
+                var alertRaised = await WaitForValueAsync(() =>
+                {
+                    using (server.ServerStore.NotificationCenter.Storage.Read(alertId, out var alert))
+                    using (alert)
+                        return Task.FromResult(alert != null);
+                }, true, timeout: 10_000);
+                Assert.True(alertRaised, $"The alert '{alertId}' about the interrupted restore wasn't raised");
             }
         }
     }

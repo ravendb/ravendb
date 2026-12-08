@@ -91,7 +91,8 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
                         $"The restore of database '{databaseName}' was interrupted by a server restart. " +
                         "The partially restored database was deleted, you can start the restore again.",
                         AlertType.RestoreError,
-                        NotificationSeverity.Warning));
+                        NotificationSeverity.Warning,
+                        key: databaseName));
                 }
                 catch (Exception e)
                 {
@@ -108,6 +109,7 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
                         "Delete it manually before you start the restore again.",
                         AlertType.RestoreError,
                         NotificationSeverity.Error,
+                        key: databaseName,
                         details: new ExceptionDetails(e)));
                 }
             }
