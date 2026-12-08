@@ -51,6 +51,7 @@ interface FilterMenuStoryArgs {
 function FilterMenuStory({ label }: FilterMenuStoryArgs) {
     const [name, setName] = useState("");
     const [regions, setRegions] = useState<Region[]>([]);
+    const [serverNames, setServerNames] = useState<string[]>([]);
     const [isOnline, setIsOnline] = useState<boolean>(null);
     const [lastSeen, setLastSeen] = useState<DateRange>({ start: null, end: null });
 
@@ -73,6 +74,16 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
             selectedValues: regions,
             onChange: (values) => setRegions(values),
         } satisfies CheckboxListFilterCategory<Region>,
+        {
+            key: "servers",
+            label: "Servers",
+            icon: "cluster",
+            type: "checkboxList",
+            options: servers.map((x) => ({ value: x.name, label: x.name })),
+            selectedValues: serverNames,
+            searchPlaceholder: "e.g. orders-eu-1",
+            onChange: setServerNames,
+        },
         {
             key: "online",
             label: "Online",
@@ -99,6 +110,7 @@ function FilterMenuStory({ label }: FilterMenuStoryArgs) {
         (x) =>
             x.name.includes(name.trim()) &&
             (regions.length === 0 || regions.includes(x.region)) &&
+            (serverNames.length === 0 || serverNames.includes(x.name)) &&
             (isOnline == null || x.isOnline === isOnline) &&
             (lastSeen.start == null || x.lastSeen >= lastSeen.start) &&
             (lastSeen.end == null || x.lastSeen <= lastSeen.end)
