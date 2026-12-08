@@ -20,8 +20,15 @@ export function useImportUpload() {
     const isMounted = useIsMounted();
 
     const [uploadPercent, setUploadPercent] = useState<number | null>(null);
-    const { operationState, isResultModalOpen, closeResultModal, monitorOperation, markFaultedWhenNoProgress } =
-        useImportOperationMonitor();
+    const {
+        operationState,
+        isResultModalOpen,
+        closeResultModal,
+        monitorOperation,
+        abortOperation,
+        isAbortRequested,
+        markFaultedWhenNoProgress,
+    } = useImportOperationMonitor();
 
     const handleUploadProgress = (percent: number) => {
         if (!isMounted()) {
@@ -73,5 +80,7 @@ export function useImportUpload() {
         operationState,
         isResultModalOpen,
         closeResultModal,
+        abortOperation,
+        isAbortRequested,
     };
 }

@@ -1,7 +1,6 @@
 import commandBase = require("commands/commandBase");
 import database = require("models/resources/database");
 import endpoints = require("endpoints");
-import i18nModule = require("common/i18n/i18n");
 
 class importFromCsvCommand extends commandBase {
 
@@ -29,10 +28,7 @@ class importFromCsvCommand extends commandBase {
         const uploadStatus = ko.observable<number>(0);
         uploadStatus.subscribe((percent) => this.onUploadProgress(percent));
 
-        const t = i18nModule.createTranslator("importData");
-
-        return this.post(url, formData, this.db, commandBase.getOptionsForImport(isUploading, uploadStatus), 0)
-            .fail((response: JQueryXHR) => this.reportError(t("csv.uploadFailed"), response.responseText, response.statusText));
+        return this.post(url, formData, this.db, commandBase.getOptionsForImport(isUploading, uploadStatus), 0);
     }
 }
 

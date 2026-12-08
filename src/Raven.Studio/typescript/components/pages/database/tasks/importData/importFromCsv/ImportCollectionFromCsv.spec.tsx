@@ -1,8 +1,9 @@
 import React from "react";
 import { composeStories } from "@storybook/react-webpack5";
-import { rtlRender, waitFor } from "test/rtlTestUtils";
+import { act, rtlRender, waitFor } from "test/rtlTestUtils";
 import { mockServices } from "test/mocks/services/MockServices";
 import notificationCenter from "common/notifications/notificationCenter";
+import messagePublisher from "common/messagePublisher";
 import * as stories from "components/pages/database/tasks/importData/importFromCsv/stories/ImportCollectionFromCsv.stories";
 
 type Rendered = ReturnType<typeof rtlRender>;
@@ -69,6 +70,33 @@ describe("ImportCollectionFromCsv", () => {
         expect(await screen.findByText("CSV import")).toBeInTheDocument();
     });
 
+    it("aborts a running import and shows it as canceled without an upload error", async () => {
+        const operation = $.Deferred();
+        monitorOperation.mockImplementation(() => operation);
+        const killOperation = jest.mocked(mockServices.databasesService.mock.killOperation);
+        let rejectUpload: (error: unknown) => void;
+        importCollectionFromCsv().mockImplementationOnce(() => new Promise((_, reject) => (rejectUpload = reject)));
+        const reportError = jest.spyOn(messagePublisher, "reportError").mockImplementation(() => undefined);
+        const rendered = rtlRender(<Default />);
+        const { screen, user } = rendered;
+
+        await selectFile(rendered);
+        await clickImport(rendered);
+        await user.click(await screen.findByRole("button", { name: /Abort/ }));
+        const abortButtons = await screen.findAllByRole("button", { name: /Abort/ });
+        await user.click(abortButtons[abortButtons.length - 1]);
+        await waitFor(() => expect(killOperation).toHaveBeenCalledWith(expect.any(String), 1234));
+
+        await act(async () => {
+            operation.reject({ Message: "The operation was canceled" });
+            rejectUpload({ responseText: "The operation was canceled", statusText: "error" });
+        });
+
+        expect(await screen.findByText("Canceled")).toBeInTheDocument();
+        expect(reportError).not.toHaveBeenCalled();
+        reportError.mockRestore();
+    });
+
     it.each([
         ["the imported collection", CSV_FILE, "Go to Products", "collection=Products"],
         [
@@ -88,14 +116,17 @@ describe("ImportCollectionFromCsv", () => {
         expect(link).toHaveAttribute("href", expect.stringContaining(expectedHref));
     });
 
-    it("shows the import as failed when the upload fails", async () => {
-        importCollectionFromCsv().mockRejectedValueOnce(new Error("Upload failed"));
+    it("shows the import as failed and reports the error when the upload fails", async () => {
+        importCollectionFromCsv().mockRejectedValueOnce({ responseText: "Disk full", statusText: "error" });
+        const reportError = jest.spyOn(messagePublisher, "reportError").mockImplementation(() => undefined);
         const rendered = rtlRender(<Default />);
 
         await selectFile(rendered);
         await clickImport(rendered);
 
         expect(await rendered.screen.findByText("Failed")).toBeInTheDocument();
+        expect(reportError).toHaveBeenCalledWith("Failed to upload data", "Disk full", "error");
+        reportError.mockRestore();
     });
 
     it("does not link to the documents when nothing was imported", async () => {
