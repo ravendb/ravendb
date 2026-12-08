@@ -389,8 +389,8 @@ namespace Raven.Server.Storage.Schema.Updates.Documents
 
         private static long GetAttachmentStreamLength(Tree tree, Slice hashSlice)
         {
-            // GetStreamInfo would read a random data page per attachment; the chunk details in the tree node already hold the size.
-            return tree.GetStreamSizeFromChunkDetails(hashSlice) ?? -1;
+            // GetStreamInfo would read a random data page per attachment; GetStreamSize sums the chunk details instead, except for streams of about 3 GB and more.
+            return tree.GetStreamSize(hashSlice) ?? -1;
         }
 
         private unsafe Attachment TableValueToAttachmentOld(DocumentsOperationContext context, Tree tree, ref TableValueReader tvr, out ByteStringContext<ByteStringMemoryCache>.InternalScope scope)

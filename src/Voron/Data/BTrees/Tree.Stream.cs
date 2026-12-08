@@ -571,18 +571,26 @@ namespace Voron.Data.BTrees
             return (StreamInfo*)(page.DataPointer + lastChunk.ChunkSize);
         }
 
+        // 3 GB of 4 MB chunks; above it, summing the chunks reads more pages than GetStreamInfo.
+        internal const int MaxNumberOfChunksToSumForStreamSize = (int)(3L * Constants.Size.Gigabyte / (MaxNumberOfPagerPerChunk * Constants.Storage.PageSize));
+
         /// <summary>
-        /// Returns the total size of a stream from its chunk details, without reading the data page of the last chunk like <see cref="GetStreamInfo"/>.
+        /// Returns the total size of a stream. Up to <see cref="MaxNumberOfChunksToSumForStreamSize"/> chunks it is the sum of the chunk details,
+        /// without reading the data page of the last chunk like <see cref="GetStreamInfo"/>; a stream with more chunks reads it from <see cref="GetStreamInfo"/>.
         /// Every chunk records exactly the bytes it added to <see cref="StreamInfo.TotalSize"/>. Returns null when the stream does not exist.
         /// </summary>
-        internal long? GetStreamSizeFromChunkDetails(Slice key)
+        internal long? GetStreamSize(Slice key)
         {
             if (IsInlineStream(key, out byte* inlineData, out _, out _))
                 return ((InlineStreamHeader*)inlineData)->Info.TotalSize;
 
             FixedSizeTree chunksTree = GetStreamChunksTree(key);
-            if (chunksTree.NumberOfEntries == 0)
+            long numberOfChunks = chunksTree.NumberOfEntries;
+            if (numberOfChunks == 0)
                 return null;
+
+            if (numberOfChunks > MaxNumberOfChunksToSumForStreamSize)
+                return GetStreamInfo(key, writable: false)->TotalSize;
 
             long totalSize = 0;
             using (FixedSizeTree.IFixedSizeIterator it = chunksTree.Iterate())
