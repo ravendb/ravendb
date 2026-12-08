@@ -82,5 +82,10 @@ public enum RavenServiceRequirement
     /// <summary>
     /// Test requires MySQL/MariaDB with the binary log enabled in ROW format - the CDC source prerequisite.
     /// </summary>
-    MySqlCdc = 1 << 14
+    MySqlCdc = 1 << 14,
+
+    /// <summary>
+    /// Test requires an Azure SQL Database, given by RAVEN_AZURE_SQL_DATABASE_CONNECTION_STRING.
+    /// </summary>
+    AzureSqlDatabase = 1 << 15
 }
