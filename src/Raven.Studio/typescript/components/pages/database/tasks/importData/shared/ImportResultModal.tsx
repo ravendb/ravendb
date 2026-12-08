@@ -156,16 +156,21 @@ export default function ImportResultModal({
                     </div>
                 </Collapse>
             </Modal.Body>
-            <Modal.Footer>
-                <Button onClick={onClose} variant="link" className="link-muted">
+            <Modal.Footer className="flex-nowrap">
+                <Button onClick={onClose} variant="link" className="link-muted flex-shrink-0">
                     {t("close")}
                 </Button>
                 {onAbort && status === "InProgress" && (
-                    <Button variant="danger" onClick={() => asyncAbort.execute()} disabled={isAbortDisabled}>
+                    <Button
+                        variant="danger"
+                        onClick={() => asyncAbort.execute()}
+                        disabled={isAbortDisabled}
+                        className="flex-shrink-0 text-nowrap"
+                    >
                         <Icon icon="stop" /> {commonT("abort")}
                     </Button>
                 )}
-                <Button variant="secondary" onClick={toggleDetails}>
+                <Button variant="secondary" onClick={toggleDetails} className="flex-shrink-0 text-nowrap">
                     <Icon icon="preview" /> {t("resultModal.details", { context: isDetailsVisible ? "hide" : "show" })}
                 </Button>
                 {footerActions}

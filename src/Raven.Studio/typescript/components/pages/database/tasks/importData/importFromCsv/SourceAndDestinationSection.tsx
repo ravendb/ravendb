@@ -1,7 +1,7 @@
 import React from "react";
 import { useController, useFormContext, useFormState } from "react-hook-form";
 import Card from "react-bootstrap/Card";
-import { FormGroup, FormInput } from "components/common/Form";
+import { FormGroup, FormInput, FormValidationMessage } from "components/common/Form";
 import { Icon } from "components/common/Icon";
 import useBoolean from "components/hooks/useBoolean";
 import { detectCsvOptions } from "components/pages/database/tasks/importData/importFromCsv/detectCsvOptions";
@@ -96,7 +96,9 @@ export default function SourceAndDestinationSection() {
                         validExtensions={CSV_FILE_EXTENSIONS}
                         disabled={isSubmitting}
                     />
-                    {fileFieldState.error && <div className="text-danger mt-2">{fileFieldState.error.message}</div>}
+                    {fileFieldState.error && (
+                        <FormValidationMessage className="mt-1">{fileFieldState.error.message}</FormValidationMessage>
+                    )}
                     {hasDetectedOptions && (
                         <div className="text-muted small mt-2">
                             <Icon icon="info" /> {t("csv.detectedOptions")}
