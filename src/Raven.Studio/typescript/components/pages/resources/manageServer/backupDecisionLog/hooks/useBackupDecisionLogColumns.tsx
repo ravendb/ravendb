@@ -29,25 +29,25 @@ export function useBackupDecisionLogColumns(availableWidth: number): ColumnDef<B
         {
             id: "event",
             header: "Event",
-            meta: { relativeWidth: 16 },
+            meta: { relativeWidth: 20 },
             cell: renderEventCell,
         },
         {
             id: "database",
             header: "Database",
-            meta: { relativeWidth: 15 },
+            meta: { relativeWidth: 14 },
             cell: renderDatabaseCell,
         },
         {
             id: "task",
             header: "Task",
-            meta: { relativeWidth: 15 },
+            meta: { relativeWidth: 14 },
             cell: renderTaskCell,
         },
         {
             id: "reason",
             header: "Reason",
-            meta: { relativeWidth: 30 },
+            meta: { relativeWidth: 28 },
             cell: renderReasonCell,
         },
     ];

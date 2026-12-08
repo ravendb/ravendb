@@ -59,7 +59,7 @@ export function EventCell({ entry }: EntryProps) {
 
     return (
         <div className="d-flex flex-column">
-            <div className="hstack gap-1">
+            <div className="hstack flex-wrap gap-1">
                 <Badge bg={color} pill>
                     <Icon icon={icon} margin="me-1" />
                     {getEventLabel(entry.Category)}
