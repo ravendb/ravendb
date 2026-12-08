@@ -1,12 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
+using Raven.Server;
 using Raven.Server.Config;
+using Raven.Server.Documents.PeriodicBackup.Restore;
 using Raven.Server.NotificationCenter.Notifications;
+using Raven.Server.ServerWide.Context;
 using Raven.Tests.Core.Utils.Entities;
 using Sparrow.Server;
 using Tests.Infrastructure;
@@ -119,13 +125,112 @@ namespace SlowTests.Issues
 
                 // the alert is raised right after the delete, under an id of its own, so it doesn't replace the alert of another restore
                 var alertId = AlertRaised.GetKey(AlertType.RestoreError, databaseName);
-                var alertRaised = await WaitForValueAsync(() =>
-                {
-                    using (server.ServerStore.NotificationCenter.Storage.Read(alertId, out var alert))
-                    using (alert)
-                        return Task.FromResult(alert != null);
-                }, true, timeout: 10_000);
+                var alertRaised = await WaitForValueAsync(() => Task.FromResult(HasStoredNotification(server, alertId)), true, timeout: 10_000);
                 Assert.True(alertRaised, $"The alert '{alertId}' about the interrupted restore wasn't raised");
+
+                // a database that wasn't being restored is left alone
+                record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+                Assert.NotNull(record);
+                Assert.Equal(DatabaseStateStatus.Normal, record.DatabaseState);
+
+                using (var session = store.OpenAsyncSession())
+                {
+                    var user = await session.LoadAsync<User>("users/1");
+                    Assert.Equal("oren", user?.Name);
+                }
+            }
+        }
+
+        // On startup a node deletes only the interrupted restores it ran itself. A restore that is running on another node
+        // is in the RestoreInProgress state too, and must not be deleted when some other node of the cluster starts.
+        [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+        public async Task StartupShouldNotDeleteRestoreRunningOnAnotherNode()
+        {
+            var backupPath = NewDataPath(suffix: "BackupFolder");
+            var (nodes, leader) = await CreateRaftCluster(2);
+            var restoringNode = nodes[0];
+            var otherNode = nodes[1];
+
+            using (var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 1 }))
+            {
+                using (var session = store.OpenAsyncSession())
+                {
+                    await session.StoreAsync(new User { Name = "oren" }, "users/1");
+                    await session.SaveChangesAsync();
+                }
+
+                var backupOperation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
+                {
+                    BackupType = BackupType.Backup,
+                    LocalSettings = new LocalSettings { FolderPath = backupPath }
+                }));
+                var backupResult = (BackupResult)await backupOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
+
+                // pause the restore right after its database record is saved in the RestoreInProgress state
+                var restoreIsInProgress = new AsyncManualResetEvent();
+                using (var releaseRestore = new ManualResetEventSlim())
+                {
+                    var serverShutdown = restoringNode.ServerStore.ServerShutdown;
+                    restoringNode.ServerStore.ForTestingPurposesOnly().RestoreDatabaseAfterSavingDatabaseRecord += () =>
+                    {
+                        restoreIsInProgress.Set();
+                        WaitHandle.WaitAny(new[] { releaseRestore.WaitHandle, serverShutdown.WaitHandle });
+                    };
+
+                    // the restore runs on the node that gets the request
+                    using (var restoringNodeStore = new DocumentStore
+                    {
+                        Urls = new[] { restoringNode.WebUrl },
+                        Conventions = new DocumentConventions { DisableTopologyUpdates = true }
+                    }.Initialize())
+                    {
+                        var databaseName = $"restored_database-{Guid.NewGuid()}";
+                        var restoreOperation = await restoringNodeStore.Maintenance.Server.SendAsync(new RestoreBackupOperation(new RestoreBackupConfiguration
+                        {
+                            DatabaseName = databaseName,
+                            BackupLocation = Path.Combine(backupPath, backupResult.LocalBackup.BackupDirectory)
+                        }));
+
+                        Assert.True(await restoreIsInProgress.WaitAsync(TimeSpan.FromSeconds(30)), "The restore didn't reach the point where its database record is saved");
+
+                        var stateOnOtherNode = await WaitForValueAsync(() => Task.FromResult(GetDatabaseState(otherNode, databaseName)),
+                            DatabaseStateStatus.RestoreInProgress, timeout: 10_000);
+                        Assert.Equal(DatabaseStateStatus.RestoreInProgress, stateOnOtherNode);
+
+                        // what the other node runs when it starts
+                        await RestoreUtils.DeleteDatabasesOfInterruptedRestoresAsync(otherNode.ServerStore);
+
+                        Assert.Equal(DatabaseStateStatus.RestoreInProgress, GetDatabaseState(otherNode, databaseName));
+                        Assert.False(HasStoredNotification(otherNode, AlertRaised.GetKey(AlertType.RestoreError, databaseName)),
+                            "The other node raised an interrupted restore alert for a restore that is still running");
+
+                        // the restore can still finish
+                        releaseRestore.Set();
+                        await restoreOperation.WaitForCompletionAsync(TimeSpan.FromSeconds(60));
+
+                        var record = await restoringNodeStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(databaseName));
+                        Assert.Equal(DatabaseStateStatus.Normal, record.DatabaseState);
+                    }
+                }
+            }
+        }
+
+        private static DatabaseStateStatus? GetDatabaseState(RavenServer server, string databaseName)
+        {
+            using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            using (context.OpenReadTransaction())
+            using (var rawRecord = server.ServerStore.Cluster.ReadRawDatabaseRecord(context, databaseName))
+            {
+                return rawRecord?.DatabaseState;
+            }
+        }
+
+        private static bool HasStoredNotification(RavenServer server, string id)
+        {
+            using (server.ServerStore.NotificationCenter.Storage.Read(id, out var notification))
+            using (notification)
+            {
+                return notification != null;
             }
         }
     }
