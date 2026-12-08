@@ -996,7 +996,7 @@ public class BackupHistoryStorage
     }
 
     internal static BackupHistoryTimeline GetBackupHistoryTimeline(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords,
-        Func<string, bool> isRequestedDatabase, BackupHistoryQuery query, BackupTimelineBuckets buckets)
+        Func<string, bool> isRequestedDatabase, string currentNodeTag, BackupHistoryQuery query, BackupTimelineBuckets buckets)
     {
         var timeline = new BackupHistoryTimeline();
         var table = OpenHistoryTable(context);
@@ -1031,12 +1031,42 @@ public class BackupHistoryStorage
 
                     timeline.AddRun(entry, task.DatabaseName, isMatching, buckets);
                 }
+
+                if (isRequestedTask && TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
+                {
+                    var lastRun = GetBackupEntry(lastRunReader);
+                    var configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
+                    AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, configuration?.BackupType ?? lastRun.BackupType);
+                }
             }
+
+            if (isRequestedDatabase(databaseRecord.DatabaseName))
+                AddRowsOfTasksAssignedToNode(context, timeline, databaseRecord, source, currentNodeTag, query);
         }
 
         timeline.AddOverlaps(buckets);
 
         return timeline;
+    }
+
+    private static void AddRowsOfTasksAssignedToNode(TransactionOperationContext context, BackupHistoryTimeline timeline, RawDatabaseRecord databaseRecord, HistorySource source,
+        string nodeTag, BackupHistoryQuery query)
+    {
+        foreach (var configuration in databaseRecord.PeriodicBackups)
+        {
+            if (query.MatchesTask(configuration.TaskId, source.ShardNumber) == false ||
+                BackupUtils.GetResponsibleNodeTag(context, source.DatabaseName, configuration.TaskId) != nodeTag)
+                continue;
+
+            AddRowIfMatching(timeline, query, nodeTag, CreateTask(databaseRecord, source, configuration.TaskId), configuration.Name, configuration.BackupType);
+        }
+    }
+
+    private static void AddRowIfMatching(BackupHistoryTimeline timeline, BackupHistoryQuery query, string nodeTag, BackupHistoryTask task, string taskName,
+        BackupType backupType)
+    {
+        if (query.MatchesNode(nodeTag) && query.MatchesTaskName(taskName))
+            timeline.AddRowIfMissing(nodeTag, task, taskName, backupType);
     }
 
     private static Table OpenHistoryTable(TransactionOperationContext context) =>
@@ -1053,8 +1083,10 @@ public class BackupHistoryStorage
     }
 
     private static BackupHistoryTask CreateTask(RawDatabaseRecord databaseRecord, HistorySource source, long taskId) =>
-        BackupHistoryTask.Create(databaseRecord.DatabaseName, taskId, source.ShardNumber,
-            databaseRecord.PeriodicBackups.FirstOrDefault(configuration => configuration.TaskId == taskId));
+        BackupHistoryTask.Create(databaseRecord.DatabaseName, taskId, source.ShardNumber, FindPeriodicBackup(databaseRecord, taskId));
+
+    private static PeriodicBackupConfiguration FindPeriodicBackup(RawDatabaseRecord databaseRecord, long taskId) =>
+        databaseRecord.PeriodicBackups.FirstOrDefault(configuration => configuration.TaskId == taskId);
 
     public static void CompleteGroups(TransactionOperationContext context, IEnumerable<BackupGroup> groups)
     {
@@ -1130,6 +1162,9 @@ public class BackupHistoryStorage
             }
         }
     }
+
+    private static bool TryReadLastEntry(ByteStringContext allocator, Table table, string databaseName, long taskId, out TableValueReader reader) =>
+        TryReadLastEntryBefore(allocator, table, databaseName, taskId, long.MaxValue, out reader);
 
     private static bool TryReadLastEntryBefore(ByteStringContext allocator, Table table, string databaseName, long taskId, long beforeTicks, out TableValueReader reader)
     {
