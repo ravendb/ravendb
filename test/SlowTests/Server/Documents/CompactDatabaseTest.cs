@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FastTests;
 using FastTests.Utils;
@@ -108,6 +109,10 @@ namespace SlowTests.Server.Documents
                     session.Advanced.Attachments.Delete("users/1", "randomFile.txt");
                     session.SaveChanges();
                 }
+
+                // the attachment must be in the data file before we measure it, not only in the journal
+                var database = await GetDatabase(store.Database);
+                database.DocumentsStorage.Environment.Journal.Applicator.ApplyLogsToDataFile(CancellationToken.None, TimeSpan.FromSeconds(30));
 
                 var dataFile = Path.Combine(path, "Raven.voron");
                 var oldSize = new FileInfo(dataFile).Length;
