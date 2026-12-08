@@ -1290,5 +1290,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
         }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B49_AConversationWrittenBeforeMessagesCarriedANumber_IsStillReadWhole()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+
+            var before = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            // what an older build left behind: the messages are there, the numbers are not
+            using (var session = store.OpenSession())
+            {
+                var conversation = session.Load<JObject>("chats/1");
+                foreach (var message in conversation[nameof(ConversationDocument.Messages)])
+                    ((JObject)message).Remove(ConversationDocument.SeqProperty);
+
+                session.SaveChanges();
+            }
+
+            var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal(before.Count, after.Count);
+            Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
+            Assert.Contains(after, m => m.Content?.Contains("turn 2") == true);
+        }
     }
 }

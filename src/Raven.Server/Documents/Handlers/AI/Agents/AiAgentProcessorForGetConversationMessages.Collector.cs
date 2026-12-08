@@ -32,6 +32,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
         private readonly Dictionary<long, AiConversationMessage> _messagesByKey = new();
+
+        // a conversation written before messages carried a number is read the way it was read then:
+        // two copies of a message are the same one when they were written at the same moment and say
+        // the same thing
+        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessagesWithNoNumber = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -244,11 +249,20 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         {
             var msg = messages[index];
 
-            msg.TryGet(ConversationDocument.SeqProperty, out long key);
-            if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
+            var numbered = msg.TryGet(ConversationDocument.SeqProperty, out long key);
+            if (numbered)
             {
-                TakeTheSnapshotTokenFromThisCopy(key, msg);
-                return;
+                if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
+                {
+                    TakeTheSnapshotTokenFromThisCopy(key, msg);
+                    return;
+                }
+            }
+            else
+            {
+                msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+                if (_seenMessagesWithNoNumber.Add((writtenAt.Ticks, msg.GetHashCode())) == false)
+                    return;
             }
 
             if (TryCollectToolResponse(msg))
@@ -276,7 +290,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
-            _messagesByKey[key] = converted;
+            if (numbered)
+                _messagesByKey[key] = converted;
+
             _results.Add(converted);
         }
 
