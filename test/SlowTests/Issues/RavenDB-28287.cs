@@ -10,7 +10,7 @@ using Raven.Client.Documents.Session;
 using Raven.Server.Documents;
 using Raven.Server.Documents.Changes;
 using Tests.Infrastructure;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace SlowTests.Issues;
 
