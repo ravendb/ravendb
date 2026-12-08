@@ -49,4 +49,8 @@
             cursor: not-allowed;
         }
     }
+
+    body[data-theme="light"] & .radio-buttons-item:has(input:checked) {
+        background-color: colors.$well-bg-var;
+    }
 }

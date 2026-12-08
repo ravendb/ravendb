@@ -1,10 +1,10 @@
-import { useFormContext, useWatch } from "react-hook-form";
+import { useController, useFormContext } from "react-hook-form";
 import { FormGroup, FormInput, FormLabel } from "components/common/Form";
 import { Icon } from "components/common/Icon";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import OptionalLabel from "components/common/OptionalLabel";
-import { FormDestinations } from "./utils/formDestinationsTypes";
-import AzureAuthTypeToggle from "./AzureAuthTypeToggle";
+import RadioButtons from "components/common/toggles/RadioButtons";
+import { AzureAuthType, FormDestinations } from "./utils/formDestinationsTypes";
 import DestinationCard from "./DestinationCard";
 import { useDestinationTest } from "./useDestinationTest";
 import { useStudioTranslation } from "hooks/useStudioTranslation";
@@ -22,7 +22,7 @@ export default function Azure() {
 
 export function AzureFields() {
     const { control } = useFormContext<FormDestinations>();
-    const authType = useWatch({ control, name: getName("authType") });
+    const { field: authTypeField } = useController({ control, name: getName("authType") });
     const t = useStudioTranslation("formDestinations");
 
     return (
@@ -38,8 +38,18 @@ export function AzureFields() {
                 />
             </FormGroup>
             <div>
-                <AzureAuthTypeToggle control={control} name={getName("authType")} className="mb-2" />
-                {authType === "sasToken" ? (
+                <FormLabel>{t("azure.authentication")}</FormLabel>
+                <RadioButtons<AzureAuthType>
+                    className="mb-2"
+                    aria-label={t("azure.authentication")}
+                    items={[
+                        { value: "accountKey", label: t("azure.accountKey") },
+                        { value: "sasToken", label: t("azure.sasToken") },
+                    ]}
+                    selected={authTypeField.value}
+                    onSelect={authTypeField.onChange}
+                />
+                {authTypeField.value === "sasToken" ? (
                     <FormInput
                         key="sasToken"
                         name={getName("sasToken")}

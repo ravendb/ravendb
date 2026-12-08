@@ -96,6 +96,7 @@
     "azure": {
         "accountName": "Nazwa konta",
         "accountNamePlaceholder": "np. companystorage",
+        "authentication": "Uwierzytelnianie",
         "accountKey": "Klucz konta",
         "accountKeyPlaceholder": "Wpisz klucz konta",
         "sasToken": "Token SAS",

@@ -98,6 +98,7 @@ export default {
     azure: {
         accountName: "Account name",
         accountNamePlaceholder: "e.g. companystorage",
+        authentication: "Authentication",
         accountKey: "Account key",
         accountKeyPlaceholder: "Enter an account key",
         sasToken: "SAS token",
