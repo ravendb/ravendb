@@ -1,5 +1,5 @@
 import moment from "moment";
-import { groupBy, maxBy, minBy, orderBy, partition, sum, sumBy } from "lodash";
+import { groupBy, orderBy, partition, sum, sumBy } from "lodash";
 import genUtils from "common/generalUtils";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import { FilterOption } from "components/common/filterMenu/FilterMenu";
@@ -405,9 +405,7 @@ function mapToTimelineSubgroups(
             id: `${databaseName}/${shardNumber ?? ""}`,
             title,
             note,
-            icon: mapping.isServerWide ? "database" : "shard",
             overlaps: databaseOverlaps,
-            summaryCells: mapToSummaryCells(subgroupRows, [title, note].filter(Boolean).join(", "), mapping),
             sections: mapToTimelineSections(subgroupRows, mapping),
         };
     });
@@ -452,40 +450,6 @@ function getRowBuckets(row: BackupTimelineRow, mapping: TimelineMapping): RowBuc
     const taskLabel = getTaskLabel(getTaskName(row), mapping.isServerWide ? row.DatabaseName : null);
 
     return row.Buckets.map((bucket) => ({ row, bucket, taskLabel }));
-}
-
-function mapToSummaryCells(rows: BackupTimelineRow[], title: string, mapping: TimelineMapping): BackupTimelineCell[] {
-    const bucketsByStart = groupBy(
-        rows.flatMap((row) => getRowBuckets(row, mapping)),
-        ({ bucket }) => bucket.Start
-    );
-    const mergedBuckets = Object.values(bucketsByStart).map((rowBuckets) =>
-        rowBuckets.length === 1 ? rowBuckets[0] : mergeBuckets(rowBuckets, title)
-    );
-
-    return mapToTimelineCells(
-        orderBy(mergedBuckets, ({ bucket }) => bucket.Start),
-        mapping
-    );
-}
-
-function mergeBuckets(rowBuckets: RowBucket[], taskLabel: string): RowBucket {
-    const first = minBy(rowBuckets, ({ bucket }) => bucket.FirstRunAt);
-    const statuses = new Set(rowBuckets.flatMap(({ bucket }) => Object.keys(bucket.ByStatus)));
-
-    return {
-        row: first.row,
-        taskLabel,
-        bucket: {
-            Start: first.bucket.Start,
-            FirstRunAt: first.bucket.FirstRunAt,
-            SnapshotsCount: sumBy(rowBuckets, ({ bucket }) => bucket.SnapshotsCount),
-            MaxDurationInMs: maxBy(rowBuckets, ({ bucket }) => bucket.MaxDurationInMs ?? -1).bucket.MaxDurationInMs,
-            ByStatus: Object.fromEntries(
-                [...statuses].map((status) => [status, sumBy(rowBuckets, ({ bucket }) => bucket.ByStatus[status] ?? 0)])
-            ),
-        },
-    };
 }
 
 function mapToTimelineCells(rowBuckets: RowBucket[], mapping: TimelineMapping): BackupTimelineCell[] {

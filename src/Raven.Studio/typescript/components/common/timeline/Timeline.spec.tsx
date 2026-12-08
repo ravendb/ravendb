@@ -47,20 +47,51 @@ describe("Timeline", () => {
         expect(end.getTime()).toBeCloseTo(rangeStart.clone().add(12, "hours").valueOf(), -1);
     });
 
-    it("shows the summary of a collapsed group instead of its rows", async () => {
+    it("selects the period dragged across the time axis", async () => {
+        const onRangeSelect = jest.fn();
+        const { user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);
+        mockPlotRect();
+
+        const axis = document.querySelector(".timeline-axis");
+        await user.pointer([
+            { keys: "[MouseLeft>]", target: axis, coords: { clientX: PLOT_LEFT_IN_PX } },
+            { target: axis, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
+            { keys: "[/MouseLeft]", target: axis, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
+        ]);
+
+        const rangeStart = moment("2026-11-24T12:30:00").startOf("hour").subtract(23, "hours");
+        const [{ start, end }] = onRangeSelect.mock.calls[0];
+        expect(start.getTime()).toBeCloseTo(rangeStart.valueOf(), -1);
+        expect(end.getTime()).toBeCloseTo(rangeStart.clone().add(6, "hours").valueOf(), -1);
+    });
+
+    it("does not select a period when the names are resized", async () => {
+        const onRangeSelect = jest.fn();
+        const { screen, user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);
+        mockPlotRect();
+
+        const resizer = screen.getByRole("separator", { name: "Width of the names" });
+        await user.pointer([
+            { keys: "[MouseLeft>]", target: resizer, coords: { clientX: PLOT_LEFT_IN_PX + 2 } },
+            { target: resizer, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
+            { keys: "[/MouseLeft]", target: resizer, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
+        ]);
+
+        expect(onRangeSelect).not.toHaveBeenCalled();
+    });
+
+    it("shows only the overlaps of a collapsed group", async () => {
         const { screen, user } = rtlRender(<Default />);
 
         const orders = within(
             within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Orders" })
         );
         expect(orders.getByRole("toolbar", { name: "Daily backup" })).toBeInTheDocument();
-        expect(orders.getByRole("toolbar", { name: "Orders overlaps" })).toBeInTheDocument();
 
         await user.click(orders.getByRole("button", { name: /^Orders/, expanded: true }));
 
         expect(orders.queryByRole("toolbar", { name: "Daily backup" })).not.toBeInTheDocument();
-        expect(orders.queryByRole("toolbar", { name: "Orders overlaps" })).not.toBeInTheDocument();
-        expect(orders.getByRole("toolbar", { name: "Orders summary" })).toBeInTheDocument();
+        expect(orders.getByRole("toolbar", { name: "Orders overlaps" })).toBeInTheDocument();
         expect(screen.getAllByRole("toolbar", { name: "Daily backup" }).length).toBeGreaterThan(0);
     });
 
@@ -72,6 +103,30 @@ describe("Timeline", () => {
         await user.click(screen.getAllByRole("button", { expanded: false })[0]);
 
         expect(screen.getAllByRole("toolbar", { name: "Daily backup" }).length).toBeGreaterThan(0);
+    });
+
+    it("expands and collapses the groups of all nodes at once", async () => {
+        const { screen, user } = rtlRender(<ManySubgroups />);
+
+        await user.click(screen.getByRole("button", { name: "Expand all" }));
+
+        expect(screen.queryByRole("button", { expanded: false })).not.toBeInTheDocument();
+        expect(within(screen.getByRole("group", { name: "Node B" })).getAllByText("Daily backup").length).toBe(12);
+
+        await user.click(screen.getByRole("button", { name: "Collapse all" }));
+
+        expect(screen.queryByRole("button", { expanded: true })).not.toBeInTheDocument();
+        expect(screen.queryByText("Daily backup")).not.toBeInTheDocument();
+    });
+
+    it("offers to expand all groups when only some of them are expanded", async () => {
+        const { screen, user } = rtlRender(<Default />);
+
+        expect(screen.getByRole("button", { name: "Collapse all" })).toBeInTheDocument();
+
+        await user.click(screen.getAllByRole("button", { expanded: true })[0]);
+
+        expect(screen.getByRole("button", { name: "Expand all" })).toBeInTheDocument();
     });
 
     it("resizes the names with the keyboard and resets them on double-click", async () => {
