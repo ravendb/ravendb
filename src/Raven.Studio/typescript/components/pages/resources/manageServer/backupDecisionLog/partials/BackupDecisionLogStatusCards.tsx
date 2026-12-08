@@ -32,9 +32,13 @@ function TruncatedName({ name }: { name: string }) {
 function TaskLabel({ taskName, database }: { taskName: string; database: string }) {
     return (
         <>
-            task &apos;
-            <TruncatedName name={taskName} />
-            &apos; (<TruncatedName name={database} />)
+            task{" "}
+            <span className="text-nowrap">
+                &apos;
+                <TruncatedName name={taskName} />
+                &apos;
+            </span>{" "}
+            (<TruncatedName name={database} />)
         </>
     );
 }
