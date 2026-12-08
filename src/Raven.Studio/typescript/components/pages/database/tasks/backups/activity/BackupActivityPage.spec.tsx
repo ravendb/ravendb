@@ -1,6 +1,6 @@
 import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
-import { commonSelectors, rtlRender_WithWaitForLoad, within } from "test/rtlTestUtils";
+import { commonSelectors, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupActivityPage.stories";
 
@@ -39,7 +39,7 @@ describe("BackupActivityPage", () => {
         const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         const nodeA = within(screen.getByRole("group", { name: "Node A" }));
-        const serverWideBackups = within(nodeA.getByRole("group", { name: "Server-wide backups" }));
+        const serverWideBackups = within(nodeA.getByRole("group", { name: "Server-wide" }));
 
         expect(serverWideBackups.getByText("Nightly backup")).toBeInTheDocument();
         expect(serverWideBackups.queryByText("Daily backup")).not.toBeInTheDocument();
@@ -127,6 +127,22 @@ describe("BackupActivityPage", () => {
 
         await fireClick(screen.getByRole("button", { name: "Show the latest period" }));
         expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
+    });
+
+    it("keeps every task in the timeline when it has no backups in the shown period", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const getServerWideSection = () =>
+            within(within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Server-wide" }));
+
+        expect(getServerWideSection().getByRole("toolbar", { name: "Nightly backup" })).toBeInTheDocument();
+
+        await fireClick(screen.getByRole("button", { name: "Zoom in" }));
+        await fireClick(screen.getByRole("button", { name: "Show the earliest period" }));
+
+        await waitFor(() =>
+            expect(getServerWideSection().queryByRole("toolbar", { name: "Nightly backup" })).not.toBeInTheDocument()
+        );
+        expect(getServerWideSection().getByText("Nightly backup")).toBeInTheDocument();
     });
 
     it("goes back to the whole timespan from the breadcrumb of a zoomed timeline", async () => {

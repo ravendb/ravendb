@@ -21,11 +21,16 @@ public sealed class BackupTimelineRow : IDynamicJson
     public string ServerWideTaskName { get; set; }
     public List<BackupTimelineBucket> Buckets { get; set; } = [];
 
-    internal void Add(BackupHistoryEntry entry, string taskName, BackupTimelineBuckets buckets)
+    internal void SetTask(string taskName, BackupType backupType)
     {
         TaskName = taskName;
         ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
-        BackupType = entry.BackupType;
+        BackupType = backupType;
+    }
+
+    internal void Add(BackupHistoryEntry entry, string taskName, BackupTimelineBuckets buckets)
+    {
+        SetTask(taskName, entry.BackupType);
 
         var firstIndex = buckets.GetIndex(Math.Max(entry.CreatedAt.Ticks, buckets.From.Ticks));
         var lastIndex = buckets.GetIndex(Math.Min((entry.LastSkippedAt ?? entry.CreatedAt).Ticks, buckets.To.Ticks));

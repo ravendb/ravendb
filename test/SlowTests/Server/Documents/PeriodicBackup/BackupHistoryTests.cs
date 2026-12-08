@@ -2255,7 +2255,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(5, GetLong(GetObject(timeline, "Counts"), "Total"));
 
             var failed = await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&status=Failed");
-            var failedBucket = Assert.Single(GetObjects(Assert.Single(GetObjects(failed, "Rows")), "Buckets"));
+            var failedBucket = Assert.Single(GetObjects(Assert.Single(GetRowsWithRuns(failed)), "Buckets"));
             Assert.Equal(start.AddMinutes(11), GetDateTime(failedBucket, "FirstRunAt"));
             Assert.Empty(GetObjects(failed, "Overlaps"));
             Assert.Equal(4, GetLong(GetObject(GetObject(failed, "Counts"), "ByStatus"), "Completed"));
@@ -2340,6 +2340,99 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldShowEveryTaskInTheHistoryEvenWithoutBackupsInTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        var nodeTag = server.ServerStore.NodeTag;
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddDays(-3), lastFullBackup: start.AddDays(-3), taskName: "One Time Backup #1", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddDays(-2), lastFullBackup: start.AddDays(-2), taskName: "Weekly backup", durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = GetTimelineQuery(start.AddMinutes(-1));
+
+            var timeline = await GetTimelineJsonAsync(context, store, [store.Database], query);
+            var rows = GetObjects(timeline, "Rows");
+            Assert.Equal(new[] { "Daily backup", "One-time backups", "Weekly backup" }, rows.Select(row => GetString(row, "TaskName")).Order());
+            Assert.All(rows, row => Assert.Equal(nodeTag, GetString(row, "NodeTag")));
+            Assert.Equal("Daily backup", GetString(Assert.Single(GetRowsWithRuns(timeline)), "TaskName"));
+
+            var failedRows = GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&status=Failed"), "Rows");
+            Assert.Equal(3, failedRows.Count);
+            Assert.All(failedRows, row => Assert.Empty(GetObjects(row, "Buckets")));
+
+            var weeklyRow = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Weekly"), "Rows"));
+            Assert.Equal(2, GetLong(weeklyRow, "TaskId"));
+            Assert.Equal("Weekly backup", GetString(weeklyRow, "TaskName"));
+
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node=Z"), "Rows"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
+    public async Task BackupHistoryTimeline_ShouldShowATaskThatHasNotRunYetUnderItsResponsibleNode()
+    {
+        var (nodes, leader) = await CreateRaftCluster(2);
+        var follower = nodes.Single(node => node != leader);
+        using var store = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), name: "Monthly backup", mentorNode: follower.ServerStore.NodeTag,
+            pinToMentorNode: true);
+        var taskId = await Backup.UpdateConfigAsync(leader, config, store);
+        Assert.Equal(follower.ServerStore.NodeTag, Backup.WaitForResponsibleNodeUpdate(follower.ServerStore, store.Database, taskId));
+
+        using (leader.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = GetTimelineQuery(DateTime.UtcNow.AddHours(-1));
+
+            foreach (var databases in new[] { new[] { store.Database }, Array.Empty<string>() })
+            {
+                var row = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, databases, query), "Rows"));
+                Assert.Equal(follower.ServerStore.NodeTag, GetString(row, "NodeTag"));
+                Assert.Equal(store.Database, GetString(row, "DatabaseName"));
+                Assert.Equal(taskId, GetLong(row, "TaskId"));
+                Assert.Equal("Monthly backup", GetString(row, "TaskName"));
+                Assert.False(GetBool(row, "IsTaskDeleted"));
+                Assert.Empty(GetObjects(row, "Buckets"));
+            }
+
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Weekly"), "Rows"));
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={leader.ServerStore.NodeTag}"), "Rows"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldShowTheCurrentNameOfARenamedTaskWithoutBackupsInTheRange()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), BackupType.Snapshot, name: "Nightly backup");
+        var taskId = await Backup.UpdateConfigAsync(server, config, store);
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId, start.AddDays(-2), lastFullBackup: start.AddDays(-2), taskName: "Daily backup", durationInMs: 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = GetTimelineQuery(start);
+
+            var row = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+            Assert.Equal(taskId, GetLong(row, "TaskId"));
+            Assert.Equal("Nightly backup", GetString(row, "TaskName"));
+            Assert.Equal(nameof(BackupType.Snapshot), GetString(row, "BackupType"));
+            Assert.Empty(GetObjects(row, "Buckets"));
+
+            Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Nightly"), "Rows"));
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Daily"), "Rows"));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldFindTheOverlapsWithAOneTimeBackupThatStartedBeforeTheRange()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
@@ -2413,7 +2506,7 @@ public class BackupHistoryTests : ClusterTestBase
                         $"&bucketSizeInMs={15 * 60_000}";
             var timeline = await GetTimelineJsonAsync(context, store, [store.Database], query);
 
-            var row = Assert.Single(GetObjects(timeline, "Rows"));
+            var row = Assert.Single(GetRowsWithRuns(timeline));
             Assert.Equal("Hourly backup", GetString(row, "TaskName"));
             Assert.Equal(1, GetLong(GetObject(timeline, "Counts"), "Total"));
 
@@ -3473,7 +3566,7 @@ public class BackupHistoryTests : ClusterTestBase
             }
 
             var timeline = await GetTimelineJsonAsync(context, store, [store.Database], $"{GetTimelineQuery(from)}&to={Uri.EscapeDataString(start.AddHours(4).ToString("O"))}");
-            var row = Assert.Single(GetObjects(timeline, "Rows"));
+            var row = Assert.Single(GetRowsWithRuns(timeline));
             Assert.Equal(1, GetLong(row, "TaskId"));
 
             var bucket = Assert.Single(GetObjects(row, "Buckets"));
@@ -3860,6 +3953,11 @@ public class BackupHistoryTests : ClusterTestBase
     {
         Assert.True(json.TryGet(name, out BlittableJsonReaderObject value) && value != null, $"Missing `{name}` in {json}");
         return value;
+    }
+
+    private static List<BlittableJsonReaderObject> GetRowsWithRuns(BlittableJsonReaderObject timeline)
+    {
+        return GetObjects(timeline, "Rows").Where(row => GetObjects(row, "Buckets").Count > 0).ToList();
     }
 
     private static List<BlittableJsonReaderObject> GetObjects(BlittableJsonReaderObject json, string name)
