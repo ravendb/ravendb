@@ -1206,6 +1206,10 @@ namespace Voron.Impl.Journal
                             _waj._logger.Error("The disk is full!", diskFullEx);
                         }
                         _waj._env.HandleDataDiskFullException(diskFullEx);
+
+                        if (_waj._env.Options.ManualFlushing)
+                            throw;
+
                         return;
                     }
 
