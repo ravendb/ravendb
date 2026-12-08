@@ -73,6 +73,7 @@ function ImportCollectionFromCsvForm() {
         operationState,
         isResultModalOpen,
         closeResultModal,
+        abortOperation,
     } = useImportFromCsvOperation();
 
     useDirtyFlag(isUploading, uploadInProgressDialog);
@@ -127,6 +128,7 @@ function ImportCollectionFromCsvForm() {
                     startTime={operationState.startTime}
                     endTime={operationState.endTime}
                     onClose={closeResultModal}
+                    onAbort={abortOperation}
                     footerActions={
                         operationState.status === "Completed" &&
                         operationState.progress?.Documents?.ReadCount > 0 && (

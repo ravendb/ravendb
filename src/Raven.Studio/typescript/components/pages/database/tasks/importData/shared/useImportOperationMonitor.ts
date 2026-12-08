@@ -89,6 +89,8 @@ export function useImportOperationMonitor() {
         }
     };
 
+    const isAbortRequested = () => monitoredOperation.current?.isAbortRequested ?? false;
+
     const markFaultedWhenNoProgress = () =>
         updateState(monitoredOperation.current, (state) =>
             state.status === "InProgress" && !state.progress
@@ -102,6 +104,7 @@ export function useImportOperationMonitor() {
         closeResultModal,
         monitorOperation,
         abortOperation,
+        isAbortRequested,
         markFaultedWhenNoProgress,
     };
 }
