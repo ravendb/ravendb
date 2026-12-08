@@ -1,17 +1,19 @@
 ﻿using System;
 using Raven.Client.Documents.Changes;
+using Raven.Server.Logging;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Logging;
+using Sparrow.Server.Logging;
 
 namespace Raven.Server.Documents.Changes
 {
     public sealed class DocumentsChanges : DocumentsChangesBase<ChangesClientConnection, DocumentsOperationContext>
     {
-        private readonly Logger _logger;
+        private readonly RavenLogger _logger;
 
         public DocumentsChanges(string databaseName)
         {
-            _logger = LoggingSource.Instance.GetLogger<DocumentsChanges>(databaseName);
+            _logger = RavenLogManager.Instance.GetLoggerForDatabase<DocumentsChanges>(databaseName);
         }
 
         public event Action<DocumentChange> OnDocumentChange;
@@ -40,8 +42,8 @@ namespace Raven.Server.Documents.Changes
                     if (connection.Value.IsDisposed)
                         continue;
 
-                    if (_logger.IsOperationsEnabled)
-                        _logger.Operations($"Failed to send the '{indexChange.Type}' notification of index '{indexChange.Name}' to changes connection {connection.Key}", e);
+                    if (_logger.IsInfoEnabled)
+                        _logger.Info($"Failed to send the '{indexChange.Type}' notification of index '{indexChange.Name}' to changes connection {connection.Key}", e);
                 }
             }
         }
