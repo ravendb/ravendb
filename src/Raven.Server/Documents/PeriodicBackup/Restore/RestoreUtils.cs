@@ -7,17 +7,24 @@ using System.Threading.Tasks;
 using Raven.Client;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Smuggler;
+using Raven.Client.ServerWide;
 using Raven.Server.Config;
 using Raven.Server.Config.Settings;
+using Raven.Server.Documents.Operations;
 using Raven.Server.Documents.PeriodicBackup.Restore.Sharding;
+using Raven.Server.NotificationCenter.Notifications;
+using Raven.Server.NotificationCenter.Notifications.Details;
 using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow;
+using Sparrow.Logging;
 using Sparrow.Json;
 using Sparrow.Server.Exceptions;
 using Sparrow.Server.Utils;
 using Sparrow.Utils;
 using BackupUtils = Raven.Server.Utils.BackupUtils;
+using RaftIdGenerator = Raven.Client.Util.RaftIdGenerator;
 using System.Diagnostics;
 using Sparrow.Json.Parsing;
 using Voron.Impl.Backup;
@@ -26,6 +33,99 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
 {
     public static class RestoreUtils
     {
+        private static readonly Logger Logger = LoggingSource.Instance.GetLogger("Server", nameof(RestoreUtils));
+
+        /// <summary>
+        /// RavenDB-22550: a restore runs only in memory, so after a restart nothing resumes it. If a restart interrupted a restore,
+        /// its database is left in the RestoreInProgress state and can't be loaded or restored again until someone deletes it.
+        /// On startup we delete such databases on the node that ran the restore, and raise an alert that says so.
+        /// </summary>
+        public static async Task DeleteDatabasesOfInterruptedRestoresAsync(ServerStore serverStore)
+        {
+            var databaseNames = new List<string>();
+
+            using (serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            using (context.OpenReadTransaction())
+            {
+                foreach (var databaseName in serverStore.Cluster.GetDatabaseNames(context))
+                {
+                    using (var rawRecord = serverStore.Cluster.ReadRawDatabaseRecord(context, databaseName))
+                    {
+                        if (rawRecord == null || rawRecord.DatabaseState != DatabaseStateStatus.RestoreInProgress)
+                            continue;
+
+                        // TODO RavenDB-22550: a sharded restore doesn't record which node runs its orchestration, so we can't tell who owns it
+                        if (rawRecord.IsSharded)
+                            continue;
+
+                        // a restore puts only the node that runs it in the topology
+                        var members = rawRecord.Topology?.Members;
+                        if (members == null || members.Count != 1 || members[0] != serverStore.NodeTag)
+                            continue;
+
+                        databaseNames.Add(databaseName);
+                    }
+                }
+            }
+
+            foreach (var databaseName in databaseNames)
+            {
+                if (serverStore.ServerShutdown.IsCancellationRequested)
+                    return;
+
+                // a new restore of the same database could have started since the startup
+                if (IsRestoreRunning(serverStore, databaseName))
+                    continue;
+
+                try
+                {
+                    var (index, _) = await serverStore.DeleteDatabaseAsync(databaseName, hardDelete: true, fromNodes: null, RaftIdGenerator.NewId());
+                    await serverStore.Cluster.WaitForIndexNotification(index, TimeSpan.FromSeconds(60));
+
+                    if (Logger.IsOperationsEnabled)
+                        Logger.Operations($"Deleted database '{databaseName}', because a server restart interrupted its restore");
+
+                    serverStore.NotificationCenter.Add(AlertRaised.Create(
+                        databaseName,
+                        "Interrupted restore",
+                        $"The restore of database '{databaseName}' was interrupted by a server restart. " +
+                        "The partially restored database was deleted, you can start the restore again.",
+                        AlertType.RestoreError,
+                        NotificationSeverity.Warning));
+                }
+                catch (Exception e)
+                {
+                    if (serverStore.ServerShutdown.IsCancellationRequested)
+                        return;
+
+                    if (Logger.IsOperationsEnabled)
+                        Logger.Operations($"Failed to delete database '{databaseName}' after a server restart interrupted its restore", e);
+
+                    serverStore.NotificationCenter.Add(AlertRaised.Create(
+                        databaseName,
+                        "Interrupted restore",
+                        $"The restore of database '{databaseName}' was interrupted by a server restart, and the partially restored database couldn't be deleted. " +
+                        "Delete it manually before you start the restore again.",
+                        AlertType.RestoreError,
+                        NotificationSeverity.Error,
+                        details: new ExceptionDetails(e)));
+                }
+            }
+        }
+
+        private static bool IsRestoreRunning(ServerStore serverStore, string databaseName)
+        {
+            foreach (var operation in serverStore.Operations.GetActive())
+            {
+                if (operation.Description.TaskType == OperationType.DatabaseRestore &&
+                    databaseName.Equals(operation.DatabaseName, StringComparison.OrdinalIgnoreCase) &&
+                    operation.IsCompleted() == false)
+                    return true;
+            }
+
+            return false;
+        }
+
         public static RestoreBackupConfigurationBase GetRestoreConfigurationAndSource(ServerStore serverStore, BlittableJsonReaderObject restoreConfiguration, out IRestoreSource restoreSource, out DynamicJsonValue configurationJsonForAudit, out RestoreType restoreType, OperationCancelToken token)
         {
             RestoreBackupConfigurationBase configuration;
