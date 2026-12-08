@@ -17,7 +17,7 @@ interface BackupRunDetailsStoryArgs {
 }
 
 export default {
-    title: "Pages/Tasks/Backup History/Backup Details",
+    title: "Pages/Tasks/Backups/Backup Activity/Backup Details",
     decorators: [withStorybookContexts, withBootstrap5, withForceRerender],
     render: (args) => {
         commonInit(args);
