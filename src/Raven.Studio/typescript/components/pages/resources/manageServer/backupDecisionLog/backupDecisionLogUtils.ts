@@ -1,4 +1,5 @@
 import { countBy, uniqBy } from "lodash";
+import moment from "moment";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import {
     BackupDecisionCategory,
@@ -38,6 +39,11 @@ export const backupDecisionCategories: BackupDecisionCategory[] = [
     "Completed",
     "Cancelled",
 ];
+
+export function formatDecisionTime(time: string | Date): string {
+    const localTime = moment.utc(time).local();
+    return localTime.format(localTime.isSame(moment(), "day") ? "LT" : "L LT");
+}
 
 export function getDetailLabel(detail: string | null): string | null {
     if (detail == null) {
@@ -80,8 +86,9 @@ export function toDecisionLogQuery(filters: BackupDecisionFilters, take: number)
     filters.databases.forEach((x) => query.append("database", x));
     filters.taskIds.forEach((x) => query.append("taskId", x));
     filters.events.forEach((x) => query.append("category", x));
-    if (filters.reason) {
-        query.append("reason", filters.reason);
+    const reason = filters.reason.trim();
+    if (reason) {
+        query.append("reason", reason);
     }
     if (filters.dateFrom) {
         query.append("from", filters.dateFrom.toISOString());

@@ -51,6 +51,13 @@ describe("backupDecisionLogUtils", () => {
         });
     });
 
+    it("toDecisionLogQuery trims the reason and skips a blank one", () => {
+        expect(toDecisionLogQuery({ ...emptyBackupDecisionFilters, reason: "  disk full " }, 512)).toBe(
+            "take=512&reason=disk+full"
+        );
+        expect(toDecisionLogQuery({ ...emptyBackupDecisionFilters, reason: "   " }, 512)).toBe("take=512");
+    });
+
     it("toDecisionLogQuery repeats list filters and sends dates as ISO", () => {
         const query = toDecisionLogQuery(
             {

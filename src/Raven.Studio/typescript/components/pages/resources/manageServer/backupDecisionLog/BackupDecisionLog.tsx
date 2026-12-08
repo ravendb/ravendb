@@ -12,15 +12,16 @@ import { clusterSelectors } from "components/common/shell/clusterSlice";
 import { useAppSelector } from "components/store";
 import BackupDecisionLogFilters from "./partials/BackupDecisionLogFilters";
 import BackupDecisionLogInfoHub from "./partials/BackupDecisionLogInfoHub";
+import BackupDecisionLogReconnectingBadge from "./partials/BackupDecisionLogReconnectingBadge";
 import BackupDecisionLogStatusCards from "./partials/BackupDecisionLogStatusCards";
 import BackupDecisionLogTable from "./partials/BackupDecisionLogTable";
 import { BackupDecisionFilters, BackupDecisionLogDetails, emptyBackupDecisionFilters } from "./backupDecisionLogTypes";
-import { useBackupDecisionLog } from "./hooks/useBackupDecisionLog";
+import { BACKUP_DECISION_LOG_LOAD_ERROR, useBackupDecisionLog } from "./hooks/useBackupDecisionLog";
 
 export default function BackupDecisionLog() {
     const localNodeTag = useAppSelector(clusterSelectors.localNodeTag);
     const [filters, setFilters] = useState<BackupDecisionFilters>(emptyBackupDecisionFilters);
-    const { details, lastDetails, isError, reconnect } = useBackupDecisionLog(filters);
+    const { details, isLoading, isError, disconnectedAt, reconnect } = useBackupDecisionLog(filters);
 
     const isFiltering = !isEqual(filters, emptyBackupDecisionFilters);
 
@@ -40,6 +41,7 @@ export default function BackupDecisionLog() {
                                     Node {localNodeTag}
                                 </Badge>
                             </PopoverWithHoverWrapper>
+                            {disconnectedAt && <BackupDecisionLogReconnectingBadge disconnectedAt={disconnectedAt} />}
                         </>
                     }
                     icon="backup-decision-log"
@@ -47,23 +49,21 @@ export default function BackupDecisionLog() {
                 />
                 <BackupDecisionLogInfoHub />
             </div>
-            {lastDetails && (
+            {details && (
                 <>
-                    <BackupDecisionLogStatusCards
-                        summary={lastDetails.Summary}
-                        runnerStartTime={lastDetails.RunnerStartTime}
-                    />
+                    <BackupDecisionLogStatusCards summary={details.Summary} runnerStartTime={details.RunnerStartTime} />
                     <BackupDecisionLogFilters
                         filters={filters}
                         onChange={setFilters}
-                        databaseNames={lastDetails.Databases}
-                        tasks={lastDetails.Tasks}
-                        matchCount={details?.TotalResults ?? null}
+                        databaseNames={details.Databases}
+                        tasks={details.Tasks}
+                        matchCount={isLoading || isError ? null : details.TotalResults}
                     />
                 </>
             )}
             <BackupDecisionLogContent
                 details={details}
+                isLoading={isLoading}
                 isError={isError}
                 isFiltering={isFiltering}
                 onRefresh={reconnect}
@@ -74,19 +74,26 @@ export default function BackupDecisionLog() {
 
 interface BackupDecisionLogContentProps {
     details: BackupDecisionLogDetails | null;
+    isLoading: boolean;
     isError: boolean;
     isFiltering: boolean;
     onRefresh: () => void;
 }
 
-function BackupDecisionLogContent({ details, isError, isFiltering, onRefresh }: BackupDecisionLogContentProps) {
-    if (!details && isError) {
-        return <LoadError error="Unable to load the backup decision log" refresh={onRefresh} />;
+function BackupDecisionLogContent({
+    details,
+    isLoading,
+    isError,
+    isFiltering,
+    onRefresh,
+}: BackupDecisionLogContentProps) {
+    if (isError) {
+        return <LoadError error={BACKUP_DECISION_LOG_LOAD_ERROR} refresh={onRefresh} />;
     }
     if (!details) {
         return <LoadingView />;
     }
-    if (details.Entries.length === 0) {
+    if (details.Entries.length === 0 && !isLoading) {
         return <EmptySet>{isFiltering ? "No decisions match the current filters" : "No decisions yet"}</EmptySet>;
     }
 
@@ -96,13 +103,13 @@ function BackupDecisionLogContent({ details, isError, isFiltering, onRefresh }: 
 
     return (
         <>
-            {isSubsetShown && (
+            {isSubsetShown && !isLoading && (
                 <div className="text-muted mb-2">
                     Showing the newest {shownCount.toLocaleString()} of {details.TotalResults.toLocaleString()}{" "}
                     {eventsText}. Use filters to see older ones.
                 </div>
             )}
-            <BackupDecisionLogTable entries={details.Entries} />
+            <BackupDecisionLogTable entries={details.Entries} isLoading={isLoading} />
         </>
     );
 }

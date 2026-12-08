@@ -1,6 +1,7 @@
 import moment from "moment";
 import { act, waitFor, within } from "@testing-library/react";
 import { composeStories } from "@storybook/react-webpack5";
+import messagePublisher from "common/messagePublisher";
 import { mockServices } from "test/mocks/services/MockServices";
 import { RtlScreen, rtlRender_WithWaitForLoad } from "test/rtlTestUtils";
 import { ManageServerStubs } from "test/stubs/ManageServerStubs";
@@ -171,6 +172,27 @@ describe("BackupDecisionLog", () => {
             expect(lastQuery()).toBe("take=512&database=Invoices&taskId=3");
         });
 
+        it("keeps the previous rows with a loader while the filtered snapshot loads", async () => {
+            const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+
+            watchMock().mockImplementation(() => ({ dispose: jest.fn() }));
+            await openFilterCategory(fireClick, screen, "Event");
+            await fireClick(screen.getByRole("checkbox", { name: "Failed" }));
+
+            expect(screen.getByText(failedReason)).toBeInTheDocument();
+            expect(screen.getByTestId("loader")).toBeInTheDocument();
+        });
+
+        it("narrows the database list to the searched name", async () => {
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+
+            await openFilterCategory(fireClick, screen, "Database");
+            await fillInput(screen.getByRole("searchbox", { name: "Search database" }), " inv");
+
+            expect(screen.getByRole("checkbox", { name: "Invoices" })).toBeInTheDocument();
+            expect(screen.queryByRole("checkbox", { name: "Orders" })).not.toBeInTheDocument();
+        });
+
         it("shows load error when the filtered connection fails and reconnects", async () => {
             const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
@@ -188,17 +210,36 @@ describe("BackupDecisionLog", () => {
             expect(lastQuery()).toBe("take=512&database=Invoices");
         });
 
-        it("shows load error when the server reports an error for the filtered query", async () => {
+        it("shows load error and stops reconnecting when the server reports an error for the filtered query", async () => {
+            const reportError = jest.spyOn(messagePublisher, "reportError").mockImplementation(() => undefined);
             const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+            const dispose = jest.fn();
 
             watchMock().mockImplementation((_query, onMessage) => {
-                const timeout = setTimeout(() => onMessage({ Type: "Error", Exception: "Invalid task id" }));
-                return { dispose: () => clearTimeout(timeout) };
+                setTimeout(() => onMessage({ Type: "Error", Exception: "Invalid task id" }));
+                return { dispose };
             });
             await openFilterCategory(fireClick, screen, "Event");
             await fireClick(screen.getByRole("checkbox", { name: "Failed" }));
 
             expect(await screen.findByText(/Unable to load the backup decision log/)).toBeInTheDocument();
+            expect(reportError).toHaveBeenCalledWith("Unable to load the backup decision log", "Invalid task id");
+            expect(dispose).toHaveBeenCalled();
+            reportError.mockRestore();
+        });
+
+        it("shows a reconnecting badge over the last data until a new snapshot arrives", async () => {
+            const { screen } = await rtlRender_WithWaitForLoad(<Default />);
+            const [, onMessage, onConnectionError] = watchMock().mock.lastCall;
+
+            await act(async () => onConnectionError());
+
+            expect(await screen.findByText("Trying to connect...")).toBeInTheDocument();
+            expect(screen.getByText(failedReason)).toBeInTheDocument();
+
+            await act(async () => onMessage({ Type: "Snapshot", ...details }));
+
+            await waitFor(() => expect(screen.queryByText("Trying to connect...")).not.toBeInTheDocument());
         });
 
         it("ignores a failure of the connection closed by a filter change", async () => {

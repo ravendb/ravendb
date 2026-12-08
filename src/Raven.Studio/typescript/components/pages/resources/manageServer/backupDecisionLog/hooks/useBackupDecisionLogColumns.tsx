@@ -11,14 +11,16 @@ const renderDatabaseCell = ({ row }: EntryCellContext) => <DatabaseCell entry={r
 const renderTaskCell = ({ row }: EntryCellContext) => <TaskCell entry={row.original} />;
 const renderReasonCell = ({ row }: EntryCellContext) => <ReasonCell entry={row.original} />;
 
+const TIME_COLUMN_MIN_WIDTH_IN_PX = 320;
+
 export function useBackupDecisionLogColumns(availableWidth: number): ColumnDef<BackupDecisionLogEntry>[] {
     const getSize = virtualTableUtils.getCellSizeProvider(virtualTableUtils.getTableBodyWidth(availableWidth));
 
-    return [
+    const columns: ColumnDef<BackupDecisionLogEntry>[] = [
         {
             id: "time",
             header: "Time",
-            size: getSize(20),
+            size: Math.max(getSize(20), TIME_COLUMN_MIN_WIDTH_IN_PX),
             accessorFn: (row) => new Date(row.LastTime),
             sortingFn: "datetime",
             enableSorting: true,
@@ -27,26 +29,28 @@ export function useBackupDecisionLogColumns(availableWidth: number): ColumnDef<B
         {
             id: "event",
             header: "Event",
-            size: getSize(14),
+            meta: { relativeWidth: 16 },
             cell: renderEventCell,
         },
         {
             id: "database",
             header: "Database",
-            size: getSize(16),
+            meta: { relativeWidth: 15 },
             cell: renderDatabaseCell,
         },
         {
             id: "task",
             header: "Task",
-            size: getSize(16),
+            meta: { relativeWidth: 15 },
             cell: renderTaskCell,
         },
         {
             id: "reason",
             header: "Reason",
-            size: getSize(34),
+            meta: { relativeWidth: 30 },
             cell: renderReasonCell,
         },
     ];
+
+    return virtualTableUtils.fitColumnsToWidth(columns, availableWidth);
 }
