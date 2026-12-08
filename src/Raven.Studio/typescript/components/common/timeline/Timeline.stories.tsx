@@ -176,9 +176,7 @@ function getSubgroup(
         id: `${databaseName}${suffix}`,
         title: `${title}${suffix}`,
         note: index === 1 ? "shard #0" : undefined,
-        icon: "database",
         overlaps,
-        summaryCells: sections[0].rows[0].cells.map((x) => ({ ...x, label: `${title}, ${formatTimelineRange(x)}` })),
         sections,
     };
 }

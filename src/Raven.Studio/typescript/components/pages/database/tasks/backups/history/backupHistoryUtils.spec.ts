@@ -41,24 +41,25 @@ describe("mapToTimelineGroups", () => {
         expect(cell.end).toEqual(RANGE.end);
     });
 
-    it("merges the tasks of a database that ran in the same time slot and keeps the worst status", () => {
+    it("gives each database only the overlaps of its own tasks", () => {
         const runs: BackupHistoryRun[] = [
-            run("2026-11-26T02:10:00.000Z", MINUTE_IN_MS),
+            run("2026-11-26T02:00:00.000Z", 30 * MINUTE_IN_MS),
+            { ...run("2026-11-26T02:10:00.000Z", 10 * MINUTE_IN_MS), TaskId: 2, TaskName: "Weekly snapshot" },
+            { ...run("2026-11-26T05:00:00.000Z", 30 * MINUTE_IN_MS), DatabaseName: "db2" },
             {
-                ...run("2026-11-26T02:20:00.000Z", MINUTE_IN_MS),
+                ...run("2026-11-26T05:10:00.000Z", 10 * MINUTE_IN_MS),
+                DatabaseName: "db2",
                 TaskId: 2,
                 TaskName: "Weekly snapshot",
-                Status: "Failed",
             },
-            { ...run("2026-11-26T05:00:00.000Z", MINUTE_IN_MS), TaskId: 2, TaskName: "Weekly snapshot" },
         ];
 
-        const [database] = getGroups(runs, HOUR_IN_MS, true)[0].subgroups;
+        const [node] = getGroups(runs, HOUR_IN_MS, true);
 
-        expect(database.sections[0].rows.map((row) => row.title)).toEqual(["Daily backup", "Weekly snapshot"]);
-        expect(database.summaryCells.map((cell) => [cell.taskLabel, cell.count, cell.color])).toEqual([
-            ["db1", 2, "danger"],
-            ["db1 / Weekly snapshot", 1, "success"],
+        expect(node.overlaps).toHaveLength(2);
+        expect(node.subgroups.map((database) => [database.title, database.overlaps.map((x) => x.names)])).toEqual([
+            ["db1", [["db1 / Daily backup", "db1 / Weekly snapshot"]]],
+            ["db2", [["db2 / Daily backup", "db2 / Weekly snapshot"]]],
         ]);
     });
 });
