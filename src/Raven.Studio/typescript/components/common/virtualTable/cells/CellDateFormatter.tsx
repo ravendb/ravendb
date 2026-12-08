@@ -46,12 +46,12 @@ export function DateFormatterCell<TData, TValue>({
         return displayFormat ? moment(dateValue).format(displayFormat) : String(rawValue);
     }, [dateValue, displayFormat, rawValue]);
 
-    if (!dateValue) {
-        return <CellValueWrapper className={cellClassName} getValue={getValue} />;
-    }
-
-    if (!showTooltip) {
-        return <CellValueWrapper className={cellClassName} getValue={getValue} />;
+    if (!dateValue || !showTooltip) {
+        return displayText == null ? (
+            <CellValueWrapper className={cellClassName} getValue={getValue} />
+        ) : (
+            <CellValue value={displayText} className={cellClassName} />
+        );
     }
 
     return (
