@@ -8,7 +8,7 @@ import { BackupsPage } from "./BackupsPage";
 import { mockStore } from "test/mocks/store/MockStore";
 
 export default {
-    title: "Pages/Tasks/Backups",
+    title: "Pages/Tasks/Backups/Backups Page",
     component: BackupsPage,
     decorators: [withStorybookContexts, withForceRerender, withBootstrap5],
     parameters: {

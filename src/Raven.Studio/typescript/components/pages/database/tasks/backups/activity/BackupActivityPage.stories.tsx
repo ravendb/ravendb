@@ -32,7 +32,7 @@ interface BackupActivityStoryArgs {
 }
 
 export default {
-    title: "Pages/Tasks/Backup Activity",
+    title: "Pages/Tasks/Backups/Backup Activity/Backup Activity Page",
     decorators: [withStorybookContexts, withBootstrap5, withForceRerender],
     parameters: {
         design: {
