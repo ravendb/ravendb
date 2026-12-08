@@ -1083,7 +1083,7 @@ namespace Raven.Server.Documents
 
         private static long GetAttachmentStreamLength(Tree tree, Slice hashSlice)
         {
-            return tree.GetStreamSizeFromChunkDetails(hashSlice) ?? -1;
+            return tree.GetStreamSize(hashSlice) ?? -1;
         }
 
         public (Stream Stream, long Size) GetAttachmentStreamAndLength(DocumentsOperationContext context, Slice hashSlice)

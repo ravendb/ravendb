@@ -93,7 +93,7 @@ namespace Raven.Server.Documents
                     var key = result.Key.Content;
                     using (Slice.External(tx.Allocator, key.Ptr + sizeof(int), key.Length - sizeof(int), out var hash))
                     {
-                        total += tree.GetStreamSizeFromChunkDetails(hash).Value;
+                        total += tree.GetStreamSize(hash).Value;
                     }
 
                     startSlice = result.Key.Clone(tx.Allocator);
@@ -132,7 +132,7 @@ namespace Raven.Server.Documents
                             goto default;
 
                         // unique stream for this bucket was add
-                        var addedSize = tree.GetStreamSizeFromChunkDetails(hashSlice);
+                        var addedSize = tree.GetStreamSize(hashSlice);
 
                         if (addedSize == null)
                         {
@@ -144,7 +144,7 @@ namespace Raven.Server.Documents
                         break;
                     case 0:
                         // unique stream for this bucket was remove
-                        var removedSize = tree.GetStreamSizeFromChunkDetails(hashSlice);
+                        var removedSize = tree.GetStreamSize(hashSlice);
                         Debug.Assert(removedSize != null, $"Try to remove stream {hashSlice}, but it is missing");
                         streamSize = -removedSize.Value;
                         break;
