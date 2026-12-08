@@ -66,9 +66,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // no revisions means there is no earlier state to come back to, so the conversation is left
-        // holding what it had before the named message - which is the opening, that being the only
-        // message a rewind without a point is allowed to name
+        // no revisions means there is no earlier state to come back to, so only what the conversation
+        // already holds before the named message is kept
         if (_revisions.Count == 0)
             return RewindToTheOpening(context, targetId);
 

@@ -143,7 +143,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             bool snapshotEachTurn = false,
             AiAgentConfiguration agent = null,
             Dictionary<string, object> parameters = null,
-            Action duringTheCall = null)
+            Action duringTheCall = null,
+            string answer = null)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
@@ -164,7 +165,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
                         return new HttpResponseMessage(HttpStatusCode.OK)
                         {
-                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                            Content = new StringContent(answer ?? MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
                         };
                     })
                 {
@@ -219,37 +220,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        protected async Task<AiInternalConversationResult> RunTurnRaisingAnActionCallAsync(
-            DocumentDatabase database, string conversationId, string prompt, string actionName,
-            AiAgentConfiguration agent, bool snapshotEachTurn)
-        {
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            {
-                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
-                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
-                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
-                    {
-                        Content = new StringContent(MockLlm.CreateToolCallResponse(actionName))
-                    })
-                {
-                    Authentication = null
-                };
-
-                handler.Initialize(agent, conversationId, new RequestBody
-                {
-                    Parameters = null,
-                    CreationOptions = creation,
-                    UserPrompt = prompt
-                }, changeVector: null);
-
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
-            }
-        }
-
-        /// <summary>
-        /// Finishes a turn that was parked on an open action call: the request carries the answer to
-        /// the tool and no prompt of its own.
-        /// </summary>
         protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
             DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
         {

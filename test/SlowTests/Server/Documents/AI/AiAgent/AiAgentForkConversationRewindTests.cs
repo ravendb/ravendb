@@ -990,7 +990,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agent = CreateTestAgent();
             agent.Actions = [new AiAgentToolAction("UserAction", "something only the user can run") { ParametersSampleObject = "{}" }];
 
-            var parked = await RunTurnRaisingAnActionCallAsync(database, "chats/1", "turn 1", "UserAction", agent, snapshotEachTurn: true);
+            var parked = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent,
+                answer: MockLlm.CreateToolCallResponse("UserAction"));
 
             Assert.True(HasOpenActionCalls(store, "chats/1"), "the model left a call for the user to answer");
             Assert.Null(parked.SnapshotToken);
@@ -1039,6 +1040,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.DoesNotContain(after, m => m.Content?.Contains("turn 2") == true);
             Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
+
+            // the state the point named: the opening the summary wrote, and the summary itself
+            var live = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Equal(2, live.Count());
+            Assert.DoesNotContain(live, m => m["role"]?.ToString() == "user");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1072,21 +1078,21 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the query runs before the first question, so the opening is longer than a prompt
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
 
-            var opening = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].Count() - 2;
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
 
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
+            // the system prompt, the block of parameters, the query the agent ran and its result
             var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
-            Assert.Equal(opening, after.Count());
+            Assert.Equal(4, after.Count());
             Assert.Contains(after, m => m["role"]?.ToString() == "tool");
             Assert.Contains("Jane", after.ToString());
             Assert.DoesNotContain("turn 1", after.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B41_ARewindToAFirstQuestionCarryingAnArtificialAction_EmptiesTheConversation()
+        public async Task B41_ARewindToAFirstQuestionCarryingAnArtificialAction_KeepsTheActionItCameWith()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
