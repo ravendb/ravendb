@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Raven.Client.Documents.Operations.Backups;
 using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -20,23 +21,41 @@ public sealed class BackupHistoryTimeline
 
     internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, BackupTimelineBuckets buckets)
     {
-        var key = (entry.NodeTag, task.DatabaseName, task.TaskId, task.ShardNumber);
-        if (_rowsByKey.TryGetValue(key, out var row) == false)
-        {
-            row = new BackupTimelineRow
-            {
-                NodeTag = entry.NodeTag,
-                DatabaseName = task.DatabaseName,
-                TaskId = task.TaskId,
-                ShardNumber = task.ShardNumber,
-                IsTaskDeleted = task.IsDeleted
-            };
-            _rowsByKey.Add(key, row);
-            Rows.Add(row);
-        }
+        if (_rowsByKey.TryGetValue(GetRowKey(entry.NodeTag, task), out var row) == false)
+            row = AddRow(entry.NodeTag, task);
 
-        row.Add(entry, task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : entry.TaskName, buckets);
+        row.Add(entry, GetRowTaskName(task, entry.TaskName), buckets);
     }
+
+    internal void AddRowIfMissing(string nodeTag, BackupHistoryTask task, string taskName, BackupType backupType)
+    {
+        if (_rowsByKey.ContainsKey(GetRowKey(nodeTag, task)))
+            return;
+
+        AddRow(nodeTag, task).SetTask(GetRowTaskName(task, taskName), backupType);
+    }
+
+    private BackupTimelineRow AddRow(string nodeTag, BackupHistoryTask task)
+    {
+        var row = new BackupTimelineRow
+        {
+            NodeTag = nodeTag,
+            DatabaseName = task.DatabaseName,
+            TaskId = task.TaskId,
+            ShardNumber = task.ShardNumber,
+            IsTaskDeleted = task.IsDeleted
+        };
+        _rowsByKey.Add(GetRowKey(nodeTag, task), row);
+        Rows.Add(row);
+
+        return row;
+    }
+
+    private static (string NodeTag, string DatabaseName, long TaskId, int? ShardNumber) GetRowKey(string nodeTag, BackupHistoryTask task) =>
+        (nodeTag, task.DatabaseName, task.TaskId, task.ShardNumber);
+
+    private static string GetRowTaskName(BackupHistoryTask task, string taskName) =>
+        task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : taskName;
 
     internal void AddRun(BackupHistoryEntry entry, string databaseName, bool isMatching, BackupTimelineBuckets buckets)
     {

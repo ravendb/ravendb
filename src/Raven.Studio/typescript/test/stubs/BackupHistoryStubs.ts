@@ -357,6 +357,10 @@ export class BackupHistoryStubs {
     ): BackupHistoryTimeline {
         const scopedRuns = history.Runs.filter((run) => isInScope(run, query));
         const runs = scopedRuns.filter((run) => matchesValues(run, query));
+        const runsByRow = groupBy(runs, getTimelineRowKey);
+        const taskRuns = history.Runs.filter(
+            (run) => isTaskInScope(run, query) && isSelected(query.nodeTags, run.NodeTag)
+        );
         const bucketsStart = query.bucketsStart.getTime();
         const getBucketStart: GetBucketStart = (date) => {
             const index = Math.floor((Date.parse(date) - bucketsStart) / query.bucketSizeInMs);
@@ -364,9 +368,9 @@ export class BackupHistoryStubs {
         };
 
         return {
-            Rows: Object.values(
-                groupBy(runs, (run) => `${run.NodeTag}/${run.DatabaseName}/${run.TaskId}/${run.ShardNumber ?? ""}`)
-            ).map((rowRuns) => createTimelineRow(rowRuns, getBucketStart)),
+            Rows: Object.entries(groupBy(taskRuns, getTimelineRowKey)).map(([rowKey, rowTaskRuns]) =>
+                createTimelineRow(rowTaskRuns, runsByRow[rowKey] ?? [], getBucketStart)
+            ),
             Overlaps: Object.entries(
                 groupBy(
                     runs.filter((run) => run.Status !== "Skipped"),
@@ -380,8 +384,16 @@ export class BackupHistoryStubs {
     }
 }
 
-function createTimelineRow(runs: BackupHistoryRun[], getBucketStart: GetBucketStart): BackupTimelineRow {
-    const latestRun = maxBy(runs, (run) => run.CreatedAt);
+function getTimelineRowKey(run: BackupHistoryRun) {
+    return `${run.NodeTag}/${run.DatabaseName}/${run.TaskId}/${run.ShardNumber ?? ""}`;
+}
+
+function createTimelineRow(
+    taskRuns: BackupHistoryRun[],
+    runs: BackupHistoryRun[],
+    getBucketStart: GetBucketStart
+): BackupTimelineRow {
+    const latestRun = maxBy(runs.length > 0 ? runs : taskRuns, (run) => run.CreatedAt);
 
     return {
         NodeTag: latestRun.NodeTag,
@@ -487,9 +499,15 @@ function createHistory(runs: BackupHistoryRun[]): BackupHistory {
 
 function isInScope(run: BackupHistoryRun, query: BackupHistoryFilterQuery) {
     return (
-        isSelected(query.databaseNames, run.DatabaseName) &&
+        isTaskInScope(run, query) &&
         (query.from == null || new Date(run.CreatedAt) >= query.from) &&
-        (query.to == null || new Date(run.CreatedAt) <= query.to) &&
+        (query.to == null || new Date(run.CreatedAt) <= query.to)
+    );
+}
+
+function isTaskInScope(run: BackupHistoryRun, query: BackupHistoryFilterQuery) {
+    return (
+        isSelected(query.databaseNames, run.DatabaseName) &&
         (!query.taskName || run.TaskName.toLowerCase().includes(query.taskName.toLowerCase())) &&
         (query.taskId == null || run.TaskId === query.taskId) &&
         (query.shardNumber == null || run.ShardNumber === query.shardNumber)

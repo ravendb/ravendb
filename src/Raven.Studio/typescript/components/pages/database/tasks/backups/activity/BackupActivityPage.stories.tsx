@@ -138,6 +138,13 @@ export const ZoomedIn: Story = {
     },
 };
 
+export const TasksWithoutBackupsInPeriod: Story = {
+    play: async ({ canvas }) => {
+        await userEvent.click(await canvas.findByRole("button", { name: "Zoom in" }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Show the earliest period" }));
+    },
+};
+
 export const ExpandedGroupOfBackupsEveryMinute: Story = {
     args: { hasBackupsEveryMinute: true },
     play: async ({ canvas }) => {

@@ -55,8 +55,12 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
         return await CanAccessDatabasesAsync(_overlapDatabaseNames, nameof(BackupHistoryTimelineRequest.OverlapDatabases));
     }
 
-    protected override IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context) =>
-        (_overlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(DatabaseNames ?? [], StringComparer.OrdinalIgnoreCase);
+    protected override IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context)
+    {
+        IEnumerable<string> requestedDatabaseNames = IsAllDatabases ? ServerStore.Cluster.GetDatabaseNames(context) : DatabaseNames;
+
+        return (_overlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(requestedDatabaseNames, StringComparer.OrdinalIgnoreCase);
+    }
 
     protected override async ValueTask HandleCurrentNodeAsync()
     {
@@ -70,7 +74,7 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
             using (context.OpenReadTransaction())
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
-                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, IsRequestedDatabase, query, buckets);
+                timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, IsRequestedDatabase, ServerStore.NodeTag, query, buckets);
 
                 var requestedDatabaseRecords = databaseRecords.Where(databaseRecord => IsRequestedDatabase(databaseRecord.DatabaseName)).ToList();
                 timeline.RetentionPeriodInDays = query.MatchesNode(ServerStore.NodeTag) ? GetRetentionPeriodInDays(requestedDatabaseRecords) : 0;
