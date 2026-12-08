@@ -150,7 +150,7 @@ public sealed class RavenLogger : IRavenLogger
     {
         _logger.Fatal(message);
 
-        Console.Error.WriteLine(message);
+        WriteToStandardError(message);
     }
 
     public void Fatal(string message, params object[] args)
@@ -162,7 +162,19 @@ public sealed class RavenLogger : IRavenLogger
     {
         _logger.Fatal(exception, message);
 
-        Console.Error.WriteLine(message + Environment.NewLine + exception);
+        WriteToStandardError(message + Environment.NewLine + exception);
+    }
+
+    private static void WriteToStandardError(string message)
+    {
+        try
+        {
+            Console.Error.WriteLine(message);
+        }
+        catch
+        {
+            // stderr can be closed or redirected to a full disk, the caller must survive it
+        }
     }
 
     public void Fatal(Exception exception, string message, params object[] args)
