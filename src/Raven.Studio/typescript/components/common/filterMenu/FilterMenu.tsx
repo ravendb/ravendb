@@ -302,9 +302,15 @@ function FilterCategoryMenu({ category, isShown, closeMenu, onBack }: FilterCate
         }
     }, [isShown]);
 
-    const moveBetweenCheckboxes = (e: React.KeyboardEvent) => {
+    const handleKeyDown = (e: React.KeyboardEvent) => {
         const target = e.target as HTMLElement;
         const isCheckbox = target instanceof HTMLInputElement && target.type === "checkbox";
+        const isEmptySearch = target instanceof HTMLInputElement && target.type === "search" && !target.value;
+
+        if (e.key === "Escape" && isEmptySearch) {
+            closeMenu();
+            return;
+        }
 
         if ((e.key === "ArrowDown" || e.key === "ArrowUp") && isCheckbox) {
             e.preventDefault();
@@ -326,7 +332,7 @@ function FilterCategoryMenu({ category, isShown, closeMenu, onBack }: FilterCate
                 )}
                 <span>{category.label}</span>
             </div>
-            <div ref={optionsRef} role="group" aria-label={category.label} onKeyDown={moveBetweenCheckboxes}>
+            <div ref={optionsRef} role="group" aria-label={category.label} onKeyDown={handleKeyDown}>
                 <FilterCategoryControl category={category} closeMenu={closeMenu} />
             </div>
         </>
