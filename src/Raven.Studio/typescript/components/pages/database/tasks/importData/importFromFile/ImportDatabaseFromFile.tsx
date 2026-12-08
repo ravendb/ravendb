@@ -9,8 +9,7 @@ import { useAppUrls } from "components/hooks/useAppUrls";
 import { useDirtyFlag } from "components/hooks/useDirtyFlag";
 import useBoolean from "components/hooks/useBoolean";
 import { useStudioTranslation } from "components/hooks/useStudioTranslation";
-import { createTranslator } from "common/i18n/i18n";
-import viewHelpers = require("common/helpers/view/viewHelpers");
+import { uploadInProgressDialog } from "components/pages/database/tasks/importData/shared/uploadInProgressDialog";
 import { useImportFromFileForm } from "./useImportFromFileForm";
 import { useImportOperation } from "./useImportOperation";
 import {
@@ -166,17 +165,4 @@ function ImportDatabaseFromFileContent() {
             )}
         </FormProvider>
     );
-}
-
-function uploadInProgressDialog(): JQueryDeferred<confirmDialogResult> {
-    const t = createTranslator("importData");
-    const result = $.Deferred<confirmDialogResult>();
-
-    viewHelpers
-        .confirmationMessage(t("importFile.uploadInProgressTitle"), t("importFile.uploadInProgressMessage"), {
-            buttons: [t("importFile.ok")],
-        })
-        .always(() => result.resolve({ can: false }));
-
-    return result;
 }

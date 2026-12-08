@@ -99,6 +99,26 @@ describe("ImportResultModal", () => {
         expect(screen.getByRole("log")).toHaveTextContent(/Reading documents\s*Import failed/);
     });
 
+    it("lists only the documents row for a documents-only import", () => {
+        const { screen } = rtlRender(
+            <ImportResultModal
+                isDocumentsOnly
+                progress={smugglerResult({
+                    Documents: { ...processed(), LastEtag: 0, SkippedCount: 0, Attachments: counts() },
+                    Indexes: counts(),
+                    Subscriptions: counts(),
+                })}
+                status="Completed"
+                startTime={new Date()}
+                endTime={new Date()}
+                onClose={jest.fn()}
+            />
+        );
+
+        expect(screen.getByRole("cell", { name: "Documents" })).toBeInTheDocument();
+        expect(screen.getAllByRole("row")).toHaveLength(2);
+    });
+
     it("hides the result table until progress arrives", () => {
         const { screen } = rtlRender(modal(null));
 
