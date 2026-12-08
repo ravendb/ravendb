@@ -27,6 +27,7 @@ interface BackupActivityStoryArgs {
     hasOnlyDailyBackup: boolean;
     hasUnreachableNode: boolean;
     hasLoadError: boolean;
+    tasksCount: number;
     retentionPeriodInDays: number;
 }
 
@@ -59,6 +60,7 @@ export default {
         hasOnlyDailyBackup: false,
         hasUnreachableNode: false,
         hasLoadError: false,
+        tasksCount: 0,
         retentionPeriodInDays: 30,
     },
 } satisfies Meta<BackupActivityStoryArgs>;
@@ -121,6 +123,10 @@ export const BackupsEveryMinute: Story = {
 
 export const DailyTwoHourBackup: Story = {
     args: { hasOnlyDailyBackup: true },
+};
+
+export const ManyTasks: Story = {
+    args: { tasksCount: 100 },
 };
 
 export const ZoomedIn: Story = {
@@ -186,6 +192,23 @@ export const ServerWideLongValues: Story = {
     args: { isServerWide: true, hasLongValues: true },
 };
 
+export const ServerWideManyTasks: Story = {
+    args: { isServerWide: true, tasksCount: 100 },
+};
+
+export const ServerWideManyTasksOneDatabaseExpanded: Story = {
+    args: { isServerWide: true, tasksCount: 100 },
+    play: async ({ canvas }) => {
+        const nodeA = await canvas.findByRole("group", { name: "Node A" });
+        const [firstDatabase] = await within(nodeA).findAllByRole("button", { expanded: false });
+        await userEvent.click(firstDatabase);
+    },
+};
+
+export const ServerWideSharded: Story = {
+    args: { isServerWide: true, databaseType: "sharded" },
+};
+
 export const ServerWideTable: Story = {
     args: { isServerWide: true },
     play: showTable,
@@ -210,6 +233,34 @@ export const ServerWideDatabaseFilter: Story = {
 };
 
 const SERVER_WIDE_DATABASE_NAMES = ["Orders", "Invoices", "Customers"];
+
+const MANY_DATABASE_NAMES = [
+    "Accounting",
+    "Analytics",
+    "Billing",
+    "Catalog",
+    "Customers",
+    "Deliveries",
+    "Documents",
+    "Employees",
+    "Events",
+    "Finance",
+    "Inventory",
+    "Invoices",
+    "Logistics",
+    "Marketing",
+    "Messages",
+    "Notifications",
+    "Orders",
+    "Payments",
+    "Products",
+    "Reports",
+    "Reviews",
+    "Shipments",
+    "Suppliers",
+    "Support",
+    "Warehouses",
+];
 
 type PlayContext = Pick<Parameters<Story["play"]>[0], "canvas">;
 
@@ -240,6 +291,7 @@ function commonInit({
     hasOnlyDailyBackup,
     hasUnreachableNode,
     hasLoadError,
+    tasksCount,
     retentionPeriodInDays,
 }: BackupActivityStoryArgs) {
     const { cluster, accessManager } = mockStore;
@@ -251,7 +303,7 @@ function commonInit({
     cluster.with_Cluster(nodeTags);
 
     const databaseNames = isServerWide
-        ? initServerWideDatabases(hasLongValues)
+        ? initServerWideDatabases(getServerWideDatabaseNames(hasLongValues, tasksCount))
         : [getActiveDatabase(databaseType).name];
     accessManager.with_securityClearance(securityClearance);
     accessManager.with_databaseAccess(
@@ -272,6 +324,11 @@ function commonInit({
             }),
             retentionPeriodInDays
         );
+    } else if (tasksCount > 0) {
+        tasksService.withBackupHistory(
+            BackupHistoryStubs.manyTasksHistory({ databaseNames, nodeTags, tasksCount, days: retentionPeriodInDays }),
+            retentionPeriodInDays
+        );
     } else if (hasUnreachableNode) {
         tasksService.withBackupHistory(BackupHistoryStubs.historyWithUnreachableNode(), retentionPeriodInDays);
     } else {
@@ -289,11 +346,15 @@ function commonInit({
     }
 }
 
-function initServerWideDatabases(hasLongValues: boolean) {
-    const databaseNames = hasLongValues
-        ? [LONG_DATABASE_NAME, ...SERVER_WIDE_DATABASE_NAMES]
-        : SERVER_WIDE_DATABASE_NAMES;
+function getServerWideDatabaseNames(hasLongValues: boolean, tasksCount: number) {
+    if (tasksCount > 0) {
+        return MANY_DATABASE_NAMES;
+    }
 
+    return hasLongValues ? [LONG_DATABASE_NAME, ...SERVER_WIDE_DATABASE_NAMES] : SERVER_WIDE_DATABASE_NAMES;
+}
+
+function initServerWideDatabases(databaseNames: string[]) {
     mockStore.databases.withDatabases(
         databaseNames.map((name) => ({ ...DatabasesStubs.nonShardedClusterDatabase().toDto(), name }))
     );

@@ -1,5 +1,13 @@
 import { useResettableState } from "components/hooks/useResettableState";
-import { getDurationInMs, intersectRanges, moveRangeInto, shiftRange, TimeRange } from "./timelineUtils";
+import {
+    getDurationInMs,
+    intersectRanges,
+    moveRangeInto,
+    moveRangeToEnd,
+    moveRangeToStart,
+    shiftRange,
+    TimeRange,
+} from "./timelineUtils";
 
 export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
 
@@ -18,8 +26,9 @@ export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
         setRanges(ranges.length > 1 ? [...ranges.slice(0, -2), parentWindow] : []);
     };
 
-    const pan = (stepsCount: number) =>
-        setRanges([...ranges.slice(0, -1), moveRangeInto(shiftRange(range, stepsCount), fullRange)]);
+    const moveTo = (target: TimeRange) => setRanges([...ranges.slice(0, -1), target]);
+
+    const pan = (stepsCount: number) => moveTo(moveRangeInto(shiftRange(range, stepsCount), fullRange));
 
     return {
         range,
@@ -30,6 +39,8 @@ export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
         canPanForward: isZoomed && range.end < fullRange.end,
         panBack: () => pan(-1),
         panForward: () => pan(1),
+        panToStart: () => moveTo(moveRangeToStart(range, fullRange)),
+        panToEnd: () => moveTo(moveRangeToEnd(range, fullRange)),
         reset: () => setRanges([]),
     };
 }

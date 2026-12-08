@@ -2,6 +2,7 @@ import "./BackupActivityPage.scss";
 import { ChangeEvent, CSSProperties, useRef, useState } from "react";
 import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
+import classNames from "classnames";
 import appUrl from "common/appUrl";
 import serverTime from "common/helpers/database/serverTime";
 import { AboutViewHeading } from "components/common/AboutView";
@@ -222,7 +223,12 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
             </div>
             <FilterChips categories={filterCategories} className="mt-2" />
 
-            <div ref={containerRef} className="vstack flex-grow-1 gap-3 mt-3">
+            <div
+                ref={containerRef}
+                className={classNames("vstack flex-grow-1 gap-3 mt-3", {
+                    "backup-history-timeline-container": !isTableView,
+                })}
+            >
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 {isTableView ? (
                     <BackupHistoryTable

@@ -1,23 +1,13 @@
 import { useMemo, useState } from "react";
-import Button from "react-bootstrap/Button";
-import ButtonGroup from "react-bootstrap/ButtonGroup";
-import classNames from "classnames";
-import {
-    RichPanel,
-    RichPanelActions,
-    RichPanelDetails,
-    RichPanelHeader,
-    RichPanelInfo,
-    RichPanelName,
-} from "components/common/RichPanel";
-import { Icon } from "components/common/Icon";
 import { EmptySet } from "components/common/EmptySet";
 import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
 import { Timeline } from "components/common/timeline/Timeline";
+import { TimelineBreadcrumb, TimelineNavigation, TimelinePanel } from "components/common/timeline/TimelinePanel";
 import {
     formatTimelineDate,
     formatTimelineRange,
+    getLaterHalf,
     intersectRanges,
     MIN_TIMELINE_STEP_IN_MS,
     snapRangeToStep,
@@ -45,7 +35,7 @@ interface BackupHistoryTimelineProps {
 }
 
 export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
-    const { zoom, asyncTimeline } = state;
+    const { zoom, stepInMs, asyncTimeline } = state;
     const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
 
     const loaded = asyncTimeline.result;
@@ -54,7 +44,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
         [loaded, isServerWide]
     );
     const isReloading = loaded != null && asyncTimeline.loading;
-    const canZoomIn = loaded?.stepInMs > MIN_TIMELINE_STEP_IN_MS;
+    const canZoomIn = stepInMs > MIN_TIMELINE_STEP_IN_MS;
 
     const backToNow = () => {
         zoom.reset();
@@ -62,8 +52,8 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
     };
 
     const zoomInto = (selectedRange: TimeRange) => {
-        const target = intersectRanges(snapRangeToStep(selectedRange, loaded.stepInMs), loaded.range);
-        const isWholeRange = target.start <= loaded.range.start && target.end >= loaded.range.end;
+        const target = intersectRanges(snapRangeToStep(selectedRange, stepInMs), zoom.range);
+        const isWholeRange = target.start <= zoom.range.start && target.end >= zoom.range.end;
         if (!isWholeRange) {
             zoom.zoomIn(target);
         }
@@ -78,69 +68,40 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
     };
 
     return (
-        <RichPanel className="flex-shrink-0">
-            <RichPanelHeader>
-                <RichPanelInfo>
-                    <RichPanelName>
-                        Timeline
-                        <span className="backup-history-range-label">{rangeTexts.title}</span>
-                    </RichPanelName>
-                </RichPanelInfo>
-                {zoom.isZoomed && (
-                    <RichPanelActions>
-                        <Button variant="secondary" onClick={zoom.zoomOut}>
-                            <Icon icon="minus" />
-                            Zoom out
-                        </Button>
-                        <ButtonGroup>
-                            <Button
-                                variant="secondary"
-                                title="Show earlier backups"
-                                aria-label="Show earlier backups"
-                                disabled={!zoom.canPanBack}
-                                onClick={zoom.panBack}
-                            >
-                                <Icon icon="chevron-left" margin="m-0" />
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                title="Show later backups"
-                                aria-label="Show later backups"
-                                disabled={!zoom.canPanForward}
-                                onClick={zoom.panForward}
-                            >
-                                <Icon icon="chevron-right" margin="m-0" />
-                            </Button>
-                        </ButtonGroup>
-                        <Button variant="secondary" onClick={backToNow} title="Show the latest backups">
-                            <Icon icon="clock" />
-                            Back to now
-                        </Button>
-                    </RichPanelActions>
-                )}
-            </RichPanelHeader>
-            <RichPanelDetails className="d-block p-3">
-                <div
-                    className={classNames({ "backup-history-reloading": isReloading })}
-                    aria-busy={asyncTimeline.loading}
-                >
-                    {asyncTimeline.status === "error" && <LoadError refresh={asyncTimeline.execute} />}
-                    {!loaded && asyncTimeline.status !== "error" && <LoadingView />}
-                    {loaded &&
-                        (groups.length === 0 ? (
-                            <EmptySet>{rangeTexts.emptyText}</EmptySet>
-                        ) : (
-                            <Timeline
-                                groups={groups}
-                                range={loaded.range}
-                                legend={TIMELINE_LEGEND}
-                                renderCellDetails={(cell) => <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />}
-                                onCellClick={openCell}
-                                onRangeSelect={canZoomIn ? zoomInto : undefined}
-                            />
-                        ))}
-                </div>
-            </RichPanelDetails>
+        <TimelinePanel
+            className="backup-history-timeline"
+            isLoading={asyncTimeline.loading}
+            isReloading={isReloading}
+            header={
+                <>
+                    <TimelineBreadcrumb
+                        fullRangeLabel={rangeTexts.timespanTitle}
+                        zoomedRangeLabel={rangeTexts.zoomedRangeTitle}
+                        onReset={backToNow}
+                    />
+                    <TimelineNavigation
+                        zoom={zoom}
+                        canZoomIn={canZoomIn}
+                        onZoomIn={() => zoomInto(getLaterHalf(zoom.range))}
+                    />
+                </>
+            }
+        >
+            {asyncTimeline.status === "error" && <LoadError refresh={asyncTimeline.execute} />}
+            {!loaded && asyncTimeline.status !== "error" && <LoadingView />}
+            {loaded &&
+                (groups.length === 0 ? (
+                    <EmptySet className="my-3">{rangeTexts.emptyText}</EmptySet>
+                ) : (
+                    <Timeline
+                        groups={groups}
+                        range={loaded.range}
+                        legend={TIMELINE_LEGEND}
+                        renderCellDetails={(cell) => <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />}
+                        onCellClick={openCell}
+                        onRangeSelect={canZoomIn ? zoomInto : undefined}
+                    />
+                ))}
             {selectedRun && (
                 <BackupRunAtLocationModal
                     location={selectedRun}
@@ -148,7 +109,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
                     onClose={() => setSelectedRun(null)}
                 />
             )}
-        </RichPanel>
+        </TimelinePanel>
     );
 }
 

@@ -40,6 +40,27 @@ describe("mapToTimelineGroups", () => {
 
         expect(cell.end).toEqual(RANGE.end);
     });
+
+    it("merges the tasks of a database that ran in the same time slot and keeps the worst status", () => {
+        const runs: BackupHistoryRun[] = [
+            run("2026-11-26T02:10:00.000Z", MINUTE_IN_MS),
+            {
+                ...run("2026-11-26T02:20:00.000Z", MINUTE_IN_MS),
+                TaskId: 2,
+                TaskName: "Weekly snapshot",
+                Status: "Failed",
+            },
+            { ...run("2026-11-26T05:00:00.000Z", MINUTE_IN_MS), TaskId: 2, TaskName: "Weekly snapshot" },
+        ];
+
+        const [database] = getGroups(runs, HOUR_IN_MS, true)[0].subgroups;
+
+        expect(database.sections[0].rows.map((row) => row.title)).toEqual(["Daily backup", "Weekly snapshot"]);
+        expect(database.summaryCells.map((cell) => [cell.taskLabel, cell.count, cell.color])).toEqual([
+            ["db1", 2, "danger"],
+            ["db1 / Weekly snapshot", 1, "success"],
+        ]);
+    });
 });
 
 function run(createdAt: string, durationInMs: number): BackupHistoryRun {
@@ -51,7 +72,7 @@ function run(createdAt: string, durationInMs: number): BackupHistoryRun {
     };
 }
 
-function getCells(runs: BackupHistoryRun[], stepInMs: number) {
+function getGroups(runs: BackupHistoryRun[], stepInMs: number, isServerWide: boolean) {
     const history = { ...BackupHistoryStubs.emptyHistory(), Runs: runs };
     const timeline = BackupHistoryStubs.timeline(history, {
         from: RANGE.start,
@@ -60,5 +81,9 @@ function getCells(runs: BackupHistoryRun[], stepInMs: number) {
         bucketSizeInMs: stepInMs,
     });
 
-    return mapToTimelineGroups(timeline, RANGE, stepInMs, false)[0].rows[0].cells;
+    return mapToTimelineGroups(timeline, RANGE, stepInMs, isServerWide);
+}
+
+function getCells(runs: BackupHistoryRun[], stepInMs: number) {
+    return getGroups(runs, stepInMs, false)[0].sections[0].rows[0].cells;
 }
