@@ -140,28 +140,14 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                     <label htmlFor="backupHistoryTaskName" className="small-label ms-1 mb-1">
                         Search by name
                     </label>
-                    <div className="clearable-input">
-                        <Form.Control
-                            id="backupHistoryTaskName"
-                            type="text"
-                            placeholder="e.g. Daily backup"
-                            value={taskNameInput.localValue}
-                            onChange={(e: ChangeEvent<HTMLInputElement>) => taskNameInput.handleChange(e.target.value)}
-                            className="filtering-input"
-                        />
-                        {taskNameInput.localValue && (
-                            <div className="clear-button">
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    title="Clear the search"
-                                    onClick={() => taskNameInput.handleChange("")}
-                                >
-                                    <Icon icon="clear" margin="m-0" />
-                                </Button>
-                            </div>
-                        )}
-                    </div>
+                    <Form.Control
+                        id="backupHistoryTaskName"
+                        type="search"
+                        placeholder="e.g. Daily backup"
+                        value={taskNameInput.localValue}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => taskNameInput.handleChange(e.target.value)}
+                        className="filtering-input"
+                    />
                 </div>
                 <div className="d-flex align-items-center gap-2 flex-wrap">
                     {isTableView && (

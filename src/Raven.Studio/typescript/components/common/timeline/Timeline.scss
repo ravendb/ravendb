@@ -118,34 +118,41 @@ $bar-colors: (
 
     .timeline-axis-label {
         position: relative;
+        display: flex;
+        align-items: center;
         align-self: stretch;
+        min-width: 0;
+        padding-right: sizes.$gutter-sm;
+    }
+
+    .timeline-toggle-all {
+        padding: 0 sizes.$gutter-xs;
+        white-space: nowrap;
     }
 
     .timeline-label-resizer {
         z-index: 1;
-        border-radius: sizes.$border-radius-sm;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: colors.$text-muted-var;
+        font-size: bs5variables.$font-size-sm;
 
-        &::after {
-            content: "";
-            position: absolute;
-            top: sizes.$gutter-xxs;
-            bottom: sizes.$gutter-xxs;
-            left: 50%;
-            width: 2px;
-            border-radius: sizes.$border-radius-pill;
-            background: colors.$border-color-light-var;
-            transform: translateX(-50%);
-        }
-
-        &:hover::after,
-        &:focus-visible::after {
-            background: colors.$primary-var;
+        &:hover,
+        &:focus-visible {
+            color: colors.$primary-var;
         }
 
         &:focus-visible {
             outline: 2px solid colors.$text-emphasis-var;
             outline-offset: -2px;
+            border-radius: sizes.$border-radius-sm;
         }
+    }
+
+    &:has(.timeline-label-resizer:hover, .timeline-label-resizer:focus-visible) .timeline-grid,
+    &.timeline-resizing-labels .timeline-grid {
+        border-left: 1px solid colors.$primary-var;
     }
 
     &.timeline-resizing-labels {
@@ -156,12 +163,8 @@ $bar-colors: (
             pointer-events: none;
         }
 
-        .timeline-label-resizer::after {
-            background: colors.$primary-var;
-        }
-
-        .timeline-grid {
-            border-left: 1px solid colors.$primary-var;
+        .timeline-label-resizer {
+            color: colors.$primary-var;
         }
     }
 
@@ -177,6 +180,7 @@ $bar-colors: (
         color: colors.$text-muted-var;
         transform: translate(-50%, -50%);
         white-space: nowrap;
+        pointer-events: none;
     }
 
     .timeline-tick,
@@ -193,18 +197,21 @@ $bar-colors: (
         isolation: isolate;
     }
 
-    .timeline-content-selectable {
+    .timeline-body-selectable {
         user-select: none;
 
+        .timeline-axis,
         .timeline-lane {
             cursor: crosshair;
         }
     }
 
-    .timeline-content-selecting {
+    .timeline-body-selecting {
         &,
+        .timeline-axis,
         .timeline-lane,
-        .timeline-cell {
+        .timeline-cell,
+        .timeline-subgroup-toggle {
             cursor: crosshair;
         }
     }
@@ -298,12 +305,15 @@ $bar-colors: (
         }
     }
 
-    .timeline-block {
-        background: colors.$panel-bg-1-var;
+    .timeline-subgroup {
         border-radius: sizes.$border-radius;
     }
 
-    .timeline-block-rows {
+    .timeline-subgroup-expanded {
+        background: colors.$panel-bg-1-var;
+    }
+
+    .timeline-rows {
         padding-block: sizes.$gutter-xxxs;
     }
 

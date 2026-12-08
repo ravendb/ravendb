@@ -1,4 +1,4 @@
-import { HTMLAttributes, MouseEvent } from "react";
+import { HTMLAttributes, MouseEvent, ReactNode } from "react";
 
 type SeparatorProps = Pick<
     HTMLAttributes<HTMLDivElement>,
@@ -15,9 +15,15 @@ type SeparatorProps = Pick<
 interface ColumnResizeProps extends SeparatorProps {
     handleMouseDown: (e: MouseEvent) => void;
     placement?: "left" | "right";
+    children?: ReactNode;
 }
 
-export default function ColumnResize({ handleMouseDown, placement = "left", ...separatorProps }: ColumnResizeProps) {
+export default function ColumnResize({
+    handleMouseDown,
+    placement = "left",
+    children,
+    ...separatorProps
+}: ColumnResizeProps) {
     const isFocusable = separatorProps.onKeyDown != null;
 
     return (
@@ -36,6 +42,8 @@ export default function ColumnResize({ handleMouseDown, placement = "left", ...s
             }}
             onMouseDown={handleMouseDown}
             {...separatorProps}
-        />
+        >
+            {children}
+        </div>
     );
 }

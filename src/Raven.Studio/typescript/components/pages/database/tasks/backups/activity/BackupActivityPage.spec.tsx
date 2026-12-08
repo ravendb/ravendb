@@ -443,7 +443,7 @@ describe("BackupActivityPage", () => {
         expect(taskLinks.some((x) => x.getAttribute("href").includes("database=Invoices"))).toBe(true);
     });
 
-    it("merges the backups of a collapsed database into one row", async () => {
+    it("shows only the overlapping backups of a collapsed database", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
 
         const invoices = within(
@@ -452,14 +452,15 @@ describe("BackupActivityPage", () => {
         await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: true }));
 
         expect(invoices.queryByText("Weekly snapshot")).not.toBeInTheDocument();
-        expect(invoices.getAllByRole("button", { name: /^Invoices, .*: [\d,]+ backups,/ }).length).toBeGreaterThan(0);
+        expect(invoices.queryByRole("button", { name: /^Invoices \/ Daily backup, / })).not.toBeInTheDocument();
+        expect(invoices.getAllByRole("button", { name: /^Overlap, / }).length).toBeGreaterThan(0);
 
         await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: false }));
 
         expect(invoices.getByText("Weekly snapshot")).toBeInTheDocument();
     });
 
-    it("starts with the databases collapsed when the timeline has many tasks", async () => {
+    it("starts with the databases collapsed when the timeline has many tasks and expands all of them at once", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWideManyTasks tasksCount={40} />);
 
         const nodeA = within(screen.getByRole("group", { name: "Node A" }));
@@ -468,6 +469,12 @@ describe("BackupActivityPage", () => {
         await fireClick(nodeA.getAllByRole("button", { expanded: false })[0]);
 
         expect(nodeA.getAllByText("Hourly backup").length).toBeGreaterThan(0);
+
+        await fireClick(screen.getByRole("button", { name: "Expand all" }));
+
+        for (const node of screen.getAllByRole("group", { name: /^Node / })) {
+            expect(within(node).queryByRole("button", { expanded: false })).not.toBeInTheDocument();
+        }
     });
 
     it("shows only the backups of the selected databases", async () => {

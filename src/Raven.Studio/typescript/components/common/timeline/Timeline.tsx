@@ -14,6 +14,7 @@ import {
 } from "react";
 import classNames from "classnames";
 import { sumBy } from "lodash";
+import Button from "react-bootstrap/Button";
 import Overlay from "react-bootstrap/Overlay";
 import Tooltip from "react-bootstrap/Tooltip";
 import genUtils from "common/generalUtils";
@@ -29,6 +30,7 @@ import {
     getTimelineTicks,
     isInRange,
     TIMELINE_LABEL_WIDTH_IN_PX,
+    TimelineTick,
     TimeRange,
 } from "./timelineUtils";
 
@@ -66,9 +68,7 @@ export interface TimelineSubgroup<T extends TimelineCell = TimelineCell> {
     id: string;
     title: string;
     note?: string;
-    icon?: IconName;
     overlaps: TimelineOverlap[];
-    summaryCells: T[];
     sections: TimelineSection<T>[];
 }
 
@@ -108,9 +108,13 @@ const MIN_LABEL_WIDTH_IN_PX = 120;
 
 const MAX_LABEL_WIDTH_RATIO = 0.5;
 
+const MIN_TICK_LABEL_DISTANCE_FROM_RESIZER_IN_PX = 40;
+
 const TRACK_SELECTOR = "[data-timeline-track]";
 
 const ITEM_SELECTOR = "[data-timeline-item]";
+
+const LABEL_RESIZER_CLASS_NAME = "timeline-label-resizer";
 
 type TimelineStyle = CSSProperties & Record<"--timeline-label-width", string>;
 
@@ -176,15 +180,23 @@ export function Timeline<T extends TimelineCell>({
     const labelWidth = Math.round(Math.min(labelResize.width, maxLabelWidth));
     const timelineStyle: TimelineStyle = { "--timeline-label-width": `${labelWidth}px` };
 
+    const axisRef = useRef<HTMLDivElement>(null);
+    const { width: axisWidth } = useResizeObserver({ ref: axisRef });
+
     const scale = useMemo(() => createTimelineScale(range), [range]);
     const ticks = useMemo(() => getTimelineTicks(range), [range]);
     const tracksByKey = useMemo(() => getTracksByKey(groups), [groups]);
+    const subgroupKeys = useMemo(() => getSubgroupKeys(groups), [groups]);
+    const areAllSubgroupsExpanded = subgroupKeys.every((subgroupKey) => !isCollapsed(collapse, subgroupKey));
 
     const toggleSubgroup = useCallback(
         (subgroupKey: string) =>
             setCollapse((current) => ({ ...current, toggledKeys: toggleKey(current.toggledKeys, subgroupKey) })),
         []
     );
+
+    const toggleAllSubgroups = () =>
+        setCollapse({ isCollapsedByDefault: areAllSubgroupsExpanded, toggledKeys: new Set() });
 
     const visibleTooltip = activeTooltip?.groups === groups ? activeTooltip : null;
 
@@ -240,7 +252,7 @@ export function Timeline<T extends TimelineCell>({
         return width > 0 ? Math.min(Math.max(((clientX - left) / width) * 100, 0), 100) : 0;
     };
 
-    // Without a captured pointer, the content gets no pointer up when the button is released outside of it.
+    // Without a captured pointer, the body gets no pointer up when the button is released outside of it.
     const forgetPendingSelection = () => {
         pendingSelection.current = null;
     };
@@ -248,7 +260,7 @@ export function Timeline<T extends TimelineCell>({
     const startSelection = (e: PointerEvent<HTMLDivElement>) => {
         isClickAfterSelection.current = false;
         forgetPendingSelection();
-        if (!onRangeSelect || e.button !== 0 || e.pointerType === "touch") {
+        if (!onRangeSelect || e.button !== 0 || e.pointerType === "touch" || isOnLabelResizer(e.target)) {
             return;
         }
 
@@ -265,7 +277,7 @@ export function Timeline<T extends TimelineCell>({
     };
 
     // The pointer is captured only once the drag starts. Capturing it on pointer down
-    // would send the click to the timeline content instead of the clicked cell.
+    // would send the click to the timeline body instead of the clicked cell.
     const moveSelection = (e: PointerEvent<HTMLDivElement>) => {
         if (selection?.pointerId === e.pointerId) {
             setSelection({ ...selection, currentPosition: getPlotPosition(e.clientX) });
@@ -320,11 +332,33 @@ export function Timeline<T extends TimelineCell>({
             className={classNames("timeline", { "timeline-resizing-labels": labelResize.isDragging })}
             style={timelineStyle}
         >
-            <div className="timeline-body">
+            <div
+                className={classNames("timeline-body", {
+                    "timeline-body-selectable": onRangeSelect,
+                    "timeline-body-selecting": selection,
+                })}
+                onPointerDown={startSelection}
+                onPointerMove={moveSelection}
+                onPointerUp={endSelection}
+                onPointerCancel={cancelSelection}
+                onPointerLeave={forgetPendingSelection}
+                onClickCapture={ignoreClickAfterSelection}
+            >
                 <div className="timeline-row timeline-axis-row">
                     <div className="timeline-axis-label">
+                        {subgroupKeys.length > 0 && (
+                            <Button
+                                variant="link"
+                                size="xs"
+                                className="timeline-toggle-all"
+                                onClick={toggleAllSubgroups}
+                            >
+                                <Icon icon={areAllSubgroupsExpanded ? "collapse-vertical" : "expand-vertical"} />
+                                {areAllSubgroupsExpanded ? "Collapse all" : "Expand all"}
+                            </Button>
+                        )}
                         <ColumnResize
-                            className="timeline-label-resizer"
+                            className={LABEL_RESIZER_CLASS_NAME}
                             placement="right"
                             title="Drag to resize the names, double-click to reset"
                             aria-label="Width of the names"
@@ -334,31 +368,29 @@ export function Timeline<T extends TimelineCell>({
                             handleMouseDown={labelResize.handleMouseDown}
                             onKeyDown={labelResize.handleKeyDown}
                             onDoubleClick={labelResize.resetWidth}
-                        />
+                        >
+                            <Icon icon="resize-horizontal" margin="m-0" />
+                        </ColumnResize>
                     </div>
-                    <div className="timeline-axis">
-                        {ticks.map((tick) => (
-                            <span
-                                key={tick.date.getTime()}
-                                className="timeline-tick"
-                                style={{ left: `${tick.position}%` }}
-                            >
-                                {tick.label}
-                            </span>
-                        ))}
+                    <div ref={axisRef} className="timeline-axis">
+                        {selection && (
+                            <div className="timeline-selection" style={getSelectionStyle(selection)} aria-hidden />
+                        )}
+                        {ticks
+                            .filter((tick) => !isTickLabelAtResizer(tick, axisWidth))
+                            .map((tick) => (
+                                <span
+                                    key={tick.date.getTime()}
+                                    className="timeline-tick"
+                                    style={{ left: `${tick.position}%` }}
+                                >
+                                    {tick.label}
+                                </span>
+                            ))}
                     </div>
                 </div>
                 <div
-                    className={classNames("timeline-content", {
-                        "timeline-content-selectable": onRangeSelect,
-                        "timeline-content-selecting": selection,
-                    })}
-                    onPointerDown={startSelection}
-                    onPointerMove={moveSelection}
-                    onPointerUp={endSelection}
-                    onPointerCancel={cancelSelection}
-                    onPointerLeave={forgetPendingSelection}
-                    onClickCapture={ignoreClickAfterSelection}
+                    className="timeline-content"
                     onClick={clickItem}
                     onMouseOver={showItemTooltip}
                     onMouseLeave={() => setActiveTooltip(null)}
@@ -445,7 +477,7 @@ const TimelineGroupRows = memo(function TimelineGroupRows({
                 </div>
             </div>
             {group.sections.length > 0 && (
-                <div className="timeline-block timeline-block-rows">
+                <div className="timeline-rows">
                     <TimelineSections parentKey={groupKey} sections={group.sections} {...rowsProps} />
                 </div>
             )}
@@ -484,7 +516,11 @@ const TimelineSubgroupRows = memo(function TimelineSubgroupRows({
     const fullTitle = [subgroup.title, subgroup.note].filter(Boolean).join(", ");
 
     return (
-        <div role="group" aria-label={fullTitle} className="timeline-block">
+        <div
+            role="group"
+            aria-label={fullTitle}
+            className={classNames("timeline-subgroup", { "timeline-subgroup-expanded": !isCollapsed })}
+        >
             <div className="timeline-row timeline-subgroup-row">
                 <button
                     type="button"
@@ -494,34 +530,22 @@ const TimelineSubgroupRows = memo(function TimelineSubgroupRows({
                     onClick={() => onToggle(subgroupKey)}
                 >
                     <Icon icon={isCollapsed ? "chevron-right" : "chevron-down"} margin="m-0" />
-                    {subgroup.icon && <Icon icon={subgroup.icon} margin="m-0" />}
                     <span className="timeline-label-text">{subgroup.title}</span>
                     {subgroup.note && <span className="timeline-label-note">{subgroup.note}</span>}
                 </button>
                 <div className="timeline-lane">
-                    {isCollapsed ? (
-                        <TimelineTrack
-                            trackKey={getSummaryTrackKey(subgroupKey)}
-                            label={`${fullTitle} summary`}
-                            cells={subgroup.summaryCells}
-                            range={rowsProps.range}
-                            scale={rowsProps.scale}
-                            isClickable={rowsProps.isCellClickable}
-                        />
-                    ) : (
-                        <TimelineTrack
-                            trackKey={getOverlapsTrackKey(subgroupKey)}
-                            label={`${fullTitle} overlaps`}
-                            overlaps={subgroup.overlaps}
-                            range={rowsProps.range}
-                            scale={rowsProps.scale}
-                            isClickable={rowsProps.isOverlapClickable}
-                        />
-                    )}
+                    <TimelineTrack
+                        trackKey={getOverlapsTrackKey(subgroupKey)}
+                        label={`${fullTitle} overlaps`}
+                        overlaps={subgroup.overlaps}
+                        range={rowsProps.range}
+                        scale={rowsProps.scale}
+                        isClickable={rowsProps.isOverlapClickable}
+                    />
                 </div>
             </div>
             {!isCollapsed && (
-                <div className="timeline-block-rows">
+                <div className="timeline-rows">
                     <TimelineSections parentKey={subgroupKey} sections={subgroup.sections} {...rowsProps} />
                 </div>
             )}
@@ -678,7 +702,6 @@ function getTracksByKey<T extends TimelineCell>(groups: TimelineGroup<T>[]) {
         for (const subgroup of group.subgroups) {
             const subgroupKey = getKey(group.id, subgroup.id);
             tracksByKey.set(getOverlapsTrackKey(subgroupKey), { overlaps: subgroup.overlaps });
-            tracksByKey.set(getSummaryTrackKey(subgroupKey), { cells: subgroup.summaryCells });
             addRows(subgroupKey, subgroup.sections);
         }
     }
@@ -708,8 +731,8 @@ function getOverlapsTrackKey(parentKey: string) {
     return `${parentKey}#overlaps`;
 }
 
-function getSummaryTrackKey(parentKey: string) {
-    return `${parentKey}#summary`;
+function getSubgroupKeys(groups: TimelineGroup[]) {
+    return groups.flatMap((group) => group.subgroups.map((subgroup) => getKey(group.id, subgroup.id)));
 }
 
 function getCollapsibleRowsCount(groups: TimelineGroup[]) {
@@ -765,14 +788,26 @@ function getSelectedRange(startPosition: number, endPosition: number, scale: Tim
     };
 }
 
-function SelectionOverlay({ selection, scale }: { selection: RangeSelection; scale: TimelineScale }) {
-    const left = Math.min(selection.startPosition, selection.currentPosition);
-    const width = Math.abs(selection.currentPosition - selection.startPosition);
+function isOnLabelResizer(target: EventTarget) {
+    return target instanceof Element && target.closest(`.${LABEL_RESIZER_CLASS_NAME}`) != null;
+}
 
+function isTickLabelAtResizer(tick: TimelineTick, axisWidth: number | undefined) {
+    return axisWidth != null && (tick.position / 100) * axisWidth < MIN_TICK_LABEL_DISTANCE_FROM_RESIZER_IN_PX;
+}
+
+function getSelectionStyle({ startPosition, currentPosition }: RangeSelection): CSSProperties {
+    return {
+        left: `${Math.min(startPosition, currentPosition)}%`,
+        width: `${Math.abs(currentPosition - startPosition)}%`,
+    };
+}
+
+function SelectionOverlay({ selection, scale }: { selection: RangeSelection; scale: TimelineScale }) {
     return (
         <div className="timeline-plot timeline-selection-layer" aria-hidden>
-            <div className="timeline-selection" style={{ left: `${left}%`, width: `${width}%` }}>
-                {width > 0 && (
+            <div className="timeline-selection" style={getSelectionStyle(selection)}>
+                {selection.currentPosition !== selection.startPosition && (
                     <span className="timeline-selection-label">
                         {formatTimelineRange(
                             getSelectedRange(selection.startPosition, selection.currentPosition, scale)
