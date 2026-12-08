@@ -59,6 +59,17 @@ type DailyBackupHistoryStubOptions = Pick<
     "databaseNames" | "nodeTags" | "days" | "isSharded"
 >;
 
+interface ManyTasksHistoryStubOptions extends Pick<BackupHistoryStubOptions, "databaseNames" | "nodeTags" | "days"> {
+    tasksCount?: number;
+}
+
+interface TaskSchedule {
+    name: string;
+    backupType: BackupType;
+    incrementalEveryHours: number;
+    isServerWide: boolean;
+}
+
 type GetBucketStart = (date: string) => string;
 
 const DEFAULT_RETENTION_PERIOD_IN_DAYS = 30;
@@ -77,9 +88,22 @@ const CONNECTION_ERROR = "Unable to connect to the remote server";
 
 const SERVER_WIDE_BACKUP_NAME = "Nightly backup";
 
-const SERVER_WIDE_TASK_NAME = `Server Wide Backup, ${SERVER_WIDE_BACKUP_NAME}`;
+const SERVER_WIDE_TASK_NAME_PREFIX = "Server Wide Backup, ";
+
+const SERVER_WIDE_TASK_NAME = `${SERVER_WIDE_TASK_NAME_PREFIX}${SERVER_WIDE_BACKUP_NAME}`;
 
 const LONG_TASK_NAME = "Daily backup of all orders, customers and invoices to the Azure archive in West Europe";
+
+const TASK_SCHEDULES: TaskSchedule[] = [
+    { name: "Hourly backup", backupType: "Backup", incrementalEveryHours: 1, isServerWide: false },
+    { name: "Daily backup", backupType: "Backup", incrementalEveryHours: 6, isServerWide: false },
+    { name: "Weekly snapshot", backupType: "Snapshot", incrementalEveryHours: 12, isServerWide: false },
+    { name: SERVER_WIDE_BACKUP_NAME, backupType: "Backup", incrementalEveryHours: 8, isServerWide: true },
+];
+
+const TASK_DESTINATIONS = ["S3", "Azure", "Glacier", "Google Cloud", "FTP", "NAS"];
+
+const TASK_REGIONS = ["West Europe", "East US", "Southeast Asia"];
 
 const LONG_ERROR = [
     "System.AggregateException: One or more errors occurred. (Failed to upload the backup file to S3.) (Failed to upload the backup file to FTP.)",
@@ -148,6 +172,44 @@ export class BackupHistoryStubs {
         );
 
         return createHistory(runs);
+    }
+
+    static manyTasksHistory({
+        databaseNames = [DEFAULT_DATABASE_NAME],
+        nodeTags = ["A", "B", "C"],
+        days = 30,
+        tasksCount = 100,
+    }: ManyTasksHistoryStubOptions = {}): BackupHistory {
+        const nowInMs = Date.now();
+
+        const runs = Array.from({ length: tasksCount }, (_, taskIndex) => {
+            const databaseIndex = taskIndex % databaseNames.length;
+            const indexInDatabase = Math.floor(taskIndex / databaseNames.length);
+            const schedule = TASK_SCHEDULES[indexInDatabase % TASK_SCHEDULES.length];
+            const taskName = getScheduledTaskName(schedule, Math.floor(indexInDatabase / TASK_SCHEDULES.length));
+            const nodeIndex = (databaseIndex + Math.floor(indexInDatabase / 2)) % nodeTags.length;
+            const task: StubTask = {
+                taskId: indexInDatabase + 1,
+                taskName: schedule.isServerWide ? `${SERVER_WIDE_TASK_NAME_PREFIX}${taskName}` : taskName,
+                backupType: schedule.backupType,
+                fullBackupHoursAgo: ((taskIndex * 7) % 24) + 0.5,
+                fullBackupDurationInMinutes: 5 + ((taskIndex * 11) % 40),
+                incrementalEveryHours: schedule.incrementalEveryHours,
+                incrementalOffsetInHours: ((taskIndex * 13) % 60) / 60,
+            };
+
+            return getTaskRuns(
+                task,
+                databaseNames[databaseIndex],
+                nodeTags[nodeIndex],
+                taskIndex,
+                days,
+                nowInMs,
+                undefined
+            ).map((run) => ({ ...run, ServerWideTaskName: schedule.isServerWide ? taskName : null }));
+        });
+
+        return createHistory(runs.flat());
     }
 
     static emptyHistory(): BackupHistory {
@@ -273,8 +335,11 @@ export class BackupHistoryStubs {
             };
         }
 
+        const fullBackupsByGroupKey = new Map(
+            history.Runs.filter((run) => run.BackupKind === "Full").map((run) => [getGroupKey(run), run])
+        );
         const groups = Object.values(groupBy(sortedRuns, getGroupKey)).map((groupRuns) =>
-            createGroup(groupRuns, history.Runs)
+            createGroup(groupRuns, fullBackupsByGroupKey.get(getGroupKey(groupRuns[0])))
         );
 
         return {
@@ -483,9 +548,7 @@ function getGroupKey(run: BackupHistoryRun) {
     return `${run.DatabaseName}/${run.TaskId}/${run.ShardNumber ?? ""}/${getFullBackupCreatedAt(run)}`;
 }
 
-function createGroup(runs: BackupHistoryRun[], allRuns: BackupHistoryRun[]): BackupGroup {
-    const groupKey = getGroupKey(runs[0]);
-    const fullBackup = allRuns.find((run) => run.BackupKind === "Full" && getGroupKey(run) === groupKey);
+function createGroup(runs: BackupHistoryRun[], fullBackup: BackupHistoryRun | undefined): BackupGroup {
     const incrementals = orderBy(
         runs.filter((run) => run.BackupKind === "Incremental"),
         (run) => run.CreatedAt
@@ -543,6 +606,17 @@ function getTasks(
             incrementalOffsetInHours: databaseIndex * 0.05,
         },
     ];
+}
+
+function getScheduledTaskName(schedule: TaskSchedule, variant: number) {
+    if (variant === 0) {
+        return schedule.name;
+    }
+
+    const destination = TASK_DESTINATIONS[(variant - 1) % TASK_DESTINATIONS.length];
+    const region = TASK_REGIONS[Math.floor((variant - 1) / TASK_DESTINATIONS.length) - 1];
+
+    return region ? `${schedule.name} to ${destination} (${region})` : `${schedule.name} to ${destination}`;
 }
 
 function getTaskRuns(

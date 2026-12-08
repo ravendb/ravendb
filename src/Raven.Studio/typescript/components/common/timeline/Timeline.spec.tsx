@@ -3,7 +3,7 @@ import moment from "moment";
 import { rtlRender, within } from "test/rtlTestUtils";
 import * as stories from "./Timeline.stories";
 
-const { Default, ZoomBySelection } = composeStories(stories);
+const { Default, ManySubgroups, ZoomBySelection } = composeStories(stories);
 
 const PLOT_LEFT_IN_PX = 100;
 const PLOT_WIDTH_IN_PX = 400;
@@ -12,7 +12,7 @@ describe("Timeline", () => {
     it("moves between the cells of a row with the arrow keys and leaves one tab stop in the row", async () => {
         const { screen, user } = rtlRender(<Default />);
 
-        const row = within(screen.getAllByRole("toolbar", { name: "Daily backup, Backup" })[0]);
+        const row = within(screen.getAllByRole("toolbar", { name: "Daily backup" })[0]);
         const cells = row.getAllByRole("button");
 
         expect(cells.filter((cell) => cell.tabIndex === 0)).toEqual([cells[0]]);
@@ -34,7 +34,7 @@ describe("Timeline", () => {
         const { screen, user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);
         mockPlotRect();
 
-        const row = screen.getAllByRole("toolbar", { name: "Daily backup, Backup" })[0];
+        const row = screen.getAllByRole("toolbar", { name: "Daily backup" })[0];
         await user.pointer([
             { keys: "[MouseLeft>]", target: row, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
             { target: row, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 2 } },
@@ -45,6 +45,73 @@ describe("Timeline", () => {
         const [{ start, end }] = onRangeSelect.mock.calls[0];
         expect(start.getTime()).toBeCloseTo(rangeStart.clone().add(6, "hours").valueOf(), -1);
         expect(end.getTime()).toBeCloseTo(rangeStart.clone().add(12, "hours").valueOf(), -1);
+    });
+
+    it("shows the summary of a collapsed group instead of its rows", async () => {
+        const { screen, user } = rtlRender(<Default />);
+
+        const orders = within(
+            within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Orders" })
+        );
+        expect(orders.getByRole("toolbar", { name: "Daily backup" })).toBeInTheDocument();
+        expect(orders.getByRole("toolbar", { name: "Orders overlaps" })).toBeInTheDocument();
+
+        await user.click(orders.getByRole("button", { name: /^Orders/, expanded: true }));
+
+        expect(orders.queryByRole("toolbar", { name: "Daily backup" })).not.toBeInTheDocument();
+        expect(orders.queryByRole("toolbar", { name: "Orders overlaps" })).not.toBeInTheDocument();
+        expect(orders.getByRole("toolbar", { name: "Orders summary" })).toBeInTheDocument();
+        expect(screen.getAllByRole("toolbar", { name: "Daily backup" }).length).toBeGreaterThan(0);
+    });
+
+    it("starts with the groups collapsed when there are many rows", async () => {
+        const { screen, user } = rtlRender(<ManySubgroups />);
+
+        expect(screen.queryByRole("toolbar", { name: "Daily backup" })).not.toBeInTheDocument();
+
+        await user.click(screen.getAllByRole("button", { expanded: false })[0]);
+
+        expect(screen.getAllByRole("toolbar", { name: "Daily backup" }).length).toBeGreaterThan(0);
+    });
+
+    it("resizes the names with the keyboard and resets them on double-click", async () => {
+        const { screen, user } = rtlRender(<Default />);
+        const resizer = screen.getByRole("separator", { name: "Width of the names" });
+        const defaultWidth = Number(resizer.getAttribute("aria-valuenow"));
+
+        resizer.focus();
+        await user.keyboard("{ArrowRight}{ArrowRight}");
+
+        expect(Number(resizer.getAttribute("aria-valuenow"))).toBeGreaterThan(defaultWidth);
+
+        await user.dblClick(resizer);
+
+        expect(resizer).toHaveAttribute("aria-valuenow", String(defaultWidth));
+    });
+
+    it("shows the zoomed period in the breadcrumb and goes back to the whole period from it", async () => {
+        const { screen, user } = rtlRender(<Default />);
+        const timeRange = within(screen.getByRole("navigation", { name: "Time range" }));
+
+        expect(timeRange.getByText("Last 24 hours")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
+
+        await user.click(screen.getByRole("button", { name: "Zoom in" }));
+
+        expect(timeRange.getByText("Nov 24, 01:00 - 13:00")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
+
+        await user.click(screen.getByRole("button", { name: "Show the earliest period" }));
+
+        expect(timeRange.getByText("Nov 23, 13:00 - Nov 24, 01:00")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
+
+        await user.click(timeRange.getByRole("button", { name: "Last 24 hours" }));
+
+        expect(timeRange.queryByRole("button")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
     });
 });
 

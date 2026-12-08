@@ -15,6 +15,7 @@ const {
     UnreachableNode,
     LoadError,
     ServerWide,
+    ServerWideManyTasks,
 } = composeStories(stories);
 
 const OVERLAP_LABEL = /^Overlap,/;
@@ -32,6 +33,17 @@ describe("BackupActivityPage", () => {
         expect(within(nodeA).getByText("Weekly snapshot")).toBeInTheDocument();
         expect(within(nodeA).getAllByRole("button", { name: OVERLAP_LABEL }).length).toBeGreaterThan(0);
         expect(screen.getByRole("group", { name: "Node C" })).toBeInTheDocument();
+    });
+
+    it("lists the server-wide backups of a node separately, under the name of the server-wide task", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
+
+        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
+        const serverWideBackups = within(nodeA.getByRole("group", { name: "Server-wide backups" }));
+
+        expect(serverWideBackups.getByText("Nightly backup")).toBeInTheDocument();
+        expect(serverWideBackups.queryByText("Daily backup")).not.toBeInTheDocument();
+        expect(nodeA.queryByText(/^Server Wide Backup/)).not.toBeInTheDocument();
     });
 
     it("shows only the backups with the selected status", async () => {
@@ -79,9 +91,11 @@ describe("BackupActivityPage", () => {
     it("zooms into time slots until it shows single backups, and zooms back out", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
 
+        expect(getZoomOutButton(screen)).toBeDisabled();
+
         await fireClick(getManyBackupsCells(screen).at(-2));
-        expect(await screen.findByRole("button", { name: "Zoom out" })).toBeInTheDocument();
-        expect(screen.queryByText("Last 7 days")).not.toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeEnabled();
+        expect(getTimeRange(screen).getByRole("button", { name: "Last 7 days" })).toBeInTheDocument();
 
         await fireClick((await findManyBackupsCells(screen)).at(-2));
         const singleBackups = await within(screen.getByRole("group", { name: "Node A" })).findAllByRole("button", {
@@ -89,11 +103,41 @@ describe("BackupActivityPage", () => {
         });
         expect(singleBackups.length).toBeGreaterThan(0);
 
-        await fireClick(screen.getByRole("button", { name: "Zoom out" }));
-        await fireClick(screen.getByRole("button", { name: "Zoom out" }));
+        await fireClick(getZoomOutButton(screen));
+        await fireClick(getZoomOutButton(screen));
 
-        expect(await screen.findByText("Last 7 days")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Zoom out" })).not.toBeInTheDocument();
+        expect(getTimeRange(screen).getByText("Last 7 days")).toBeInTheDocument();
+        expect(getTimeRange(screen).queryByRole("button")).not.toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeDisabled();
+    });
+
+    it("zooms and moves along the timeline with the buttons in its header", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+
+        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
+
+        await fireClick(screen.getByRole("button", { name: "Zoom in" }));
+        expect(getZoomOutButton(screen)).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
+
+        await fireClick(screen.getByRole("button", { name: "Show the earliest period" }));
+        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Show the later period" })).toBeEnabled();
+
+        await fireClick(screen.getByRole("button", { name: "Show the latest period" }));
+        expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
+    });
+
+    it("goes back to the whole timespan from the breadcrumb of a zoomed timeline", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+
+        await fireClick(screen.getByRole("button", { name: "Zoom in" }));
+        await fireClick(getTimeRange(screen).getByRole("button", { name: "Last 7 days" }));
+
+        expect(getTimeRange(screen).queryByRole("button")).not.toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeDisabled();
+        expect(await screen.findByRole("group", { name: "Node A" })).toBeInTheDocument();
     });
 
     it("zooms into the time slot of an overlap clicked on the timeline", async () => {
@@ -105,8 +149,8 @@ describe("BackupActivityPage", () => {
         const overlapRange = overlap.getAttribute("aria-label").match(/^Overlap, (.+?): /)[1];
         await fireClick(overlap);
 
-        expect(await screen.findByRole("button", { name: "Zoom out" })).toBeInTheDocument();
-        expect(screen.getByText(overlapRange)).toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeEnabled();
+        expect(getTimeRange(screen).getByText(overlapRange)).toBeInTheDocument();
     });
 
     it("loads the timeline once", async () => {
@@ -122,13 +166,12 @@ describe("BackupActivityPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
 
         await fireClick(getManyBackupsCells(screen).at(-2));
-        await screen.findByRole("button", { name: "Zoom out" });
 
         mockServices.tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory());
         await fireClick(getFilterBar(screen).getByRole("button", { name: "Refresh" }));
 
         expect((await screen.findAllByText(/^No backups found in /)).length).toBeGreaterThan(0);
-        expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeEnabled();
     });
 
     it("shows the details of a backup clicked on the timeline", async () => {
@@ -267,18 +310,21 @@ describe("BackupActivityPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
 
         await fireClick(getManyBackupsCells(screen).at(-2));
-        await screen.findByRole("button", { name: "Zoom out" });
+        expect(getZoomOutButton(screen)).toBeEnabled();
         await showTable(screen, fireClick);
         await fireClick(screen.getByRole("radio", { name: "Timeline view" }));
 
         expect(await screen.findByText("Last 7 days")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Zoom out" })).not.toBeInTheDocument();
+        expect(getZoomOutButton(screen)).toBeDisabled();
     });
 
     it("shows deleted tasks without links", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
-        expect(screen.getAllByText("Backup, deleted task").length).toBeGreaterThan(0);
+        expect(screen.getByText("Custom local remote")).toHaveAttribute(
+            "title",
+            "Custom local remote\nBackup, deleted task"
+        );
 
         await showTable(screen, fireClick);
 
@@ -319,7 +365,8 @@ describe("BackupActivityPage", () => {
     it("shows the shard of each task on a sharded database", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Sharded />);
 
-        expect(screen.getAllByText("Backup, shard #0").length).toBeGreaterThan(0);
+        const shard = within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Shard #0" });
+        expect(within(shard).getByText("Daily backup")).toBeInTheDocument();
 
         await showTable(screen, fireClick);
 
@@ -362,12 +409,14 @@ describe("BackupActivityPage", () => {
         expect(screen.getByRole("group", { name: "Node A" })).toBeInTheDocument();
     });
 
-    it("shows the database of each backup on the server-wide view and links the tasks to their database", async () => {
+    it("groups the backups by database on the server-wide view and links the tasks to their database", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
 
-        const nodeA = screen.getByRole("group", { name: "Node A" });
-        expect(within(nodeA).getAllByText("Invoices").length).toBeGreaterThan(0);
-        expect(within(nodeA).getAllByRole("button", { name: /^Invoices \/ Daily backup, / }).length).toBeGreaterThan(0);
+        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
+        const invoices = within(nodeA.getByRole("group", { name: "Invoices" }));
+        expect(invoices.getByText("Weekly snapshot")).toBeInTheDocument();
+        expect(invoices.getAllByRole("button", { name: /^Invoices \/ Daily backup, / }).length).toBeGreaterThan(0);
+        expect(nodeA.getByRole("group", { name: "Orders" })).toBeInTheDocument();
 
         await showTable(screen, fireClick);
 
@@ -376,6 +425,33 @@ describe("BackupActivityPage", () => {
 
         const taskLinks = screen.getAllByRole("link", { name: "Daily backup" });
         expect(taskLinks.some((x) => x.getAttribute("href").includes("database=Invoices"))).toBe(true);
+    });
+
+    it("merges the backups of a collapsed database into one row", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
+
+        const invoices = within(
+            within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Invoices" })
+        );
+        await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: true }));
+
+        expect(invoices.queryByText("Weekly snapshot")).not.toBeInTheDocument();
+        expect(invoices.getAllByRole("button", { name: /^Invoices, .*: [\d,]+ backups,/ }).length).toBeGreaterThan(0);
+
+        await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: false }));
+
+        expect(invoices.getByText("Weekly snapshot")).toBeInTheDocument();
+    });
+
+    it("starts with the databases collapsed when the timeline has many tasks", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWideManyTasks tasksCount={40} />);
+
+        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
+        expect(nodeA.queryByText("Hourly backup")).not.toBeInTheDocument();
+
+        await fireClick(nodeA.getAllByRole("button", { expanded: false })[0]);
+
+        expect(nodeA.getAllByText("Hourly backup").length).toBeGreaterThan(0);
     });
 
     it("shows only the backups of the selected databases", async () => {
@@ -431,6 +507,14 @@ async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fire
 
 function getFilterBar(screen: Screen) {
     return within(screen.getByRole("search", { name: "Backup history filters" }));
+}
+
+function getTimeRange(screen: Screen) {
+    return within(screen.getByRole("navigation", { name: "Time range" }));
+}
+
+function getZoomOutButton(screen: Screen) {
+    return screen.getByRole("button", { name: "Zoom out" });
 }
 
 function getManyBackupsCells(screen: Screen) {
