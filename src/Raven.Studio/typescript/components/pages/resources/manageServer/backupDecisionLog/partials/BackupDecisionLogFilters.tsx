@@ -57,6 +57,7 @@ export default function BackupDecisionLogFilters({
             type: "checkboxList",
             options: databaseNames.map((x) => ({ value: x, label: x })),
             selectedValues: filters.databases,
+            searchPlaceholder: "e.g. Northwind",
             onChange: (databases) => onChange((prev) => ({ ...prev, databases })),
         },
         {
@@ -66,6 +67,7 @@ export default function BackupDecisionLogFilters({
             type: "checkboxList",
             options: getTaskFilterOptions(tasks),
             selectedValues: filters.taskIds,
+            searchPlaceholder: "e.g. Daily backup",
             onChange: (taskIds) => onChange((prev) => ({ ...prev, taskIds })),
         },
         {

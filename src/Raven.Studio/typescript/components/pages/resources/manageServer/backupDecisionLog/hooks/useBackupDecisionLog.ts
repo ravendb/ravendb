@@ -1,16 +1,19 @@
 import { useEffect, useReducer, useState } from "react";
+import messagePublisher from "common/messagePublisher";
 import { useServices } from "components/hooks/useServices";
 import { BackupDecisionFilters } from "components/pages/resources/manageServer/backupDecisionLog/backupDecisionLogTypes";
 import { toDecisionLogQuery } from "components/pages/resources/manageServer/backupDecisionLog/backupDecisionLogUtils";
 import {
     backupDecisionLogInitialState,
     backupDecisionLogReducer,
-    backupDecisionLogTake,
+    BACKUP_DECISION_LOG_TAKE,
 } from "components/pages/resources/manageServer/backupDecisionLog/backupDecisionLogReducer";
+
+export const BACKUP_DECISION_LOG_LOAD_ERROR = "Unable to load the backup decision log";
 
 export function useBackupDecisionLog(filters: BackupDecisionFilters) {
     const { manageServerService } = useServices();
-    const query = toDecisionLogQuery(filters, backupDecisionLogTake);
+    const query = toDecisionLogQuery(filters, BACKUP_DECISION_LOG_TAKE);
     const [state, dispatch] = useReducer(backupDecisionLogReducer, backupDecisionLogInitialState);
     const [connectionId, setConnectionId] = useState(0);
 
@@ -25,7 +28,10 @@ export function useBackupDecisionLog(filters: BackupDecisionFilters) {
                     return;
                 }
                 if (message.Type === "Error") {
-                    dispatch({ type: "ConnectionFailed" });
+                    isDisposed = true;
+                    client.dispose();
+                    messagePublisher.reportError(BACKUP_DECISION_LOG_LOAD_ERROR, message.Exception);
+                    dispatch({ type: "ServerErrorReceived" });
                     return;
                 }
                 const { Type, ...details } = message;
@@ -33,7 +39,7 @@ export function useBackupDecisionLog(filters: BackupDecisionFilters) {
             },
             () => {
                 if (!isDisposed) {
-                    dispatch({ type: "ConnectionFailed" });
+                    dispatch({ type: "ConnectionFailed", failedAt: new Date() });
                 }
             }
         );
@@ -45,9 +51,10 @@ export function useBackupDecisionLog(filters: BackupDecisionFilters) {
     }, [manageServerService, query, connectionId]);
 
     return {
-        details: state.status === "success" ? state.details : null,
-        lastDetails: state.details,
+        details: state.details,
+        isLoading: state.status === "loading",
         isError: state.status === "error",
+        disconnectedAt: state.disconnectedAt,
         reconnect: () => setConnectionId((x) => x + 1),
     };
 }

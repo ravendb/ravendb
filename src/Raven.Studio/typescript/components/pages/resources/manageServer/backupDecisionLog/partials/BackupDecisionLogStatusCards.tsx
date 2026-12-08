@@ -1,14 +1,12 @@
 import "./BackupDecisionLogStatusCards.scss";
 import { ReactNode } from "react";
 import classNames from "classnames";
-import moment from "moment";
 import Card from "react-bootstrap/Card";
 import { Icon } from "components/common/Icon";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
-import generalUtils from "common/generalUtils";
 import { BackupDecisionLogSummary, BackupDecisionOutcome } from "../backupDecisionLogTypes";
-import { getDetailLabel } from "../backupDecisionLogUtils";
+import { formatDecisionTime, getDetailLabel } from "../backupDecisionLogUtils";
 
 interface BackupDecisionLogStatusCardsProps {
     summary: BackupDecisionLogSummary;
@@ -21,11 +19,6 @@ interface StatusCardProps {
     caption: ReactNode;
     tooltip?: ReactNode;
     isDanger?: boolean;
-}
-
-function formatTime(utcTime: string) {
-    const isToday = moment.utc(utcTime).local().isSame(moment(), "day");
-    return generalUtils.formatUtcDateAsLocal(utcTime, isToday ? "LT" : "L LT");
 }
 
 function TruncatedName({ name }: { name: string }) {
@@ -71,7 +64,7 @@ function StatusCard({ title, value, caption, tooltip, isDanger }: StatusCardProp
 function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary): ReactNode {
     if (ServerBlock) {
         const caption = `Server-wide: ${getDetailLabel(ServerBlock.Detail)}`;
-        return ServerBlock.Until ? `${caption} - next check after ${formatTime(ServerBlock.Until)}` : caption;
+        return ServerBlock.Until ? `${caption} - next check after ${formatDecisionTime(ServerBlock.Until)}` : caption;
     }
     if (HeldBack.Longest) {
         const { TaskName, Database, Reason, Detail } = HeldBack.Longest;
@@ -88,7 +81,8 @@ function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary)
 const getOutcomeCaption = (latest: BackupDecisionOutcome | undefined, emptyText: string) =>
     latest ? (
         <>
-            Latest: <TaskLabel taskName={latest.TaskName} database={latest.Database} /> - {formatTime(latest.Time)}
+            Latest: <TaskLabel taskName={latest.TaskName} database={latest.Database} /> -{" "}
+            {formatDecisionTime(latest.Time)}
         </>
     ) : (
         emptyText
@@ -96,13 +90,13 @@ const getOutcomeCaption = (latest: BackupDecisionOutcome | undefined, emptyText:
 
 export default function BackupDecisionLogStatusCards({ summary, runnerStartTime }: BackupDecisionLogStatusCardsProps) {
     const { Running, WaitingForSchedule, HeldBack, Failed, Completed } = summary;
-    const since = ` - since ${formatTime(runnerStartTime)}`;
+    const since = ` - since ${formatDecisionTime(runnerStartTime)}`;
 
     return (
         <div className="backup-decision-log-status-cards mb-2">
             <StatusCard
                 title="Running now"
-                value={`${Running.DatabasesBackingUp}/${Running.Max}`}
+                value={`${Running.DatabasesBackingUp.toLocaleString()}/${Running.Max.toLocaleString()}`}
                 caption={
                     Running.WaitingForSlot > 0
                         ? `${pluralizeHelpers.pluralize(Running.WaitingForSlot, "backup", "backups")} waiting for others to finish`
@@ -118,7 +112,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
             />
             <StatusCard
                 title="Waiting for schedule"
-                value={WaitingForSchedule.Count}
+                value={WaitingForSchedule.Count.toLocaleString()}
                 caption={
                     WaitingForSchedule.NextBackupTaskName && WaitingForSchedule.NextBackupUtc ? (
                         <>
@@ -127,7 +121,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
                                 taskName={WaitingForSchedule.NextBackupTaskName}
                                 database={WaitingForSchedule.NextBackupDatabase}
                             />{" "}
-                            - {formatTime(WaitingForSchedule.NextBackupUtc)}
+                            - {formatDecisionTime(WaitingForSchedule.NextBackupUtc)}
                         </>
                     ) : (
                         "No backups waiting for their scheduled time"
@@ -137,7 +131,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
             />
             <StatusCard
                 title="Held back"
-                value={HeldBack.Count}
+                value={HeldBack.Count.toLocaleString()}
                 caption={getHeldBackCaption(summary)}
                 tooltip={
                     <>
@@ -150,7 +144,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
             />
             <StatusCard
                 title={`Failed${since}`}
-                value={Failed.Count}
+                value={Failed.Count.toLocaleString()}
                 caption={getOutcomeCaption(Failed.Latest, "No failed backups")}
                 tooltip={
                     <>
@@ -162,7 +156,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
             />
             <StatusCard
                 title={`Completed${since}`}
-                value={Completed.Count}
+                value={Completed.Count.toLocaleString()}
                 caption={getOutcomeCaption(Completed.Latest, "None yet")}
                 tooltip={
                     <>

@@ -1,7 +1,7 @@
 import { BackupDecisionLogDetails } from "./backupDecisionLogTypes";
 import { mergeDecisionLogEntries } from "./backupDecisionLogUtils";
 
-export const backupDecisionLogTake = 512;
+export const BACKUP_DECISION_LOG_TAKE = 512;
 
 interface ActionConnecting {
     type: "Connecting";
@@ -19,22 +19,30 @@ interface ActionUpdateLoaded {
 
 interface ActionConnectionFailed {
     type: "ConnectionFailed";
+    failedAt: Date;
+}
+
+interface ActionServerErrorReceived {
+    type: "ServerErrorReceived";
 }
 
 type BackupDecisionLogReducerAction =
     | ActionConnecting
     | ActionSnapshotLoaded
     | ActionUpdateLoaded
-    | ActionConnectionFailed;
+    | ActionConnectionFailed
+    | ActionServerErrorReceived;
 
 export interface BackupDecisionLogState {
     details: BackupDecisionLogDetails | null;
-    status: "loading" | "success" | "error";
+    status: "loading" | "success" | "reconnecting" | "error";
+    disconnectedAt: Date | null;
 }
 
 export const backupDecisionLogInitialState: BackupDecisionLogState = {
     details: null,
     status: "loading",
+    disconnectedAt: null,
 };
 
 export function backupDecisionLogReducer(
@@ -45,7 +53,7 @@ export function backupDecisionLogReducer(
         case "Connecting":
             return { ...state, status: "loading" };
         case "SnapshotLoaded":
-            return { details: action.details, status: "success" };
+            return { details: action.details, status: "success", disconnectedAt: null };
         case "UpdateLoaded":
             return {
                 ...state,
@@ -56,12 +64,20 @@ export function backupDecisionLogReducer(
                     Entries: mergeDecisionLogEntries(
                         state.details.Entries,
                         action.details.Entries,
-                        backupDecisionLogTake
+                        BACKUP_DECISION_LOG_TAKE
                     ),
                 },
             };
         case "ConnectionFailed":
-            // after the snapshot the client reconnects on its own and sends a new snapshot
-            return state.status === "success" ? state : { ...state, status: "error" };
+            switch (state.status) {
+                case "success":
+                    return { ...state, status: "reconnecting", disconnectedAt: action.failedAt };
+                case "reconnecting":
+                    return state;
+                default:
+                    return { ...state, status: "error" };
+            }
+        case "ServerErrorReceived":
+            return { ...state, status: "error" };
     }
 }
