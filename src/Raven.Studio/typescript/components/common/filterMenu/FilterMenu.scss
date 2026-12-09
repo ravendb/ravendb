@@ -177,6 +177,23 @@
     }
 }
 
+.filter-menu-search {
+    position: relative;
+
+    .filter-menu-search-icon {
+        position: absolute;
+        top: 50%;
+        left: sizes.$gutter-xxxs + sizes.$gutter-xs;
+        transform: translateY(-50%);
+        color: colors.$text-muted-var;
+        pointer-events: none;
+    }
+
+    input[type="search"] {
+        padding-left: calc(#{sizes.$gutter-xs} + 1.5em);
+    }
+}
+
 .filter-menu-date-range {
     display: flex;
     flex-direction: column;
@@ -184,7 +201,7 @@
 
     $menu-edge-offset: calc(-1 * (var(--bs-dropdown-padding-x) + #{sizes.$gutter-xxxs}));
 
-    .react-datepicker {
+    .react-datepicker:not(.react-datepicker--time-only) {
         align-self: stretch;
         margin: $menu-edge-offset $menu-edge-offset 0;
         border-width: 0 0 sizes.$border-width;
