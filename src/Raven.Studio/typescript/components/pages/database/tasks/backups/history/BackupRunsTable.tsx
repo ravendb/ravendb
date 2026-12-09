@@ -15,7 +15,7 @@ import {
 } from "./backupHistoryUtils";
 import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
 
-const SHOW_COLUMN_WIDTH_IN_PX = 64;
+const SHOW_COLUMN_WIDTH_IN_PX = 48;
 
 interface BackupRunsTableProps {
     runs: BackupHistoryRun[];
@@ -73,7 +73,7 @@ function getColumns(isServerWide: boolean): ColumnDef<BackupRunReference>[] {
     return [
         {
             id: "Show",
-            header: "Show",
+            header: "",
             cell: ({ row }) => <BackupDetailsButton run={row.original} isServerWide={isServerWide} isIconOnly />,
             size: SHOW_COLUMN_WIDTH_IN_PX,
             enableResizing: false,
@@ -96,7 +96,7 @@ function getColumns(isServerWide: boolean): ColumnDef<BackupRunReference>[] {
         },
         {
             id: "BackupType",
-            header: "Backup type",
+            header: "Type",
             accessorFn: (run) => getRunType(run.entry),
             minSize: 104,
             meta: { relativeWidth: 10 },

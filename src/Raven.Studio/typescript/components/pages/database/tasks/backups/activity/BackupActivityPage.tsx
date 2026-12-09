@@ -1,7 +1,6 @@
 import "./BackupActivityPage.scss";
-import { ChangeEvent, CSSProperties, useRef, useState } from "react";
+import { ChangeEvent, useRef, useState } from "react";
 import Form from "react-bootstrap/Form";
-import classNames from "classnames";
 import appUrl from "common/appUrl";
 import serverTime from "common/helpers/database/serverTime";
 import { AboutViewHeading } from "components/common/AboutView";
@@ -31,7 +30,6 @@ import { useBackupHistoryFilters } from "components/pages/database/tasks/backups
 import { useBackupHistoryTimeline } from "components/pages/database/tasks/backups/history/useBackupHistoryTimeline";
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
-type PageStyle = CSSProperties & Record<"--backup-history-visible-height", string>;
 type BackupActivityViewMode = "timeline" | "list";
 
 const VIEW_MODE_ITEMS: InputItem<BackupActivityViewMode>[] = [
@@ -57,9 +55,9 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const isServerWide = databaseName == null;
     const pageRef = useRef<HTMLDivElement>(null);
     const { height: visibleHeight } = useResizeObserver({ ref: pageRef });
-    const pageStyle: PageStyle = {
-        "--backup-history-visible-height": visibleHeight ? `${visibleHeight}px` : undefined,
-    };
+    const toolbarRef = useRef<HTMLDivElement>(null);
+    const { height: toolbarHeight } = useResizeObserver({ ref: toolbarRef, box: "border-box" });
+    const listHeight = visibleHeight && toolbarHeight ? visibleHeight - toolbarHeight : undefined;
     const [now, setNow] = useState(() => serverTime.default.getServerNow());
     const refreshNow = () => setNow(serverTime.default.getServerNow());
     const [refreshKey, setRefreshKey] = useState(0);
@@ -108,104 +106,104 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     };
 
     return (
-        <div ref={pageRef} className="content-padding vstack backup-activity-page" style={pageStyle}>
-            <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
-                <AboutViewHeading
-                    title="Backup Activity"
-                    icon="backup-history"
-                    backUrl={isServerWide ? undefined : appUrl.forBackups(databaseName)}
-                    marginBottom={0}
-                />
-                <MultiRadioToggle<BackupActivityViewMode>
-                    inputItems={VIEW_MODE_ITEMS}
-                    selectedItem={viewMode}
-                    setSelectedItem={changeViewMode}
-                />
-            </div>
-            <div
-                role="search"
-                aria-label="Backup history filters"
-                className="d-flex align-items-end justify-content-between gap-2 flex-wrap"
-            >
-                <div className="backup-history-search">
-                    <label htmlFor="backupHistoryTaskName" className="small-label ms-1 mb-1">
-                        Search by name
-                    </label>
-                    <Form.Control
-                        id="backupHistoryTaskName"
-                        type="search"
-                        placeholder="e.g. Daily backup"
-                        value={taskNameInput.localValue}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) => taskNameInput.handleChange(e.target.value)}
-                        className="filtering-input"
+        <div ref={pageRef} className="content-padding vstack backup-activity-page">
+            <div ref={toolbarRef} className="d-flex flex-column flex-shrink-0 pb-3">
+                <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
+                    <AboutViewHeading
+                        title="Backup Activity"
+                        icon="backup-history"
+                        backUrl={isServerWide ? undefined : appUrl.forBackups(databaseName)}
+                        marginBottom={0}
                     />
+                    <div className="d-flex align-items-center gap-2">
+                        <ButtonWithSpinner
+                            variant="link"
+                            icon="refresh"
+                            isSpinning={asyncTimeline.loading}
+                            onClick={refresh}
+                            title="Load the latest backups"
+                        >
+                            Refresh
+                        </ButtonWithSpinner>
+                        <MultiRadioToggle<BackupActivityViewMode>
+                            inputItems={VIEW_MODE_ITEMS}
+                            selectedItem={viewMode}
+                            setSelectedItem={changeViewMode}
+                        />
+                    </div>
                 </div>
-                <div className="d-flex align-items-center gap-2 flex-wrap">
-                    {isListView && (
-                        <>
-                            <SortDropdown
-                                className="backup-history-sort"
-                                label={
-                                    <>
-                                        <span className="text-muted me-1">Group by:</span>
-                                        {groupByLabel}
-                                    </>
-                                }
-                            >
-                                <SortDropdownRadioList<BackupHistoryGroupBy>
-                                    label="Group by"
-                                    radioOptions={GROUP_BY_OPTIONS}
-                                    selected={groupBy}
-                                    setSelected={setGroupBy}
-                                />
-                            </SortDropdown>
-                            <SortDropdown
-                                className="backup-history-sort"
-                                label={
-                                    <>
-                                        <span className="text-muted me-1">Sort by:</span>
-                                        {sortByLabel}
-                                        <Icon
-                                            icon={sort.isDescending ? "arrow-thin-bottom" : "arrow-thin-top"}
-                                            margin="ms-1"
-                                        />
-                                    </>
-                                }
-                            >
-                                <SortDropdownRadioList
-                                    label="Sort by"
-                                    radioOptions={sortByOptions}
-                                    selected={sort.sortBy}
-                                    setSelected={(sortBy) => setSort({ ...sort, sortBy })}
-                                />
-                                <SortDropdownRadioList<boolean>
-                                    label="Sort direction"
-                                    radioOptions={SORT_DIRECTION_OPTIONS}
-                                    selected={sort.isDescending}
-                                    setSelected={(isDescending) => setSort({ ...sort, isDescending })}
-                                />
-                            </SortDropdown>
-                        </>
-                    )}
-                    <FilterMenu categories={filterCategories} title="Filter backups" label="Filter" />
-                    <ButtonWithSpinner
-                        icon="refresh"
-                        isSpinning={asyncTimeline.loading}
-                        onClick={refresh}
-                        title="Load the latest backups"
-                    >
-                        Refresh
-                    </ButtonWithSpinner>
+                <div
+                    role="search"
+                    aria-label="Backup history filters"
+                    className="d-flex align-items-end justify-content-between gap-2 flex-wrap"
+                >
+                    <div className="backup-history-search">
+                        <label htmlFor="backupHistoryTaskName" className="small-label ms-1 mb-1">
+                            Search by name
+                        </label>
+                        <Form.Control
+                            id="backupHistoryTaskName"
+                            type="search"
+                            placeholder="e.g. Daily backup"
+                            value={taskNameInput.localValue}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) => taskNameInput.handleChange(e.target.value)}
+                            className="filtering-input"
+                        />
+                    </div>
+                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                        {isListView && (
+                            <>
+                                <SortDropdown
+                                    className="backup-history-sort"
+                                    label={
+                                        <>
+                                            <span className="text-muted me-1">Group by:</span>
+                                            {groupByLabel}
+                                        </>
+                                    }
+                                >
+                                    <SortDropdownRadioList<BackupHistoryGroupBy>
+                                        label="Group by"
+                                        radioOptions={GROUP_BY_OPTIONS}
+                                        selected={groupBy}
+                                        setSelected={setGroupBy}
+                                    />
+                                </SortDropdown>
+                                <SortDropdown
+                                    className="backup-history-sort"
+                                    label={
+                                        <>
+                                            <span className="text-muted me-1">Sort by:</span>
+                                            {sortByLabel}
+                                            <Icon
+                                                icon={sort.isDescending ? "arrow-thin-bottom" : "arrow-thin-top"}
+                                                margin="ms-1"
+                                            />
+                                        </>
+                                    }
+                                >
+                                    <SortDropdownRadioList
+                                        label="Sort by"
+                                        radioOptions={sortByOptions}
+                                        selected={sort.sortBy}
+                                        setSelected={(sortBy) => setSort({ ...sort, sortBy })}
+                                    />
+                                    <SortDropdownRadioList<boolean>
+                                        label="Sort direction"
+                                        radioOptions={SORT_DIRECTION_OPTIONS}
+                                        selected={sort.isDescending}
+                                        setSelected={(isDescending) => setSort({ ...sort, isDescending })}
+                                    />
+                                </SortDropdown>
+                            </>
+                        )}
+                        <FilterMenu categories={filterCategories} title="Filter backups" label="Filter" />
+                    </div>
                 </div>
+                <FilterChips categories={filterCategories} className="mt-2" />
             </div>
-            <FilterChips categories={filterCategories} className="mt-2" />
 
-            <div
-                ref={containerRef}
-                className={classNames("vstack flex-grow-1 gap-3 mt-3", {
-                    "backup-history-timeline-container": !isListView,
-                })}
-            >
+            <div ref={containerRef} className="vstack flex-grow-1 gap-3 backup-history-view-container">
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 {isListView ? (
                     <BackupHistoryTable
@@ -216,6 +214,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         refreshKey={refreshKey}
                         emptyText={rangeTexts.emptyText}
                         reportedUnreachableNodeTags={timelineUnreachableNodes.map((node) => node.NodeTag)}
+                        availableHeightInPx={listHeight}
                     />
                 ) : (
                     <BackupHistoryTimeline
