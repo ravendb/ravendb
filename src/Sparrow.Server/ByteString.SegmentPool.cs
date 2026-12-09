@@ -57,7 +57,8 @@ namespace Sparrow.Server
 
         private static readonly ConcurrentSet<ThreadSegments> AllThreads = new ConcurrentSet<ThreadSegments>();
         private static readonly LowMemoryHandler LowMemoryHandlerInstance = new LowMemoryHandler();
-        public static readonly Timer Cleaner;
+        // ReSharper disable once NotAccessedField.Local - holds the timer, so the GC does not collect it and stop the cleanup
+        private static readonly Timer _cleaner;
 
         private sealed class LowMemoryHandler : ILowMemoryHandler
         {
@@ -76,7 +77,7 @@ namespace Sparrow.Server
 
         static ByteStringSegmentPool()
         {
-            Cleaner = new Timer(_ => ReleaseUnusedSegments(), null, CleanupPeriod, CleanupPeriod);
+            _cleaner = new Timer(_ => ReleaseUnusedSegments(), null, CleanupPeriod, CleanupPeriod);
 
             ThreadLocalCleanup.ReleaseThreadLocalState += ReleaseSegmentsOfCurrentThread;
             LowMemoryNotification.Instance.RegisterLowMemoryHandler(LowMemoryHandlerInstance);
@@ -115,7 +116,7 @@ namespace Sparrow.Server
         {
             ThrowIfNull<InvalidOperationException>(memory.Segment, "Attempt to return a memory segment that has already been disposed");
 
-            if (memory.InUse.Lower() == false)
+            if (memory.InUse.IsRaised() == false)
                 ThrowSegmentStillInUse();
 
             var segments = _current ?? Register();
@@ -143,6 +144,8 @@ namespace Sparrow.Server
             segments.PooledBytes += memory.Size;
             stack[count] = memory;
             segments.Counts[index] = count + 1;
+
+            memory.InUse.Lower();
         }
 
         private static void DropReleasedSegments(ThreadSegments segments)
@@ -200,9 +203,10 @@ namespace Sparrow.Server
                     var stack = segments.Stacks[i];
                     for (var j = 0; j < unused; j++)
                     {
-                        if (Release(stack[j]))
-                            segments.HasReleasedSegments = true;
+                        Release(stack[j]);
                     }
+                    if (unused > 0)
+                        segments.HasReleasedSegments = true;
                 }
             }
         }
@@ -222,10 +226,11 @@ namespace Sparrow.Server
 
                 foreach (var segment in stack)
                 {
-                    if (Release(segment))
-                        segments.HasReleasedSegments = true;
+                    Release(segment);
                 }
             }
+
+            segments.HasReleasedSegments = true;
         }
 
         private static void ReleaseSegmentsOfCurrentThread()
@@ -250,13 +255,12 @@ namespace Sparrow.Server
             segments.PooledBytes = 0;
         }
 
-        private static bool Release(UnmanagedGlobalSegment segment)
+        private static void Release(UnmanagedGlobalSegment segment)
         {
             if (segment == null || segment.InUse.Raise() == false)
-                return false; // taken by its thread, or already released
+                return; // taken by its thread, or already released
 
             segment.Dispose();
-            return true;
         }
 
         private static TestingStuff _forTestingPurposes;

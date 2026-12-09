@@ -133,6 +133,29 @@ public class ByteStringMemoryCacheTests(ITestOutputHelper output) : NoDisposalNe
     }
 
     [RavenFact(RavenTestCategory.Memory)]
+    public void SegmentReleasedThroughStaleReferenceIsDroppedByThePoolThatHoldsIt()
+    {
+        RunOnNewThread(() =>
+        {
+            const int size = ByteStringContext.MinBlockSizeInBytes;
+            var segment = ByteStringSegmentPool.Allocate(size);
+            ByteStringSegmentPool.Free(segment);
+
+            // what the cleaner does when it reaches the segment through the stack of another thread
+            Assert.True(segment.InUse.Raise());
+            segment.Dispose();
+            Assert.Equal(size, Testing.CountedPooledBytesOfCurrentThread);
+
+            Testing.ReleaseUnusedSegments(); // starts the period
+            Testing.ReleaseUnusedSegments();
+
+            // a free in another size class takes the released segment out of the stack
+            ByteStringSegmentPool.Free(ByteStringSegmentPool.Allocate(2 * size));
+            Assert.Equal(2 * size, Testing.CountedPooledBytesOfCurrentThread);
+        });
+    }
+
+    [RavenFact(RavenTestCategory.Memory)]
     public void PoolOfThreadThatEndedIsReleased()
     {
         Thread thread = null;

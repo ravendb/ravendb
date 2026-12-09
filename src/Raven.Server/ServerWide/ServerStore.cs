@@ -2886,7 +2886,6 @@ namespace Raven.Server.ServerWide
                         ("server storage environment", _env),
                         ("leader request executor", _leaderRequestExecutor),
                         (nameof(ContextPool), ContextPool),
-                        ("byte string memory cache cleaner", ByteStringMemoryCache.Cleaner),
                         (nameof(InitializationCompleted), InitializationCompleted),
                         ("file locker", _fileLocker)
                     };

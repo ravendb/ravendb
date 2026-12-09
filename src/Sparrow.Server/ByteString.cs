@@ -472,8 +472,10 @@ namespace Sparrow.Server
 
     public sealed unsafe class UnmanagedGlobalSegment : PooledItem
     {
-        private byte* _segment;
-        public byte* Segment => _segment;
+        private nint _segment;
+        public byte* Segment => (byte*)_segment;
+
+        public bool Disposed => _segment == 0;
 
         public readonly int Size;
 
@@ -482,7 +484,7 @@ namespace Sparrow.Server
         public UnmanagedGlobalSegment(int size)
         {
             Size = size;
-            _segment = NativeMemory.AllocateMemory(size, out _thread);
+            _segment = (nint)NativeMemory.AllocateMemory(size, out _thread);
             InUse.Raise();
         }
 
@@ -500,11 +502,11 @@ namespace Sparrow.Server
 
         ~UnmanagedGlobalSegment()
         {
-            var segment = _segment;
+            var segment = (byte*)_segment;
             if (segment == null)
                 return;
             
-            _segment = null;
+            _segment = 0;
 
             try
             {
@@ -518,10 +520,9 @@ namespace Sparrow.Server
 
         public override void Dispose()
         {
-            var segment = _segment;
+            var segment = (byte*)Interlocked.Exchange(ref _segment, 0);
             if (segment == null)
                 return;
-            _segment = null;
             GC.SuppressFinalize(this);
 
             NativeMemory.Free(segment, Size, _thread);
@@ -553,8 +554,6 @@ namespace Sparrow.Server
 
     public struct ByteStringMemoryCache : IByteStringAllocator
     {
-        public static Timer Cleaner => ByteStringSegmentPool.Cleaner;
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public UnmanagedGlobalSegment Allocate(int size) => ByteStringSegmentPool.Allocate(size);
 
@@ -1320,7 +1319,7 @@ namespace Sparrow.Server
             try
             {
                 var memorySegment = Allocator.Allocate(size);
-                if (memorySegment.Segment == null)
+                if (memorySegment.Disposed)
                     ThrowInvalidMemorySegmentOnAllocation();
 
                 _totalAllocated += memorySegment.Size;
