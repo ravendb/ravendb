@@ -330,6 +330,11 @@ $separator-color: colors.$border-color-light-var;
                     }
                 }
 
+                &:focus-visible + label {
+                    outline: 2px solid colors.$text-emphasis-var;
+                    outline-offset: -2px;
+                }
+
                 &:checked {
                     & + label {
                         color: $multi-toggle-knob-highlight-color !important;
