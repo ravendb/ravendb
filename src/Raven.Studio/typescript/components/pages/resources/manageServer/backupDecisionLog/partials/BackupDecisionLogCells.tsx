@@ -79,7 +79,12 @@ export function DatabaseCell({ entry }: EntryProps) {
     return (
         <span className="hstack gap-1">
             <a href={appUrl.forDocumentsByDatabaseName(null, entry.Database)}>{entry.Database}</a>
-            {entry.Shard !== null && <Badge bg="faded-secondary">${entry.Shard}</Badge>}
+            {entry.Shard !== null && (
+                <span className="text-nowrap" title={`Shard ${entry.Shard}`}>
+                    <Icon icon="shard" color="shard" margin="me-1" />
+                    {entry.Shard}
+                </span>
+            )}
         </span>
     );
 }

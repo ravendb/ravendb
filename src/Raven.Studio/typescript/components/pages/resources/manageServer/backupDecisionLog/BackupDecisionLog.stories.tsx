@@ -15,6 +15,7 @@ interface BackupDecisionLogStoryArgs {
     hasManyRepeats: boolean;
     hasBackupsWaitingForSlot: boolean;
     hasLongValues: boolean;
+    hasManyDatabases: boolean;
 }
 
 export default {
@@ -41,6 +42,7 @@ export default {
         hasManyRepeats: false,
         hasBackupsWaitingForSlot: false,
         hasLongValues: false,
+        hasManyDatabases: false,
     },
 } satisfies Meta<BackupDecisionLogStoryArgs>;
 
@@ -80,12 +82,18 @@ export const BackupsWaitingForSlot: Story = {
     args: { hasBackupsWaitingForSlot: true },
 };
 
+export const ManyDatabases: Story = {
+    args: { hasManyDatabases: true },
+};
+
 export const LongValues: Story = {
     args: { hasLongValues: true, isServerBlocked: true },
 };
 
 const LONG_REASON =
     "Cannot start the backup because the destination 'S3 bucket ravendb-production-backups-eu-central-1' rejected the upload: the request signature does not match and the access key may have been rotated";
+
+const MORE_DATABASES = ["Analytics", "Archive", "Billing", "Customers", "Inventory", "Payroll", "Shipping"];
 
 function getDetails(args: BackupDecisionLogStoryArgs): BackupDecisionLogDetails {
     const details = ManageServerStubs.backupDecisionLog();
@@ -113,6 +121,9 @@ function getDetails(args: BackupDecisionLogStoryArgs): BackupDecisionLogDetails 
                 : "The server is low on memory, scheduled backups are held back",
             Since: details.RunnerStartTime,
         };
+    }
+    if (args.hasManyDatabases) {
+        details.Databases = [...details.Databases, ...MORE_DATABASES];
     }
     if (args.hasBackupsWaitingForSlot) {
         details.Summary.Running.DatabasesBackingUp = details.Summary.Running.Max;

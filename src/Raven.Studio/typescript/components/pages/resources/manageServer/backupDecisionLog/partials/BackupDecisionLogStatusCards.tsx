@@ -6,42 +6,41 @@ import { Icon } from "components/common/Icon";
 import PopoverWithHoverWrapper from "components/common/PopoverWithHoverWrapper";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import { BackupDecisionLogSummary, BackupDecisionOutcome } from "../backupDecisionLogTypes";
-import { formatDecisionTime, getDetailLabel } from "../backupDecisionLogUtils";
+import { formatDecisionTime, formatDecisionTimeInFull, getDetailLabel } from "../backupDecisionLogUtils";
 
 interface BackupDecisionLogStatusCardsProps {
     summary: BackupDecisionLogSummary;
     runnerStartTime: string;
 }
 
+type FormatTime = (time: string) => string;
+
+type Caption = string | ((formatTime: FormatTime) => string);
+
 interface StatusCardProps {
-    title: string;
+    title: ReactNode;
     value: ReactNode;
-    caption: ReactNode;
+    caption: Caption;
     tooltip?: ReactNode;
     isDanger?: boolean;
 }
 
-function TruncatedName({ name }: { name: string }) {
+function DecisionTime({ time }: { time: string }) {
+    return <span title={formatDecisionTimeInFull(time)}>{formatDecisionTime(time)}</span>;
+}
+
+function StatusCardCaption({ caption }: { caption: Caption }) {
+    const shortText = typeof caption === "string" ? caption : caption(formatDecisionTime);
+    const fullText = typeof caption === "string" ? caption : caption(formatDecisionTimeInFull);
+
     return (
-        <span className="d-inline-block text-truncate align-bottom" style={{ maxWidth: "120px" }} title={name}>
-            {name}
-        </span>
+        <div className="backup-decision-log-status-card-caption text-muted small" title={fullText}>
+            {shortText}
+        </div>
     );
 }
 
-function TaskLabel({ taskName, database }: { taskName: string; database: string }) {
-    return (
-        <>
-            task{" "}
-            <span className="text-nowrap">
-                &apos;
-                <TruncatedName name={taskName} />
-                &apos;
-            </span>{" "}
-            (<TruncatedName name={database} />)
-        </>
-    );
-}
+const getTaskLabel = (taskName: string, database: string) => `task '${taskName}' (${database})`;
 
 function StatusCard({ title, value, caption, tooltip, isDanger }: StatusCardProps) {
     return (
@@ -59,42 +58,38 @@ function StatusCard({ title, value, caption, tooltip, isDanger }: StatusCardProp
                     )}
                 </div>
                 <div className={classNames("h3 fw-bold mb-2", { "text-danger": isDanger })}>{value}</div>
-                <div className="text-muted small">{caption}</div>
+                <StatusCardCaption caption={caption} />
             </Card.Body>
         </Card>
     );
 }
 
-function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary): ReactNode {
+function getHeldBackCaption({ HeldBack, ServerBlock }: BackupDecisionLogSummary): Caption {
     if (ServerBlock) {
         const caption = `Server-wide: ${getDetailLabel(ServerBlock.Detail)}`;
-        return ServerBlock.Until ? `${caption} - next check after ${formatDecisionTime(ServerBlock.Until)}` : caption;
+        return ServerBlock.Until
+            ? (formatTime) => `${caption} - next check after ${formatTime(ServerBlock.Until)}`
+            : caption;
     }
     if (HeldBack.Longest) {
         const { TaskName, Database, Reason, Detail } = HeldBack.Longest;
-        return (
-            <>
-                Held back longest: <TaskLabel taskName={TaskName} database={Database} /> -{" "}
-                {Reason ?? getDetailLabel(Detail)}
-            </>
-        );
+        return `Held back longest: ${getTaskLabel(TaskName, Database)} - ${Reason ?? getDetailLabel(Detail)}`;
     }
     return "Nothing held back";
 }
 
-const getOutcomeCaption = (latest: BackupDecisionOutcome | undefined, emptyText: string) =>
-    latest ? (
-        <>
-            Latest: <TaskLabel taskName={latest.TaskName} database={latest.Database} /> -{" "}
-            {formatDecisionTime(latest.Time)}
-        </>
-    ) : (
-        emptyText
-    );
+const getOutcomeCaption = (latest: BackupDecisionOutcome | undefined, emptyText: string): Caption =>
+    latest
+        ? (formatTime) => `Latest: ${getTaskLabel(latest.TaskName, latest.Database)} - ${formatTime(latest.Time)}`
+        : emptyText;
 
 export default function BackupDecisionLogStatusCards({ summary, runnerStartTime }: BackupDecisionLogStatusCardsProps) {
     const { Running, WaitingForSchedule, HeldBack, Failed, Completed } = summary;
-    const since = ` - since ${formatDecisionTime(runnerStartTime)}`;
+    const getSinceTitle = (outcome: string) => (
+        <span>
+            {outcome} - since <DecisionTime time={runnerStartTime} />
+        </span>
+    );
 
     return (
         <div className="backup-decision-log-status-cards mb-2">
@@ -118,18 +113,10 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
                 title="Waiting for schedule"
                 value={WaitingForSchedule.Count.toLocaleString()}
                 caption={
-                    WaitingForSchedule.NextBackupTaskName && WaitingForSchedule.NextBackupUtc ? (
-                        <>
-                            Next:{" "}
-                            <TaskLabel
-                                taskName={WaitingForSchedule.NextBackupTaskName}
-                                database={WaitingForSchedule.NextBackupDatabase}
-                            />{" "}
-                            - {formatDecisionTime(WaitingForSchedule.NextBackupUtc)}
-                        </>
-                    ) : (
-                        "No backups waiting for their scheduled time"
-                    )
+                    WaitingForSchedule.NextBackupTaskName && WaitingForSchedule.NextBackupUtc
+                        ? (formatTime) =>
+                              `Next: ${getTaskLabel(WaitingForSchedule.NextBackupTaskName, WaitingForSchedule.NextBackupDatabase)} - ${formatTime(WaitingForSchedule.NextBackupUtc)}`
+                        : "No backups waiting for their scheduled time"
                 }
                 tooltip={<>Enabled backup tasks on this node that are waiting for their scheduled time.</>}
             />
@@ -147,7 +134,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
                 }
             />
             <StatusCard
-                title={`Failed${since}`}
+                title={getSinceTitle("Failed")}
                 value={Failed.Count.toLocaleString()}
                 caption={getOutcomeCaption(Failed.Latest, "No failed backups")}
                 tooltip={
@@ -159,7 +146,7 @@ export default function BackupDecisionLogStatusCards({ summary, runnerStartTime 
                 isDanger={Failed.Count > 0}
             />
             <StatusCard
-                title={`Completed${since}`}
+                title={getSinceTitle("Completed")}
                 value={Completed.Count.toLocaleString()}
                 caption={getOutcomeCaption(Completed.Latest, "None yet")}
                 tooltip={
