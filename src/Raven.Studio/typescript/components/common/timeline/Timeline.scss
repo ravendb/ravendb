@@ -125,11 +125,6 @@ $bar-colors: (
         padding-right: sizes.$gutter-sm;
     }
 
-    .timeline-toggle-all {
-        padding: 0 sizes.$gutter-xs;
-        white-space: nowrap;
-    }
-
     .timeline-label-resizer {
         z-index: 1;
         display: flex;

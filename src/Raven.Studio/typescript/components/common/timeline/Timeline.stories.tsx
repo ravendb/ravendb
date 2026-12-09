@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 import { fn, userEvent } from "storybook/test";
 import moment from "moment";
@@ -14,6 +15,7 @@ import {
 } from "./Timeline";
 import { TimelineBreadcrumb, TimelineNavigation, TimelinePanel } from "./TimelinePanel";
 import { formatTimelineRange, getLaterHalf, TimeRange } from "./timelineUtils";
+import { useTimelineCollapse } from "./useTimelineCollapse";
 import { useTimelineZoom } from "./useTimelineZoom";
 
 const NOW = moment("2026-11-24T12:30:00").toDate();
@@ -92,6 +94,8 @@ export const ZoomedIn: Story = {
 
 function TimelineStory(args: TimelineStoryArgs) {
     const zoom = useTimelineZoom(FULL_RANGE, null);
+    const groups = useMemo(() => getGroups(args), [args]);
+    const collapse = useTimelineCollapse(groups);
     const canZoomIn = zoom.range.end.getTime() - zoom.range.start.getTime() > MIN_ZOOMED_RANGE_IN_MS;
 
     return (
@@ -106,6 +110,7 @@ function TimelineStory(args: TimelineStoryArgs) {
                         />
                         <TimelineNavigation
                             zoom={zoom}
+                            collapse={collapse}
                             canZoomIn={canZoomIn}
                             onZoomIn={() => zoom.zoomIn(getLaterHalf(zoom.range))}
                         />
@@ -113,9 +118,10 @@ function TimelineStory(args: TimelineStoryArgs) {
                 }
             >
                 <Timeline
-                    groups={getGroups(args)}
+                    groups={groups}
                     range={zoom.range}
                     legend={LEGEND}
+                    collapse={collapse}
                     renderCellDetails={(cell) => <div className="fw-semibold">{cell.label}</div>}
                     onRangeSelect={
                         args.onRangeSelect &&

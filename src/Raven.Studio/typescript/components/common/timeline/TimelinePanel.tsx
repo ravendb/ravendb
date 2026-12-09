@@ -5,6 +5,7 @@ import Button from "react-bootstrap/Button";
 import ButtonGroup from "react-bootstrap/ButtonGroup";
 import { Icon } from "components/common/Icon";
 import { RichPanel, RichPanelHeader } from "components/common/RichPanel";
+import { TimelineCollapse } from "./useTimelineCollapse";
 import { TimelineZoom } from "./useTimelineZoom";
 
 interface TimelinePanelProps {
@@ -57,13 +58,25 @@ export function TimelineBreadcrumb({ fullRangeLabel, zoomedRangeLabel, onReset }
 
 interface TimelineNavigationProps {
     zoom: TimelineZoom;
+    collapse: TimelineCollapse;
     canZoomIn: boolean;
     onZoomIn: () => void;
 }
 
-export function TimelineNavigation({ zoom, canZoomIn, onZoomIn }: TimelineNavigationProps) {
+export function TimelineNavigation({ zoom, collapse, canZoomIn, onZoomIn }: TimelineNavigationProps) {
     return (
         <div className="timeline-navigation">
+            {collapse.hasSubgroups && (
+                <ButtonGroup size="sm">
+                    <Button
+                        variant="secondary"
+                        title={collapse.areAllExpanded ? "Collapse all" : "Expand all"}
+                        onClick={collapse.toggleAll}
+                    >
+                        <Icon icon={collapse.areAllExpanded ? "fold" : "unfold"} margin="m-0" />
+                    </Button>
+                </ButtonGroup>
+            )}
             <ButtonGroup size="sm">
                 <Button variant="secondary" title="Zoom out" disabled={!zoom.isZoomed} onClick={zoom.zoomOut}>
                     <Icon icon="minus" margin="m-0" />

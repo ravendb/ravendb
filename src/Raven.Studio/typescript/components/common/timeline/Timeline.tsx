@@ -7,14 +7,11 @@ import {
     MouseEvent,
     PointerEvent,
     ReactNode,
-    useCallback,
     useMemo,
     useRef,
     useState,
 } from "react";
 import classNames from "classnames";
-import { sumBy } from "lodash";
-import Button from "react-bootstrap/Button";
 import Overlay from "react-bootstrap/Overlay";
 import Tooltip from "react-bootstrap/Tooltip";
 import genUtils from "common/generalUtils";
@@ -27,12 +24,14 @@ import { ThemeColor } from "components/models/common";
 import {
     createTimelineScale,
     formatTimelineRange,
+    getTimelineKey,
     getTimelineTicks,
     isInRange,
     TIMELINE_LABEL_WIDTH_IN_PX,
     TimelineTick,
     TimeRange,
 } from "./timelineUtils";
+import { isSubgroupCollapsed, TimelineCollapse, TimelineCollapseState } from "./useTimelineCollapse";
 
 export type TimelineItemColor = "success" | "danger" | "secondary" | "orange" | "info";
 
@@ -93,6 +92,7 @@ interface TimelineProps<T extends TimelineCell> {
     groups: TimelineGroup<T>[];
     range: TimeRange;
     legend: TimelineLegendItem[];
+    collapse: TimelineCollapse;
     renderCellDetails: (cell: T) => ReactNode;
     onCellClick?: (cell: T) => void;
     onRangeSelect?: (range: TimeRange) => void;
@@ -101,8 +101,6 @@ interface TimelineProps<T extends TimelineCell> {
 const MAX_OVERLAP_NAMES_IN_TOOLTIP = 5;
 
 const MIN_SELECTION_WIDTH_IN_PX = 4;
-
-const MAX_ROWS_EXPANDED_BY_DEFAULT = 30;
 
 const MIN_LABEL_WIDTH_IN_PX = 120;
 
@@ -123,11 +121,6 @@ type TimelineScale = ReturnType<typeof createTimelineScale>;
 type TrackItems<T extends TimelineCell> = { cells: T[] } | { overlaps: TimelineOverlap[] };
 
 type TrackItem<T extends TimelineCell> = { cell: T } | { overlap: TimelineOverlap };
-
-interface CollapseState {
-    isCollapsedByDefault: boolean;
-    toggledKeys: ReadonlySet<string>;
-}
 
 interface SelectionStart {
     pointerId: number;
@@ -150,6 +143,7 @@ export function Timeline<T extends TimelineCell>({
     groups,
     range,
     legend,
+    collapse,
     renderCellDetails,
     onCellClick,
     onRangeSelect,
@@ -161,10 +155,6 @@ export function Timeline<T extends TimelineCell>({
     const pendingSelection = useRef<SelectionStart>(null);
     const [selection, setSelection] = useState<RangeSelection>(null);
     const isClickAfterSelection = useRef(false);
-    const [collapse, setCollapse] = useState<CollapseState>(() => ({
-        isCollapsedByDefault: getCollapsibleRowsCount(groups) > MAX_ROWS_EXPANDED_BY_DEFAULT,
-        toggledKeys: new Set(),
-    }));
 
     const { width: timelineWidth } = useResizeObserver({ ref: timelineRef });
     const maxLabelWidth = Math.max(
@@ -186,18 +176,6 @@ export function Timeline<T extends TimelineCell>({
     const scale = useMemo(() => createTimelineScale(range), [range]);
     const ticks = useMemo(() => getTimelineTicks(range), [range]);
     const tracksByKey = useMemo(() => getTracksByKey(groups), [groups]);
-    const subgroupKeys = useMemo(() => getSubgroupKeys(groups), [groups]);
-    const areAllSubgroupsExpanded = subgroupKeys.every((subgroupKey) => !isCollapsed(collapse, subgroupKey));
-
-    const toggleSubgroup = useCallback(
-        (subgroupKey: string) =>
-            setCollapse((current) => ({ ...current, toggledKeys: toggleKey(current.toggledKeys, subgroupKey) })),
-        []
-    );
-
-    const toggleAllSubgroups = () =>
-        setCollapse({ isCollapsedByDefault: areAllSubgroupsExpanded, toggledKeys: new Set() });
-
     const visibleTooltip = activeTooltip?.groups === groups ? activeTooltip : null;
 
     const findItem = (target: EventTarget) => {
@@ -346,17 +324,6 @@ export function Timeline<T extends TimelineCell>({
             >
                 <div className="timeline-row timeline-axis-row">
                     <div className="timeline-axis-label">
-                        {subgroupKeys.length > 0 && (
-                            <Button
-                                variant="link"
-                                size="xs"
-                                className="timeline-toggle-all"
-                                onClick={toggleAllSubgroups}
-                            >
-                                <Icon icon={areAllSubgroupsExpanded ? "collapse-vertical" : "expand-vertical"} />
-                                {areAllSubgroupsExpanded ? "Collapse all" : "Expand all"}
-                            </Button>
-                        )}
                         <ColumnResize
                             className={LABEL_RESIZER_CLASS_NAME}
                             placement="right"
@@ -412,10 +379,10 @@ export function Timeline<T extends TimelineCell>({
                             group={group}
                             range={range}
                             scale={scale}
-                            collapse={collapse}
+                            collapse={collapse.state}
                             isCellClickable={onCellClick != null}
                             isOverlapClickable={onRangeSelect != null}
-                            onToggleSubgroup={toggleSubgroup}
+                            onToggleSubgroup={collapse.toggle}
                         />
                     ))}
                     {selection && <SelectionOverlay selection={selection} scale={scale} />}
@@ -444,7 +411,7 @@ interface TimelineRowsProps {
 
 interface TimelineGroupRowsProps extends TimelineRowsProps {
     group: TimelineGroup;
-    collapse: CollapseState;
+    collapse: TimelineCollapseState;
     onToggleSubgroup: (subgroupKey: string) => void;
 }
 
@@ -454,7 +421,7 @@ const TimelineGroupRows = memo(function TimelineGroupRows({
     onToggleSubgroup,
     ...rowsProps
 }: TimelineGroupRowsProps) {
-    const groupKey = getKey(group.id);
+    const groupKey = getTimelineKey(group.id);
 
     return (
         <div role="group" aria-label={group.title} className="timeline-group">
@@ -482,14 +449,14 @@ const TimelineGroupRows = memo(function TimelineGroupRows({
                 </div>
             )}
             {group.subgroups.map((subgroup) => {
-                const subgroupKey = getKey(group.id, subgroup.id);
+                const subgroupKey = getTimelineKey(group.id, subgroup.id);
 
                 return (
                     <TimelineSubgroupRows
                         key={subgroup.id}
                         subgroupKey={subgroupKey}
                         subgroup={subgroup}
-                        isCollapsed={isCollapsed(collapse, subgroupKey)}
+                        isCollapsed={isSubgroupCollapsed(collapse, subgroupKey)}
                         onToggle={onToggleSubgroup}
                         {...rowsProps}
                     />
@@ -695,12 +662,12 @@ function getTracksByKey<T extends TimelineCell>(groups: TimelineGroup<T>[]) {
     };
 
     for (const group of groups) {
-        const groupKey = getKey(group.id);
+        const groupKey = getTimelineKey(group.id);
         tracksByKey.set(getOverlapsTrackKey(groupKey), { overlaps: group.overlaps });
         addRows(groupKey, group.sections);
 
         for (const subgroup of group.subgroups) {
-            const subgroupKey = getKey(group.id, subgroup.id);
+            const subgroupKey = getTimelineKey(group.id, subgroup.id);
             tracksByKey.set(getOverlapsTrackKey(subgroupKey), { overlaps: subgroup.overlaps });
             addRows(subgroupKey, subgroup.sections);
         }
@@ -719,38 +686,12 @@ function findTrackItem<T extends TimelineCell>(track: TrackItems<T>, id: string)
     return overlap ? { overlap } : null;
 }
 
-function getKey(...ids: string[]) {
-    return ids.map(encodeURIComponent).join("/");
-}
-
 function getRowTrackKey(parentKey: string, sectionId: string, rowId: string) {
-    return `${parentKey}/${getKey(sectionId, rowId)}`;
+    return `${parentKey}/${getTimelineKey(sectionId, rowId)}`;
 }
 
 function getOverlapsTrackKey(parentKey: string) {
     return `${parentKey}#overlaps`;
-}
-
-function getSubgroupKeys(groups: TimelineGroup[]) {
-    return groups.flatMap((group) => group.subgroups.map((subgroup) => getKey(group.id, subgroup.id)));
-}
-
-function getCollapsibleRowsCount(groups: TimelineGroup[]) {
-    return sumBy(groups, (group) =>
-        sumBy(group.subgroups, (subgroup) => sumBy(subgroup.sections, (section) => section.rows.length))
-    );
-}
-
-function isCollapsed({ isCollapsedByDefault, toggledKeys }: CollapseState, subgroupKey: string) {
-    return isCollapsedByDefault !== toggledKeys.has(subgroupKey);
-}
-
-function toggleKey(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
-    const toggledKeys = new Set(keys);
-    if (!toggledKeys.delete(key)) {
-        toggledKeys.add(key);
-    }
-    return toggledKeys;
 }
 
 function getNextFocusedIndex(key: string, index: number, itemsCount: number): number | null {
