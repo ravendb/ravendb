@@ -165,14 +165,19 @@ internal sealed class ChannelManager(
                 restarting[key] = health;
         }
 
-        await Task.WhenAll(stopping.Select(s => StopRuntimeAsync(s.Key, s.Runtime)));
+        var stopResults = await Task.WhenAll(stopping.Select(async s =>
+            (s.Key, s.Runtime, Stopped: await StopRuntimeAsync(s.Key, s.Runtime, hasSuccessor: desired.ContainsKey(s.Key)))));
+
+        // A stopped runtime whose channel is still wanted stays registered until its successor
+        // overwrites it below, so the health endpoints never see the channel without one.
+        var replaceable = stopResults.Where(r => r.Stopped).ToDictionary(r => r.Key, r => r.Runtime);
 
         foreach (var (key, entry) in desired)
         {
             if (_stopped)
                 return;
 
-            if (_runtimes.ContainsKey(key))
+            if (_runtimes.TryGetValue(key, out var current) && current != replaceable.GetValueOrDefault(key))
                 continue;
 
             try
@@ -182,6 +187,9 @@ internal sealed class ChannelManager(
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
+                if (replaceable.TryGetValue(key, out var stopped))
+                    _runtimes.TryRemove(new KeyValuePair<(string Database, string ChannelId), IChannelRuntime>(key, stopped));
+
                 if (logger.IsWarnEnabled)
                     logger.Warn(
                         $"{entry.Channel.Type} runtime failed to start for channel {key.ChannelId} on {key.Database}: " +
@@ -194,7 +202,7 @@ internal sealed class ChannelManager(
         }
     }
 
-    private async Task StopRuntimeAsync((string Database, string ChannelId) key, IChannelRuntime runtime)
+    private async Task<bool> StopRuntimeAsync((string Database, string ChannelId) key, IChannelRuntime runtime, bool hasSuccessor)
     {
         try
         {
@@ -206,7 +214,7 @@ internal sealed class ChannelManager(
                 logger.Warn(
                     $"Runtime for channel {key.ChannelId} on {key.Database} did not stop within " +
                     $"{options.Value.ChannelRuntimeStopTimeout}; its successor waits until it does");
-            return;
+            return false;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -215,9 +223,11 @@ internal sealed class ChannelManager(
                     $"Runtime for channel {key.ChannelId} on {key.Database} did not stop: {e.Message}; giving up on it");
         }
 
-        _runtimes.TryRemove(new KeyValuePair<(string Database, string ChannelId), IChannelRuntime>(key, runtime));
+        if (hasSuccessor == false)
+            _runtimes.TryRemove(new KeyValuePair<(string Database, string ChannelId), IChannelRuntime>(key, runtime));
         if (logger.IsInfoEnabled)
             logger.Info($"Runtime stopped for channel {key.ChannelId} on {key.Database}");
+        return true;
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)
