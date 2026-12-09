@@ -16,7 +16,7 @@ export function UnreachableNodeAlerts({ nodes, reportedNodeTags = [], className 
     }
 
     return (
-        <div className={classNames("vstack gap-2", className)}>
+        <div className={classNames("d-flex flex-column gap-2", className)}>
             {newNodes.map((node) => (
                 <RichAlert key={node.NodeTag} variant="warning">
                     The history of node {node.NodeTag} could not be loaded: {node.Error}
