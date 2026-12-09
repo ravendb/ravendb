@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import { EmptySet } from "components/common/EmptySet";
 import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
-import { Timeline } from "components/common/timeline/Timeline";
+import { Timeline, TIMELINE_ZOOM_IN_HINT } from "components/common/timeline/Timeline";
 import { TimelineBreadcrumb, TimelineNavigation, TimelinePanel } from "components/common/timeline/TimelinePanel";
 import { useTimelineCollapse } from "components/common/timeline/useTimelineCollapse";
 import {
     formatTimelineDate,
     formatTimelineRange,
+    getGridStart,
     getLaterHalf,
     intersectRanges,
     MIN_TIMELINE_STEP_IN_MS,
@@ -30,19 +31,20 @@ import { BackupHistoryTimelineState } from "./useBackupHistoryTimeline";
 
 interface BackupHistoryTimelineProps {
     state: BackupHistoryTimelineState;
-    isServerWide: boolean;
+    databaseName: string | null;
     rangeTexts: RangeTexts;
     onBackToNow: () => void;
 }
 
-export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
+export function BackupHistoryTimeline({ state, databaseName, rangeTexts, onBackToNow }: BackupHistoryTimelineProps) {
     const { zoom, stepInMs, asyncTimeline } = state;
     const [selectedRun, setSelectedRun] = useState<BackupRunLocation>(null);
+    const isServerWide = databaseName == null;
 
     const loaded = asyncTimeline.result;
     const groups = useMemo(
-        () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs, isServerWide) : []),
-        [loaded, isServerWide]
+        () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs, databaseName) : []),
+        [loaded, databaseName]
     );
     const collapse = useTimelineCollapse(groups);
     const isReloading = loaded != null && asyncTimeline.loading;
@@ -54,7 +56,8 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
     };
 
     const zoomInto = (selectedRange: TimeRange) => {
-        const target = intersectRanges(snapRangeToStep(selectedRange, stepInMs), zoom.range);
+        const gridStart = getGridStart(zoom.range, stepInMs);
+        const target = intersectRanges(snapRangeToStep(selectedRange, stepInMs, gridStart), zoom.range);
         const isWholeRange = target.start <= zoom.range.start && target.end >= zoom.range.end;
         if (!isWholeRange) {
             zoom.zoomIn(target);
@@ -121,12 +124,20 @@ function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZ
     const statusCounts = getStatusCounts(cell.bucket.ByStatus);
 
     if (cell.count === 1) {
+        const { status } = statusCounts[0];
+
         return (
             <div className="backup-run-tooltip">
                 <div className="fw-semibold text-truncate">{cell.taskLabel}</div>
-                <div>{getStatusInfo(statusCounts[0].status).label}</div>
-                <div>Started: {formatTimelineDate(cell.bucket.FirstRunAt)}</div>
-                <div>Duration: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
+                <div>{getStatusInfo(status).label}</div>
+                {status === "Skipped" ? (
+                    <div>{formatTimelineRange(cell.bucketRange)}</div>
+                ) : (
+                    <>
+                        <div>Started: {formatTimelineDate(cell.bucket.FirstRunAt)}</div>
+                        <div>Duration: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
+                    </>
+                )}
                 <div className="text-muted mt-1">Click to see the details</div>
             </div>
         );
@@ -146,7 +157,7 @@ function BackupCellTooltip({ cell, canZoomIn }: { cell: BackupTimelineCell; canZ
             </ul>
             <div>Longest: {formatDurationInMs(cell.bucket.MaxDurationInMs)}</div>
             <div className="text-muted mt-1">
-                {canZoomIn ? "Click to zoom in" : "Click to see the details of the first one"}
+                {canZoomIn ? TIMELINE_ZOOM_IN_HINT : "Click to see the details of the first one"}
             </div>
         </div>
     );

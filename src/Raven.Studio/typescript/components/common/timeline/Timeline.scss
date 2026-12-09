@@ -32,12 +32,6 @@ $bar-colors: (
         flex-direction: column;
         min-height: 0;
     }
-
-    .timeline-panel-content-reloading {
-        opacity: 0.5;
-        pointer-events: none;
-        transition: opacity 0.2s 0.3s;
-    }
 }
 
 .timeline-breadcrumb {
@@ -100,6 +94,7 @@ $bar-colors: (
         overflow: hidden auto;
         scroll-padding-top: calc(var(--timeline-axis-height) + var(--timeline-header-row-height) + #{sizes.$gutter-xs});
         background: var(--timeline-body-bg);
+        isolation: isolate;
     }
 
     .timeline-row {
@@ -373,6 +368,12 @@ $bar-colors: (
 
     .timeline-task-row {
         height: var(--timeline-task-row-height);
+        border-radius: sizes.$border-radius-sm;
+
+        &:hover,
+        &:has(:focus-visible) {
+            background: color-mix(in srgb, colors.$text-color-var 8%, transparent);
+        }
 
         .timeline-label {
             padding-left: sizes.$gutter;

@@ -1,4 +1,5 @@
 import { countBy, groupBy, maxBy, minBy, orderBy, sumBy, uniqBy } from "lodash";
+import { TimeInMs } from "common/constants/timeInMs";
 import { BackupHistoryFilterQuery, BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
 import { BackupHistoryTimelineQuery } from "commands/database/tasks/getBackupHistoryTimelineCommand";
 import { getRunType } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
@@ -42,6 +43,7 @@ interface BackupHistoryRunStubOptions {
     status?: BackupRunStatus;
     runType?: BackupRunType;
     shardNumber?: number;
+    skippedCount?: number;
     hasLongValues?: boolean;
 }
 
@@ -78,13 +80,13 @@ const DEFAULT_DATABASE_NAME = "db1";
 
 export const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-production-2026";
 
-const MINUTE_IN_MS = 60_000;
-const HOUR_IN_MS = 60 * MINUTE_IN_MS;
-
 const DAILY_BACKUP_HOUR = 2;
 const DAILY_BACKUP_FAILED_DAY = 4;
 
 const CONNECTION_ERROR = "Unable to connect to the remote server";
+
+const SKIPPED_INCREMENTAL_BACKUP_MESSAGE =
+    "[12:03:00 INFO] Skipping incremental backup because no changes were made from last full backup on 11/26/2026 11:03:00.";
 
 const SERVER_WIDE_BACKUP_NAME = "Nightly backup";
 
@@ -227,9 +229,11 @@ export class BackupHistoryStubs {
         status = "Completed",
         runType = "Full",
         shardNumber,
+        skippedCount = 1,
         hasLongValues = false,
     }: BackupHistoryRunStubOptions = {}): BackupHistoryRun {
         const createdAt = "2026-11-26T11:03:00.000Z";
+        const isSkipped = status === "Skipped";
         const error = hasLongValues
             ? LONG_ERROR
             : "System.InvalidOperationException: Failed to upload the backup file to S3.";
@@ -250,6 +254,17 @@ export class BackupHistoryStubs {
             Trigger: "Scheduled",
             Status: status,
             Error: status === "Failed" ? error : null,
+            SkippedCount: isSkipped ? skippedCount : undefined,
+            LastSkippedAt: isSkipped
+                ? new Date(Date.parse(createdAt) + (skippedCount - 1) * TimeInMs.Hour).toISOString()
+                : undefined,
+        };
+    }
+
+    static skippedBackupResult(): BackupResult {
+        return {
+            ...BackupHistoryStubs.backupResult(),
+            Messages: [SKIPPED_INCREMENTAL_BACKUP_MESSAGE],
         };
     }
 
@@ -287,7 +302,7 @@ export class BackupHistoryStubs {
             AzureBackup: completedUpload(48_213_402, 9_315),
             GoogleCloudBackup: skippedUpload(),
             GlacierBackup: skippedUpload(),
-            FtpBackup: skippedUpload(),
+            FtpBackup: isFailed ? uploadFailedBeforeStart() : skippedUpload(),
             LocalBackup: {
                 BackupDirectory: "2026-11-26-12-03-00.ravendb-db1-A-backup",
                 FileName: "2026-11-26-12-03-00.ravendb-full-backup",
@@ -320,7 +335,6 @@ export class BackupHistoryStubs {
             (run) =>
                 isInScope(run, query) &&
                 matchesValues(run, query) &&
-                (query.nodeTag == null || run.NodeTag === query.nodeTag) &&
                 (query.fullBackupCreatedAt == null || getFullBackupCreatedAt(run) === query.fullBackupCreatedAt)
         );
         const sortedRuns = orderBy(runs, getSortKey(query), query.descending === false ? "asc" : "desc");
@@ -500,7 +514,7 @@ function createHistory(runs: BackupHistoryRun[]): BackupHistory {
 function isInScope(run: BackupHistoryRun, query: BackupHistoryFilterQuery) {
     return (
         isTaskInScope(run, query) &&
-        (query.from == null || new Date(run.CreatedAt) >= query.from) &&
+        (query.from == null || new Date(run.LastSkippedAt ?? run.CreatedAt) >= query.from) &&
         (query.to == null || new Date(run.CreatedAt) <= query.to)
     );
 }
@@ -648,7 +662,7 @@ function getTaskRuns(
 ): BackupHistoryRun[] {
     const fullBackups = Array.from({ length: days }, (_, day) =>
         createRun(task, databaseName, nodeTag, shardNumber, {
-            createdAt: getTimeAgo(nowInMs, (task.fullBackupHoursAgo + day * 24) * HOUR_IN_MS),
+            createdAt: getTimeAgo(nowInMs, (task.fullBackupHoursAgo + day * 24) * TimeInMs.Hour),
             durationInMs: task.fullBackupDurationInMinutes * 60_000,
             isFull: true,
             index: day + nodeIndex,
@@ -659,7 +673,7 @@ function getTaskRuns(
     const incrementals = Array.from({ length: incrementalsCount }, (_, i) => {
         const createdAt = getTimeAgo(
             nowInMs,
-            (i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1 + task.incrementalOffsetInHours) * HOUR_IN_MS
+            (i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1 + task.incrementalOffsetInHours) * TimeInMs.Hour
         );
         const lastFullBackup = fullBackups.find((full) => full.CreatedAt <= createdAt);
 
@@ -676,8 +690,8 @@ function getTaskRuns(
 }
 
 function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, shardNumber: number): BackupHistoryRun[] {
-    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * MINUTE_IN_MS);
-    const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * HOUR_IN_MS);
+    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * TimeInMs.Minute);
+    const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * TimeInMs.Hour);
 
     return [
         {
@@ -705,11 +719,11 @@ function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, sh
             IsTaskDeleted: true,
             ServerWideTaskName: null,
             NodeTag: nodeTag,
-            CreatedAt: getTimeAgo(nowInMs, 3 * MINUTE_IN_MS),
+            CreatedAt: getTimeAgo(nowInMs, 3 * TimeInMs.Minute),
             DurationInMs: 13_157,
             BackupType: "Backup",
             BackupKind: "Full",
-            LastFullBackup: getTimeAgo(nowInMs, 4 * 24 * HOUR_IN_MS),
+            LastFullBackup: getTimeAgo(nowInMs, 4 * 24 * TimeInMs.Hour),
             Trigger: "BackupNow",
             Status: "Failed",
             Error: LONG_ERROR,
@@ -787,7 +801,7 @@ function getDailyBackupRuns(
             ServerWideTaskName: null,
             NodeTag: nodeTag,
             CreatedAt: createdAt,
-            DurationInMs: (115 + ((day * 7 + variant * 4) % 11)) * MINUTE_IN_MS,
+            DurationInMs: (115 + ((day * 7 + variant * 4) % 11)) * TimeInMs.Minute,
             BackupType: "Backup",
             BackupKind: "Full",
             LastFullBackup: createdAt,
@@ -859,7 +873,17 @@ function failedUpload(): CloudUploadStatus {
     return {
         ...upload,
         Exception: "System.InvalidOperationException: Failed to upload the backup file to S3.",
-        UploadProgress: { ...upload.UploadProgress, UploadState: "Uploading", UploadedInBytes: 15_728_640 },
+        UploadProgress: { ...upload.UploadProgress, UploadState: "Done", UploadedInBytes: 15_728_640 },
+    };
+}
+
+function uploadFailedBeforeStart(): CloudUploadStatus {
+    const upload = skippedUpload();
+
+    return {
+        ...upload,
+        Exception: "System.UnauthorizedAccessException: Access to the backup file is denied.",
+        UploadProgress: { ...upload.UploadProgress, UploadState: "PendingUpload", TotalInBytes: 0 },
     };
 }
 

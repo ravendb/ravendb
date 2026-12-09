@@ -25,7 +25,7 @@ interface UploadStatusInfo {
 
 export function BackupUploadsTable({ result }: { result: Pick<BackupResult, UploadKey> }) {
     const uploads = UPLOAD_DESTINATIONS.map(({ key, label }) => ({ label, status: result[key] })).filter(
-        ({ status }) => status && !status.Skipped
+        ({ status }) => status && (!status.Skipped || status.Exception)
     );
 
     if (uploads.length === 0) {
@@ -86,13 +86,12 @@ function getUploadStatusInfo(status: CloudUploadStatus): UploadStatusInfo {
 
 function formatUploadedSize(status: CloudUploadStatus) {
     const progress = status.UploadProgress;
-    if (!progress) {
+    if (!progress?.TotalInBytes) {
         return "-";
     }
 
     const total = genUtils.formatBytesToSize(progress.TotalInBytes);
+    const isFullyUploaded = progress.UploadState === "Done" && !status.Exception;
 
-    return progress.UploadState === "Done"
-        ? total
-        : `${genUtils.formatBytesToSize(progress.UploadedInBytes)} of ${total}`;
+    return isFullyUploaded ? total : `${genUtils.formatBytesToSize(progress.UploadedInBytes)} of ${total}`;
 }

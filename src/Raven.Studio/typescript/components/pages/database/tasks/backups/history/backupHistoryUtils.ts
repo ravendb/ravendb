@@ -95,16 +95,27 @@ const TRIGGER_FILTERS: BackupTriggerFilter[] = ["Automatic", "Manual"];
 
 export const TRIGGER_OPTIONS = TRIGGER_FILTERS.map((filter) => ({ value: filter, label: filter }));
 
+export const COLUMN_LABELS = {
+    taskName: "Task name",
+    database: "Database",
+    node: "Node",
+    type: "Type",
+    trigger: "Trigger",
+    date: "Date",
+    duration: "Duration",
+    status: "Status",
+};
+
 const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
-    { value: "TaskName", label: "Task name" },
-    { value: "Node", label: "Node" },
-    { value: "Date", label: "Date" },
-    { value: "Duration", label: "Duration" },
+    { value: "TaskName", label: COLUMN_LABELS.taskName },
+    { value: "Node", label: COLUMN_LABELS.node },
+    { value: "Date", label: COLUMN_LABELS.date },
+    { value: "Duration", label: COLUMN_LABELS.duration },
 ];
 
 const SERVER_WIDE_SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
     SORT_BY_OPTIONS[0],
-    { value: "Database", label: "Database" },
+    { value: "Database", label: COLUMN_LABELS.database },
     ...SORT_BY_OPTIONS.slice(1),
 ];
 
@@ -157,6 +168,10 @@ export function getStatus(entry: BackupHistoryEntry): BackupRunStatus {
 
 export function getStatusInfo(status: BackupRunStatus) {
     return STATUS_INFO[status];
+}
+
+export function isSkipSeries(entry: Pick<BackupHistoryEntry, "SkippedCount">) {
+    return entry.SkippedCount > 1;
 }
 
 export function isBackupRunStatus(value: string): value is BackupRunStatus {
@@ -226,8 +241,8 @@ export function getRunType(entry: Pick<BackupHistoryEntry, "BackupKind" | "Backu
     return entry.BackupType === "Snapshot" ? "Snapshot" : "Full";
 }
 
-export function formatDate(entry: BackupHistoryEntry) {
-    return genUtils.formatUtcDateAsLocal(entry.CreatedAt);
+export function formatDate(entry: Pick<BackupHistoryEntry, "CreatedAt" | "LastSkippedAt">) {
+    return genUtils.formatUtcDateAsLocal(entry.LastSkippedAt ?? entry.CreatedAt);
 }
 
 export function formatDurationInMs(durationInMs: number | null) {
@@ -269,10 +284,12 @@ export function mapToTimelineGroups(
     timeline: BackupHistoryTimeline,
     range: TimeRange,
     stepInMs: number,
-    isServerWide: boolean
+    databaseName: string | null
 ): TimelineGroup<BackupTimelineCell>[] {
+    const isServerWide = databaseName == null;
     const mapping: TimelineMapping = {
         range,
+        databaseName,
         isServerWide,
         getBucketRange: (bucketStart) => {
             const start = new Date(bucketStart);
@@ -363,6 +380,7 @@ function formatDays(days: number) {
 
 interface TimelineMapping {
     range: TimeRange;
+    databaseName: string | null;
     isServerWide: boolean;
     getBucketRange: (bucketStart: string) => TimeRange;
 }
@@ -494,7 +512,10 @@ type StatusCounts = ReturnType<typeof getStatusCounts>;
 
 function getCellSummary(range: TimeRange, firstRunAt: string, statusCounts: StatusCounts, count: number) {
     if (count === 1) {
-        return `${formatTimelineDate(new Date(firstRunAt))}: ${STATUS_INFO[statusCounts[0].status].label}`;
+        const { status } = statusCounts[0];
+        const time = status === "Skipped" ? formatTimelineRange(range) : formatTimelineDate(new Date(firstRunAt));
+
+        return `${time}: ${STATUS_INFO[status].label}`;
     }
 
     const statuses = statusCounts.map(
@@ -516,7 +537,7 @@ function mapToTimelineOverlap(overlap: BackupTimelineOverlap, mapping: TimelineM
         ...mapping.getBucketRange(overlap.Start),
         durationInMs: overlap.DurationInMs,
         names: overlap.Tasks.map((task) =>
-            getTaskLabel(getTaskName(task), mapping.isServerWide ? task.DatabaseName : null)
+            getTaskLabel(getTaskName(task), task.DatabaseName === mapping.databaseName ? null : task.DatabaseName)
         ),
     };
 }

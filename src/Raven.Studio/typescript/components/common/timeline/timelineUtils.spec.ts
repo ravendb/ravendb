@@ -1,8 +1,6 @@
 import moment from "moment";
-import { alignToStep, formatTimelineRange, getTimelineStep } from "./timelineUtils";
-
-const HOUR_IN_MS = 3_600_000;
-const DAY_IN_MS = 24 * HOUR_IN_MS;
+import { TimeInMs } from "common/constants/timeInMs";
+import { formatTimelineRange, getGridStart, getTimelineStep, snapRangeToStep } from "./timelineUtils";
 
 function lastDays(days: number) {
     const end = moment("2026-11-25T10:37:12");
@@ -11,10 +9,10 @@ function lastDays(days: number) {
 
 describe("getTimelineStep", () => {
     it.each([
-        { days: 7, width: 940, step: 3 * HOUR_IN_MS },
-        { days: 7, width: 1580, step: HOUR_IN_MS },
-        { days: 30, width: 940, step: 12 * HOUR_IN_MS },
-        { days: 365, width: 1580, step: 7 * DAY_IN_MS },
+        { days: 7, width: 940, step: 3 * TimeInMs.Hour },
+        { days: 7, width: 1580, step: TimeInMs.Hour },
+        { days: 30, width: 940, step: 12 * TimeInMs.Hour },
+        { days: 365, width: 1580, step: 7 * TimeInMs.Day },
     ])("keeps the cells of $days days readable at $width px", ({ days, width, step }) => {
         expect(getTimelineStep(lastDays(days), width)).toBe(step);
     });
@@ -28,11 +26,27 @@ describe("getTimelineStep", () => {
     });
 });
 
-describe("alignToStep", () => {
-    it("moves the date back to a whole step of the local day", () => {
-        const aligned = alignToStep(lastDays(7).start, 3 * HOUR_IN_MS);
+describe("getGridStart", () => {
+    it("moves the start back to a whole step of the local day", () => {
+        const gridStart = getGridStart(lastDays(7), 3 * TimeInMs.Hour);
 
-        expect(moment(aligned).format("YYYY-MM-DD HH:mm:ss")).toBe("2026-11-18 09:00:00");
+        expect(moment(gridStart).format("YYYY-MM-DD HH:mm:ss")).toBe("2026-11-18 09:00:00");
+    });
+});
+
+describe("snapRangeToStep", () => {
+    it("snaps to the grid of steps longer than one day", () => {
+        const stepInMs = 7 * TimeInMs.Day;
+        const gridStart = getGridStart(lastDays(365), stepInMs);
+        const selected = {
+            start: moment(gridStart).add(10, "days").toDate(),
+            end: moment(gridStart).add(16, "days").toDate(),
+        };
+
+        const snapped = snapRangeToStep(selected, stepInMs, gridStart);
+
+        expect(snapped.start.getTime() - gridStart.getTime()).toBe(stepInMs);
+        expect(snapped.end.getTime() - gridStart.getTime()).toBe(3 * stepInMs);
     });
 });
 

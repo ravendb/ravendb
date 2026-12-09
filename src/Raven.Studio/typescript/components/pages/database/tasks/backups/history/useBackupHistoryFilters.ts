@@ -63,6 +63,15 @@ export function useBackupHistoryFilters(
     };
 
     const defaultTimespanInDays = getDefaultTimespanInDays(retentionPeriodInDays);
+    const timespanOptions = getTimespanOptions(retentionPeriodInDays);
+    const isTimespanAvailable =
+        filters.timespanInDays == null || timespanOptions.some((option) => option.value === filters.timespanInDays);
+
+    if (!isTimespanAvailable) {
+        setFilters({ ...filters, timespanInDays: null });
+    }
+
+    const selectedTimespanInDays = isTimespanAvailable ? filters.timespanInDays : null;
 
     const getFilterCategories = (counts: BackupHistoryFilterCounts | null): FilterCategory[] => [
         ...(isServerWide ? [databaseCategory] : []),
@@ -89,8 +98,8 @@ export function useBackupHistoryFilters(
             label: "Timespan",
             icon: "clock",
             type: "singleChoice",
-            options: getTimespanOptions(retentionPeriodInDays),
-            selectedValue: filters.timespanInDays,
+            options: timespanOptions,
+            selectedValue: selectedTimespanInDays,
             defaultValue: defaultTimespanInDays,
             onChange: setFilter("timespanInDays"),
         } satisfies SingleChoiceFilterCategory<number>,
@@ -125,7 +134,7 @@ export function useBackupHistoryFilters(
     return {
         filters,
         hasActiveFilters,
-        timespanInDays: filters.timespanInDays ?? defaultTimespanInDays,
+        timespanInDays: selectedTimespanInDays ?? defaultTimespanInDays,
         setTaskName: setFilter("taskName"),
         getFilterCategories,
     };

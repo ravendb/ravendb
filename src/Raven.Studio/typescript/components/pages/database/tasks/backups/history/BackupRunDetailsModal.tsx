@@ -3,6 +3,7 @@ import { useAsync } from "react-async-hook";
 import Badge from "react-bootstrap/Badge";
 import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
+import genUtils from "common/generalUtils";
 import Code from "components/common/Code";
 import { EmptySet } from "components/common/EmptySet";
 import { Icon } from "components/common/Icon";
@@ -23,6 +24,7 @@ import {
     getRunType,
     getStatus,
     getTriggerLabel,
+    isSkipSeries,
 } from "./backupHistoryUtils";
 import "./BackupRunDetailsModal.scss";
 
@@ -56,7 +58,7 @@ export function BackupRunAtLocationModal({ location, isServerWide, onClose }: Ba
             databaseNames: [databaseName],
             taskId,
             shardNumber,
-            nodeTag,
+            nodeTags: [nodeTag],
             from,
             to: new Date(from.getTime() + 1),
             groupBy: "None",
@@ -122,7 +124,9 @@ function BackupRunModalFooter({ onClose, children }: { onClose: () => void; chil
 function BackupRunDetails({ run, isServerWide, onClose }: BackupRunDetailsModalProps) {
     const { tasksService } = useServices();
     const { databaseName, taskId, shardNumber, entry } = run;
-    const { value: isLogVisible, toggle: toggleIsLogVisible } = useBoolean(getStatus(entry) === "Failed");
+    const status = getStatus(entry);
+    const isSkipped = status === "Skipped";
+    const { value: isLogVisible, toggle: toggleIsLogVisible } = useBoolean(status === "Failed");
 
     const asyncResult = useAsync(
         () =>
@@ -136,6 +140,7 @@ function BackupRunDetails({ run, isServerWide, onClose }: BackupRunDetailsModalP
     );
 
     const result = asyncResult.status === "success" ? asyncResult.result : null;
+    const hasLog = result != null && !isSkipped;
 
     return (
         <>
@@ -152,7 +157,8 @@ function BackupRunDetails({ run, isServerWide, onClose }: BackupRunDetailsModalP
                 {asyncResult.status === "success" && !result && (
                     <EmptySet compact>No details were saved for this backup</EmptySet>
                 )}
-                {result && (
+                {result && isSkipped && <SkipReason messages={result.Messages} />}
+                {hasLog && (
                     <>
                         <SmugglerResultTable progress={result} className="mb-0" />
                         <BackupUploadsTable result={result} />
@@ -177,7 +183,7 @@ function BackupRunDetails({ run, isServerWide, onClose }: BackupRunDetailsModalP
                 )}
             </Modal.Body>
             <BackupRunModalFooter onClose={onClose}>
-                {result && (
+                {hasLog && (
                     <Button variant="secondary" aria-expanded={isLogVisible} onClick={toggleIsLogVisible}>
                         <Icon icon="logs" />
                         {isLogVisible ? "Hide log" : "Show log"}
@@ -185,6 +191,25 @@ function BackupRunDetails({ run, isServerWide, onClose }: BackupRunDetailsModalP
                 )}
             </BackupRunModalFooter>
         </>
+    );
+}
+
+const LOG_MESSAGE_PREFIX = /^\[[^\]]*\]\s*/;
+
+function SkipReason({ messages }: { messages: string[] | null }) {
+    if (!messages?.length) {
+        return <EmptySet compact>No reason was saved for this skipped backup</EmptySet>;
+    }
+
+    return (
+        <div>
+            <div className="small-label mb-1">Reason</div>
+            {messages.map((message, index) => (
+                <p key={index} className="mb-0">
+                    {message.replace(LOG_MESSAGE_PREFIX, "")}
+                </p>
+            ))}
+        </div>
     );
 }
 
@@ -211,8 +236,21 @@ function BackupRunSummary({ run, isServerWide }: Omit<BackupRunDetailsModalProps
             <dd>{getRunType(entry)}</dd>
             <dt>Trigger</dt>
             <dd>{entry.Trigger ? getTriggerLabel(entry.Trigger) : "Unknown"}</dd>
-            <dt>Date</dt>
-            <dd>{formatDate(entry)}</dd>
+            {isSkipSeries(entry) ? (
+                <>
+                    <dt>Skipped</dt>
+                    <dd>{entry.SkippedCount.toLocaleString()} times</dd>
+                    <dt>First skip</dt>
+                    <dd>{genUtils.formatUtcDateAsLocal(entry.CreatedAt)}</dd>
+                    <dt>Last skip</dt>
+                    <dd>{genUtils.formatUtcDateAsLocal(entry.LastSkippedAt)}</dd>
+                </>
+            ) : (
+                <>
+                    <dt>Date</dt>
+                    <dd>{formatDate(entry)}</dd>
+                </>
+            )}
             <dt>Duration</dt>
             <dd>{formatDuration(entry)}</dd>
             <dt>Status</dt>
