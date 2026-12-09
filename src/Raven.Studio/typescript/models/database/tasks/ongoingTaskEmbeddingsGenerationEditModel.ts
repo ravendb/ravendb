@@ -1,13 +1,13 @@
 ﻿/// <reference path="../../../../typings/tsd.d.ts"/>
 import ongoingTaskEditModel = require("models/database/tasks/ongoingTaskEditModel");
 import TaskUtils = require("components/utils/TaskUtils");
-import TimeInSeconds = require("common/constants/timeInSeconds");
+import time = require("common/constants/time");
 import genUtils = require("common/generalUtils");
 
 type EmbeddingsSource = "script" | "paths";
 
 const defaultChunkingMethod: Raven.Client.Documents.Operations.AI.ChunkingMethod = "PlainTextSplit";
-const defaultEmbeddingsCacheForQueryingExpiration = TimeInSeconds.TimeInSeconds.Day * 14;
+const defaultEmbeddingsCacheForQueryingExpiration = time.SECONDS_IN.day * 14;
 
 class ongoingTaskEmbeddingsGenerationEditModel extends ongoingTaskEditModel {
     identifier = ko.observable<string>();
@@ -60,7 +60,7 @@ class ongoingTaskEmbeddingsGenerationEditModel extends ongoingTaskEditModel {
     ];
     quantizationTypeLabel: KnockoutComputed<string>;
 
-    embeddingsCacheExpiration = ko.observable<number>(TimeInSeconds.TimeInSeconds.Day * 90);
+    embeddingsCacheExpiration = ko.observable<number>(time.SECONDS_IN.day * 90);
 
     embeddingsSource = ko.observable<EmbeddingsSource>("paths");
     embeddingsSourceLabel: KnockoutComputed<string>;

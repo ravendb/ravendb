@@ -2,7 +2,8 @@ import { composeStories } from "@storybook/react-webpack5";
 import { commonSelectors, rtlRender_WithWaitForLoad, within } from "test/rtlTestUtils";
 import * as stories from "./BackupRunDetailsModal.stories";
 
-const { Default, Failed, Skipped, SkippedManyTimes, Snapshot, NoDetails, LoadError } = composeStories(stories);
+const { Default, Failed, Skipped, SkippedManyTimes, Snapshot, NoDetails, LoadError, NodeUnreachable } =
+    composeStories(stories);
 
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 
@@ -56,7 +57,7 @@ describe("BackupRunDetailsModal", () => {
         expect(dialog.getByText("480 times")).toBeInTheDocument();
         expect(dialog.getByText("First skip")).toBeInTheDocument();
         expect(dialog.getByText("Last skip")).toBeInTheDocument();
-        expect(dialog.getByTitle("Skipped 480 times in a row")).toHaveTextContent("Skipped ×480");
+        expect(dialog.getByTitle(/^Skipped 480 times in a row, last on /)).toHaveTextContent("Skipped ×480");
     });
 
     it("shows the number of backed up files of a snapshot", async () => {
@@ -79,5 +80,16 @@ describe("BackupRunDetailsModal", () => {
         const { screen } = await rtlRender_WithWaitForLoad(<LoadError />);
 
         expect(within(screen.getByRole("dialog")).getByText(commonSelectors.loadingError)).toBeInTheDocument();
+    });
+
+    it("says that the node of the backup did not answer instead of saying that the backup is gone", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<NodeUnreachable />);
+        const dialog = within(screen.getByRole("dialog"));
+
+        expect(
+            dialog.getByText("The history of node A could not be loaded: No answer within 15 seconds")
+        ).toBeInTheDocument();
+        expect(dialog.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+        expect(dialog.queryByText("This backup is no longer in the history")).not.toBeInTheDocument();
     });
 });

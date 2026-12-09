@@ -2,8 +2,9 @@ import { Meta, StoryObj } from "@storybook/react-webpack5";
 import { withBootstrap5, withForceRerender, withStorybookContexts } from "test/storybookTestUtils";
 import { mockServices } from "test/mocks/services/MockServices";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
-import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
-import { getRunReference } from "./backupHistoryUtils";
+import { BackupRunAtLocationModal, BackupRunDetailsModal } from "./BackupRunDetailsModal";
+import { BackupRunLocation, getRunReference } from "./backupHistoryUtils";
+import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 
@@ -16,6 +17,7 @@ interface BackupRunDetailsStoryArgs {
     hasDetails: boolean;
     hasLoadError: boolean;
     hasLongValues: boolean;
+    isNodeUnreachable: boolean;
 }
 
 export default {
@@ -32,15 +34,21 @@ export default {
             hasLongValues: args.hasLongValues,
         });
 
-        return (
-            <BackupRunDetailsModal
-                run={getRunReference(run)}
-                isServerWide={args.isServerWide}
-                onClose={() => {
-                    // nothing to close in a story
-                }}
-            />
-        );
+        const onClose = () => {
+            // nothing to close in a story
+        };
+
+        if (args.isNodeUnreachable) {
+            return (
+                <BackupRunAtLocationModal
+                    location={getLocation(run)}
+                    isServerWide={args.isServerWide}
+                    onClose={onClose}
+                />
+            );
+        }
+
+        return <BackupRunDetailsModal run={getRunReference(run)} isServerWide={args.isServerWide} onClose={onClose} />;
     },
     argTypes: {
         status: {
@@ -61,6 +69,7 @@ export default {
         hasDetails: true,
         hasLoadError: false,
         hasLongValues: false,
+        isNodeUnreachable: false,
     },
 } satisfies Meta<BackupRunDetailsStoryArgs>;
 
@@ -100,12 +109,38 @@ export const LoadError: Story = {
     args: { hasLoadError: true },
 };
 
+export const NodeUnreachable: Story = {
+    args: { isNodeUnreachable: true },
+};
+
 export const LongValues: Story = {
     args: { status: "Failed", isServerWide: true, hasLongValues: true },
 };
 
-function commonInit({ status, runType, hasDetails, hasLoadError, hasLongValues }: BackupRunDetailsStoryArgs) {
+function getLocation(run: BackupHistoryRun): BackupRunLocation {
+    return {
+        databaseName: run.DatabaseName,
+        taskId: run.TaskId,
+        shardNumber: run.ShardNumber,
+        nodeTag: run.NodeTag,
+        taskName: run.TaskName,
+        createdAt: run.CreatedAt,
+    };
+}
+
+function commonInit({
+    status,
+    runType,
+    hasDetails,
+    hasLoadError,
+    hasLongValues,
+    isNodeUnreachable,
+}: BackupRunDetailsStoryArgs) {
     const { tasksService } = mockServices;
+
+    if (isNodeUnreachable) {
+        tasksService.withBackupHistory(BackupHistoryStubs.historyOfUnreachableNode("A"));
+    }
 
     if (hasLoadError) {
         tasksService.withBackupResultError();

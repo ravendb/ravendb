@@ -241,8 +241,8 @@ export function getRunType(entry: Pick<BackupHistoryEntry, "BackupKind" | "Backu
     return entry.BackupType === "Snapshot" ? "Snapshot" : "Full";
 }
 
-export function formatDate(entry: Pick<BackupHistoryEntry, "CreatedAt" | "LastSkippedAt">) {
-    return genUtils.formatUtcDateAsLocal(entry.LastSkippedAt ?? entry.CreatedAt);
+export function formatDate(entry: Pick<BackupHistoryEntry, "CreatedAt">) {
+    return genUtils.formatUtcDateAsLocal(entry.CreatedAt);
 }
 
 export function formatDurationInMs(durationInMs: number | null) {

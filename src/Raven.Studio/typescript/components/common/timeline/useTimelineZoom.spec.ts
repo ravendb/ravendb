@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { TimeInMs } from "common/constants/timeInMs";
+import { MS_IN } from "common/constants/time";
 import { TimeRange } from "./timelineUtils";
 import { useTimelineZoom } from "./useTimelineZoom";
 
@@ -7,8 +7,8 @@ const DAY_START = new Date("2026-12-01T00:00:00.000Z").getTime();
 
 function hoursRange(startHour: number, endHour: number): TimeRange {
     return {
-        start: new Date(DAY_START + startHour * TimeInMs.Hour),
-        end: new Date(DAY_START + endHour * TimeInMs.Hour),
+        start: new Date(DAY_START + startHour * MS_IN.hour),
+        end: new Date(DAY_START + endHour * MS_IN.hour),
     };
 }
 
@@ -33,6 +33,31 @@ describe("useTimelineZoom", () => {
         rerender({ fullRange: hoursRange(1, 25) });
 
         expect(result.current.range).toEqual(hoursRange(10, 14));
+    });
+
+    it("keeps every zoom level at the end of the range at the end, so zooming out still shows the newest data", () => {
+        const { result, rerender } = renderZoom(hoursRange(0, 48));
+
+        act(() => result.current.zoomIn(hoursRange(24, 48)));
+        act(() => result.current.zoomIn(hoursRange(47, 48)));
+        rerender({ fullRange: hoursRange(1, 49) });
+        act(() => result.current.zoomOut());
+
+        expect(result.current.range).toEqual(hoursRange(25, 49));
+
+        rerender({ fullRange: hoursRange(2, 50) });
+
+        expect(result.current.range).toEqual(hoursRange(26, 50));
+    });
+
+    it("drops only the zoom levels that the range has moved past", () => {
+        const { result, rerender } = renderZoom(hoursRange(0, 24));
+
+        act(() => result.current.zoomIn(hoursRange(0, 12)));
+        act(() => result.current.zoomIn(hoursRange(0, 2)));
+        rerender({ fullRange: hoursRange(3, 27) });
+
+        expect(result.current.range).toEqual(hoursRange(3, 12));
     });
 
     it("drops a zoom that the range has moved past", () => {
