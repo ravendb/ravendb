@@ -52,9 +52,8 @@ public class AiAnswer<TAnswer>
     /// </para>
     ///
     /// <para>
-    /// The token references document revisions. If those revisions are purged (by the revisions
-    /// retention policy or by <see cref="AiOperations.PurgeConversationSnapshotsAsync"/>),
-    /// the token becomes invalid and <see cref="AiOperations.ForkConversationAsync"/> will fail.
+    /// The token references document revisions. If those revisions are gone, the token becomes
+    /// invalid and <see cref="AiOperations.ForkConversationAsync"/> will fail.
     /// </para>
     /// </summary>
     public string SnapshotToken;

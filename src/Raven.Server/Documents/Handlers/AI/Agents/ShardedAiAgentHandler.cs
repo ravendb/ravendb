@@ -61,11 +61,5 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         {
             throw new NotSupportedInShardingException("AI Agents for a sharded database are currently not supported");
         }
-
-        [RavenShardedAction("/databases/*/ai/agent/snapshots", "DELETE")]
-        public Task PurgeConversationSnapshots()
-        {
-            throw new NotSupportedInShardingException("AI Agents for a sharded database are currently not supported");
-        }
     }
 }

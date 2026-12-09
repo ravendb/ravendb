@@ -50,8 +50,7 @@ public class AiConversationCreationOptions : IDynamicJson
     /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
     /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
     /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
-    /// If revisions are purged (by policy or by <see cref="AiOperations.PurgeConversationSnapshotsAsync"/>),
-    /// any <see cref="AiAnswer{TAnswer}.SnapshotToken"/> referencing those revisions becomes invalid
+    /// Once revisions are gone, any <see cref="AiAnswer{TAnswer}.SnapshotToken"/> referencing them becomes invalid
     /// and <see cref="AiOperations.ForkConversationAsync"/> will fail.
     /// </para>
     ///

@@ -37,9 +37,8 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 ///
 /// <para>
 /// <strong>Important:</strong> This operation requires that the revisions referenced by the
-/// snapshot token still exist. If they have been purged by the revisions retention policy
-/// or by <see cref="AiOperations.PurgeConversationSnapshotsAsync"/>, this operation will
-/// fail with an error identifying the missing revision.
+/// snapshot token still exist. If they are gone, this operation fails with an error identifying
+/// the missing revision.
 /// </para>
 /// </summary>
 public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>

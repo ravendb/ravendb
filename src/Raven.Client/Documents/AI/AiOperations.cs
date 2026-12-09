@@ -226,8 +226,7 @@ public class AiOperations
     ///
     /// <para>
     /// <strong>Important:</strong> This operation requires that the revisions referenced by the
-    /// snapshot token still exist. If they have been purged by the revisions retention policy
-    /// or by <see cref="PurgeConversationSnapshotsAsync"/>, this operation will fail.
+    /// snapshot token still exist. If they are gone, this operation will fail.
     /// </para>
     /// </summary>
     /// <param name="snapshotToken">
@@ -326,61 +325,5 @@ public class AiOperations
     public AiForkConversationResult RewindConversation(string conversationId, string snapshotToken, string expectedChangeVector = null)
     {
         return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, snapshotToken, expectedChangeVector));
-    }
-
-
-    /// <summary>
-    /// Deletes the snapshots taken for the specified conversation. The conversation itself is not
-    /// affected.
-    ///
-    /// <para>
-    /// Use this when the conversation has no more need to fork its snapshots,
-    /// or to reclaim storage used by accumulated snapshots.
-    /// </para>
-    ///
-    /// <para>
-    /// Only the revisions this feature created are deleted. History that a revisions policy on the
-    /// collection keeps is left alone, and so is every document outside the conversation. Where
-    /// such a policy is configured the snapshots name its revisions rather than making their own,
-    /// so there is nothing here to delete and the outstanding tokens keep working.
-    /// </para>
-    ///
-    /// <para>
-    /// Write access to the database is enough to call this, although deleting revisions is
-    /// otherwise a database administrator's operation (<c>admin/revisions</c>). The exception is
-    /// deliberate: these revisions are the conversation's own, and removing them is part of using
-    /// it. Removing the history a revisions policy keeps still takes an administrator.
-    /// </para>
-    /// </summary>
-    /// <param name="conversationId">The conversation whose snapshots should be purged.</param>
-    /// <param name="token">A cancellation token.</param>
-    public Task PurgeConversationSnapshotsAsync(string conversationId, CancellationToken token = default)
-    {
-        return _executor.SendAsync(new PurgeConversationSnapshotsOperation(conversationId), token);
-    }
-
-    /// <summary>
-    /// Deletes the snapshots taken for the specified conversation strictly before the given date.
-    /// The conversation itself is not affected, and the limits described in
-    /// <see cref="PurgeConversationSnapshotsAsync(string, CancellationToken)"/> apply here too.
-    /// </summary>
-    /// <param name="conversationId">The conversation whose snapshots should be purged.</param>
-    /// <param name="before">Only snapshots created strictly before this date (UTC, exclusive) will be deleted.</param>
-    /// <param name="token">A cancellation token.</param>
-    public Task PurgeConversationSnapshotsAsync(string conversationId, DateTime before, CancellationToken token = default)
-    {
-        return _executor.SendAsync(new PurgeConversationSnapshotsOperation(conversationId, before), token);
-    }
-
-    /// <inheritdoc cref="PurgeConversationSnapshotsAsync(string, CancellationToken)"/>
-    public void PurgeConversationSnapshots(string conversationId)
-    {
-        AsyncHelpers.RunSync(() => PurgeConversationSnapshotsAsync(conversationId));
-    }
-
-    /// <inheritdoc cref="PurgeConversationSnapshotsAsync(string, DateTime, CancellationToken)"/>
-    public void PurgeConversationSnapshots(string conversationId, DateTime before)
-    {
-        AsyncHelpers.RunSync(() => PurgeConversationSnapshotsAsync(conversationId, before));
     }
 }
