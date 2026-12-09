@@ -10,6 +10,8 @@ $bar-colors: (
     "info": colors.$info-var,
 );
 
+$row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
+
 .card.timeline-panel {
     --bs-card-border-width: #{sizes.$border-width};
     --bs-card-border-color: #{colors.$border-color-light-var};
@@ -303,6 +305,19 @@ $bar-colors: (
         background: colors.$panel-bg-1-var;
     }
 
+    .timeline-subgroup:not(.timeline-subgroup-expanded) > .timeline-subgroup-row {
+        border-radius: sizes.$border-radius;
+
+        &:hover,
+        &:has(:focus-visible) {
+            background: $row-hover-bg;
+
+            .timeline-lane {
+                background: none;
+            }
+        }
+    }
+
     .timeline-rows {
         padding-block: sizes.$gutter-xxxs;
     }
@@ -372,7 +387,7 @@ $bar-colors: (
 
         &:hover,
         &:has(:focus-visible) {
-            background: color-mix(in srgb, colors.$text-color-var 8%, transparent);
+            background: $row-hover-bg;
         }
 
         .timeline-label {
