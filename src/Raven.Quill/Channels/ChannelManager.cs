@@ -165,12 +165,24 @@ internal sealed class ChannelManager(
                 restarting[key] = health;
         }
 
-        var stopResults = await Task.WhenAll(stopping.Select(async s =>
-            (s.Key, s.Runtime, Stopped: await StopRuntimeAsync(s.Key, s.Runtime, hasSuccessor: desired.ContainsKey(s.Key)))));
+        var stops = new List<((string Database, string ChannelId) Key, IChannelRuntime Runtime, Task<bool> Stopped)>(stopping.Count);
+        foreach (var (key, runtime) in stopping)
+            stops.Add((key, runtime, StopRuntimeAsync(key, runtime, hasSuccessor: desired.ContainsKey(key))));
+
+        var stopResults = await Task.WhenAll(stops.Select(stop => stop.Stopped));
 
         // A stopped runtime whose channel is still wanted stays registered until its successor
         // overwrites it below, so the health endpoints never see the channel without one.
-        var replaceable = stopResults.Where(r => r.Stopped).ToDictionary(r => r.Key, r => r.Runtime);
+        var replaceable = new Dictionary<(string Database, string ChannelId), IChannelRuntime>();
+        foreach (var stop in stops)
+        {
+            var stopped = await stop.Stopped;
+
+            if (stopped)
+            {
+                replaceable.Add(stop.Key, stop.Runtime);
+            }
+        }
 
         foreach (var (key, entry) in desired)
         {
