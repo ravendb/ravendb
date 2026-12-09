@@ -1007,7 +1007,7 @@ namespace Raven.Server.ServerWide.Maintenance
                     continue; // skip the check for faulty indexes
                 }
 
-                if (currentIndexStats.State == IndexState.Disabled)
+                if (currentIndexStats.State == IndexState.Disabled || currentIndexStats.Status == IndexRunningStatus.Disabled)
                     continue;
 
                 var lastIndexEtag = currentIndexStats.LastIndexedEtag;
