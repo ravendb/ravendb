@@ -1,4 +1,5 @@
 import Badge from "react-bootstrap/Badge";
+import genUtils from "common/generalUtils";
 import { Icon } from "components/common/Icon";
 import { getStatus, getStatusInfo, isSkipSeries } from "./backupHistoryUtils";
 import "./BackupStatusBadge.scss";
@@ -13,7 +14,11 @@ export function BackupStatusBadge({ entry }: { entry: BackupHistoryEntry }) {
             pill
             bg={color}
             className="backup-status-badge"
-            title={skippedCount ? `Skipped ${skippedCount} times in a row` : undefined}
+            title={
+                skippedCount
+                    ? `Skipped ${skippedCount} times in a row, last on ${genUtils.formatUtcDateAsLocal(entry.LastSkippedAt)}`
+                    : undefined
+            }
         >
             <Icon icon={icon} />
             {label}

@@ -1,7 +1,7 @@
-import { TimeInSeconds } from "common/constants/timeInSeconds";
+import { SECONDS_IN } from "common/constants/time";
 import { EditGenAiTaskFormData } from "./editGenAiTaskValidation";
 
-const DEFAULT_TRACING_EXPIRATION_IN_SECONDS = TimeInSeconds.Day * 14;
+const DEFAULT_TRACING_EXPIRATION_IN_SECONDS = SECONDS_IN.day * 14;
 
 const getDefaultValues = (dto: Raven.Client.Documents.Operations.OngoingTasks.GenAi): EditGenAiTaskFormData => {
     if (!dto) {

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 import { fn, userEvent } from "storybook/test";
 import moment from "moment";
-import { TimeInMs } from "common/constants/timeInMs";
+import { MS_IN } from "common/constants/time";
 import { withBootstrap5, withStorybookContexts } from "test/storybookTestUtils";
 import {
     Timeline,
@@ -27,7 +27,7 @@ const FULL_RANGE: TimeRange = { start: RANGE_START.toDate(), end: RANGE_START.cl
 
 const STEP_IN_HOURS = 1;
 
-const MIN_ZOOMED_RANGE_IN_MS = TimeInMs.Hour;
+const MIN_ZOOMED_RANGE_IN_MS = MS_IN.hour;
 
 interface TimelineStoryArgs {
     subgroupsCount: number;
@@ -255,5 +255,5 @@ function cell(
 }
 
 function overlap(id: string, hour: number, names: string[]): TimelineOverlap {
-    return { id, ...getHourRange(hour), durationInMs: 25 * TimeInMs.Minute, names };
+    return { id, ...getHourRange(hour), durationInMs: 25 * MS_IN.minute, names };
 }

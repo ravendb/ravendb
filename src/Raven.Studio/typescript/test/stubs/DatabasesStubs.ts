@@ -1,7 +1,7 @@
 import nonShardedDatabase from "models/resources/nonShardedDatabase";
 import shardedDatabase from "models/resources/shardedDatabase";
 import document from "models/database/documents/document";
-import { TimeInSeconds } from "common/constants/timeInSeconds";
+import { SECONDS_IN } from "common/constants/time";
 import { RevisionsPreviewResultItem } from "commands/database/documents/getRevisionsPreviewCommand";
 import { ServerWideConnectionStringDto } from "components/pages/database/settings/connectionStrings/store/connectionStringsMapsFromDto";
 import DetailedDatabaseStatistics = Raven.Client.Documents.Operations.DetailedDatabaseStatistics;
@@ -1213,7 +1213,7 @@ return docs[0];`,
         return {
             Disabled: false,
             MinimumEntriesAgeToKeepInMin: 1,
-            CleanerFrequencyInSec: 5 * TimeInSeconds.Minute,
+            CleanerFrequencyInSec: 5 * SECONDS_IN.minute,
         };
     }
 
@@ -1335,7 +1335,7 @@ return docs[0];`,
             Disabled: false,
             Destinations: this.generateDestinations(5),
             MaxItemsToProcess: 32,
-            CheckFrequencyInSec: 5 * TimeInSeconds.Minute,
+            CheckFrequencyInSec: 5 * SECONDS_IN.minute,
         };
     }
 
