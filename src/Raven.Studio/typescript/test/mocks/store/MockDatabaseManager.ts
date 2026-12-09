@@ -53,6 +53,10 @@ export class MockDatabaseManager {
         return value;
     }
 
+    withoutActiveDatabase() {
+        globalDispatch(databaseActions.activeDatabaseChanged(null));
+    }
+
     protected createValue<T>(value: MockedValue<T>, defaultValue: T): T {
         return createValue(value, defaultValue);
     }

@@ -7,6 +7,7 @@ import { BackupDetailsButton, BackupNodeTag, BackupTaskLabel } from "./BackupHis
 import { BackupStatusBadge } from "./BackupStatusBadge";
 import {
     BackupRunReference,
+    COLUMN_LABELS,
     formatDate,
     formatDuration,
     getRunReference,
@@ -64,7 +65,7 @@ function getRowId({ databaseName, taskId, shardNumber, entry }: BackupRunReferen
 function getColumns(isServerWide: boolean): ColumnDef<BackupRunReference>[] {
     const databaseColumn: ColumnDef<BackupRunReference> = {
         id: "Database",
-        header: "Database",
+        header: COLUMN_LABELS.database,
         accessorFn: (run) => run.databaseName,
         cell: ({ row }) => <span title={row.original.databaseName}>{row.original.databaseName}</span>,
         meta: { relativeWidth: 10 },
@@ -80,7 +81,7 @@ function getColumns(isServerWide: boolean): ColumnDef<BackupRunReference>[] {
         },
         {
             id: "TaskName",
-            header: "Task name",
+            header: COLUMN_LABELS.taskName,
             accessorFn: (run) => run.taskName,
             cell: ({ row }) => <BackupTaskLabel run={row.original} />,
             minSize: 120,
@@ -89,41 +90,41 @@ function getColumns(isServerWide: boolean): ColumnDef<BackupRunReference>[] {
         ...(isServerWide ? [databaseColumn] : []),
         {
             id: "Node",
-            header: "Node",
+            header: COLUMN_LABELS.node,
             accessorFn: (run) => run.entry.NodeTag,
             cell: ({ row }) => <BackupNodeTag nodeTag={row.original.entry.NodeTag} />,
             size: 64,
         },
         {
             id: "BackupType",
-            header: "Type",
+            header: COLUMN_LABELS.type,
             accessorFn: (run) => getRunType(run.entry),
             minSize: 104,
             meta: { relativeWidth: 10 },
         },
         {
             id: "Trigger",
-            header: "Trigger",
+            header: COLUMN_LABELS.trigger,
             accessorFn: (run) => run.entry.Trigger && getTriggerLabel(run.entry.Trigger),
             minSize: 90,
             meta: { relativeWidth: 9 },
         },
         {
             id: "Date",
-            header: "Date",
+            header: COLUMN_LABELS.date,
             accessorFn: (run) => formatDate(run.entry),
             size: 216,
         },
         {
             id: "Duration",
-            header: "Duration",
+            header: COLUMN_LABELS.duration,
             accessorFn: (run) => formatDuration(run.entry),
             minSize: 120,
             meta: { relativeWidth: 12 },
         },
         {
             id: "Status",
-            header: "Status",
+            header: COLUMN_LABELS.status,
             accessorFn: (run) => run.entry.Status,
             cell: ({ row }) => <BackupStatusBadge entry={row.original.entry} />,
             size: 120,

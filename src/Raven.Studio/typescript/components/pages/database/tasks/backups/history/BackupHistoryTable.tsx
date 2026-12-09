@@ -22,6 +22,7 @@ import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
     BackupHistorySort,
     BackupRunReference,
+    COLUMN_LABELS,
     formatDate,
     formatDuration,
     getGroupRunReference,
@@ -72,27 +73,32 @@ export function BackupHistoryTable({
     const pageSize = selectedPageSize ?? defaultPageSize;
     const rowsRef = useRef<HTMLDivElement>(null);
 
-    const [firstItemIndex, setFirstItemIndex] = useResettableState(0, [serverQuery, sort, groupBy]);
+    const queryKeys = [serverQuery, sort, groupBy];
+    const [firstItemIndex, setFirstItemIndex] = useResettableState(0, queryKeys);
     const page = Math.floor(firstItemIndex / pageSize) + 1;
-    const [firstPageTotalCount, setFirstPageTotalCount] = useState<number>(null);
+    const [countedTotal, setCountedTotal] = useResettableState<number>(null, queryKeys);
 
     const asyncHistory = useAsync(
-        () =>
-            tasksService.getBackupHistory({
+        async () => {
+            const history = await tasksService.getBackupHistory({
                 ...serverQuery,
                 groupBy,
                 sortBy: sort.sortBy,
                 descending: sort.isDescending,
                 start: (page - 1) * pageSize,
                 pageSize,
-                countTotal: page === 1,
-            }),
+                countTotal: page === 1 || countedTotal == null,
+            });
+            const totalCount = history.TotalResults === NOT_COUNTED_TOTAL ? countedTotal : history.TotalResults;
+
+            return { history, groupBy, page, pageSize, totalCount };
+        },
         [serverQuery, groupBy, sort, page, pageSize, refreshKey],
         {
             setLoading: (state) => ({ ...state, loading: true }),
-            onSuccess: (result) => {
-                if (result.TotalResults !== NOT_COUNTED_TOTAL) {
-                    setFirstPageTotalCount(result.TotalResults);
+            onSuccess: ({ totalCount }, { isCurrent }) => {
+                if (isCurrent()) {
+                    setCountedTotal(totalCount);
                 }
             },
         }
@@ -102,12 +108,12 @@ export function BackupHistoryTable({
         return <LoadError refresh={asyncHistory.execute} />;
     }
 
-    const history = asyncHistory.result;
-    if (!history) {
+    const loaded = asyncHistory.result;
+    if (!loaded) {
         return <LoadingView />;
     }
 
-    const totalCount = history.TotalResults === NOT_COUNTED_TOTAL ? firstPageTotalCount : history.TotalResults;
+    const { history, totalCount } = loaded;
 
     const scrollRowsToTop = () => {
         if (rowsRef.current) {
@@ -116,15 +122,16 @@ export function BackupHistoryTable({
     };
 
     const pagination: PaginationBarState = {
-        ...getPageRange(page, pageSize, totalCount),
+        ...getPageRange(loaded.page, loaded.pageSize, totalCount),
         onPageChange: (nextPage) => {
-            setFirstItemIndex((nextPage - 1) * pageSize);
+            setFirstItemIndex((nextPage - 1) * loaded.pageSize);
             scrollRowsToTop();
         },
         pageSizeSelector: {
             pageSize,
             options: [...new Set([pageSize, defaultPageSize, ...PAGE_SIZE_OPTIONS])].sort((a, b) => a - b),
             onChange: (nextPageSize) => {
+                setFirstItemIndex((loaded.page - 1) * loaded.pageSize);
                 setSelectedPageSize(nextPageSize);
                 scrollRowsToTop();
             },
@@ -135,7 +142,7 @@ export function BackupHistoryTable({
         <div
             className={classNames("backup-history-table", {
                 "backup-history-table-server-wide": isServerWide,
-                "backup-history-reloading": asyncHistory.loading,
+                "is-reloading": asyncHistory.loading,
             })}
             style={{ minHeight: MIN_LIST_HEIGHT_IN_PX }}
             aria-busy={asyncHistory.loading}
@@ -145,7 +152,7 @@ export function BackupHistoryTable({
                 reportedNodeTags={reportedUnreachableNodeTags}
                 className="mb-2"
             />
-            {groupBy === "None" ? (
+            {loaded.groupBy === "None" ? (
                 <BackupRunsList
                     runs={history.Runs}
                     isEmpty={totalCount === 0}
@@ -157,20 +164,20 @@ export function BackupHistoryTable({
                 <div ref={rowsRef} className="backup-history-table-rows">
                     <div className="backup-history-table-header-container">
                         <div className="backup-history-row backup-history-table-header">
-                            <div>Task name</div>
-                            {isServerWide && <div>Database</div>}
-                            <div>Node</div>
-                            <div>Type</div>
-                            <div>Trigger</div>
-                            <div>Date</div>
-                            <div>Duration</div>
-                            <div>Status</div>
+                            <div>{COLUMN_LABELS.taskName}</div>
+                            {isServerWide && <div>{COLUMN_LABELS.database}</div>}
+                            <div>{COLUMN_LABELS.node}</div>
+                            <div>{COLUMN_LABELS.type}</div>
+                            <div>{COLUMN_LABELS.trigger}</div>
+                            <div>{COLUMN_LABELS.date}</div>
+                            <div>{COLUMN_LABELS.duration}</div>
+                            <div>{COLUMN_LABELS.status}</div>
                         </div>
                     </div>
                     {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
                     {history.Groups.map((group) => (
                         <BackupGroupPanel
-                            key={`${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`}
+                            key={getGroupKey(group)}
                             group={group}
                             serverQuery={serverQuery}
                             isServerWide={isServerWide}
@@ -266,8 +273,9 @@ function IncrementalBackupRows({
     reportedUnreachableNodeTags,
 }: BackupGroupPanelProps) {
     const { tasksService } = useServices();
+    const groupKey = getGroupKey(group);
 
-    const [page, setPage] = useResettableState(1, [serverQuery, group]);
+    const [page, setPage] = useResettableState(1, [serverQuery, groupKey]);
 
     const asyncRuns = useAsync(
         () =>
@@ -284,7 +292,7 @@ function IncrementalBackupRows({
                 start: (page - 1) * INCREMENTALS_PAGE_SIZE,
                 pageSize: INCREMENTALS_PAGE_SIZE,
             }),
-        [serverQuery, group, page],
+        [serverQuery, groupKey, page],
         { setLoading: (state) => ({ ...state, loading: true }) }
     );
 
@@ -311,7 +319,7 @@ function IncrementalBackupRows({
             role="group"
             aria-label={`Incremental backups of ${getTaskLabel(getTaskName(group), isServerWide ? group.DatabaseName : null)}`}
             aria-busy={asyncRuns.loading}
-            className={classNames({ "backup-history-reloading": asyncRuns.loading })}
+            className={classNames({ "is-reloading": asyncRuns.loading })}
         >
             <UnreachableNodeAlerts
                 nodes={history.UnreachableNodes}
@@ -331,6 +339,10 @@ function IncrementalBackupRows({
             )}
         </div>
     );
+}
+
+function getGroupKey(group: BackupGroup) {
+    return `${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`;
 }
 
 function getDefaultPageSize(groupBy: BackupHistoryGroupBy, availableHeightInPx: number) {

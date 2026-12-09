@@ -32,7 +32,7 @@ export function useTimelineCollapse(groups: TimelineGroup[]) {
 
     const subgroupKeys = useMemo(() => getSubgroupKeys(groups), [groups]);
     const hasSubgroups = subgroupKeys.length > 0;
-    const areAllExpanded = subgroupKeys.every((subgroupKey) => !isSubgroupCollapsed(state, subgroupKey));
+    const isEverySubgroupExpanded = subgroupKeys.every((subgroupKey) => !isSubgroupCollapsed(state, subgroupKey));
 
     const toggle = useCallback(
         (subgroupKey: string) =>
@@ -43,9 +43,9 @@ export function useTimelineCollapse(groups: TimelineGroup[]) {
         [isCollapsedByDefault]
     );
 
-    const toggleAll = () => setChosen({ isCollapsedByDefault: areAllExpanded, toggledKeys: new Set() });
+    const toggleAll = () => setChosen({ isCollapsedByDefault: isEverySubgroupExpanded, toggledKeys: new Set() });
 
-    return { state, hasSubgroups, areAllExpanded, toggle, toggleAll };
+    return { state, hasSubgroups, isEverySubgroupExpanded, toggle, toggleAll };
 }
 
 export function isSubgroupCollapsed({ isCollapsedByDefault, toggledKeys }: TimelineCollapseState, subgroupKey: string) {

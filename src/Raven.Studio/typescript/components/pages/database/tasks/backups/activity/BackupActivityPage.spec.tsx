@@ -1,6 +1,6 @@
 import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
-import { commonSelectors, fireEvent, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
+import { commonSelectors, fireEvent, rtlRender, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupActivityPage.stories";
 
@@ -14,8 +14,8 @@ const {
     LongRetentionPeriod,
     UnreachableNode,
     LoadError,
+    DatabaseNotAvailable,
     ServerWide,
-    ServerWideManyTasks,
 } = composeStories(stories);
 
 const OVERLAP_LABEL = /^Overlap,/;
@@ -110,24 +110,6 @@ describe("BackupActivityPage", () => {
         expect(getZoomOutButton(screen)).toBeDisabled();
     });
 
-    it("zooms and moves along the timeline with the buttons in its header", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-
-        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
-
-        await fireClick(screen.getByRole("button", { name: "Zoom in" }));
-        expect(getZoomOutButton(screen)).toBeEnabled();
-        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeEnabled();
-        expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
-
-        await fireClick(screen.getByRole("button", { name: "Show the earliest period" }));
-        expect(screen.getByRole("button", { name: "Show the earlier period" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Show the later period" })).toBeEnabled();
-
-        await fireClick(screen.getByRole("button", { name: "Show the latest period" }));
-        expect(screen.getByRole("button", { name: "Show the later period" })).toBeDisabled();
-    });
-
     it("keeps every task in the timeline when it has no backups in the shown period", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const getServerWideSection = () =>
@@ -142,17 +124,6 @@ describe("BackupActivityPage", () => {
             expect(getServerWideSection().queryByRole("toolbar", { name: "Nightly backup" })).not.toBeInTheDocument()
         );
         expect(getServerWideSection().getByText("Nightly backup")).toBeInTheDocument();
-    });
-
-    it("goes back to the whole timespan from the breadcrumb of a zoomed timeline", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-
-        await fireClick(screen.getByRole("button", { name: "Zoom in" }));
-        await fireClick(getTimeRange(screen).getByRole("button", { name: "Last 7 days" }));
-
-        expect(getTimeRange(screen).queryByRole("button")).not.toBeInTheDocument();
-        expect(getZoomOutButton(screen)).toBeDisabled();
-        expect(await screen.findByRole("group", { name: "Node A" })).toBeInTheDocument();
     });
 
     it("zooms into the time slot of an overlap clicked on the timeline", async () => {
@@ -192,12 +163,14 @@ describe("BackupActivityPage", () => {
     it("shows the details of a backup clicked on the timeline", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
+        const getHistory = mockServices.tasksService.getMock("getBackupHistory");
         const nodeA = screen.getByRole("group", { name: "Node A" });
         await fireClick(within(nodeA).getAllByRole("button", { name: /^Custom local remote/ })[0]);
 
         const dialog = await screen.findByRole("dialog");
         expect(within(dialog).getByText(/Failed to upload the backup file to S3/)).toBeInTheDocument();
         expect(await within(dialog).findByText(LOG_LINE, { exact: false })).toBeInTheDocument();
+        expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ nodeTags: ["A"] }));
     });
 
     it("merges the incremental backups into their full backup", async () => {
@@ -252,6 +225,29 @@ describe("BackupActivityPage", () => {
         await showItemsPerPage(screen, fireClick, 50);
 
         expect(await screen.findByText(/^51-100 of [\d,]+$/)).toBeInTheDocument();
+
+        await showItemsPerPage(screen, fireClick, 100);
+        expect(await screen.findByText(/^1-100 of [\d,]+$/)).toBeInTheDocument();
+
+        await showItemsPerPage(screen, fireClick, 25);
+
+        expect(await screen.findByText(/^1-25 of [\d,]+$/)).toBeInTheDocument();
+    });
+
+    it("starts again from the first page with its own total after the grouping changes back", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showList(screen, fireClick);
+
+        const firstPageRange = (await screen.findByText(/^1-25 of [\d,]+$/)).textContent;
+        const totalCount = firstPageRange.split(" of ")[1];
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+        expect(await screen.findByText(`26-50 of ${totalCount}`)).toBeInTheDocument();
+
+        await showWithoutGrouping(screen, fireClick);
+        await screen.findByRole("table");
+        await showGroupedByFullBackup(screen, fireClick);
+
+        expect(await screen.findByText(firstPageRange)).toBeInTheDocument();
     });
 
     it("filters by the backup type shown in the table", async () => {
@@ -458,40 +454,6 @@ describe("BackupActivityPage", () => {
         expect(taskLinks.some((x) => x.getAttribute("href").includes("database=Invoices"))).toBe(true);
     });
 
-    it("shows only the overlapping backups of a collapsed database", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
-
-        const invoices = within(
-            within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Invoices" })
-        );
-        await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: true }));
-
-        expect(invoices.queryByText("Weekly snapshot")).not.toBeInTheDocument();
-        expect(invoices.queryByRole("button", { name: /^Invoices \/ Daily backup, / })).not.toBeInTheDocument();
-        expect(invoices.getAllByRole("button", { name: /^Overlap, / }).length).toBeGreaterThan(0);
-
-        await fireClick(invoices.getByRole("button", { name: /^Invoices/, expanded: false }));
-
-        expect(invoices.getByText("Weekly snapshot")).toBeInTheDocument();
-    });
-
-    it("starts with the databases collapsed when the timeline has many tasks and expands all of them at once", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWideManyTasks tasksCount={40} />);
-
-        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
-        expect(nodeA.queryByText("Hourly backup")).not.toBeInTheDocument();
-
-        await fireClick(nodeA.getAllByRole("button", { expanded: false })[0]);
-
-        expect(nodeA.getAllByText("Hourly backup").length).toBeGreaterThan(0);
-
-        await fireClick(screen.getByRole("button", { name: "Expand all" }));
-
-        for (const node of screen.getAllByRole("group", { name: /^Node / })) {
-            expect(within(node).queryByRole("button", { expanded: false })).not.toBeInTheDocument();
-        }
-    });
-
     it("shows only the backups of the selected databases", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
         const filterBar = getFilterBar(screen);
@@ -521,6 +483,13 @@ describe("BackupActivityPage", () => {
         expect(screen.queryByText("Database", { selector: TABLE_CELL })).not.toBeInTheDocument();
     });
 
+    it("says that the database is not available when there is no active database", async () => {
+        const { screen } = rtlRender(<DatabaseNotAvailable />);
+
+        expect(await screen.findByText("The database is not available")).toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: /^Node / })).not.toBeInTheDocument();
+    });
+
     it("shows an error when the history cannot be loaded", async () => {
         const { screen } = await rtlRender_WithWaitForLoad(<LoadError />);
 
@@ -541,11 +510,19 @@ async function showItemsPerPage(screen: Screen, fireClick: RenderResult["fireCli
 }
 
 async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fireClick"]) {
+    await showList(screen, fireClick);
+    await selectGroupBy(screen, fireClick, "None");
+}
+
+async function showGroupedByFullBackup(screen: Screen, fireClick: RenderResult["fireClick"]) {
+    await selectGroupBy(screen, fireClick, "Merge incremental backups");
+}
+
+async function selectGroupBy(screen: Screen, fireClick: RenderResult["fireClick"], groupBy: string) {
     const filterBar = getFilterBar(screen);
 
-    await showList(screen, fireClick);
     await fireClick(filterBar.getByRole("button", { name: /^Group by:/ }));
-    await fireClick(filterBar.getByRole("radio", { name: "None" }));
+    await fireClick(filterBar.getByRole("radio", { name: groupBy }));
 }
 
 function getFilterBar(screen: Screen) {

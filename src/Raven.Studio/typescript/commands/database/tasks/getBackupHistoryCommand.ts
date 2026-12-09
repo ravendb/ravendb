@@ -27,7 +27,6 @@ export interface BackupHistoryQuery extends BackupHistoryFilterQuery {
     fullBackupCreatedAt?: string;
     start?: number;
     pageSize?: number;
-    nodeTag?: string;
     countTotal?: boolean;
 }
 
@@ -65,7 +64,7 @@ class getBackupHistoryCommand extends commandBase {
     }
 
     execute(): JQueryPromise<BackupHistory> {
-        const { groupBy, sortBy, descending, fullBackupCreatedAt, start, pageSize, nodeTag, countTotal } = this.historyQuery;
+        const { groupBy, sortBy, descending, fullBackupCreatedAt, start, pageSize, countTotal } = this.historyQuery;
 
         const args = {
             ...getBackupHistoryFilterArgs(this.historyQuery),
@@ -75,7 +74,6 @@ class getBackupHistoryCommand extends commandBase {
             fullBackupCreatedAt,
             start,
             pageSize,
-            nodeTag,
             countTotal: countTotal === false ? false : undefined,
         };
 

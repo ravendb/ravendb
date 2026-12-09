@@ -1,5 +1,6 @@
 import { scaleTime } from "d3-scale";
 import moment from "moment";
+import { TimeInMs } from "common/constants/timeInMs";
 
 export interface TimeRange {
     start: Date;
@@ -16,29 +17,24 @@ export const TIMELINE_LABEL_WIDTH_IN_PX = 200;
 
 const MIN_CELL_WIDTH_IN_PX = 8;
 
-const SECOND_IN_MS = 1000;
-const MINUTE_IN_MS = 60 * SECOND_IN_MS;
-const HOUR_IN_MS = 60 * MINUTE_IN_MS;
-const DAY_IN_MS = 24 * HOUR_IN_MS;
-
 export const TIMELINE_STEPS_IN_MS = [
-    SECOND_IN_MS,
-    5 * SECOND_IN_MS,
-    10 * SECOND_IN_MS,
-    15 * SECOND_IN_MS,
-    30 * SECOND_IN_MS,
-    MINUTE_IN_MS,
-    5 * MINUTE_IN_MS,
-    15 * MINUTE_IN_MS,
-    30 * MINUTE_IN_MS,
-    HOUR_IN_MS,
-    3 * HOUR_IN_MS,
-    6 * HOUR_IN_MS,
-    12 * HOUR_IN_MS,
-    DAY_IN_MS,
-    2 * DAY_IN_MS,
-    7 * DAY_IN_MS,
-    30 * DAY_IN_MS,
+    TimeInMs.Second,
+    5 * TimeInMs.Second,
+    10 * TimeInMs.Second,
+    15 * TimeInMs.Second,
+    30 * TimeInMs.Second,
+    TimeInMs.Minute,
+    5 * TimeInMs.Minute,
+    15 * TimeInMs.Minute,
+    30 * TimeInMs.Minute,
+    TimeInMs.Hour,
+    3 * TimeInMs.Hour,
+    6 * TimeInMs.Hour,
+    12 * TimeInMs.Hour,
+    TimeInMs.Day,
+    2 * TimeInMs.Day,
+    7 * TimeInMs.Day,
+    30 * TimeInMs.Day,
 ];
 
 export const MIN_TIMELINE_STEP_IN_MS = TIMELINE_STEPS_IN_MS[0];
@@ -51,17 +47,15 @@ export function getTimelineStep({ start, end }: TimeRange, timelineWidthInPx: nu
     return TIMELINE_STEPS_IN_MS.find((step) => durationInMs / step <= maxCellsCount) ?? TIMELINE_STEPS_IN_MS.at(-1);
 }
 
-export function alignToStep(date: Date, stepInMs: number): Date {
-    const dayStart = moment(date).startOf("day").valueOf();
-
-    return new Date(dayStart + Math.floor((date.getTime() - dayStart) / stepInMs) * stepInMs);
+export function getGridStart(range: TimeRange, stepInMs: number): Date {
+    return alignToStep(range.start, stepInMs, moment(range.start).startOf("day").toDate());
 }
 
-export function snapRangeToStep({ start, end }: TimeRange, stepInMs: number): TimeRange {
-    const alignedEnd = alignToStep(end, stepInMs);
+export function snapRangeToStep({ start, end }: TimeRange, stepInMs: number, gridStart: Date): TimeRange {
+    const alignedEnd = alignToStep(end, stepInMs, gridStart);
 
     return {
-        start: alignToStep(start, stepInMs),
+        start: alignToStep(start, stepInMs, gridStart),
         end: alignedEnd < end ? new Date(alignedEnd.getTime() + stepInMs) : alignedEnd,
     };
 }
@@ -148,7 +142,13 @@ export function formatTimelineRange({ start, end }: TimeRange) {
     return `${startValue.format(`MMM D, ${timeFormat}`)} - ${endValue.format(endFormat)}`;
 }
 
-function shiftRangeBy(range: TimeRange, offsetInMs: number): TimeRange {
+function alignToStep(date: Date, stepInMs: number, gridStart: Date): Date {
+    const gridStartInMs = gridStart.getTime();
+
+    return new Date(gridStartInMs + Math.floor((date.getTime() - gridStartInMs) / stepInMs) * stepInMs);
+}
+
+export function shiftRangeBy(range: TimeRange, offsetInMs: number): TimeRange {
     return { start: new Date(range.start.getTime() + offsetInMs), end: new Date(range.end.getTime() + offsetInMs) };
 }
 

@@ -5,12 +5,14 @@ import appUrl from "common/appUrl";
 import serverTime from "common/helpers/database/serverTime";
 import { AboutViewHeading } from "components/common/AboutView";
 import ButtonWithSpinner from "components/common/ButtonWithSpinner";
+import { EmptySet } from "components/common/EmptySet";
 import { FilterChips, FilterMenu } from "components/common/filterMenu/FilterMenu";
 import { Icon } from "components/common/Icon";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
 import { MultiRadioToggle } from "components/common/toggles/MultiRadioToggle";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
+import { useDebouncedValue } from "components/hooks/useDebouncedValue";
 import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
 import { InputItem } from "components/models/common";
@@ -32,6 +34,8 @@ import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistor
 
 type BackupActivityViewMode = "timeline" | "list";
 
+const LIST_HEIGHT_DEBOUNCE_IN_MS = 300;
+
 const VIEW_MODE_ITEMS: InputItem<BackupActivityViewMode>[] = [
     { value: "timeline", label: "Timeline", icon: <Icon icon="timeseries" />, badgeColor: "secondary" },
     { value: "list", label: "List", icon: <Icon icon="list" />, badgeColor: "secondary" },
@@ -39,6 +43,14 @@ const VIEW_MODE_ITEMS: InputItem<BackupActivityViewMode>[] = [
 
 export default function BackupActivityPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+
+    if (databaseName == null) {
+        return (
+            <div className="content-padding">
+                <EmptySet icon="database">The database is not available</EmptySet>
+            </div>
+        );
+    }
 
     return <BackupActivityView databaseName={databaseName} />;
 }
@@ -58,6 +70,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const toolbarRef = useRef<HTMLDivElement>(null);
     const { height: toolbarHeight } = useResizeObserver({ ref: toolbarRef, box: "border-box" });
     const listHeight = visibleHeight && toolbarHeight ? visibleHeight - toolbarHeight : undefined;
+    const debouncedListHeight = useDebouncedValue(listHeight, LIST_HEIGHT_DEBOUNCE_IN_MS) ?? listHeight;
     const [now, setNow] = useState(() => serverTime.default.getServerNow());
     const refreshNow = () => setNow(serverTime.default.getServerNow());
     const [refreshKey, setRefreshKey] = useState(0);
@@ -200,10 +213,10 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         <FilterMenu categories={filterCategories} title="Filter backups" label="Filter" />
                     </div>
                 </div>
-                <FilterChips categories={filterCategories} className="mt-2" />
             </div>
 
             <div ref={containerRef} className="vstack flex-grow-1 gap-3 backup-history-view-container">
+                <FilterChips categories={filterCategories} />
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 {isListView ? (
                     <BackupHistoryTable
@@ -214,12 +227,12 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         refreshKey={refreshKey}
                         emptyText={rangeTexts.emptyText}
                         reportedUnreachableNodeTags={timelineUnreachableNodes.map((node) => node.NodeTag)}
-                        availableHeightInPx={listHeight}
+                        availableHeightInPx={debouncedListHeight}
                     />
                 ) : (
                     <BackupHistoryTimeline
                         state={timelineState}
-                        isServerWide={isServerWide}
+                        databaseName={databaseName}
                         rangeTexts={rangeTexts}
                         onBackToNow={refreshNow}
                     />

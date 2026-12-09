@@ -18,6 +18,7 @@ import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.Secur
 
 interface BackupActivityStoryArgs {
     isServerWide: boolean;
+    hasActiveDatabase: boolean;
     databaseType: DatabaseType;
     securityClearance: SecurityClearance;
     databaseAccess: databaseAccessLevel;
@@ -51,6 +52,7 @@ export default {
     },
     args: {
         isServerWide: false,
+        hasActiveDatabase: true,
         databaseType: "cluster",
         securityClearance: "ValidUser",
         databaseAccess: "DatabaseAdmin",
@@ -191,6 +193,10 @@ export const LoadError: Story = {
     args: { hasLoadError: true },
 };
 
+export const DatabaseNotAvailable: Story = {
+    args: { hasActiveDatabase: false },
+};
+
 export const ServerWide: Story = {
     args: { isServerWide: true },
 };
@@ -289,6 +295,7 @@ async function showRunsTable(context: PlayContext) {
 
 function commonInit({
     isServerWide,
+    hasActiveDatabase,
     databaseType,
     securityClearance,
     databaseAccess,
@@ -311,7 +318,7 @@ function commonInit({
 
     const databaseNames = isServerWide
         ? initServerWideDatabases(getServerWideDatabaseNames(hasLongValues, tasksCount))
-        : [getActiveDatabase(databaseType).name];
+        : initActiveDatabase(databaseType, hasActiveDatabase);
     accessManager.with_securityClearance(securityClearance);
     accessManager.with_databaseAccess(
         Object.fromEntries(databaseNames.map((databaseName) => [databaseName, databaseAccess]))
@@ -367,6 +374,15 @@ function initServerWideDatabases(databaseNames: string[]) {
     );
 
     return databaseNames;
+}
+
+function initActiveDatabase(databaseType: DatabaseType, hasActiveDatabase: boolean) {
+    if (!hasActiveDatabase) {
+        mockStore.databases.withoutActiveDatabase();
+        return [];
+    }
+
+    return [getActiveDatabase(databaseType).name];
 }
 
 function getActiveDatabase(databaseType: DatabaseType) {

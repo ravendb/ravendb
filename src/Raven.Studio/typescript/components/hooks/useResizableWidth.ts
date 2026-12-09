@@ -32,16 +32,22 @@ export default function useResizableWidth({
         [maxWidth, minWidth]
     );
 
+    const clampedWidth = clampWidth(width);
+
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
+            if (e.button !== 0) {
+                return;
+            }
+
             dragStartRef.current = {
                 x: e.clientX,
-                width: clampWidth(width),
+                width: clampedWidth,
             };
             setIsDragging(true);
             e.preventDefault();
         },
-        [clampWidth, setIsDragging, width]
+        [clampedWidth, setIsDragging]
     );
 
     const handleMouseMove = useCallback(
@@ -68,7 +74,7 @@ export default function useResizableWidth({
         }
 
         e.preventDefault();
-        setWidth(clampWidth(width + (placement === "left" ? -offset : offset)));
+        setWidth(clampWidth(clampedWidth + (placement === "left" ? -offset : offset)));
     };
 
     const resetWidth = () => setWidth(initialWidth);
@@ -85,7 +91,7 @@ export default function useResizableWidth({
     }, [isDragging, handleMouseMove, handleMouseUp]);
 
     return {
-        width,
+        width: clampedWidth,
         isDragging,
         handleMouseDown,
         handleKeyDown,

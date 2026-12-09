@@ -238,6 +238,12 @@ $directions: ("top", "right", "bottom", "left");
     }
 }
 
+.is-reloading {
+    opacity: 0.5;
+    pointer-events: none;
+    transition: opacity 0.2s 0.3s;
+}
+
 ::-webkit-scrollbar {
     width: 12px;
     height: 12px;
