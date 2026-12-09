@@ -1,6 +1,6 @@
 import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
-import { commonSelectors, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
+import { commonSelectors, fireEvent, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupActivityPage.stories";
 
@@ -77,7 +77,6 @@ describe("BackupActivityPage", () => {
 
         const pageRange = await screen.findByText(/^1-\d+ of \d+$/);
         const totalCount = pageRange.textContent.match(/\d+$/)[0];
-        expect(pageRange).toHaveTextContent(`1-${totalCount} of ${totalCount}`);
         expect(filterBar.getByRole("checkbox", { name: `Failed ${totalCount}` })).toBeInTheDocument();
     });
 
@@ -184,7 +183,7 @@ describe("BackupActivityPage", () => {
         await fireClick(getManyBackupsCells(screen).at(-2));
 
         mockServices.tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory());
-        await fireClick(getFilterBar(screen).getByRole("button", { name: "Refresh" }));
+        await fireClick(screen.getByRole("button", { name: "Refresh" }));
 
         expect((await screen.findAllByText(/^No backups found in /)).length).toBeGreaterThan(0);
         expect(getZoomOutButton(screen)).toBeEnabled();
@@ -232,12 +231,27 @@ describe("BackupActivityPage", () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
         await showWithoutGrouping(screen, fireClick);
 
-        const firstPageRange = await screen.findByText(/^1-50 of [\d,]+$/);
-        const totalCount = firstPageRange.textContent.match(/[\d,]+$/)[0];
+        const firstPageRange = await screen.findByText(/^1-\d+ of [\d,]+$/);
+        const [, pageSize, totalCount] = firstPageRange.textContent.match(/^1-(\d+) of ([\d,]+)$/);
 
         await fireClick(screen.getByRole("button", { name: "Next page" }));
 
-        expect(await screen.findByText(`51-100 of ${totalCount}`)).toBeInTheDocument();
+        const secondPageRange = `${Number(pageSize) + 1}-${Number(pageSize) * 2} of ${totalCount}`;
+        expect(await screen.findByText(secondPageRange)).toBeInTheDocument();
+    });
+
+    it("keeps the first shown backup on the page when the page size changes", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showWithoutGrouping(screen, fireClick);
+        await showItemsPerPage(screen, fireClick, 25);
+
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+        expect(await screen.findByText(/^51-75 of [\d,]+$/)).toBeInTheDocument();
+
+        await showItemsPerPage(screen, fireClick, 50);
+
+        expect(await screen.findByText(/^51-100 of [\d,]+$/)).toBeInTheDocument();
     });
 
     it("filters by the backup type shown in the table", async () => {
@@ -519,6 +533,11 @@ type Screen = RenderResult["screen"];
 
 async function showList(screen: Screen, fireClick: RenderResult["fireClick"]) {
     await fireClick(screen.getByRole("radio", { name: "List" }));
+}
+
+async function showItemsPerPage(screen: Screen, fireClick: RenderResult["fireClick"], pageSize: number) {
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Items per page" }), { key: "ArrowDown" });
+    await fireClick(await screen.findByRole("option", { name: String(pageSize) }));
 }
 
 async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fireClick"]) {
