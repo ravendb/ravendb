@@ -103,6 +103,11 @@ public class RavenDB_25012: StorageTest
                     if (haveActive.IsSet)
                     {
                         observedActive = true;
+
+                        // RavenDB-25020: the recheck above could have scanned before the racer registered and published its stale 0 afterwards.
+                        // Here the disposer is done and the racer's tx is pinned, so this recheck cannot be stale.
+                        Env.ActiveTransactions.ForceRecheckingOldestTransactionByFlusherThread();
+
                         var oldest = Env.ActiveTransactions.OldestTransaction;
                         Assert.True(oldest != 0, $"Observed OldestTransaction=0 while a transaction (id {createdTxId}) was active");
 
@@ -121,7 +126,7 @@ public class RavenDB_25012: StorageTest
                     keepActive.Set();
             }
             
-            Task.WaitAll(new[] { disposer, racer }, TimeSpan.FromSeconds(1));
+            Task.WaitAll(disposer, racer);
 
             // If we didn't manage to observe the active window, try again
             if (!observedActive)
