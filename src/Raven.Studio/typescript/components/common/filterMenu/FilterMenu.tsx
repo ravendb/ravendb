@@ -66,6 +66,7 @@ export type FilterCategory =
 
 const DATE_RANGE_LABEL_FORMAT = "L LT";
 const TIME_INPUT_FORMAT = "HH:mm";
+const MAX_OPTIONS_WITHOUT_SEARCH = 8;
 
 export function isFilterCategoryActive(category: FilterCategory): boolean {
     switch (category.type) {
@@ -361,23 +362,30 @@ function handleEnterKey(action: () => void) {
     };
 }
 
+function SearchField(props: React.ComponentProps<typeof Form.Control>) {
+    return (
+        <div className="filter-menu-field filter-menu-search">
+            <Icon icon="search" margin="m-0" className="filter-menu-search-icon" />
+            <Form.Control type="search" {...props} />
+        </div>
+    );
+}
+
 function SearchFilter({ category, onEnter }: { category: SearchFilterCategory; onEnter: () => void }) {
     return (
-        <div className="filter-menu-field">
-            <Form.Control
-                type="search"
-                placeholder={category.placeholder}
-                value={category.value}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => category.onChange(e.target.value)}
-                onKeyDown={handleEnterKey(onEnter)}
-            />
-        </div>
+        <SearchField
+            placeholder={category.placeholder}
+            value={category.value}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => category.onChange(e.target.value)}
+            onKeyDown={handleEnterKey(onEnter)}
+        />
     );
 }
 
 function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilterCategory; onEnter: () => void }) {
     const { options, selectedValues, searchPlaceholder, onChange } = category;
     const [searchText, setSearchText] = useState("");
+    const hasSearch = searchPlaceholder != null && options.length > MAX_OPTIONS_WITHOUT_SEARCH;
     const optionsListRef = useRef<HTMLDivElement>(null);
 
     const normalizedSearchText = searchText.trim().toLowerCase();
@@ -398,17 +406,14 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
 
     return (
         <>
-            {searchPlaceholder != null && (
-                <div className="filter-menu-field">
-                    <Form.Control
-                        type="search"
-                        placeholder={searchPlaceholder}
-                        aria-label={`Search ${category.label.toLowerCase()}`}
-                        value={searchText}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchText(e.target.value)}
-                        onKeyDown={focusFirstOption}
-                    />
-                </div>
+            {hasSearch && (
+                <SearchField
+                    placeholder={searchPlaceholder}
+                    aria-label={`Search ${category.label.toLowerCase()}`}
+                    value={searchText}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchText(e.target.value)}
+                    onKeyDown={focusFirstOption}
+                />
             )}
             <div ref={optionsListRef} className="filter-menu-checkbox-list">
                 {visibleOptions.map((option) => (
@@ -461,6 +466,30 @@ function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilte
     );
 }
 
+interface TimeFieldProps {
+    id: string;
+    label: string;
+    value: string;
+    onChange: (time: string) => void;
+}
+
+function TimeField({ id, label, value, onChange }: TimeFieldProps) {
+    return (
+        <Form.Group className="flex-fill" controlId={id}>
+            <Form.Label className="small mb-1">{label}</Form.Label>
+            <DatePicker
+                selected={withTime(new Date(), value)}
+                onChange={(date: Date | null) => date && onChange(moment(date).format(TIME_INPUT_FORMAT))}
+                showTimeSelect
+                showTimeSelectOnly
+                timeCaption={label}
+                dateFormat={TIME_INPUT_FORMAT}
+                portalId={null}
+            />
+        </Form.Group>
+    );
+}
+
 function withTime(date: Date, time: string) {
     const parsedTime = moment(time, TIME_INPUT_FORMAT);
     return moment(date).hours(parsedTime.hours()).minutes(parsedTime.minutes()).toDate();
@@ -489,28 +518,24 @@ function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
                 onChange={([startDate, endDate]) => onChange(toRange(startDate, endDate))}
             />
             <div className="hstack gap-2">
-                <Form.Group className="flex-fill" controlId={`${idPrefix}-start-time`}>
-                    <Form.Label className="small mb-1">Start time</Form.Label>
-                    <Form.Control
-                        type="time"
-                        value={startTime}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                            setStartTimeBeforeDate(e.target.value);
-                            onChange(toRange(value.start, value.end, e.target.value, endTime));
-                        }}
-                    />
-                </Form.Group>
-                <Form.Group className="flex-fill" controlId={`${idPrefix}-end-time`}>
-                    <Form.Label className="small mb-1">End time</Form.Label>
-                    <Form.Control
-                        type="time"
-                        value={endTime}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                            setEndTimeBeforeDate(e.target.value);
-                            onChange(toRange(value.start, value.end, startTime, e.target.value));
-                        }}
-                    />
-                </Form.Group>
+                <TimeField
+                    id={`${idPrefix}-start-time`}
+                    label="Start time"
+                    value={startTime}
+                    onChange={(time) => {
+                        setStartTimeBeforeDate(time);
+                        onChange(toRange(value.start, value.end, time, endTime));
+                    }}
+                />
+                <TimeField
+                    id={`${idPrefix}-end-time`}
+                    label="End time"
+                    value={endTime}
+                    onChange={(time) => {
+                        setEndTimeBeforeDate(time);
+                        onChange(toRange(value.start, value.end, startTime, time));
+                    }}
+                />
             </div>
         </div>
     );

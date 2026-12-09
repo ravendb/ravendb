@@ -36,6 +36,9 @@ const servers: Server[] = [
     { name: "billing-us-2", region: "America", isOnline: true, lastSeen: daysAgo(7) },
     { name: "search-asia-1", region: "Asia", isOnline: false, lastSeen: daysAgo(14) },
     { name: "search-asia-2", region: "Asia", isOnline: true, lastSeen: daysAgo(2) },
+    { name: "reports-eu-1", region: "Europe", isOnline: true, lastSeen: daysAgo(5) },
+    { name: "reports-us-1", region: "America", isOnline: false, lastSeen: daysAgo(9) },
+    { name: "reports-asia-1", region: "Asia", isOnline: true, lastSeen: daysAgo(4) },
 ];
 
 const regionOptions: { value: Region; label: string }[] = [
