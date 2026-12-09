@@ -4,10 +4,12 @@ import { mockServices } from "test/mocks/services/MockServices";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import { BackupRunDetailsModal } from "./BackupRunDetailsModal";
 import { getRunReference } from "./backupHistoryUtils";
+import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 
 interface BackupRunDetailsStoryArgs {
-    isFailed: boolean;
+    status: BackupRunStatus;
+    skippedCount: number;
     runType: BackupRunType;
     isServerWide: boolean;
     isSharded: boolean;
@@ -23,7 +25,8 @@ export default {
         commonInit(args);
 
         const run = BackupHistoryStubs.historyRun({
-            status: args.isFailed ? "Failed" : "Completed",
+            status: args.status,
+            skippedCount: args.skippedCount,
             runType: args.runType,
             shardNumber: args.isSharded ? 1 : undefined,
             hasLongValues: args.hasLongValues,
@@ -40,13 +43,18 @@ export default {
         );
     },
     argTypes: {
+        status: {
+            control: "select",
+            options: ["Completed", "Failed", "Skipped", "Canceled"] satisfies BackupRunStatus[],
+        },
         runType: {
             control: "select",
             options: ["Full", "Incremental", "Snapshot"] satisfies BackupRunType[],
         },
     },
     args: {
-        isFailed: false,
+        status: "Completed",
+        skippedCount: 1,
         runType: "Full",
         isServerWide: false,
         isSharded: false,
@@ -61,7 +69,15 @@ type Story = StoryObj<BackupRunDetailsStoryArgs>;
 export const Default: Story = {};
 
 export const Failed: Story = {
-    args: { isFailed: true },
+    args: { status: "Failed" },
+};
+
+export const Skipped: Story = {
+    args: { status: "Skipped", runType: "Incremental" },
+};
+
+export const SkippedManyTimes: Story = {
+    args: { status: "Skipped", runType: "Incremental", skippedCount: 480 },
 };
 
 export const Snapshot: Story = {
@@ -85,19 +101,25 @@ export const LoadError: Story = {
 };
 
 export const LongValues: Story = {
-    args: { isFailed: true, isServerWide: true, hasLongValues: true },
+    args: { status: "Failed", isServerWide: true, hasLongValues: true },
 };
 
-function commonInit({ isFailed, runType, hasDetails, hasLoadError, hasLongValues }: BackupRunDetailsStoryArgs) {
+function commonInit({ status, runType, hasDetails, hasLoadError, hasLongValues }: BackupRunDetailsStoryArgs) {
     const { tasksService } = mockServices;
 
     if (hasLoadError) {
         tasksService.withBackupResultError();
     } else if (!hasDetails) {
         tasksService.withoutBackupResult();
+    } else if (status === "Skipped") {
+        tasksService.withBackupResult(BackupHistoryStubs.skippedBackupResult());
     } else {
         tasksService.withBackupResult(
-            BackupHistoryStubs.backupResult({ isSnapshot: runType === "Snapshot", isFailed, hasLongValues })
+            BackupHistoryStubs.backupResult({
+                isSnapshot: runType === "Snapshot",
+                isFailed: status === "Failed",
+                hasLongValues,
+            })
         );
     }
 }

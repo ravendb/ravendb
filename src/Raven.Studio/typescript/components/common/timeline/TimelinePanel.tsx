@@ -21,7 +21,7 @@ export function TimelinePanel({ header, children, className, isLoading, isReload
         <RichPanel className={classNames("timeline-panel", className)}>
             <RichPanelHeader className="timeline-panel-header">{header}</RichPanelHeader>
             <div
-                className={classNames("timeline-panel-content", { "timeline-panel-content-reloading": isReloading })}
+                className={classNames("timeline-panel-content", { "is-reloading": isReloading })}
                 aria-busy={isLoading}
             >
                 {children}
@@ -70,10 +70,10 @@ export function TimelineNavigation({ zoom, collapse, canZoomIn, onZoomIn }: Time
                 <ButtonGroup size="sm">
                     <Button
                         variant="secondary"
-                        title={collapse.areAllExpanded ? "Collapse all" : "Expand all"}
+                        title={collapse.isEverySubgroupExpanded ? "Collapse all" : "Expand all"}
                         onClick={collapse.toggleAll}
                     >
-                        <Icon icon={collapse.areAllExpanded ? "fold" : "unfold"} margin="m-0" />
+                        <Icon icon={collapse.isEverySubgroupExpanded ? "fold" : "unfold"} margin="m-0" />
                     </Button>
                 </ButtonGroup>
             )}

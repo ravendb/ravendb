@@ -53,7 +53,7 @@ export function RadioToggleWithIcon<T extends string | number | boolean = string
                 onChange={() => setSelectedValue(leftItem.value)}
                 disabled={disabled}
             />
-            {leftItem.label != null && <label htmlFor={leftId}>{leftItem.label}</label>}
+            {!isIconOnly && <label htmlFor={leftId}>{leftItem.label}</label>}
 
             <input
                 type="radio"
@@ -64,7 +64,7 @@ export function RadioToggleWithIcon<T extends string | number | boolean = string
                 onChange={() => setSelectedValue(rightItem.value)}
                 disabled={disabled}
             />
-            {rightItem.label != null && <label htmlFor={rightId}>{rightItem.label}</label>}
+            {!isIconOnly && <label htmlFor={rightId}>{rightItem.label}</label>}
 
             <div className="toggle-knob">
                 <Icon icon={leftItem.iconName} margin="m-0" />

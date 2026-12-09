@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useResettableState } from "components/hooks/useResettableState";
 import {
     getDurationInMs,
@@ -6,6 +7,7 @@ import {
     moveRangeToEnd,
     moveRangeToStart,
     shiftRange,
+    shiftRangeBy,
     TimeRange,
 } from "./timelineUtils";
 
@@ -13,11 +15,22 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
 
 export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
     const [ranges, setRanges] = useResettableState<TimeRange[]>([], [resetKey]);
+    const [previousFullRange, setPreviousFullRange] = useState(fullRange);
+
+    if (previousFullRange !== fullRange) {
+        setPreviousFullRange(fullRange);
+        setRanges(followFullRange(ranges, previousFullRange, fullRange));
+    }
 
     const range = ranges.at(-1) ?? fullRange;
     const isZoomed = ranges.length > 0;
 
-    const zoomIn = (target: TimeRange) => setRanges([...ranges, intersectRanges(target, fullRange)]);
+    const zoomIn = (target: TimeRange) => {
+        const zoomedRange = intersectRanges(target, fullRange);
+        if (zoomedRange.start < zoomedRange.end) {
+            setRanges([...ranges, zoomedRange]);
+        }
+    };
 
     const zoomOut = () => {
         const parent = ranges.at(-2) ?? fullRange;
@@ -43,6 +56,19 @@ export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
         panToEnd: () => moveTo(moveRangeToEnd(range, fullRange)),
         reset: () => setRanges([]),
     };
+}
+
+function followFullRange(ranges: TimeRange[], previousFullRange: TimeRange, fullRange: TimeRange): TimeRange[] {
+    const current = ranges.at(-1);
+    if (!current) {
+        return ranges;
+    }
+
+    const endShiftInMs = fullRange.end.getTime() - previousFullRange.end.getTime();
+    const isAtEnd = current.end.getTime() === previousFullRange.end.getTime();
+    const followed = intersectRanges(isAtEnd ? shiftRangeBy(current, endShiftInMs) : current, fullRange);
+
+    return followed.start < followed.end ? [...ranges.slice(0, -1), followed] : [];
 }
 
 function getWindowAround(parent: TimeRange, current: TimeRange): TimeRange {

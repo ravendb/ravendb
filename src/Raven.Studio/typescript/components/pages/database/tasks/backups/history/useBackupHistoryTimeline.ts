@@ -4,7 +4,7 @@ import { BackupHistoryFilterQuery } from "commands/database/tasks/getBackupHisto
 import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useServices } from "components/hooks/useServices";
 import { useTimelineZoom } from "components/common/timeline/useTimelineZoom";
-import { alignToStep, getTimelineStep, TimeRange } from "components/common/timeline/timelineUtils";
+import { getGridStart, getTimelineStep, TimeRange } from "components/common/timeline/timelineUtils";
 import { BackupHistoryFilters, getServerTriggers, getTimespanStart } from "./backupHistoryUtils";
 import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
 
@@ -62,7 +62,7 @@ export function useBackupHistoryTimeline({
             const timeline = await tasksService.getBackupHistoryTimeline({
                 ...serverQuery,
                 from: range.start,
-                bucketsStart: alignToStep(range.start, stepInMs),
+                bucketsStart: getGridStart(range, stepInMs),
                 bucketSizeInMs: stepInMs,
             });
 
@@ -71,7 +71,11 @@ export function useBackupHistoryTimeline({
         [serverQuery, stepInMs, refreshKey],
         {
             setLoading: (state) => ({ ...state, loading: true }),
-            onSuccess: (result) => result && onTimelineLoaded(result.timeline),
+            onSuccess: (result, { isCurrent }) => {
+                if (result && isCurrent()) {
+                    onTimelineLoaded(result.timeline);
+                }
+            },
         }
     );
 

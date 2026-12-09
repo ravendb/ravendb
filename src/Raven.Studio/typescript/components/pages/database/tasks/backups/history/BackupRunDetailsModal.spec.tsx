@@ -2,7 +2,7 @@ import { composeStories } from "@storybook/react-webpack5";
 import { commonSelectors, rtlRender_WithWaitForLoad, within } from "test/rtlTestUtils";
 import * as stories from "./BackupRunDetailsModal.stories";
 
-const { Default, Failed, Snapshot, NoDetails, LoadError } = composeStories(stories);
+const { Default, Failed, Skipped, SkippedManyTimes, Snapshot, NoDetails, LoadError } = composeStories(stories);
 
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 
@@ -36,7 +36,27 @@ describe("BackupRunDetailsModal", () => {
         expect(dialog.getAllByText(/Failed to upload the backup file to S3/).length).toBeGreaterThan(0);
         expect(dialog.getByRole("row", { name: /^Revisions Not processed/ })).toBeInTheDocument();
         expect(dialog.getByRole("row", { name: /^Amazon S3 Failed 15 MB of 45.97 MB/ })).toBeInTheDocument();
+        expect(dialog.getByRole("row", { name: /^FTP Failed -/ })).toBeInTheDocument();
         expect(dialog.getByRole("button", { name: "Hide log" })).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("shows only the reason of a skipped backup", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<Skipped />);
+        const dialog = within(screen.getByRole("dialog"));
+
+        expect(dialog.getByText(/^Skipping incremental backup because no changes were made/)).toBeInTheDocument();
+        expect(dialog.queryByRole("table")).not.toBeInTheDocument();
+        expect(dialog.queryByRole("button", { name: "Show log" })).not.toBeInTheDocument();
+    });
+
+    it("shows how many times a backup was skipped in a row and when", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<SkippedManyTimes />);
+        const dialog = within(screen.getByRole("dialog"));
+
+        expect(dialog.getByText("480 times")).toBeInTheDocument();
+        expect(dialog.getByText("First skip")).toBeInTheDocument();
+        expect(dialog.getByText("Last skip")).toBeInTheDocument();
+        expect(dialog.getByTitle("Skipped 480 times in a row")).toHaveTextContent("Skipped ×480");
     });
 
     it("shows the number of backed up files of a snapshot", async () => {
