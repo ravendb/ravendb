@@ -1,6 +1,5 @@
 import "./BackupActivityPage.scss";
 import { ChangeEvent, CSSProperties, useRef, useState } from "react";
-import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import classNames from "classnames";
 import appUrl from "common/appUrl";

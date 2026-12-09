@@ -87,8 +87,6 @@ const DEFAULT_TIMESPAN_IN_DAYS = 7;
 
 export const DEFAULT_SORT: BackupHistorySort = { sortBy: "Date", isDescending: true };
 
-const TIMESPANS_IN_DAYS = [7, 30];
-
 const RUN_TYPES: BackupRunType[] = ["Full", "Incremental", "Snapshot"];
 
 export const RUN_TYPE_OPTIONS = RUN_TYPES.map((type) => ({ value: type, label: type }));
@@ -241,20 +239,20 @@ export function formatDuration(entry: BackupHistoryEntry) {
 }
 
 export function getTimespanOptions(retentionPeriodInDays: number | null): FilterOption<number>[] {
-    const shorterTimespans =
-        retentionPeriodInDays == null
-            ? TIMESPANS_IN_DAYS
-            : TIMESPANS_IN_DAYS.filter((days) => days < retentionPeriodInDays);
-    const options = shorterTimespans.map((days) => ({ value: days, label: formatDays(days) }));
+    const defaultOption = { value: DEFAULT_TIMESPAN_IN_DAYS, label: formatDays(DEFAULT_TIMESPAN_IN_DAYS) };
 
     if (retentionPeriodInDays == null) {
-        return options;
+        return [defaultOption];
     }
 
-    return [
-        ...options,
-        { value: retentionPeriodInDays, label: `${formatDays(retentionPeriodInDays)} (retention period)` },
-    ];
+    const retentionPeriodOption = {
+        value: retentionPeriodInDays,
+        label: `${formatDays(retentionPeriodInDays)} (retention period)`,
+    };
+
+    return retentionPeriodInDays > DEFAULT_TIMESPAN_IN_DAYS
+        ? [defaultOption, retentionPeriodOption]
+        : [retentionPeriodOption];
 }
 
 export function getDefaultTimespanInDays(retentionPeriodInDays: number | null) {
