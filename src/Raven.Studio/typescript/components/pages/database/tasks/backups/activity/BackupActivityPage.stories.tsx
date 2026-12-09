@@ -175,7 +175,7 @@ export const NotGroupedEmpty: Story = {
 
 export const NoMatchingBackups: Story = {
     play: async ({ canvas }) => {
-        await userEvent.type(await canvas.findByRole("textbox", { name: "Search by name" }), "No such task");
+        await userEvent.type(await canvas.findByRole("searchbox", { name: "Search by name" }), "No such task");
     },
 };
 

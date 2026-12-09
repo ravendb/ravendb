@@ -398,7 +398,7 @@ describe("BackupActivityPage", () => {
     it("says that no backups match the filters", async () => {
         const { screen, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
 
-        await fillInput(getFilterBar(screen).getByRole("textbox", { name: "Search by name" }), "No such task");
+        await fillInput(getFilterBar(screen).getByRole("searchbox", { name: "Search by name" }), "No such task");
 
         expect(await screen.findByText("No backups match the filters in the last 7 days")).toBeInTheDocument();
     });
@@ -410,6 +410,7 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
         await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
         expect(filterBar.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+        expect(filterBar.queryByRole("button", { name: "30 days" })).not.toBeInTheDocument();
 
         await fireClick(filterBar.getByRole("button", { name: "90 days (retention period)" }));
 
