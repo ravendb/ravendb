@@ -127,6 +127,10 @@ export function getTimelineTicks(range: TimeRange): TimelineTick[] {
     });
 }
 
+export function getTimelineKey(...ids: string[]) {
+    return ids.map(encodeURIComponent).join("/");
+}
+
 export function isInRange(item: TimeRange, range: TimeRange) {
     return item.end >= range.start && item.start <= range.end;
 }
