@@ -321,7 +321,8 @@ namespace Raven.Server.ServerWide.Maintenance
                                     {
                                         DatabaseStatusReport.ObservedIndexStatus stat = null;
                                         if (prevDatabaseReport?.LastIndexStats.TryGetValue(index.Name, out stat) == true &&
-                                            stat?.LastTransactionId == index.LastTransactionId)
+                                            stat?.LastTransactionId == index.LastTransactionId &&
+                                            stat?.Status == index.Status)
                                         {
                                             report.LastIndexStats[index.Name] = stat;
                                             continue;
@@ -372,6 +373,7 @@ namespace Raven.Server.ServerWide.Maintenance
                 IsSideBySide = index.Name.StartsWith(Constants.Documents.Indexing.SideBySideIndexNamePrefix, StringComparison.OrdinalIgnoreCase),
                 IsStale = stats.IsStale,
                 State = index.State,
+                Status = index.Status,
                 LastTransactionId = index.LastTransactionId
             };
         }
