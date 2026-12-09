@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Raven.Client;
@@ -74,7 +75,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         // Note: we trust the token to an extent — there is no trust boundary between generating
         // and consuming it. The scope validation below is a defense against accidental misuse
         // or corruption, not a security boundary.
-        var revisionDocs = new List<(string OriginalId, BlittableJsonReaderObject Data)>(_revisions.Count);
+        var origins = ReadTheConversationsThisOneCameFrom(context, _sourceConversationId);
+
+        var revisionDocs = new List<(string OriginalId, string Prefix, BlittableJsonReaderObject Data)>(_revisions.Count);
         foreach (var rev in _revisions)
         {
             var revision = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, rev.ChangeVector);
@@ -87,13 +90,16 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             var revisionId = revision.Id.ToString();
 
-            if (revisionId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) == false ||
-                (revisionId.Length > _sourceConversationId.Length && revisionId[_sourceConversationId.Length] != '/'))
+            var itBelongsTo = IsWithin(revisionId, _sourceConversationId)
+                ? _sourceConversationId
+                : origins.FirstOrDefault(origin => IsWithin(revisionId, origin));
+
+            if (itBelongsTo == null)
             {
                 throw new BadRequestException(
-                    $"The snapshot token contains a revision for document '{revisionId}' which is outside " +
-                    $"the scope of conversation '{_sourceConversationId}'. Only the root conversation " +
-                    "and its sub-conversations (prefixed with the root ID) are allowed.");
+                    $"The snapshot token contains a revision for document '{revisionId}' which belongs neither to " +
+                    $"conversation '{_sourceConversationId}' nor to any conversation it was copied from. Only those, " +
+                    "and their sub-conversations, are allowed.");
             }
 
             if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) && metadata != null)
@@ -109,13 +115,13 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             }
 
             // The cleanup below releases the memory a revision read here points at
-            revisionDocs.Add((revisionId, revision.Data.Clone(context)));
+            revisionDocs.Add((revisionId, itBelongsTo, revision.Data.Clone(context)));
         }
 
         var restoredFromTheToken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (originalId, _) in revisionDocs)
+        foreach (var (originalId, prefix, _) in revisionDocs)
         {
-            restoredFromTheToken.Add(AdjustId(originalId, _sourceConversationId, targetId));
+            restoredFromTheToken.Add(AdjustId(originalId, prefix, targetId));
         }
 
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
@@ -124,13 +130,17 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         for (int i = 0; i < revisionDocs.Count; i++)
         {
-            var (originalId, data) = revisionDocs[i];
-            var adjustedId = AdjustId(originalId, _sourceConversationId, targetId);
-            var adjustedData = AdjustDocumentIds(context, data, _sourceConversationId, targetId);
+            var (originalId, prefix, data) = revisionDocs[i];
+            var adjustedId = AdjustId(originalId, prefix, targetId);
+            var adjustedData = AdjustDocumentIds(context, data, prefix, targetId);
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
-            if (rewindingInPlace && string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(originalId, prefix, StringComparison.OrdinalIgnoreCase))
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
+
+            if (rewindingInPlace == false)
+                adjustedData = SayWhereTheCopyCameFrom(context, adjustedData, origins, _sourceConversationId);
+
 
             var adjustedIdLsv = context.GetLazyString(adjustedId);
 
@@ -148,7 +158,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
                 flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None, nonPersistentFlags: nonPersistentFlags);
 
-            if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(originalId, prefix, StringComparison.OrdinalIgnoreCase))
             {
                 // Re-read to get the final change vector (may have changed due to attachment copies)
                 var final = _database.DocumentsStorage.Get(context, adjustedId);
@@ -160,9 +170,33 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         return revisionDocs.Count;
     }
 
+    private static bool IsWithin(string documentId, string conversationId)
+    {
+        return documentId.StartsWith(conversationId, StringComparison.OrdinalIgnoreCase) &&
+               (documentId.Length == conversationId.Length || documentId[conversationId.Length] == '/');
+    }
+
+    private HashSet<string> ReadTheConversationsThisOneCameFrom(DocumentsOperationContext context, string conversationId)
+    {
+        var origins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        using var document = _database.DocumentsStorage.Get(context, conversationId);
+        if (document?.Data == null ||
+            document.Data.TryGet(nameof(ConversationDocument.CameFrom), out BlittableJsonReaderArray ids) == false || ids == null)
+        {
+            return origins;
+        }
+
+        foreach (var id in ids)
+            origins.Add(id.ToString());
+
+        return origins;
+    }
+
     /// <summary>
-    /// A rewind in place puts the token back, or the message it lands on would no longer offer the
-    /// point it is standing at.
+    /// The revision is frozen before the token is written onto the message, so the state restored from
+    /// it carries no point of its own. It is put back, or the message landed on would no longer offer
+    /// the point it is standing at.
     /// </summary>
     private BlittableJsonReaderObject PutTheTokenBackOnTheLastMessage(DocumentsOperationContext context, BlittableJsonReaderObject data)
     {
@@ -278,7 +312,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         conversation.OpenActionCalls.Clear();
         conversation.SubConversationIds.Clear();
         conversation.CurrentUsage = new AiUsage();
-
 
         var data = conversation.ToBlittable(context);
 
@@ -402,13 +435,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                         }
                     }
 
-                    // the token names revisions of the source tree, as the record on the root does
-                    if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _))
-                    {
-                        message.Modifications ??= new DynamicJsonValue(message);
-                        message.Modifications.Remove(ChatCompletionClient.Constants.ResponseFields.SnapshotToken);
-                        messagesModified = true;
-                    }
                 }
 
                 adjustedMessages.Add(item);
@@ -454,9 +480,31 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         if (modified == false)
+        {
+            data.Modifications = null;
             return data;
+        }
 
         return context.ReadObject(data, "adjusted-conversation");
+    }
+
+    /// <summary>
+    /// A copy inherits the messages of the conversations it was made from, and the points on them name
+    /// revisions of those conversations. Writing down where it came from is what lets it spend them.
+    /// </summary>
+    private static BlittableJsonReaderObject SayWhereTheCopyCameFrom(DocumentsOperationContext context, BlittableJsonReaderObject data,
+        HashSet<string> origins, string sourceConversationId)
+    {
+        var cameFrom = new DynamicJsonArray();
+        foreach (var origin in origins)
+            cameFrom.Add(origin);
+
+        cameFrom.Add(sourceConversationId);
+
+        data.Modifications ??= new DynamicJsonValue(data);
+        data.Modifications[nameof(ConversationDocument.CameFrom)] = cameFrom;
+
+        return context.ReadObject(data, "copied-conversation");
     }
 
     private static BlittableJsonReaderObject RefreshExpiration(DocumentsOperationContext context, BlittableJsonReaderObject data, DateTime now)

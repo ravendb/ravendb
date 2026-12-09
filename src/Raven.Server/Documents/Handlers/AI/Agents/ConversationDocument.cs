@@ -26,6 +26,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public MessagesList Messages { get; private set; } = new();
     public List<string> LinkedConversations = [];
 
+    /// <summary>
+    /// The conversations this one was copied from, oldest first. A copy inherits their messages and
+    /// the points on them, and those points name revisions of documents it does not own - this is
+    /// what says it is entitled to them.
+    /// </summary>
+    public List<string> CameFrom = [];
+
     public Dictionary<string, AiAgentActionRequest> OpenActionCalls = [];
     public AiUsage TotalUsage = new AiUsage();
     public AiUsage CurrentUsage = new AiUsage();
@@ -277,6 +284,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(Parameters)] = Parameters,
             [nameof(Messages)] = Messages.AsSerializable(),
             [nameof(LinkedConversations)] = LinkedConversations,
+            [nameof(CameFrom)] = new DynamicJsonArray(CameFrom),
             [nameof(TotalUsage)] = TotalUsage.ToJson(),
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
@@ -302,6 +310,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     /// carries the user's role. Without it a rewind cannot tell it from a question.
     /// </summary>
     public const string OpeningProperty = "opening";
+
+    /// <summary>
+    /// The conversations a copy was made from, newest last. A copy inherits their messages and the
+    /// points on them, and those points name revisions of documents it does not own - this is what
+    /// says it is entitled to them.
+    /// </summary>
+    public const string OriginsMetadataKey = "@ai-conversation-origins";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -361,6 +376,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             Id = id,
             Messages = new MessagesList(messages, cloneArray: cloneMessages),
             LinkedConversations = historyDocs.Items.Select(s => s.ToString()).ToList(),
+            CameFrom = document.TryGet(nameof(CameFrom), out BlittableJsonReaderArray cameFrom) && cameFrom != null
+                ? cameFrom.Items.Select(s => s.ToString()).ToList()
+                : [],
             TotalUsage = JsonDeserializationClient.AiUsage(usage),
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,

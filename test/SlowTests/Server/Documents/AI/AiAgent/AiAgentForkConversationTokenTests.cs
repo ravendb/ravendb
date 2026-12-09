@@ -95,7 +95,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var spliced = mine + other[^SnapshotToken.RevisionKeyLength..];
 
             var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/1"));
-            Assert.Contains("outside the scope of conversation 'chats/1'", ex.Message);
+            Assert.Contains("belongs neither to conversation 'chats/1' nor to any conversation it was copied from", ex.Message);
 
             Assert.False(DocumentExists(store, "forked/1"));
         }

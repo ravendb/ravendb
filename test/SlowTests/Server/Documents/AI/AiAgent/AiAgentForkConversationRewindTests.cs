@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
@@ -402,7 +403,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B13_Fork_DoesNotCarryTheSourcesSnapshots()
+        public async Task B13_ACopyKeepsThePointsOfTheHistoryItInherited()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -412,16 +413,26 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
 
-            // the copy's messages name revisions of chats/1, which are not its own to offer
+            // the points on the inherited messages name revisions of chats/1, and the copy is entitled
+            // to them: it says in its metadata where it came from
             var forked = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
-            Assert.All(forked, m => Assert.Null(m.SnapshotToken));
+            var inherited = forked.Last(m => m.SnapshotToken != null);
+            Assert.StartsWith("chats/1.", inherited.SnapshotToken);
 
             // its own turns give it its own
             var r3 = await RunTurnAsync(database, "forked/1", "turn 3", snapshotEachTurn: true);
+            Assert.StartsWith("forked/1.", r3.SnapshotToken);
+
+            // and it can go back to a state from before the fork
+            var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "forked/1")).Messages
+                .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
+
+            await store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo.Seq, GetChangeVector(store, "forked/1"));
 
             var afterwards = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
-            Assert.Equal(r3.SnapshotToken, afterwards.Single(m => m.SnapshotToken != null).SnapshotToken);
-            Assert.StartsWith("forked/1.", r3.SnapshotToken);
+            Assert.DoesNotContain(afterwards, m => m.Content?.Contains("turn 2") == true);
+            Assert.DoesNotContain(afterwards, m => m.Content?.Contains("turn 3") == true);
+            Assert.Contains(afterwards, m => m.Content?.Contains("turn 1") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -544,6 +555,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             copy.Remove("CreatedAt");
             copy.Remove("LastMessageAt");
             copy.Remove("LinkedConversations");
+            copy.Remove("CameFrom");
             if (copy["Messages"] is JArray messages)
             {
                 foreach (var message in messages.OfType<JObject>())
@@ -1351,6 +1363,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Contains("no snapshot was taken before it", ex.Message);
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+        }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task B51_ACopyOfACopy_CanStillGoBackToTheOldestOfThem()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await store.AI.ForkConversationAsync(r1.SnapshotToken, "forked/1");
+
+            var r2 = await RunTurnAsync(database, "forked/1", "turn 2", snapshotEachTurn: true);
+            await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/2");
+
+            await RunTurnAsync(database, "forked/2", "turn 3", snapshotEachTurn: true);
+
+            // the copy of a copy was given both of them, so neither has to be alive for it to go back
+            var cameFrom = GetDocumentAsJObject(store, "forked/2")[nameof(ConversationDocument.CameFrom)].Select(x => x.ToString()).ToList();
+            Assert.Equal(new[] { "chats/1", "forked/1" }, cameFrom);
+
+            store.Operations.Send(new DeleteByQueryOperation("from @conversations where id() = 'forked/1'")).WaitForCompletion();
+
+            var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "forked/2")).Messages
+                .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
+
+            await store.AI.RewindConversationAsync("forked/2", questionOfTurnTwo.Seq, GetChangeVector(store, "forked/2"));
+
+            var after = (await GetDetailedMessagesAsync(store, "forked/2")).Messages;
+            Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
+            Assert.DoesNotContain(after, m => m.Content?.Contains("turn 2") == true);
+            Assert.DoesNotContain(after, m => m.Content?.Contains("turn 3") == true);
         }
     }
 }
