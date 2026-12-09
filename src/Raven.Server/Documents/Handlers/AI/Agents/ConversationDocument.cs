@@ -310,13 +310,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     /// carries the user's role. Without it a rewind cannot tell it from a question.
     /// </summary>
     public const string OpeningProperty = "opening";
-
-    /// <summary>
-    /// The conversations a copy was made from, newest last. A copy inherits their messages and the
-    /// points on them, and those points name revisions of documents it does not own - this is what
-    /// says it is entitled to them.
-    /// </summary>
-    public const string OriginsMetadataKey = "@ai-conversation-origins";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";

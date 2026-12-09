@@ -220,6 +220,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        /// <summary>
+        /// Finishes a turn that was parked on an open action call: the request carries the answer to
+        /// the tool and no prompt of its own.
+        /// </summary>
         protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
             DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
         {

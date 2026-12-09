@@ -121,7 +121,12 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         var restoredFromTheToken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (originalId, prefix, _) in revisionDocs)
         {
-            restoredFromTheToken.Add(AdjustId(originalId, prefix, targetId));
+            if (restoredFromTheToken.Add(AdjustId(originalId, prefix, targetId)) == false)
+            {
+                throw new BadRequestException(
+                    $"The snapshot token names two revisions for document '{originalId}' of conversation '{targetId}'. " +
+                    "A snapshot freezes each document once.");
+            }
         }
 
         CleanupExistingSubConversations(context, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
@@ -136,11 +141,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
             if (string.Equals(originalId, prefix, StringComparison.OrdinalIgnoreCase))
+            {
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
-
-            if (rewindingInPlace == false)
-                adjustedData = SayWhereTheCopyCameFrom(context, adjustedData, origins, _sourceConversationId);
-
+                adjustedData = SayWhereTheCopyCameFrom(context, adjustedData, rewindingInPlace ? origins : WhereTheRestoredStateCameFrom(data, prefix));
+            }
 
             var adjustedIdLsv = context.GetLazyString(adjustedId);
 
@@ -176,9 +180,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                (documentId.Length == conversationId.Length || documentId[conversationId.Length] == '/');
     }
 
-    private HashSet<string> ReadTheConversationsThisOneCameFrom(DocumentsOperationContext context, string conversationId)
+    private List<string> ReadTheConversationsThisOneCameFrom(DocumentsOperationContext context, string conversationId)
     {
-        var origins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var origins = new List<string>();
 
         using var document = _database.DocumentsStorage.Get(context, conversationId);
         if (document?.Data == null ||
@@ -489,22 +493,39 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// A copy inherits the messages of the conversations it was made from, and the points on them name
+    /// A conversation inherits the messages of the ones it was copied from, and the points on them name
     /// revisions of those conversations. Writing down where it came from is what lets it spend them.
     /// </summary>
     private static BlittableJsonReaderObject SayWhereTheCopyCameFrom(DocumentsOperationContext context, BlittableJsonReaderObject data,
-        HashSet<string> origins, string sourceConversationId)
+        List<string> cameFrom)
     {
-        var cameFrom = new DynamicJsonArray();
-        foreach (var origin in origins)
-            cameFrom.Add(origin);
-
-        cameFrom.Add(sourceConversationId);
+        var ids = new DynamicJsonArray();
+        foreach (var id in cameFrom)
+            ids.Add(id);
 
         data.Modifications ??= new DynamicJsonValue(data);
-        data.Modifications[nameof(ConversationDocument.CameFrom)] = cameFrom;
+        data.Modifications[nameof(ConversationDocument.CameFrom)] = ids;
 
         return context.ReadObject(data, "copied-conversation");
+    }
+
+    /// <summary>
+    /// Read from the revision being restored rather than from the conversation it came from, which may
+    /// have been rewound or deleted since: what the copy is entitled to is what that state knew.
+    /// </summary>
+    private static List<string> WhereTheRestoredStateCameFrom(BlittableJsonReaderObject revision, string prefix)
+    {
+        var cameFrom = new List<string>();
+
+        if (revision.TryGet(nameof(ConversationDocument.CameFrom), out BlittableJsonReaderArray ids) && ids != null)
+        {
+            foreach (var id in ids)
+                cameFrom.Add(id.ToString());
+        }
+
+        cameFrom.Add(prefix);
+
+        return cameFrom;
     }
 
     private static BlittableJsonReaderObject RefreshExpiration(DocumentsOperationContext context, BlittableJsonReaderObject data, DateTime now)

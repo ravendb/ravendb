@@ -305,5 +305,27 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
+[RavenFact(RavenTestCategory.Ai)]
+        public async Task F7_Fork_OfACopy_WithAStrangersKeySpliced_IsStillRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await store.AI.ForkConversationAsync(r1.SnapshotToken, "forked/1");
+
+            // the copy is entitled to chats/1 and to nothing else
+            var mine = await TakeASnapshotAsync(database, "forked/1");
+
+            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
+            var stranger = await TakeASnapshotAsync(database, "chats/2");
+
+            var spliced = mine + stranger[^SnapshotToken.RevisionKeyLength..];
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/2"));
+            Assert.Contains("belongs neither to conversation 'forked/1' nor to any conversation it was copied from", ex.Message);
+
+            Assert.False(DocumentExists(store, "forked/2"));
+        }
     }
 }

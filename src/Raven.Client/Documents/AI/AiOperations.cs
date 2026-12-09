@@ -219,8 +219,9 @@ public class AiOperations
     /// </para>
     ///
     /// <para>
-    /// A rewind in place keeps this token on the message it lands on, so that point stays on offer.
-    /// A copy under another id carries none of the source's tokens: they name revisions of the source.
+    /// The message a rewind or a fork lands on keeps this token, so that point stays on offer. A copy
+    /// also keeps the points of the history it inherited: they name revisions of the conversation it
+    /// was made from, and it records that it came from there.
     /// </para>
     ///
     /// <para>
@@ -278,6 +279,12 @@ public class AiOperations
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
     /// With no earlier point to come back to the rewind is refused, unless the conversation still
     /// holds every message before the named one, which takes it back to its opening.
+    /// </para>
+    ///
+    /// <para>
+    /// Coming back to a point restores the state whole, numbering included, so a number read before a
+    /// rewind can belong to another message after it. Pass the version you read to be told, rather than
+    /// to have another message dropped in its place.
     /// </summary>
     /// <param name="conversationId">The conversation to rewind.</param>
     /// <param name="seq">The message to discard, and with it everything after.</param>
