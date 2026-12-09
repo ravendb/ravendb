@@ -9,11 +9,12 @@ import ButtonWithSpinner from "components/common/ButtonWithSpinner";
 import { FilterChips, FilterMenu } from "components/common/filterMenu/FilterMenu";
 import { Icon } from "components/common/Icon";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
-import { RadioToggleWithIcon, RadioToggleWithIconInputItem } from "components/common/toggles/RadioToggle";
+import { MultiRadioToggle } from "components/common/toggles/MultiRadioToggle";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
 import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
+import { InputItem } from "components/models/common";
 import { BackupHistoryTable } from "components/pages/database/tasks/backups/history/BackupHistoryTable";
 import { BackupHistoryTimeline } from "components/pages/database/tasks/backups/history/BackupHistoryTimeline";
 import { UnreachableNodeAlerts } from "components/pages/database/tasks/backups/history/UnreachableNodeAlerts";
@@ -31,19 +32,12 @@ import { useBackupHistoryTimeline } from "components/pages/database/tasks/backup
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
 type PageStyle = CSSProperties & Record<"--backup-history-visible-height", string>;
-type BackupActivityViewMode = "table" | "timeline";
+type BackupActivityViewMode = "timeline" | "list";
 
-const TABLE_VIEW_ITEM: RadioToggleWithIconInputItem<BackupActivityViewMode> = {
-    value: "table",
-    iconName: "list",
-    title: "Table view",
-};
-
-const TIMELINE_VIEW_ITEM: RadioToggleWithIconInputItem<BackupActivityViewMode> = {
-    value: "timeline",
-    iconName: "graph-range",
-    title: "Timeline view",
-};
+const VIEW_MODE_ITEMS: InputItem<BackupActivityViewMode>[] = [
+    { value: "timeline", label: "Timeline", icon: <Icon icon="timeseries" />, badgeColor: "secondary" },
+    { value: "list", label: "List", icon: <Icon icon="list" />, badgeColor: "secondary" },
+];
 
 export default function BackupActivityPage() {
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
@@ -86,7 +80,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const [sort, setSort] = useState<BackupHistorySort>(DEFAULT_SORT);
     const [groupBy, setGroupBy] = useState<BackupHistoryGroupBy>("FullBackup");
     const [viewMode, setViewMode] = useState<BackupActivityViewMode>("timeline");
-    const isTableView = viewMode === "table";
+    const isListView = viewMode === "list";
 
     const timelineState = useBackupHistoryTimeline({
         databaseName,
@@ -107,7 +101,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const groupByLabel = GROUP_BY_OPTIONS.find((x) => x.value === groupBy).label;
 
     const changeViewMode = (mode: BackupActivityViewMode) => {
-        if (mode === "table") {
+        if (mode === "list") {
             zoom.reset();
         }
         setViewMode(mode);
@@ -122,12 +116,10 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                     backUrl={isServerWide ? undefined : appUrl.forBackups(databaseName)}
                     marginBottom={0}
                 />
-                <RadioToggleWithIcon
-                    name="backup-activity-view-mode"
-                    leftItem={TABLE_VIEW_ITEM}
-                    rightItem={TIMELINE_VIEW_ITEM}
-                    selectedValue={viewMode}
-                    setSelectedValue={changeViewMode}
+                <MultiRadioToggle<BackupActivityViewMode>
+                    inputItems={VIEW_MODE_ITEMS}
+                    selectedItem={viewMode}
+                    setSelectedItem={changeViewMode}
                 />
             </div>
             <div
@@ -149,7 +141,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                     />
                 </div>
                 <div className="d-flex align-items-center gap-2 flex-wrap">
-                    {isTableView && (
+                    {isListView && (
                         <>
                             <SortDropdown
                                 className="backup-history-sort"
@@ -211,11 +203,11 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
             <div
                 ref={containerRef}
                 className={classNames("vstack flex-grow-1 gap-3 mt-3", {
-                    "backup-history-timeline-container": !isTableView,
+                    "backup-history-timeline-container": !isListView,
                 })}
             >
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
-                {isTableView ? (
+                {isListView ? (
                     <BackupHistoryTable
                         serverQuery={serverQuery}
                         isServerWide={isServerWide}
