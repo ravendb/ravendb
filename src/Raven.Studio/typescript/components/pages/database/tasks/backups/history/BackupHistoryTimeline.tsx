@@ -4,6 +4,7 @@ import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
 import { Timeline } from "components/common/timeline/Timeline";
 import { TimelineBreadcrumb, TimelineNavigation, TimelinePanel } from "components/common/timeline/TimelinePanel";
+import { useTimelineCollapse } from "components/common/timeline/useTimelineCollapse";
 import {
     formatTimelineDate,
     formatTimelineRange,
@@ -43,6 +44,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
         () => (loaded ? mapToTimelineGroups(loaded.timeline, loaded.range, loaded.stepInMs, isServerWide) : []),
         [loaded, isServerWide]
     );
+    const collapse = useTimelineCollapse(groups);
     const isReloading = loaded != null && asyncTimeline.loading;
     const canZoomIn = stepInMs > MIN_TIMELINE_STEP_IN_MS;
 
@@ -81,6 +83,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
                     />
                     <TimelineNavigation
                         zoom={zoom}
+                        collapse={collapse}
                         canZoomIn={canZoomIn}
                         onZoomIn={() => zoomInto(getLaterHalf(zoom.range))}
                     />
@@ -97,6 +100,7 @@ export function BackupHistoryTimeline({ state, isServerWide, rangeTexts, onBackT
                         groups={groups}
                         range={loaded.range}
                         legend={TIMELINE_LEGEND}
+                        collapse={collapse}
                         renderCellDetails={(cell) => <BackupCellTooltip cell={cell} canZoomIn={canZoomIn} />}
                         onCellClick={openCell}
                         onRangeSelect={canZoomIn ? zoomInto : undefined}
