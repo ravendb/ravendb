@@ -451,19 +451,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await WithClient(_ => Ok(TextResponse), async (client, ctx) =>
             {
                 var parsedJson = new ParsedJsonCache(ctx);
-                var broken = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":"));
+                var broken = new AiChatRequest
+                {
+                    Messages = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":")),
+                    Schema = EmptySchema(),
+                    ParsedJson = parsedJson
+                };
+
                 var e = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                    client.CompleteAsync(ctx, new AiChatRequest { Messages = broken, Schema = EmptySchema(), ParsedJson = parsedJson }, new AiUsage(), null, CancellationToken.None));
-                Assert.Contains("{\"City\":", e.Message); // the parser quotes the broken arguments
+                    client.CompleteAsync(ctx, broken, new AiUsage(), null, CancellationToken.None));
+                Assert.Contains("the arguments of tool call 'call_1'", e.Message);
+                Assert.Contains("{\"City\":", e.Message);
                 Assert.Equal(1, parsedJson.ParseCount); // it failed on the arguments, before the schema
+
+                // the same broken arguments fail the same way: the failure left nothing behind to be served from the cache
+                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                    client.CompleteAsync(ctx, broken, new AiUsage(), null, CancellationToken.None));
+                Assert.Equal(2, parsedJson.ParseCount);
 
                 var valid = new AiChatRequest { Messages = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":\"Rome\"}")), Schema = EmptySchema(), ParsedJson = parsedJson };
                 await client.CompleteAsync(ctx, valid, new AiUsage(), null, CancellationToken.None);
                 await client.CompleteAsync(ctx, valid, new AiUsage(), null, CancellationToken.None);
 
                 Assert.Equal("Rome", (string)ToolUseInputs(client.LastRequestBody).Single()["City"]);
-                // the failed attempt, then the valid arguments and the schema once
-                Assert.Equal(3, parsedJson.ParseCount);
+                // the two failed attempts, then the valid arguments and the schema once
+                Assert.Equal(4, parsedJson.ParseCount);
             });
         }
 
