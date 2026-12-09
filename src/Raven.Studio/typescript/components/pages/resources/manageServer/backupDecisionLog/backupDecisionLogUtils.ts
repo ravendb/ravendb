@@ -1,5 +1,6 @@
 import { countBy, uniqBy } from "lodash";
 import moment from "moment";
+import generalUtils from "common/generalUtils";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import {
     BackupDecisionCategory,
@@ -42,7 +43,15 @@ export const backupDecisionCategories: BackupDecisionCategory[] = [
 
 export function formatDecisionTime(time: string | Date): string {
     const localTime = moment.utc(time).local();
-    return localTime.format(localTime.isSame(moment(), "day") ? "LT" : "L LT");
+    const now = moment();
+    if (localTime.isSame(now, "day")) {
+        return localTime.format("LT");
+    }
+    return localTime.format(localTime.isSame(now, "year") ? "MMM D, LT" : "MMM D, YYYY, LT");
+}
+
+export function formatDecisionTimeInFull(time: string | Date): string {
+    return moment.utc(time).local().format(generalUtils.dateFormat);
 }
 
 export function getDetailLabel(detail: string | null): string | null {

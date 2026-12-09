@@ -18,8 +18,8 @@ const heldBackReason = entries.find((x) => x.Detail === "BackupDisabled").Reason
 const watchMock = () => mockServices.manageServerService.mock.watchBackupDecisionLog as jest.Mock;
 const lastQuery = () => watchMock().mock.lastCall[0] as string;
 
-// Test data times are relative to now, so they may fall on another day and show the date (for example, "2:36 PM" or "12/06/2026 11:50 PM").
-const timePattern = String.raw`(\d{2}/\d{2}/\d{4} )?\d{1,2}:\d\d [AP]M`;
+// Test data times are relative to now, so they may fall on another day and show the date (for example, "2:36 PM", "Dec 6, 11:50 PM" or "Dec 31, 2025, 11:50 PM").
+const timePattern = String.raw`([A-Z][a-z]{2} \d{1,2}, (\d{4}, )?)?\d{1,2}:\d\d [AP]M`;
 
 const cardOf = (screen: RtlScreen, title: string | RegExp) =>
     within(screen.getByText(title, { selector: ".card-body *" }).closest(".card-body") as HTMLElement);
@@ -103,7 +103,7 @@ describe("BackupDecisionLog", () => {
         const { screen } = await rtlRender_WithWaitForLoad(<Default />);
 
         expect(screen.getAllByText("Server-wide")).toHaveLength(2);
-        expect(screen.getAllByText("$0").length).toBeGreaterThan(0);
+        expect(screen.getAllByTitle("Shard 0").length).toBeGreaterThan(0);
     });
 
     it("shows the server summary in cards", async () => {
@@ -118,7 +118,7 @@ describe("BackupDecisionLog", () => {
         expect(cardOf(screen, "Held back").getByText(/^Held back longest:/)).toHaveTextContent(
             `Held back longest: task 'Hourly incremental' (Invoices) - ${heldBackReason}`
         );
-        expect(screen.getByText(new RegExp(`^Failed - since ${timePattern}$`))).toBeInTheDocument();
+        expect(screen.getByText(/^Failed - since/)).toHaveTextContent(new RegExp(`^Failed - since ${timePattern}$`));
         expect(cardOf(screen, /^Failed - since/).getByText(/^Latest:/)).toHaveTextContent(
             new RegExp(String.raw`^Latest: task 'Weekly full backup' \(Orders\) - ${timePattern}$`)
         );
@@ -184,7 +184,7 @@ describe("BackupDecisionLog", () => {
         });
 
         it("narrows the database list to the searched name", async () => {
-            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+            const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default hasManyDatabases />);
 
             await openFilterCategory(fireClick, screen, "Database");
             await fillInput(screen.getByRole("searchbox", { name: "Search database" }), " inv");
