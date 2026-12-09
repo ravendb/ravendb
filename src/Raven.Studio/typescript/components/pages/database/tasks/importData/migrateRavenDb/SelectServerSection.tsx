@@ -88,7 +88,7 @@ export default function SelectServerSection({ serverInfo, canDetect }: SelectSer
                 )}
                 <FormGroup>
                     <FormLabel>{t("migrate.serverVersion")}</FormLabel>
-                    <InputGroupText className="justify-content-between gap-2">
+                    <InputGroupText className="justify-content-between gap-2 py-1">
                         {isLoading && !version ? (
                             <span className="text-muted">{t("migrate.detectingVersion")}</span>
                         ) : (
