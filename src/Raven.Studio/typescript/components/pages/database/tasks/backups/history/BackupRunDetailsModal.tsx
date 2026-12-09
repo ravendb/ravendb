@@ -52,7 +52,7 @@ export function BackupRunAtLocationModal({ location, isServerWide, onClose }: Ba
     const { tasksService } = useServices();
     const { databaseName, taskId, shardNumber, nodeTag, taskName, createdAt } = location;
 
-    const asyncRun = useAsync(async () => {
+    const asyncLookup = useAsync(async () => {
         const from = new Date(createdAt);
         const history = await tasksService.getBackupHistory({
             databaseNames: [databaseName],
@@ -65,10 +65,14 @@ export function BackupRunAtLocationModal({ location, isServerWide, onClose }: Ba
             pageSize: 1,
         });
 
-        return history.Runs[0] ?? null;
+        return {
+            run: history.Runs[0] ?? null,
+            unreachableNode: history.UnreachableNodes.find((node) => node.NodeTag === nodeTag) ?? null,
+        };
     }, [databaseName, taskId, shardNumber, nodeTag, createdAt]);
 
-    const run = asyncRun.result;
+    const run = asyncLookup.result?.run;
+    const unreachableNode = asyncLookup.result?.unreachableNode;
 
     return (
         <BackupRunModal taskName={taskName} onClose={onClose}>
@@ -77,9 +81,17 @@ export function BackupRunAtLocationModal({ location, isServerWide, onClose }: Ba
             ) : (
                 <>
                     <Modal.Body>
-                        {asyncRun.loading && <LoadingView />}
-                        {asyncRun.status === "error" && <LoadError refresh={asyncRun.execute} />}
-                        {asyncRun.status === "success" && <EmptySet>This backup is no longer in the history</EmptySet>}
+                        {asyncLookup.loading && <LoadingView />}
+                        {asyncLookup.status === "error" && <LoadError refresh={asyncLookup.execute} />}
+                        {asyncLookup.status === "success" &&
+                            (unreachableNode ? (
+                                <LoadError
+                                    error={`The history of node ${nodeTag} could not be loaded: ${unreachableNode.Error}`}
+                                    refresh={asyncLookup.execute}
+                                />
+                            ) : (
+                                <EmptySet>This backup is no longer in the history</EmptySet>
+                            ))}
                     </Modal.Body>
                     <BackupRunModalFooter onClose={onClose} />
                 </>
@@ -241,7 +253,7 @@ function BackupRunSummary({ run, isServerWide }: Omit<BackupRunDetailsModalProps
                     <dt>Skipped</dt>
                     <dd>{entry.SkippedCount.toLocaleString()} times</dd>
                     <dt>First skip</dt>
-                    <dd>{genUtils.formatUtcDateAsLocal(entry.CreatedAt)}</dd>
+                    <dd>{formatDate(entry)}</dd>
                     <dt>Last skip</dt>
                     <dd>{genUtils.formatUtcDateAsLocal(entry.LastSkippedAt)}</dd>
                 </>

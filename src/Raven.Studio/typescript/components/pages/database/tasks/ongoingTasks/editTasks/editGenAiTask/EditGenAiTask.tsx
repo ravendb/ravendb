@@ -19,7 +19,7 @@ import EditGenAiTaskPlayground from "./partials/EditGenAiTaskPlayground";
 import useEditGenAiCancel from "./hooks/useEditGenAiCancel";
 import { useDirtyFlag } from "components/hooks/useDirtyFlag";
 import { DEFAULT_ITEMS_TO_PROCESS } from "common/constants/maxItemsToProcess";
-import { TimeInSeconds } from "common/constants/timeInSeconds";
+import { SECONDS_IN } from "common/constants/time";
 import { licenseSelectors } from "components/common/shell/licenseSlice";
 
 interface QueryParams {
@@ -94,7 +94,7 @@ export default function EditGenAiTask({ queryParams }: ReactQueryParamsProps<Que
             if (!isDocumentExpirationEnabled && data.isSetTracingExpiration) {
                 await databasesService.saveExpirationConfiguration(databaseName, {
                     Disabled: false,
-                    DeleteFrequencyInSec: isCommunityLicense ? TimeInSeconds.Day * 36 : null,
+                    DeleteFrequencyInSec: isCommunityLicense ? SECONDS_IN.day * 36 : null,
                     MaxItemsToProcess: DEFAULT_ITEMS_TO_PROCESS,
                 });
             }

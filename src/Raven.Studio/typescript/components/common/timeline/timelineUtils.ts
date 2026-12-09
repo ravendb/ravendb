@@ -1,6 +1,6 @@
 import { scaleTime } from "d3-scale";
 import moment from "moment";
-import { TimeInMs } from "common/constants/timeInMs";
+import { MS_IN } from "common/constants/time";
 
 export interface TimeRange {
     start: Date;
@@ -18,23 +18,23 @@ export const TIMELINE_LABEL_WIDTH_IN_PX = 200;
 const MIN_CELL_WIDTH_IN_PX = 8;
 
 export const TIMELINE_STEPS_IN_MS = [
-    TimeInMs.Second,
-    5 * TimeInMs.Second,
-    10 * TimeInMs.Second,
-    15 * TimeInMs.Second,
-    30 * TimeInMs.Second,
-    TimeInMs.Minute,
-    5 * TimeInMs.Minute,
-    15 * TimeInMs.Minute,
-    30 * TimeInMs.Minute,
-    TimeInMs.Hour,
-    3 * TimeInMs.Hour,
-    6 * TimeInMs.Hour,
-    12 * TimeInMs.Hour,
-    TimeInMs.Day,
-    2 * TimeInMs.Day,
-    7 * TimeInMs.Day,
-    30 * TimeInMs.Day,
+    MS_IN.second,
+    5 * MS_IN.second,
+    10 * MS_IN.second,
+    15 * MS_IN.second,
+    30 * MS_IN.second,
+    MS_IN.minute,
+    5 * MS_IN.minute,
+    15 * MS_IN.minute,
+    30 * MS_IN.minute,
+    MS_IN.hour,
+    3 * MS_IN.hour,
+    6 * MS_IN.hour,
+    12 * MS_IN.hour,
+    MS_IN.day,
+    2 * MS_IN.day,
+    7 * MS_IN.day,
+    30 * MS_IN.day,
 ];
 
 export const MIN_TIMELINE_STEP_IN_MS = TIMELINE_STEPS_IN_MS[0];

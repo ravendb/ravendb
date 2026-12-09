@@ -1,5 +1,5 @@
 import { countBy, groupBy, maxBy, minBy, orderBy, sumBy, uniqBy } from "lodash";
-import { TimeInMs } from "common/constants/timeInMs";
+import { MS_IN } from "common/constants/time";
 import { BackupHistoryFilterQuery, BackupHistoryQuery } from "commands/database/tasks/getBackupHistoryCommand";
 import { BackupHistoryTimelineQuery } from "commands/database/tasks/getBackupHistoryTimelineCommand";
 import { getRunType } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
@@ -84,6 +84,7 @@ const DAILY_BACKUP_HOUR = 2;
 const DAILY_BACKUP_FAILED_DAY = 4;
 
 const CONNECTION_ERROR = "Unable to connect to the remote server";
+const NO_ANSWER_ERROR = "No answer within 15 seconds";
 
 const SKIPPED_INCREMENTAL_BACKUP_MESSAGE =
     "[12:03:00 INFO] Skipping incremental backup because no changes were made from last full backup on 11/26/2026 11:03:00.";
@@ -221,7 +222,14 @@ export class BackupHistoryStubs {
     static historyWithUnreachableNode(): BackupHistory {
         return {
             ...BackupHistoryStubs.history({ nodeTags: ["A", "B"] }),
-            UnreachableNodes: [{ NodeTag: "C", Error: "No answer within 15 seconds" }],
+            UnreachableNodes: [{ NodeTag: "C", Error: NO_ANSWER_ERROR }],
+        };
+    }
+
+    static historyOfUnreachableNode(nodeTag: string): BackupHistory {
+        return {
+            ...createHistory([]),
+            UnreachableNodes: [{ NodeTag: nodeTag, Error: NO_ANSWER_ERROR }],
         };
     }
 
@@ -256,7 +264,7 @@ export class BackupHistoryStubs {
             Error: status === "Failed" ? error : null,
             SkippedCount: isSkipped ? skippedCount : undefined,
             LastSkippedAt: isSkipped
-                ? new Date(Date.parse(createdAt) + (skippedCount - 1) * TimeInMs.Hour).toISOString()
+                ? new Date(Date.parse(createdAt) + (skippedCount - 1) * MS_IN.hour).toISOString()
                 : undefined,
         };
     }
@@ -662,7 +670,7 @@ function getTaskRuns(
 ): BackupHistoryRun[] {
     const fullBackups = Array.from({ length: days }, (_, day) =>
         createRun(task, databaseName, nodeTag, shardNumber, {
-            createdAt: getTimeAgo(nowInMs, (task.fullBackupHoursAgo + day * 24) * TimeInMs.Hour),
+            createdAt: getTimeAgo(nowInMs, (task.fullBackupHoursAgo + day * 24) * MS_IN.hour),
             durationInMs: task.fullBackupDurationInMinutes * 60_000,
             isFull: true,
             index: day + nodeIndex,
@@ -673,7 +681,7 @@ function getTaskRuns(
     const incrementals = Array.from({ length: incrementalsCount }, (_, i) => {
         const createdAt = getTimeAgo(
             nowInMs,
-            (i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1 + task.incrementalOffsetInHours) * TimeInMs.Hour
+            (i * task.incrementalEveryHours + 0.25 + task.taskId * 0.1 + task.incrementalOffsetInHours) * MS_IN.hour
         );
         const lastFullBackup = fullBackups.find((full) => full.CreatedAt <= createdAt);
 
@@ -690,8 +698,8 @@ function getTaskRuns(
 }
 
 function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, shardNumber: number): BackupHistoryRun[] {
-    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * TimeInMs.Minute);
-    const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * TimeInMs.Hour);
+    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * MS_IN.minute);
+    const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * MS_IN.hour);
 
     return [
         {
@@ -719,11 +727,11 @@ function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, sh
             IsTaskDeleted: true,
             ServerWideTaskName: null,
             NodeTag: nodeTag,
-            CreatedAt: getTimeAgo(nowInMs, 3 * TimeInMs.Minute),
+            CreatedAt: getTimeAgo(nowInMs, 3 * MS_IN.minute),
             DurationInMs: 13_157,
             BackupType: "Backup",
             BackupKind: "Full",
-            LastFullBackup: getTimeAgo(nowInMs, 4 * 24 * TimeInMs.Hour),
+            LastFullBackup: getTimeAgo(nowInMs, 4 * 24 * MS_IN.hour),
             Trigger: "BackupNow",
             Status: "Failed",
             Error: LONG_ERROR,
@@ -801,7 +809,7 @@ function getDailyBackupRuns(
             ServerWideTaskName: null,
             NodeTag: nodeTag,
             CreatedAt: createdAt,
-            DurationInMs: (115 + ((day * 7 + variant * 4) % 11)) * TimeInMs.Minute,
+            DurationInMs: (115 + ((day * 7 + variant * 4) % 11)) * MS_IN.minute,
             BackupType: "Backup",
             BackupKind: "Full",
             LastFullBackup: createdAt,

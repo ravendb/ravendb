@@ -59,16 +59,14 @@ export function useTimelineZoom(fullRange: TimeRange, resetKey: unknown) {
 }
 
 function followFullRange(ranges: TimeRange[], previousFullRange: TimeRange, fullRange: TimeRange): TimeRange[] {
-    const current = ranges.at(-1);
-    if (!current) {
-        return ranges;
-    }
-
     const endShiftInMs = fullRange.end.getTime() - previousFullRange.end.getTime();
-    const isAtEnd = current.end.getTime() === previousFullRange.end.getTime();
-    const followed = intersectRanges(isAtEnd ? shiftRangeBy(current, endShiftInMs) : current, fullRange);
 
-    return followed.start < followed.end ? [...ranges.slice(0, -1), followed] : [];
+    return ranges
+        .map((range) => {
+            const isAtEnd = range.end.getTime() === previousFullRange.end.getTime();
+            return intersectRanges(isAtEnd ? shiftRangeBy(range, endShiftInMs) : range, fullRange);
+        })
+        .filter((range) => range.start < range.end);
 }
 
 function getWindowAround(parent: TimeRange, current: TimeRange): TimeRange {

@@ -1,5 +1,5 @@
 import moment from "moment";
-import { TimeInMs } from "common/constants/timeInMs";
+import { MS_IN } from "common/constants/time";
 import { formatTimelineRange, getGridStart, getTimelineStep, snapRangeToStep } from "./timelineUtils";
 
 function lastDays(days: number) {
@@ -9,10 +9,10 @@ function lastDays(days: number) {
 
 describe("getTimelineStep", () => {
     it.each([
-        { days: 7, width: 940, step: 3 * TimeInMs.Hour },
-        { days: 7, width: 1580, step: TimeInMs.Hour },
-        { days: 30, width: 940, step: 12 * TimeInMs.Hour },
-        { days: 365, width: 1580, step: 7 * TimeInMs.Day },
+        { days: 7, width: 940, step: 3 * MS_IN.hour },
+        { days: 7, width: 1580, step: MS_IN.hour },
+        { days: 30, width: 940, step: 12 * MS_IN.hour },
+        { days: 365, width: 1580, step: 7 * MS_IN.day },
     ])("keeps the cells of $days days readable at $width px", ({ days, width, step }) => {
         expect(getTimelineStep(lastDays(days), width)).toBe(step);
     });
@@ -28,7 +28,7 @@ describe("getTimelineStep", () => {
 
 describe("getGridStart", () => {
     it("moves the start back to a whole step of the local day", () => {
-        const gridStart = getGridStart(lastDays(7), 3 * TimeInMs.Hour);
+        const gridStart = getGridStart(lastDays(7), 3 * MS_IN.hour);
 
         expect(moment(gridStart).format("YYYY-MM-DD HH:mm:ss")).toBe("2026-11-18 09:00:00");
     });
@@ -36,7 +36,7 @@ describe("getGridStart", () => {
 
 describe("snapRangeToStep", () => {
     it("snaps to the grid of steps longer than one day", () => {
-        const stepInMs = 7 * TimeInMs.Day;
+        const stepInMs = 7 * MS_IN.day;
         const gridStart = getGridStart(lastDays(365), stepInMs);
         const selected = {
             start: moment(gridStart).add(10, "days").toDate(),
