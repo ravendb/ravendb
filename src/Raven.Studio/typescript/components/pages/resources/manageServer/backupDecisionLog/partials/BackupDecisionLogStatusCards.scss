@@ -1,0 +1,15 @@
+@use "Content/scss/sizes";
+
+.backup-decision-log-status-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: sizes.$gutter-xs;
+}
+
+.backup-decision-log-status-card-caption {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}

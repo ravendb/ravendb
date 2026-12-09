@@ -14,6 +14,8 @@ export interface DateFormatterCellProps<TData, TValue> extends CellContextSubset
     cellClassName?: string;
     displayFormat?: string;
     showTooltip?: boolean;
+    displayText?: string;
+    isCopyable?: boolean;
 }
 
 export function DateFormatterCell<TData, TValue>({
@@ -21,6 +23,8 @@ export function DateFormatterCell<TData, TValue>({
     cellClassName,
     displayFormat = genUtils.dateFormat,
     showTooltip = true,
+    displayText,
+    isCopyable = true,
 }: DateFormatterCellProps<TData, TValue>) {
     const rawValue = getValue();
 
@@ -42,24 +46,36 @@ export function DateFormatterCell<TData, TValue>({
         return displayFormat ? moment(dateValue).format(displayFormat) : String(rawValue);
     }, [dateValue, displayFormat, rawValue]);
 
-    if (!dateValue) {
-        return <CellValueWrapper className={cellClassName} getValue={getValue} />;
-    }
-
-    if (!showTooltip) {
-        return <CellValueWrapper className={cellClassName} getValue={getValue} />;
+    if (!dateValue || !showTooltip) {
+        return displayText == null ? (
+            <CellValueWrapper className={cellClassName} getValue={getValue} />
+        ) : (
+            <CellValue value={displayText} className={cellClassName} />
+        );
     }
 
     return (
         <PopoverWithHoverWrapper
-            message={<DateTooltip date={dateValue} copyValue={typeof rawValue === "string" ? rawValue : null} />}
+            message={
+                <DateTooltip
+                    date={dateValue}
+                    copyValue={typeof rawValue === "string" ? rawValue : null}
+                    isCopyable={isCopyable}
+                />
+            }
         >
-            <CellValue value={formattedDate} className={cellClassName} />
+            <CellValue value={displayText ?? formattedDate} className={cellClassName} />
         </PopoverWithHoverWrapper>
     );
 }
 
-function DateTooltip({ date, copyValue }: { date: Date; copyValue: string | null }) {
+interface DateTooltipProps {
+    date: Date;
+    copyValue: string | null;
+    isCopyable: boolean;
+}
+
+function DateTooltip({ date, copyValue, isCopyable }: DateTooltipProps) {
     const utcDate = moment.utc(date).toISOString();
 
     const handleCopyToClipboard = () => {
@@ -76,14 +92,16 @@ function DateTooltip({ date, copyValue }: { date: Date; copyValue: string | null
                 <b>Relative: </b>
                 <time>{genUtils.formatDurationByDate(moment.utc(date), true)}</time>
             </div>
-            <div className="mt-3">
-                <span className="small-label">Actions</span>
-                <div className="d-flex gap-2">
-                    <Button onClick={handleCopyToClipboard} size="sm" title="Copy to clipboard">
-                        <Icon icon="copy" margin="m-0" />
-                    </Button>
+            {isCopyable && (
+                <div className="mt-3">
+                    <span className="small-label">Actions</span>
+                    <div className="d-flex gap-2">
+                        <Button onClick={handleCopyToClipboard} size="sm" title="Copy to clipboard">
+                            <Icon icon="copy" margin="m-0" />
+                        </Button>
+                    </div>
                 </div>
-            </div>
+            )}
         </>
     );
 }

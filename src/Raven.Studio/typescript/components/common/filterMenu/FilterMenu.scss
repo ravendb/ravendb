@@ -76,6 +76,10 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         color: colors.$text-emphasis-var;
+
+        &.filter-chip-value-full {
+            max-width: none;
+        }
     }
 }
 
@@ -97,6 +101,15 @@
 
     .form-check-label {
         line-height: inherit;
+    }
+
+    .filter-menu-checkbox-list {
+        max-height: 320px;
+        overflow-y: auto;
+    }
+
+    .filter-menu-empty {
+        padding: var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x);
     }
 
     .filter-menu-checkbox {
@@ -158,4 +171,70 @@
 
 .filter-menu-field {
     padding: sizes.$gutter-xxxs;
+
+    input[type="search"] {
+        box-sizing: border-box;
+    }
+}
+
+.filter-menu-search {
+    position: relative;
+
+    .filter-menu-search-icon {
+        position: absolute;
+        top: 50%;
+        left: sizes.$gutter-xxxs + sizes.$gutter-xs;
+        transform: translateY(-50%);
+        color: colors.$text-muted-var;
+        pointer-events: none;
+    }
+
+    input[type="search"] {
+        padding-left: calc(#{sizes.$gutter-xs} + 1.5em);
+    }
+}
+
+.filter-menu-date-range {
+    display: flex;
+    flex-direction: column;
+    gap: sizes.$gutter-xs;
+
+    $menu-edge-offset: calc(-1 * (var(--bs-dropdown-padding-x) + #{sizes.$gutter-xxxs}));
+
+    .react-datepicker:not(.react-datepicker--time-only) {
+        align-self: stretch;
+        margin: $menu-edge-offset $menu-edge-offset 0;
+        border-width: 0 0 sizes.$border-width;
+        border-radius: 0;
+    }
+
+    .react-datepicker__header {
+        border-radius: 0;
+    }
+
+    .react-datepicker__month-container {
+        float: none;
+    }
+
+    .react-datepicker__month {
+        margin-inline: 0;
+    }
+
+    .react-datepicker__day-names,
+    .react-datepicker__week {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+    }
+
+    .react-datepicker__day-name,
+    .react-datepicker__month .react-datepicker__day {
+        width: auto;
+    }
+
+    input[type="time"]::-webkit-calendar-picker-indicator {
+        body[data-theme="dark"] &,
+        body[data-theme="classic"] & {
+            filter: invert(1);
+        }
+    }
 }
