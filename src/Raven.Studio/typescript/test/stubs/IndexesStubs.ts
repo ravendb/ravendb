@@ -80,6 +80,15 @@ export class IndexesStubs {
         return [stats, progress];
     }
 
+    static getIdleStaleInProgressIndex(): [IndexStats, IndexProgress] {
+        const [stats, progress] = IndexesStubs.getStaleInProgressIndex();
+        stats.Name = "IdleStaleInProgress";
+        stats.State = "Idle";
+        progress.Name = stats.Name;
+
+        return [stats, progress];
+    }
+
     static collectionStats(): { [key: string]: CollectionStats } {
         return {
             Orders: {
