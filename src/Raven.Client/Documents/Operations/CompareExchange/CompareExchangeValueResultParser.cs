@@ -136,6 +136,19 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                 ;
             }
 
+            if (conventions.Serialization is IMemberDeserializer memberDeserializer)
+            {
+                try
+                {
+                    if (memberDeserializer.TryDeserializeMember(raw, Constants.CompareExchange.ObjectFieldName, out T value))
+                        return value;
+                }
+                catch (Exception e) when (e is not InvalidOperationException)
+                {
+                    throw new InvalidOperationException($"Could not convert compare exchange value to entity of type {typeof(T)}", e);
+                }
+            }
+
             var converted = conventions.Serialization.DefaultConverter.FromBlittable<ResultHolder>(raw);
             return converted.Object;
         }

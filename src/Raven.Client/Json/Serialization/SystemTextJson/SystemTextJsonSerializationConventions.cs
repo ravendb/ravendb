@@ -21,7 +21,7 @@ using Sparrow.Json;
 
 namespace Raven.Client.Json.Serialization.SystemTextJson
 {
-    public class SystemTextJsonSerializationConventions : ISerializationConventions, IJsonPropertyNameResolver, IEntityStreamWriter
+    public class SystemTextJsonSerializationConventions : ISerializationConventions, IJsonPropertyNameResolver, IEntityStreamWriter, IMemberDeserializer
     {
         internal static readonly JsonWriterOptions WriterOptions = new() { Encoder = SupplementaryPlaneJavaScriptEncoder.Instance };
 
@@ -30,6 +30,7 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
         private readonly BlittableJsonConverter _defaultConverter;
         private readonly ConcurrentDictionary<Type, JsonPropertyMap> _jsonProperties = new();
         private readonly ConcurrentDictionary<Type, MissingPropertiesShape> _missingPropertiesShapes = new();
+        private readonly ConcurrentDictionary<Type, bool> _missingFromSourceGenerationContext = new();
         private Action<JsonSerializerOptions> _customizeJsonSerializerOptions;
         private Func<Type, BlittableJsonReaderObject, object> _deserializeEntityFromBlittable;
         private bool _ignoreByRefMembers;
@@ -94,7 +95,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
         /// <summary>
         ///     Set a source-generated <see cref="JsonSerializerContext"/>
         ///     to avoid runtime reflection. Types included in the context use compile-time
-        ///     generated metadata; types not in the context fall back to reflection.
+        ///     generated metadata; types not in the context fall back to reflection when dynamic code
+        ///     is available. Under NativeAOT, entity and projection types must be in the context.
         /// </summary>
         public JsonSerializerContext SourceGenerationContext
         {
@@ -104,6 +106,76 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
                 Conventions?.AssertNotFrozen();
                 _sourceGenerationContext = value;
             }
+        }
+
+        internal bool UseClientSourceGenerationContext { get; set; } = true;
+
+        internal static bool IsDynamicCodeSupported =>
+#if NETSTANDARD2_0
+            true;
+#else
+            RuntimeFeature.IsDynamicCodeSupported;
+#endif
+
+        internal bool IsMissingFromSourceGenerationContext(Type type)
+        {
+            return _missingFromSourceGenerationContext.TryGetValue(type, out bool missing)
+                ? missing
+                : _missingFromSourceGenerationContext.GetOrAdd(type, IsMissingFromSourceGenerationContextUncached);
+        }
+
+        private bool IsMissingFromSourceGenerationContextUncached(Type type)
+        {
+            if (type == typeof(object))
+                return false;
+
+            if (_sourceGenerationContext?.GetTypeInfo(type) != null)
+                return false;
+
+            if (UseClientSourceGenerationContext
+                    ? RavenClientJsonContext.Default.GetTypeInfo(type) != null
+                    : type.Assembly == typeof(SystemTextJsonSerializationConventions).Assembly)
+                return false;
+
+            try
+            {
+                return Options.GetTypeInfo(type).Kind == JsonTypeInfoKind.Object;
+            }
+            catch (NotSupportedException)
+            {
+                return true;
+            }
+        }
+
+        internal void ThrowIfMissingFromSourceGenerationContext(Type type)
+        {
+            if (IsDynamicCodeSupported == false && IsMissingFromSourceGenerationContext(type))
+                throw CreateMissingFromSourceGenerationContextException(type, innerException: null);
+        }
+
+        internal static InvalidOperationException CreateMissingFromSourceGenerationContextException(Type type, Exception innerException)
+        {
+            if (IsAnonymousType(type))
+            {
+                return new InvalidOperationException(
+                    $"Anonymous type '{type.FullName}' cannot be serialized when dynamic code is unavailable (NativeAOT), " +
+                    $"because anonymous types cannot be added to a {nameof(JsonSerializerContext)}. " +
+                    $"Project into a named class instead, add [JsonSerializable(typeof(YourClass))] to a {nameof(JsonSerializerContext)} and set it as " +
+                    $"{nameof(SystemTextJsonSerializationConventions)}.{nameof(SourceGenerationContext)}.",
+                    innerException);
+            }
+
+            return new InvalidOperationException(
+                $"Type '{type.FullName}' needs source-generated metadata when dynamic code is unavailable (NativeAOT). " +
+                $"Add [JsonSerializable(typeof({type.Name}))] to a {nameof(JsonSerializerContext)} and set it as " +
+                $"{nameof(SystemTextJsonSerializationConventions)}.{nameof(SourceGenerationContext)}.",
+                innerException);
+        }
+
+        private static bool IsAnonymousType(Type type)
+        {
+            string name = type.Name;
+            return name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal) || name.StartsWith("VB$AnonymousType", StringComparison.Ordinal);
         }
 
         internal bool UnboundedReadDepth
@@ -133,6 +205,31 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
             var reader = new Utf8JsonReader(utf8Json, GetReaderOptions(options));
             return JsonSerializer.Deserialize(ref reader, type, options);
+        }
+
+        internal T DeserializeMember<T>(BlittableJsonReaderObject json, string propertyName)
+        {
+            ThrowIfMissingFromSourceGenerationContext(typeof(T));
+
+            using (var blittableReader = new SystemTextJsonBlittableReader())
+            {
+                blittableReader.Initialize(json);
+                var options = Options;
+                var reader = new Utf8JsonReader(blittableReader.GetUtf8Json(), GetReaderOptions(options));
+                reader.Read();
+
+                while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var found = reader.ValueTextEquals(propertyName);
+                    reader.Read();
+                    if (found)
+                        return JsonSerializer.Deserialize<T>(ref reader, options);
+
+                    reader.Skip();
+                }
+
+                return default;
+            }
         }
 
         internal T Deserialize<T>(ReadOnlySpan<byte> utf8Json, JsonSerializerOptions options)
@@ -225,13 +322,13 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
 
         private JsonSerializerOptions CreateJsonSerializerOptions(TypeNameHandling typeNameHandling)
         {
-            var ravenResolver = new RavenJsonTypeInfoResolver(this, typeNameHandling);
+            IJsonTypeInfoResolver sourceGenerated = UseClientSourceGenerationContext
+                ? _sourceGenerationContext != null ? JsonTypeInfoResolver.Combine(_sourceGenerationContext, RavenClientJsonContext.Default) : RavenClientJsonContext.Default
+                : _sourceGenerationContext;
 
             var options = new JsonSerializerOptions
             {
-                TypeInfoResolver = _sourceGenerationContext != null
-                    ? ravenResolver.WithSourceGenerationContext(_sourceGenerationContext)
-                    : ravenResolver,
+                TypeInfoResolver = new RavenJsonTypeInfoResolver(this, typeNameHandling, sourceGenerated),
                 NumberHandling = JsonNumberHandling.AllowReadingFromString,
                 Encoder = SupplementaryPlaneJavaScriptEncoder.Instance,
                 IncludeFields = true,
@@ -253,6 +350,18 @@ namespace Raven.Client.Json.Serialization.SystemTextJson
             throw new NotSupportedException(
                 $"{nameof(JsonSerializerOptions)}.{nameof(JsonSerializerOptions.PropertyNamingPolicy)} renames document fields, while queries, indexes and patches address them by member name. " +
                 $"Set {nameof(DocumentConventions)}.{nameof(DocumentConventions.PropertyNameConverter)} instead, which RavenDB applies to both.");
+
+        bool IMemberDeserializer.TryDeserializeMember<T>(BlittableJsonReaderObject json, string propertyName, out T value)
+        {
+            if (IsDynamicCodeSupported)
+            {
+                value = default;
+                return false;
+            }
+
+            value = DeserializeMember<T>(json, propertyName);
+            return true;
+        }
 
         bool IEntityStreamWriter.TryWriteEntityToStream(Stream stream, object entity, IMetadataDictionary metadata, IJsonSerializer serializer, JsonOperationContext context)
         {

@@ -93,6 +93,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sparrow\Sparrow.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\Raven.Json.SourceGenerators\Raven.Json.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="All" />
   </ItemGroup>
   <!--
     RavenDB analyzers ship embedded in this package under analyzers/dotnet/cs/.

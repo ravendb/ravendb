@@ -49,9 +49,7 @@ namespace Raven.Client.Documents
         /// <param name="source">The source for querying</param>
         public static IRavenQueryable<TResult> Include<TResult>(this IQueryable<TResult> source, string path)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(TResult));
+            var currentMethod = Methods<TResult>.IncludePath;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path)));
@@ -68,9 +66,7 @@ namespace Raven.Client.Documents
         /// <returns></returns>
         public static IRavenQueryable<T> Filter<T>(this IRavenQueryable<T> source, Expression<Func<T, bool>> predicate, int limit = int.MaxValue)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.FilterRavenQueryable;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, predicate, Expression.Constant(limit)));
@@ -86,9 +82,7 @@ namespace Raven.Client.Documents
             Expression<Func<T, bool>> predicate,
             int limit = int.MaxValue)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.Filter;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, predicate, Expression.Constant(limit)));
@@ -114,9 +108,7 @@ namespace Raven.Client.Documents
         /// <param name="source">The source for querying</param>
         private static IRavenQueryable<TResult> Include<TResult>(this IQueryable<TResult> source, IncludeBuilder includes)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(TResult));
+            var currentMethod = Methods<TResult>.IncludeWithBuilder;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(includes)));
@@ -127,9 +119,9 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IAggregationQuery{T}.AndAggregateBy(FacetBase)"/>
         public static IAggregationQuery<T> AggregateBy<T>(this IQueryable<T> source, FacetBase facet)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
+            var currentMethod = Methods<T>.AggregateBy;
 
-            var query = new AggregationQuery<T>(source, ConvertExpressionIfNecessary, ConvertMethodIfNecessary, currentMethod);
+            var query = new AggregationQuery<T>(source, ConvertExpressionIfNecessary, currentMethod);
             return query.AndAggregateBy(facet);
         }
 
@@ -168,13 +160,11 @@ namespace Raven.Client.Documents
             if (facetSetupDocumentId == null)
                 throw new ArgumentNullException(nameof(facetSetupDocumentId));
 
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.AggregateUsing;
             var expression = ConvertExpressionIfNecessary(source);
             source = source.Provider.CreateQuery<T>(Expression.Call(null, currentMethod, expression, Expression.Constant(facetSetupDocumentId)));
 
-            return new AggregationQuery<T>(source, ConvertExpressionIfNecessary, ConvertMethodIfNecessary, currentMethod);
+            return new AggregationQuery<T>(source, ConvertExpressionIfNecessary, currentMethod);
         }
 
         /// <summary>
@@ -190,9 +180,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T,TSelf}.Intersect"/>
         public static IRavenQueryable<T> Intersect<T>(this IQueryable<T> self)
         {
-            var currentMethod = typeof(LinqExtensions).GetMethod("Intersect");
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.Intersect;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression));
@@ -218,14 +206,12 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ISuggestionQuery{T}.AndSuggestUsing(SuggestionBase)"/>
         public static ISuggestionQuery<T> SuggestUsing<T>(this IQueryable<T> source, SuggestionBase suggestion)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.SuggestUsing;
             var expression = ConvertExpressionIfNecessary(source);
 
             source = source.Provider.CreateQuery<T>(Expression.Call(null, currentMethod, expression, Expression.Constant(suggestion)));
 
-            return new SuggestionQuery<T>(source, ConvertExpressionIfNecessary, ConvertMethodIfNecessary, currentMethod);
+            return new SuggestionQuery<T>(source, ConvertExpressionIfNecessary, currentMethod);
         }
 
         /// <inheritdoc cref="ISuggestionQuery{T}.AndSuggestUsing(Action{ISuggestionBuilder{T}})"/>
@@ -594,9 +580,7 @@ namespace Raven.Client.Documents
                                                    SearchOptions options = SearchOptions.Guess,
                                                    SearchOperator @operator = SearchOperator.Or)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.Search;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression,
@@ -626,9 +610,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByScore"/>
         public static IOrderedQueryable<T> OrderByScore<T>(this IQueryable<T> self)
         {
-            var currentMethod = typeof(LinqExtensions).GetMethod(nameof(OrderByScore));
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByScore;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression));
@@ -640,9 +622,7 @@ namespace Raven.Client.Documents
         /// </summary>
         public static IOrderedQueryable<T> ThenByScore<T>(this IOrderedQueryable<T> self)
         {
-            var currentMethod = typeof(LinqExtensions).GetMethod(nameof(ThenByScore));
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByScore;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression));
@@ -652,9 +632,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByScoreDescending"/>
         public static IOrderedQueryable<T> OrderByScoreDescending<T>(this IQueryable<T> self)
         {
-            var currentMethod = typeof(LinqExtensions).GetMethod(nameof(OrderByScoreDescending));
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByScoreDescending;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression));
@@ -666,9 +644,7 @@ namespace Raven.Client.Documents
         /// </summary>
         public static IOrderedQueryable<T> ThenByScoreDescending<T>(this IOrderedQueryable<T> self)
         {
-            var currentMethod = typeof(LinqExtensions).GetMethod(nameof(ThenByScoreDescending));
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByScoreDescending;
             var expression = ConvertExpressionIfNecessary(self);
 
             var queryable = self.Provider.CreateQuery(Expression.Call(null, currentMethod, expression));
@@ -719,9 +695,7 @@ namespace Raven.Client.Documents
         public static IRavenQueryable<IGrouping<TKey, TSource>> GroupByArrayValues<TSource, TKey>(this IQueryable<TSource> source,
             Expression<Func<TSource, IEnumerable<TKey>>> fieldSelector)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, new[] { typeof(TSource), typeof(TKey) });
+            var currentMethod = Methods<TSource, TKey>.GroupByArrayValues;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, fieldSelector));
@@ -738,9 +712,7 @@ namespace Raven.Client.Documents
         public static IRavenQueryable<IGrouping<IEnumerable<TKey>, TSource>> GroupByArrayContent<TSource, TKey>(this IQueryable<TSource> source,
             Expression<Func<TSource, IEnumerable<TKey>>> fieldSelector)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, new[] { typeof(TSource), typeof(TKey) });
+            var currentMethod = Methods<TSource, TKey>.GroupByArrayContent;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, fieldSelector));
@@ -750,9 +722,7 @@ namespace Raven.Client.Documents
 
         public static IRavenQueryable<T> Where<T>(this IQueryable<T> source, Expression<Func<T, int, bool>> predicate, bool exact)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.WhereWithIndex;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, predicate, Expression.Constant(exact)));
@@ -761,9 +731,7 @@ namespace Raven.Client.Documents
 
         public static IRavenQueryable<T> Where<T>(this IQueryable<T> source, Expression<Func<T, bool>> predicate, bool exact)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.Where;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, predicate, Expression.Constant(exact)));
@@ -784,9 +752,7 @@ namespace Raven.Client.Documents
         /// <param name="fieldName">Name of the spatial field used for querying.</param>
         public static IRavenQueryable<T> Spatial<T>(this IQueryable<T> source, string fieldName, Func<SpatialCriteriaFactory, SpatialCriteria> clause)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.SpatialByName;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(fieldName), Expression.Constant(clause)));
@@ -804,9 +770,7 @@ namespace Raven.Client.Documents
         /// <param name="field">Dynamic spatial field used for querying.</param>
         public static IRavenQueryable<T> Spatial<T>(this IQueryable<T> source, DynamicSpatialField field, Func<SpatialCriteriaFactory, SpatialCriteria> clause)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.SpatialByField;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(field), Expression.Constant(clause)));
@@ -822,9 +786,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistance(DynamicSpatialField, double, double)"/>
         public static IOrderedQueryable<T> OrderByDistance<T>(this IQueryable<T> source, DynamicSpatialField field, double latitude, double longitude)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceToPoint;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(field), Expression.Constant(latitude), Expression.Constant(longitude)));
@@ -852,9 +814,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistance(string, double, double, double)"/>
         public static IOrderedQueryable<T> OrderByDistance<T>(this IQueryable<T> source, string fieldName, double latitude, double longitude, double roundFactor)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceOfNameToPoint;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(
@@ -875,9 +835,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistance(DynamicSpatialField, string)"/>
         public static IOrderedQueryable<T> OrderByDistance<T>(this IQueryable<T> source, DynamicSpatialField field, string shapeWkt)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceToShape;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(field), Expression.Constant(shapeWkt)));
@@ -893,9 +851,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistance(string, string)"/>
         public static IOrderedQueryable<T> OrderByDistance<T>(this IQueryable<T> source, string fieldName, string shapeWkt)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceOfNameToShape;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(fieldName), Expression.Constant(shapeWkt)));
@@ -911,9 +867,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistanceDescending(DynamicSpatialField, double, double)"/>
         public static IOrderedQueryable<T> OrderByDistanceDescending<T>(this IQueryable<T> source, DynamicSpatialField field, double latitude, double longitude)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceDescendingToPoint;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, 
@@ -944,9 +898,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistanceDescending(string, double, double, double)"/>
         public static IOrderedQueryable<T> OrderByDistanceDescending<T>(this IQueryable<T> source, string fieldName, double latitude, double longitude, double roundFactor)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceDescendingOfNameToPoint;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(
@@ -967,9 +919,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistanceDescending(DynamicSpatialField, string)"/>
         public static IOrderedQueryable<T> OrderByDistanceDescending<T>(this IQueryable<T> source, DynamicSpatialField field, string shapeWkt)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceDescendingToShape;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(field), Expression.Constant(shapeWkt)));
@@ -997,9 +947,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDistanceDescending(string, string, double)"/>
         public static IOrderedQueryable<T> OrderByDistanceDescending<T>(this IQueryable<T> source, string fieldName, string shapeWkt, double roundFactor)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDistanceDescendingOfNameToShape;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(
@@ -1019,9 +967,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderBy(string, string)"/>
         public static IOrderedQueryable<T> OrderBy<T>(this IQueryable<T> source, string path, string sorterName)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByWithSorter;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(sorterName)));
@@ -1043,9 +989,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderBy(string, OrderingType)"/>
         public static IOrderedQueryable<T> OrderBy<T>(this IQueryable<T> source, string path, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderBy;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(ordering)));
@@ -1055,9 +999,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderBy(string, NullsOrdering, OrderingType)"/>
         public static IOrderedQueryable<T> OrderBy<T>(this IQueryable<T> source, string path, NullsOrdering nulls, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByWithNulls;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(nulls), Expression.Constant(ordering)));
@@ -1076,9 +1018,7 @@ namespace Raven.Client.Documents
             if (string.IsNullOrWhiteSpace(sorterName))
                 throw new ArgumentNullException(nameof(sorterName));
 
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDescendingWithSorter;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(sorterName)));
@@ -1100,9 +1040,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDescending(string, OrderingType)"/>
         public static IOrderedQueryable<T> OrderByDescending<T>(this IQueryable<T> source, string path, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDescending;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(ordering)));
@@ -1112,9 +1050,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IDocumentQueryBase{T, TSelf}.OrderByDescending(string, NullsOrdering, OrderingType)"/>
         public static IOrderedQueryable<T> OrderByDescending<T>(this IQueryable<T> source, string path, NullsOrdering nulls, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.OrderByDescendingWithNulls;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(nulls), Expression.Constant(ordering)));
@@ -1134,9 +1070,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenBy{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, string)"/>
         public static IOrderedQueryable<T> ThenBy<T>(this IOrderedQueryable<T> source, string path, string sorterName)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByWithSorter;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(sorterName)));
@@ -1160,9 +1094,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenBy{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, OrderingType)"/>
         public static IOrderedQueryable<T> ThenBy<T>(this IOrderedQueryable<T> source, string path, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenBy;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(ordering)));
@@ -1172,9 +1104,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenBy{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, NullsOrdering, OrderingType)"/>
         public static IOrderedQueryable<T> ThenBy<T>(this IOrderedQueryable<T> source, string path, NullsOrdering nulls, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByWithNulls;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(nulls), Expression.Constant(ordering)));
@@ -1194,9 +1124,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenByDescending{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, string)"/>
         public static IOrderedQueryable<T> ThenByDescending<T>(this IOrderedQueryable<T> source, string path, string sorterName)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByDescendingWithSorter;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(sorterName)));
@@ -1220,9 +1148,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenByDescending{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, OrderingType)"/>
         public static IOrderedQueryable<T> ThenByDescending<T>(this IOrderedQueryable<T> source, string path, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByDescending;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(ordering)));
@@ -1232,9 +1158,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="ThenByDescending{T}(IOrderedQueryable{T}, Expression{Func{T, object}}, NullsOrdering, OrderingType)"/>
         public static IOrderedQueryable<T> ThenByDescending<T>(this IOrderedQueryable<T> source, string path, NullsOrdering nulls, OrderingType ordering = OrderingType.String)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.ThenByDescendingWithNulls;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(path), Expression.Constant(nulls), Expression.Constant(ordering)));
@@ -1245,9 +1169,7 @@ namespace Raven.Client.Documents
         /// <param name="moreLikeThis">Configure MoreLikeThis. You can use: <see cref="MoreLikeThisUsingDocumentForQuery{T}"/>, <see cref="MoreLikeThisUsingDocumentForDocumentQuery{T}"/>, <see cref="MoreLikeThisUsingAnyDocument"/> or <see cref="MoreLikeThisUsingDocument"/>.</param>
         public static IRavenQueryable<T> MoreLikeThis<T>(this IQueryable<T> source, MoreLikeThisBase moreLikeThis)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.MoreLikeThis;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(moreLikeThis)));
@@ -1291,9 +1213,7 @@ namespace Raven.Client.Documents
         /// <inheritdoc cref="IPagingDocumentQueryBase{T, TSelf}.Skip(long)"/>
         public static IRavenQueryable<T> Skip<T>(this IQueryable<T> source, long count)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.Skip;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(count)));
@@ -1359,9 +1279,7 @@ namespace Raven.Client.Documents
         
         private static IRavenQueryable<T> VectorSearch<T>(this IQueryable<T> source, IVectorEmbeddingFieldFactoryAccessor embeddingFieldFactory, IVectorFieldValueFactoryAccessor embeddingValueFactory, float? minimumSimilarity = null, int? numberOfCandidates = null, bool isExact = Constants.VectorSearch.DefaultIsExact)
         {
-            var currentMethod = (MethodInfo)MethodBase.GetCurrentMethod();
-
-            currentMethod = ConvertMethodIfNecessary(currentMethod, typeof(T));
+            var currentMethod = Methods<T>.VectorSearch;
             var expression = ConvertExpressionIfNecessary(source);
 
             var queryable = source.Provider.CreateQuery(Expression.Call(null, currentMethod, expression, Expression.Constant(embeddingFieldFactory), Expression.Constant(embeddingValueFactory), Expression.Constant(minimumSimilarity, typeof(float?)), Expression.Constant(numberOfCandidates, typeof(int?)), Expression.Constant(isExact)));
@@ -1378,17 +1296,141 @@ namespace Raven.Client.Documents
 
             return expression;
         }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static MethodInfo ConvertMethodIfNecessary(MethodInfo method, Type typeArgument)
+        private static class Methods<T>
         {
-            return method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeArgument) : method;
+            private static MethodInfo _aggregateBy;
+            internal static MethodInfo AggregateBy => _aggregateBy ??= MethodOf(() => LinqExtensions.AggregateBy<T>(default(IQueryable<T>), default(FacetBase)));
+
+            private static MethodInfo _aggregateUsing;
+            internal static MethodInfo AggregateUsing => _aggregateUsing ??= MethodOf(() => LinqExtensions.AggregateUsing<T>(default(IQueryable<T>), default(string)));
+
+            private static MethodInfo _filter;
+            internal static MethodInfo Filter => _filter ??= MethodOf(() => LinqExtensions.Filter<T>(default(IQueryable<T>), default(Expression<Func<T, bool>>), default(int)));
+
+            private static MethodInfo _filterRavenQueryable;
+            internal static MethodInfo FilterRavenQueryable => _filterRavenQueryable ??= MethodOf(() => LinqExtensions.Filter<T>(default(IRavenQueryable<T>), default(Expression<Func<T, bool>>), default(int)));
+
+            private static MethodInfo _includePath;
+            internal static MethodInfo IncludePath => _includePath ??= MethodOf(() => LinqExtensions.Include<T>(default(IQueryable<T>), default(string)));
+
+            private static MethodInfo _includeWithBuilder;
+            internal static MethodInfo IncludeWithBuilder => _includeWithBuilder ??= MethodOf(() => LinqExtensions.Include<T>(default(IQueryable<T>), default(IncludeBuilder)));
+
+            private static MethodInfo _intersect;
+            internal static MethodInfo Intersect => _intersect ??= MethodOf(() => LinqExtensions.Intersect<T>(default(IQueryable<T>)));
+
+            private static MethodInfo _moreLikeThis;
+            internal static MethodInfo MoreLikeThis => _moreLikeThis ??= MethodOf(() => LinqExtensions.MoreLikeThis<T>(default(IQueryable<T>), default(MoreLikeThisBase)));
+
+            private static MethodInfo _orderBy;
+            internal static MethodInfo OrderBy => _orderBy ??= MethodOf(() => LinqExtensions.OrderBy<T>(default(IQueryable<T>), default(string), default(OrderingType)));
+
+            private static MethodInfo _orderByDescending;
+            internal static MethodInfo OrderByDescending => _orderByDescending ??= MethodOf(() => LinqExtensions.OrderByDescending<T>(default(IQueryable<T>), default(string), default(OrderingType)));
+
+            private static MethodInfo _orderByDescendingWithNulls;
+            internal static MethodInfo OrderByDescendingWithNulls => _orderByDescendingWithNulls ??= MethodOf(() => LinqExtensions.OrderByDescending<T>(default(IQueryable<T>), default(string), default(NullsOrdering), default(OrderingType)));
+
+            private static MethodInfo _orderByDescendingWithSorter;
+            internal static MethodInfo OrderByDescendingWithSorter => _orderByDescendingWithSorter ??= MethodOf(() => LinqExtensions.OrderByDescending<T>(default(IQueryable<T>), default(string), default(string)));
+
+            private static MethodInfo _orderByDistanceDescendingOfNameToPoint;
+            internal static MethodInfo OrderByDistanceDescendingOfNameToPoint => _orderByDistanceDescendingOfNameToPoint ??= MethodOf(() => LinqExtensions.OrderByDistanceDescending<T>(default(IQueryable<T>), default(string), default(double), default(double), default(double)));
+
+            private static MethodInfo _orderByDistanceDescendingOfNameToShape;
+            internal static MethodInfo OrderByDistanceDescendingOfNameToShape => _orderByDistanceDescendingOfNameToShape ??= MethodOf(() => LinqExtensions.OrderByDistanceDescending<T>(default(IQueryable<T>), default(string), default(string), default(double)));
+
+            private static MethodInfo _orderByDistanceDescendingToPoint;
+            internal static MethodInfo OrderByDistanceDescendingToPoint => _orderByDistanceDescendingToPoint ??= MethodOf(() => LinqExtensions.OrderByDistanceDescending<T>(default(IQueryable<T>), default(DynamicSpatialField), default(double), default(double)));
+
+            private static MethodInfo _orderByDistanceDescendingToShape;
+            internal static MethodInfo OrderByDistanceDescendingToShape => _orderByDistanceDescendingToShape ??= MethodOf(() => LinqExtensions.OrderByDistanceDescending<T>(default(IQueryable<T>), default(DynamicSpatialField), default(string)));
+
+            private static MethodInfo _orderByDistanceOfNameToPoint;
+            internal static MethodInfo OrderByDistanceOfNameToPoint => _orderByDistanceOfNameToPoint ??= MethodOf(() => LinqExtensions.OrderByDistance<T>(default(IQueryable<T>), default(string), default(double), default(double), default(double)));
+
+            private static MethodInfo _orderByDistanceOfNameToShape;
+            internal static MethodInfo OrderByDistanceOfNameToShape => _orderByDistanceOfNameToShape ??= MethodOf(() => LinqExtensions.OrderByDistance<T>(default(IQueryable<T>), default(string), default(string)));
+
+            private static MethodInfo _orderByDistanceToPoint;
+            internal static MethodInfo OrderByDistanceToPoint => _orderByDistanceToPoint ??= MethodOf(() => LinqExtensions.OrderByDistance<T>(default(IQueryable<T>), default(DynamicSpatialField), default(double), default(double)));
+
+            private static MethodInfo _orderByDistanceToShape;
+            internal static MethodInfo OrderByDistanceToShape => _orderByDistanceToShape ??= MethodOf(() => LinqExtensions.OrderByDistance<T>(default(IQueryable<T>), default(DynamicSpatialField), default(string)));
+
+            private static MethodInfo _orderByScore;
+            internal static MethodInfo OrderByScore => _orderByScore ??= MethodOf(() => LinqExtensions.OrderByScore<T>(default(IQueryable<T>)));
+
+            private static MethodInfo _orderByScoreDescending;
+            internal static MethodInfo OrderByScoreDescending => _orderByScoreDescending ??= MethodOf(() => LinqExtensions.OrderByScoreDescending<T>(default(IQueryable<T>)));
+
+            private static MethodInfo _orderByWithNulls;
+            internal static MethodInfo OrderByWithNulls => _orderByWithNulls ??= MethodOf(() => LinqExtensions.OrderBy<T>(default(IQueryable<T>), default(string), default(NullsOrdering), default(OrderingType)));
+
+            private static MethodInfo _orderByWithSorter;
+            internal static MethodInfo OrderByWithSorter => _orderByWithSorter ??= MethodOf(() => LinqExtensions.OrderBy<T>(default(IQueryable<T>), default(string), default(string)));
+
+            private static MethodInfo _search;
+            internal static MethodInfo Search => _search ??= MethodOf(() => LinqExtensions.Search<T>(default(IQueryable<T>), default(Expression<Func<T, object>>), default(string), default(decimal), default(SearchOptions), default(SearchOperator)));
+
+            private static MethodInfo _skip;
+            internal static MethodInfo Skip => _skip ??= MethodOf(() => LinqExtensions.Skip<T>(default(IQueryable<T>), default(long)));
+
+            private static MethodInfo _spatialByField;
+            internal static MethodInfo SpatialByField => _spatialByField ??= MethodOf(() => LinqExtensions.Spatial<T>(default(IQueryable<T>), default(DynamicSpatialField), default(Func<SpatialCriteriaFactory, SpatialCriteria>)));
+
+            private static MethodInfo _spatialByName;
+            internal static MethodInfo SpatialByName => _spatialByName ??= MethodOf(() => LinqExtensions.Spatial<T>(default(IQueryable<T>), default(string), default(Func<SpatialCriteriaFactory, SpatialCriteria>)));
+
+            private static MethodInfo _suggestUsing;
+            internal static MethodInfo SuggestUsing => _suggestUsing ??= MethodOf(() => LinqExtensions.SuggestUsing<T>(default(IQueryable<T>), default(SuggestionBase)));
+
+            private static MethodInfo _thenBy;
+            internal static MethodInfo ThenBy => _thenBy ??= MethodOf(() => LinqExtensions.ThenBy<T>(default(IOrderedQueryable<T>), default(string), default(OrderingType)));
+
+            private static MethodInfo _thenByDescending;
+            internal static MethodInfo ThenByDescending => _thenByDescending ??= MethodOf(() => LinqExtensions.ThenByDescending<T>(default(IOrderedQueryable<T>), default(string), default(OrderingType)));
+
+            private static MethodInfo _thenByDescendingWithNulls;
+            internal static MethodInfo ThenByDescendingWithNulls => _thenByDescendingWithNulls ??= MethodOf(() => LinqExtensions.ThenByDescending<T>(default(IOrderedQueryable<T>), default(string), default(NullsOrdering), default(OrderingType)));
+
+            private static MethodInfo _thenByDescendingWithSorter;
+            internal static MethodInfo ThenByDescendingWithSorter => _thenByDescendingWithSorter ??= MethodOf(() => LinqExtensions.ThenByDescending<T>(default(IOrderedQueryable<T>), default(string), default(string)));
+
+            private static MethodInfo _thenByScore;
+            internal static MethodInfo ThenByScore => _thenByScore ??= MethodOf(() => LinqExtensions.ThenByScore<T>(default(IOrderedQueryable<T>)));
+
+            private static MethodInfo _thenByScoreDescending;
+            internal static MethodInfo ThenByScoreDescending => _thenByScoreDescending ??= MethodOf(() => LinqExtensions.ThenByScoreDescending<T>(default(IOrderedQueryable<T>)));
+
+            private static MethodInfo _thenByWithNulls;
+            internal static MethodInfo ThenByWithNulls => _thenByWithNulls ??= MethodOf(() => LinqExtensions.ThenBy<T>(default(IOrderedQueryable<T>), default(string), default(NullsOrdering), default(OrderingType)));
+
+            private static MethodInfo _thenByWithSorter;
+            internal static MethodInfo ThenByWithSorter => _thenByWithSorter ??= MethodOf(() => LinqExtensions.ThenBy<T>(default(IOrderedQueryable<T>), default(string), default(string)));
+
+            private static MethodInfo _vectorSearch;
+            internal static MethodInfo VectorSearch => _vectorSearch ??= MethodOf(() => LinqExtensions.VectorSearch<T>(default(IQueryable<T>), default(IVectorEmbeddingFieldFactoryAccessor), default(IVectorFieldValueFactoryAccessor), default(float?), default(int?), default(bool)));
+
+            private static MethodInfo _where;
+            internal static MethodInfo Where => _where ??= MethodOf(() => LinqExtensions.Where<T>(default(IQueryable<T>), default(Expression<Func<T, bool>>), default(bool)));
+
+            private static MethodInfo _whereWithIndex;
+            internal static MethodInfo WhereWithIndex => _whereWithIndex ??= MethodOf(() => LinqExtensions.Where<T>(default(IQueryable<T>), default(Expression<Func<T, int, bool>>), default(bool)));
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static MethodInfo ConvertMethodIfNecessary(MethodInfo method, Type[] typeArguments)
+        private static class Methods<TSource, TKey>
         {
-            return method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeArguments) : method;
+            private static MethodInfo _groupByArrayContent;
+            internal static MethodInfo GroupByArrayContent => _groupByArrayContent ??= MethodOf(() => LinqExtensions.GroupByArrayContent<TSource, TKey>(default(IQueryable<TSource>), default(Expression<Func<TSource, IEnumerable<TKey>>>)));
+
+            private static MethodInfo _groupByArrayValues;
+            internal static MethodInfo GroupByArrayValues => _groupByArrayValues ??= MethodOf(() => LinqExtensions.GroupByArrayValues<TSource, TKey>(default(IQueryable<TSource>), default(Expression<Func<TSource, IEnumerable<TKey>>>)));
+        }
+
+        private static MethodInfo MethodOf(Expression<Action> call)
+        {
+            return ((MethodCallExpression)call.Body).Method;
         }
     }
 }

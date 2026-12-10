@@ -21,6 +21,8 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
 
         public object EntityFromJsonStream(Type type, BlittableJsonReaderObject json)
         {
+            _conventions.ThrowIfMissingFromSourceGenerationContext(type);
+
             object entity;
             using (var reader = new SystemTextJsonBlittableReader())
             {
