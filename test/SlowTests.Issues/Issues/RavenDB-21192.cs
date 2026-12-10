@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using FastTests;
 using Lextm.SharpSnmpLib;
@@ -1827,6 +1828,117 @@ public class RavenDB_21192 : RavenTestBase
             var etlStats = await GetEtlStatsAsync(src, processName);
             Assert.True(etlStats.LoadSuccesses >= 5);
             Assert.Equal(OngoingTaskConnectionStatus.Active, process.GetConnectionStatus());
+        }
+    }
+
+    [RavenFact(RavenTestCategory.Etl | RavenTestCategory.Monitoring)]
+    public async Task StateWriteOfAnotherEtlDoesNotResetAProcessThatHasNoState()
+    {
+        using (var src = GetDocumentStore())
+        using (var unreachableDest = GetDocumentStore())
+        using (var dest = GetDocumentStore())
+        {
+            const string script = "loadToUsers(this);";
+            var collections = new List<string> { "Users" };
+            var failingProcessName = EtlProcess.GetProcessName("FailingEtl", "Transformation1");
+            var workingProcessName = EtlProcess.GetProcessName("WorkingEtl", "Transformation1");
+
+            var database = await GetDatabase(src.Database);
+            database.ForTestingPurposes ??= new DocumentDatabase.TestingStuff();
+            database.ForTestingPurposes.EtlFallbackTime = TimeSpan.FromMinutes(60);
+
+            var workingBatchCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            database.ForTestingPurposes.OnEtlBatchCompleted = process =>
+            {
+                if (process.Name == workingProcessName)
+                    workingBatchCompleted.TrySetResult();
+            };
+
+            var disableResult = await unreachableDest.Maintenance.Server.SendAsync(new ToggleDatabasesStateOperation(unreachableDest.Database, disable: true));
+            Assert.True(disableResult.Disabled);
+
+            AddEtlTask(src, unreachableDest, "FailingEtl", "FailingConnectionString", ["Transformation1"], [script], collections);
+
+            using (var session = src.OpenAsyncSession())
+            {
+                for (int i = 0; i < 5; i++)
+                    await session.StoreAsync(new User { Name = "Joe Doe" });
+                await session.SaveChangesAsync();
+            }
+
+            // the loads fail, so the process does not write its state
+            await WaitForEtlStatsAsync(src, failingProcessName, stats => stats.HealthStatus == OngoingTaskHealthStatus.Failed);
+            var failingStats = await GetEtlStatsAsync(src, failingProcessName);
+            Assert.Equal(OngoingTaskHealthStatus.Failed, failingStats.HealthStatus);
+            var loadErrors = failingStats.LoadErrors;
+            Assert.True(loadErrors > 0);
+
+            // a batch completes after the database handled the value change of its state write
+            AddEtlTask(src, dest, "WorkingEtl", "WorkingConnectionString", ["Transformation1"], [script], collections);
+            await workingBatchCompleted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            failingStats = await GetEtlStatsAsync(src, failingProcessName);
+            Assert.Equal(OngoingTaskHealthStatus.Failed, failingStats.HealthStatus);
+            Assert.Equal(loadErrors, failingStats.LoadErrors);
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Etl | RavenTestCategory.Monitoring)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetEtlResetsTheStatisticsOfTheProcess(bool reloadDatabase)
+    {
+        using (var src = GetDocumentStore(new Options { RunInMemory = false }))
+        using (var dest = GetDocumentStore())
+        {
+            const string etlName = "ETL1";
+            const string transformationName = "Transformation1";
+            const string script = """
+                                  throw new Error("dummy error");
+                                  loadToUsers(this);
+                                  """;
+            var processName = EtlProcess.GetProcessName(etlName, transformationName);
+
+            var completedBatches = 0;
+            void CountCompletedBatches(DocumentDatabase database)
+            {
+                database.ForTestingPurposes ??= new DocumentDatabase.TestingStuff();
+                database.ForTestingPurposes.OnEtlBatchCompleted = process =>
+                {
+                    if (process.Name == processName)
+                        Interlocked.Increment(ref completedBatches);
+                };
+            }
+
+            CountCompletedBatches(await GetDatabase(src.Database));
+
+            AddEtlTask(src, dest, etlName, "ConnectionString1", [transformationName], [script], ["Users"]);
+
+            using (var session = src.OpenAsyncSession())
+            {
+                for (int i = 0; i < 5; i++)
+                    await session.StoreAsync(new User { Name = "Joe Doe" });
+                await session.SaveChangesAsync();
+            }
+
+            Assert.Equal(1, await WaitForValueAsync(() => Volatile.Read(ref completedBatches), 1));
+            var stats = await GetEtlStatsAsync(src, processName);
+            Assert.Equal(5, stats.TransformationErrors);
+            Assert.Equal(OngoingTaskHealthStatus.Failed, stats.HealthStatus);
+
+            if (reloadDatabase)
+            {
+                // the new process reads its state when it is created
+                Assert.True(Server.ServerStore.DatabasesLandlord.UnloadDirectly(src.Database));
+                CountCompletedBatches(await GetDatabase(src.Database));
+            }
+
+            await src.Maintenance.SendAsync(new ResetEtlOperation(etlName, transformationName));
+
+            Assert.Equal(2, await WaitForValueAsync(() => Volatile.Read(ref completedBatches), 2));
+            stats = await GetEtlStatsAsync(src, processName);
+            Assert.Equal(5, stats.TransformationErrors);
+            Assert.Equal(OngoingTaskHealthStatus.Failed, stats.HealthStatus);
         }
     }
 

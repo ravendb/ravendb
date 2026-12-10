@@ -1210,10 +1210,7 @@ namespace Raven.Server.Documents.ETL
                 {
                     var state = _serverStore.Cluster.Read(context, EtlProcessState.GenerateItemName(dbName, process.ConfigurationName, process.TransformationName));
 
-                    if (state == null)
-                    {
-                        process.Reset();
-                    }
+                    process.OnStateRead(exists: state != null);
                 }
             }
         }
