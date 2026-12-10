@@ -6,8 +6,8 @@ export function uploadInProgressDialog(): JQueryDeferred<confirmDialogResult> {
     const result = $.Deferred<confirmDialogResult>();
 
     viewHelpers
-        .confirmationMessage(t("importFile.uploadInProgressTitle"), t("importFile.uploadInProgressMessage"), {
-            buttons: [t("importFile.ok")],
+        .confirmationMessage(t("uploadInProgressTitle"), t("uploadInProgressMessage"), {
+            buttons: [t("ok")],
         })
         .always(() => result.resolve({ can: false }));
 

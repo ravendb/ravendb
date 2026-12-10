@@ -246,6 +246,15 @@ class commandBase {
         return options;
     }
 
+    static getOptionsForUpload(onUploadProgress: (percentComplete: number) => void): JQueryAjaxSettings {
+        // must start true: getOptionsForImport's progress handler early-returns when !isUploading()
+        const isUploading = ko.observable<boolean>(true);
+        const uploadStatus = ko.observable<number>(0);
+        uploadStatus.subscribe(onUploadProgress);
+
+        return commandBase.getOptionsForImport(isUploading, uploadStatus);
+    }
+
     static isLicenseLimitException(response: JQueryXHR): boolean {
         return response.status === 402;
     }
