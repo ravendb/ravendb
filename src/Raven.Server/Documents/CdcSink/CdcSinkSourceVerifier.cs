@@ -6,6 +6,9 @@ using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
 using Raven.Client.Documents.Operations.ETL.SQL;
+using Raven.Server.Logging;
+using Sparrow.Logging;
+using Sparrow.Server.Logging;
 using DbProviderFactories = Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL.RelationalWriters.DbProviderFactories;
 
 namespace Raven.Server.Documents.CdcSink;
@@ -19,6 +22,8 @@ namespace Raven.Server.Documents.CdcSink;
 /// </summary>
 public static class CdcSinkSourceVerifier
 {
+    private static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer(typeof(CdcSinkSourceVerifier));
+
     /// <summary>
     /// Connects to the source and annotates <paramref name="schema"/> in place with verification
     /// findings. Connection/provider failures are surfaced as <see cref="CdcSinkSourceSchema.Errors"/>
@@ -355,6 +360,9 @@ public static class CdcSinkSourceVerifier
                     // for example a db_owner-only login. 208: this engine has no sys.dm_server_services
                     // (documented for SQL Server only). Either way we can't check the Agent, which is fine.
                     // Anything else, such as a broken connection, fails the verification with its own error.
+                    if (Logger.IsInfoEnabled)
+                        Logger.Info($"Could not check whether SQL Server Agent is running for database '{dbName}' (SQL error {e.Number}); continuing without the Agent check.", e);
+
                     agentStatus = null;
                 }
 
