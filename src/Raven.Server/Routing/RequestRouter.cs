@@ -21,6 +21,7 @@ using Raven.Server.ServerWide;
 using Raven.Server.Utils;
 using Raven.Server.Web;
 using Raven.Server.Utils.Metrics;
+using Sparrow;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 using Sparrow.Logging;
@@ -96,7 +97,8 @@ namespace Raven.Server.Routing
             return tryMatch.Value;
         }
 
-        internal async ValueTask<(bool Authorized, AuthenticationStatus Status, string CertificateThumbprint)> TryAuthorizeAsync(RouteInformation route, HttpContext context, string databaseName)
+        // databaseName is a segment of the URL: it's turned into a string only when a check needs it, see CanAccessRoute
+        internal async ValueTask<(bool Authorized, AuthenticationStatus Status, string CertificateThumbprint)> TryAuthorizeAsync(RouteInformation route, HttpContext context, StringSegment databaseName)
         {
             var feature = context.Features.Get<IHttpAuthenticationFeature>() as AuthenticateConnection;
 
@@ -161,7 +163,7 @@ namespace Raven.Server.Routing
                 }
 
 
-                await UnlikelyFailAuthorizationAsync(context, databaseName, feature, route.AuthorizationStatus);
+                await UnlikelyFailAuthorizationAsync(context, databaseName.Value, feature, route.AuthorizationStatus);
                 return (false, feature.Status, feature.Certificate?.Thumbprint);
             }
 
@@ -174,7 +176,7 @@ namespace Raven.Server.Routing
 
                 feature.WaitingForTwoFactorAuthentication();
 
-                await UnlikelyFailAuthorizationAsync(context, databaseName, feature, route.AuthorizationStatus);
+                await UnlikelyFailAuthorizationAsync(context, databaseName.Value, feature, route.AuthorizationStatus);
 
                 return (false, AuthenticationStatus.TwoFactorAuthFromInvalidLimit, feature.Certificate?.Thumbprint);
             }
@@ -183,7 +185,7 @@ namespace Raven.Server.Routing
         }
 
 
-        internal bool CanAccessRoute(RouteInformation route, HttpContext context, string databaseName, AuthenticateConnection feature)
+        internal bool CanAccessRoute(RouteInformation route, HttpContext context, StringSegment databaseName, AuthenticateConnection feature)
         {
             switch (route.AuthorizationStatus)
             {
@@ -232,9 +234,10 @@ namespace Raven.Server.Routing
                             if (route.AuthorizationStatus == AuthorizationStatus.Operator || route.AuthorizationStatus == AuthorizationStatus.ClusterAdmin)
                                 goto case AuthenticationStatus.None;
 
-                            if (databaseName == null)
+                            if (databaseName.HasValue == false)
                                 return true;
-                            if (feature.CanAccess(databaseName, route.AuthorizationStatus == AuthorizationStatus.DatabaseAdmin, route.EndpointType == EndpointType.Write))
+                            // only this status needs the name as a string; Operator and ClusterAdmin never allocate it
+                            if (feature.CanAccess(databaseName.Value, route.AuthorizationStatus == AuthorizationStatus.DatabaseAdmin, route.EndpointType == EndpointType.Write))
                                 return true;
 
                             goto case AuthenticationStatus.None;
@@ -278,9 +281,6 @@ namespace Raven.Server.Routing
             reqCtx.RouteMatch = tryMatch.Match;
             reqCtx.CheckForChanges = tryMatch.Value.CheckForChanges;
 
-            var tuple = tryMatch.Value.TryGetHandler(reqCtx);
-            var handler = tuple.Item1 ?? await tuple.Item2;
-
             // We defer all throughput accounting until the request actually completes so the
             // reported rates track true throughput rather than arrival pressure.
             var requestStartNs = Clock.Nanoseconds;
@@ -289,6 +289,57 @@ namespace Raven.Server.Routing
 
             try
             {
+                var skipAuthorization = false;
+
+                if (tryMatch.Value.CorsMode != CorsMode.None)
+                {
+                    RequestHandler.SetupCORSHeaders(context, reqCtx.RavenServer.ServerStore, tryMatch.Value.CorsMode);
+
+                    // don't authorize preflight requests: https://www.w3.org/Protocols/rfc2616/rfc2616-sec9.html
+                    skipAuthorization = context.Request.Method == "OPTIONS";
+                }
+
+                if (RequestHandler.CheckCSRF(context, reqCtx.RavenServer.ServerStore) == false)
+                {
+                    context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                    return;
+                }
+
+                var status = AuthenticationStatus.ClusterAdmin;
+                string certificateThumbprint = null;
+                bool resolveHandler = false;
+
+                try
+                {
+                    if (_ravenServer.Configuration.Security.AuthenticationEnabled && skipAuthorization == false)
+                    {
+                        // Authorize before the database is resolved (TryGetHandler, below), so a caller who may not access it
+                        // can't tell whether it exists and can't make us load it (RavenDB-28279). Use the name from the URL.
+                        StringSegment databaseName = tryMatch.Value.TypeOfRoute == RouteInformation.RouteType.Databases
+                            ? reqCtx.RouteMatch.GetCapture()
+                            : default;
+
+                        var (authorized, authorizationStatus, thumbprint) = await TryAuthorizeAsync(tryMatch.Value, context, databaseName);
+                        status = authorizationStatus;
+                        certificateThumbprint = thumbprint;
+
+                        if (authorized == false)
+                            return;
+                    }
+
+                    resolveHandler = true;
+                }
+                finally
+                {
+                    // a request that goes on is counted only once its handler (and database) is resolved below,
+                    // so a request that fails to resolve them doesn't count as activity (RavenDB-28279)
+                    if (resolveHandler == false)
+                        UpdateLastRequestTimes(tryMatch.Value, status, certificateThumbprint, skipAuthorization);
+                }
+
+                var tuple = tryMatch.Value.TryGetHandler(reqCtx);
+                var handler = tuple.Item1 ?? await tuple.Item2;
+
                 if (handler == null)
                 {
                     if (RavenLogManager.Instance.IsAuditEnabled)
@@ -314,81 +365,7 @@ namespace Raven.Server.Routing
                     return;
                 }
 
-                var skipAuthorization = false;
-
-                if (tryMatch.Value.CorsMode != CorsMode.None)
-                {
-                    RequestHandler.SetupCORSHeaders(context, reqCtx.RavenServer.ServerStore, tryMatch.Value.CorsMode);
-
-                    // don't authorize preflight requests: https://www.w3.org/Protocols/rfc2616/rfc2616-sec9.html
-                    skipAuthorization = context.Request.Method == "OPTIONS";
-                }
-
-                if (RequestHandler.CheckCSRF(context, reqCtx.RavenServer.ServerStore) == false)
-                {
-                    context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
-                    return;
-                }
-
-                var status = AuthenticationStatus.ClusterAdmin;
-                string certificateThumbprint = null;
-
-                try
-                {
-                    if (_ravenServer.Configuration.Security.AuthenticationEnabled && skipAuthorization == false)
-                    {
-                        var (authorized, authorizationStatus, thumbprint) = await TryAuthorizeAsync(tryMatch.Value, context, reqCtx.DatabaseName);
-                        status = authorizationStatus;
-                        certificateThumbprint = thumbprint;
-
-                        if (authorized == false)
-                            return;
-                    }
-                }
-                finally
-                {
-                    if (tryMatch.Value.SkipLastRequestTimeUpdate == false)
-                    {
-                        var now = SystemTime.UtcNow;
-
-                        if (now - _lastRequestTimeUpdated >= LastRequestTimeUpdateFrequency)
-                        {
-                            _ravenServer.Statistics.LastRequestTime = now;
-                            _lastRequestTimeUpdated = now;
-                        }
-
-                        _ravenServer.Statistics.UpdateLastCertificateRequestTime(certificateThumbprint, now);
-
-                        if (now - _lastAuthorizedNonClusterAdminRequestTime >= LastRequestTimeUpdateFrequency &&
-                            skipAuthorization == false)
-                        {
-                            switch (status)
-                            {
-                                case AuthenticationStatus.Allowed:
-                                case AuthenticationStatus.Operator:
-                                    {
-                                        _ravenServer.Statistics.LastAuthorizedNonClusterAdminRequestTime = now;
-                                        _lastAuthorizedNonClusterAdminRequestTime = now;
-                                        break;
-                                    }
-                                case AuthenticationStatus.None:
-                                case AuthenticationStatus.NoCertificateProvided:
-                                case AuthenticationStatus.UnfamiliarCertificate:
-                                case AuthenticationStatus.UnfamiliarIssuer:
-                                case AuthenticationStatus.ClusterAdmin:
-                                case AuthenticationStatus.Expired:
-                                case AuthenticationStatus.NotYetValid:
-                                case AuthenticationStatus.TwoFactorAuthNotProvided:
-                                case AuthenticationStatus.TwoFactorAuthFromInvalidLimit:
-                                    break;
-
-                                default:
-                                    ThrowUnknownAuthStatus(status);
-                                    break;
-                            }
-                        }
-                    }
-                }
+                UpdateLastRequestTimes(tryMatch.Value, status, certificateThumbprint, skipAuthorization);
 
                 context.Response.Headers[Constants.Headers.ServerVersion] = RavenServerStartup.ServerVersionHeaderValue;
                 context.Response.Headers[Constants.Headers.DatabaseClusterTransactionId] = reqCtx.ClusterTransactionId;
@@ -443,6 +420,51 @@ namespace Raven.Server.Routing
                 var duration = reqCtx.HttpContext.WebSockets.IsWebSocketRequest ? 0L : (long)elapsedMilliseconds;
                 _serverMetrics.Requests.RecordRequest(duration);
                 reqCtx.DatabaseMetrics?.Requests.RecordRequest(duration);
+            }
+        }
+
+        private void UpdateLastRequestTimes(RouteInformation route, AuthenticationStatus status, string certificateThumbprint, bool skipAuthorization)
+        {
+            if (route.SkipLastRequestTimeUpdate)
+                return;
+
+            DateTime now = SystemTime.UtcNow;
+
+            if (now - _lastRequestTimeUpdated >= LastRequestTimeUpdateFrequency)
+            {
+                _ravenServer.Statistics.LastRequestTime = now;
+                _lastRequestTimeUpdated = now;
+            }
+
+            _ravenServer.Statistics.UpdateLastCertificateRequestTime(certificateThumbprint, now);
+
+            if (now - _lastAuthorizedNonClusterAdminRequestTime >= LastRequestTimeUpdateFrequency &&
+                skipAuthorization == false)
+            {
+                switch (status)
+                {
+                    case AuthenticationStatus.Allowed:
+                    case AuthenticationStatus.Operator:
+                        {
+                            _ravenServer.Statistics.LastAuthorizedNonClusterAdminRequestTime = now;
+                            _lastAuthorizedNonClusterAdminRequestTime = now;
+                            break;
+                        }
+                    case AuthenticationStatus.None:
+                    case AuthenticationStatus.NoCertificateProvided:
+                    case AuthenticationStatus.UnfamiliarCertificate:
+                    case AuthenticationStatus.UnfamiliarIssuer:
+                    case AuthenticationStatus.ClusterAdmin:
+                    case AuthenticationStatus.Expired:
+                    case AuthenticationStatus.NotYetValid:
+                    case AuthenticationStatus.TwoFactorAuthNotProvided:
+                    case AuthenticationStatus.TwoFactorAuthFromInvalidLimit:
+                        break;
+
+                    default:
+                        ThrowUnknownAuthStatus(status);
+                        break;
+                }
             }
         }
 
