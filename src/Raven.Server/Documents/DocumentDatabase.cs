@@ -1597,15 +1597,26 @@ namespace Raven.Server.Documents
             foreach (var environment in GetAllStoragesEnvironment(DefaultStorageEnvironmentTypesForBackup))
             {
                 var sizeReport = environment.Environment.GenerateSizeReport(includeTempBuffers: false);
+
+                var filesInBytes = sizeReport.JournalsInBytes;
+                foreach (var journal in environment.Environment.Journal.Applicator.JournalsToDelete)
+                    filesInBytes += journal.JournalSize.GetValue(SizeUnit.Bytes);
+
+                if (environment.Environment.Options is StorageEnvironmentOptions.DirectoryStorageEnvironmentOptions)
+                {
+                    foreach (var recoveryFile in new DirectoryInfo(environment.Environment.Options.BasePath.FullPath).EnumerateFiles(TableValueCompressor.CompressionRecoveryExtensionGlob))
+                        filesInBytes += recoveryFile.Length;
+                }
+
                 if (environment.Type != StorageEnvironmentWithType.StorageEnvironmentType.Index)
                 {
-                    snapshotSize.DocumentsPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + sizeReport.JournalsInBytes;
-                    snapshotSize.DocumentsAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + sizeReport.JournalsInBytes;
+                    snapshotSize.DocumentsPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + filesInBytes;
+                    snapshotSize.DocumentsAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + filesInBytes;
                 }
                 else if (excludeIndexes == false)
                 {
-                    snapshotSize.IndexesPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + sizeReport.JournalsInBytes;
-                    snapshotSize.IndexesAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + sizeReport.JournalsInBytes;
+                    snapshotSize.IndexesPhysicalSizeInBytes += sizeReport.DataFilePhysicalSizeInBytes + filesInBytes;
+                    snapshotSize.IndexesAllocatedSizeInBytes += sizeReport.DataFileAllocatedSizeInBytes + filesInBytes;
                 }
             }
 
