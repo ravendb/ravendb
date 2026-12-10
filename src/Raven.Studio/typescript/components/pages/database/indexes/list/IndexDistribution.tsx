@@ -254,9 +254,6 @@ function getIcon(statusChecker: IndexDistributionStatusChecker): IconName {
     if (statusChecker.somePending()) {
         return iconForState("Pending");
     }
-    if (statusChecker.everyIdle()) {
-        return "check";
-    }
     if (statusChecker.someStale()) {
         return null;
     }
@@ -327,7 +324,7 @@ export function JoinedIndexProgress(props: JoinedIndexProgressProps) {
             descClassName="d-flex align-items-center"
         >
             {stateText}
-            {statusChecker.everyIdle() && <IdleIndexInfoIcon />}
+            {stateText === "Idle" && <IdleIndexInfoIcon />}
         </ProgressCircle>
     );
 }
@@ -363,15 +360,6 @@ export function IndexProgress(props: IndexProgressProps) {
         );
     }
 
-    if (nodeInfo.details.state === "Idle") {
-        return (
-            <ProgressCircle state="success" icon="check" descClassName="d-flex align-items-center">
-                Idle
-                <IdleIndexInfoIcon />
-            </ProgressCircle>
-        );
-    }
-
     const icon = iconForState(nodeInfo.details.status);
 
     if (nodeInfo.details.stale) {
@@ -400,6 +388,15 @@ export function IndexProgress(props: IndexProgressProps) {
         return (
             <ProgressCircle state="running" icon={icon}>
                 {nodeInfo.details.status}
+            </ProgressCircle>
+        );
+    }
+
+    if (nodeInfo.details.state === "Idle") {
+        return (
+            <ProgressCircle state="success" icon="check" descClassName="d-flex align-items-center">
+                Idle
+                <IdleIndexInfoIcon />
             </ProgressCircle>
         );
     }

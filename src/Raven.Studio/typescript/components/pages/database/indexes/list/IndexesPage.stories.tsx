@@ -7,6 +7,8 @@ import clusterTopologyManager from "common/shell/clusterTopologyManager";
 import { IndexesStubs } from "test/stubs/IndexesStubs";
 import { mockStore } from "test/mocks/store/MockStore";
 import assertUnreachable from "components/utils/assertUnreachable";
+import IndexStats = Raven.Client.Documents.Indexes.IndexStats;
+import IndexProgress = Raven.Client.Documents.Indexes.IndexProgress;
 
 export default {
     title: "Pages/Indexes/List of Indexes",
@@ -67,6 +69,7 @@ function configureDifferentIndexStates() {
     const [upToDateStats, upToDateProgress] = IndexesStubs.getUpToDateIndex();
     const [upToDateStatsWithErrors, upToDateProgressWithErrors] = IndexesStubs.getUpToDateIndexWithErrors();
     const [staleStats, staleProgress] = IndexesStubs.getStaleInProgressIndex();
+    const [idleStaleStats, idleStaleProgress] = IndexesStubs.getIdleStaleInProgressIndex();
     const [disabledStats1, disabledProgress1] = IndexesStubs.getDisabledIndexWithProgress();
     const [pausedStats1, pausedProgress1] = IndexesStubs.getPausedIndexWithProgress();
     const [disabledStats2, disabledProgress2] = IndexesStubs.getDisabledIndexWithOutProgress();
@@ -80,6 +83,7 @@ function configureDifferentIndexStates() {
             upToDateStats,
             upToDateStatsWithErrors,
             staleStats,
+            idleStaleStats,
             disabledStats1,
             pausedStats1,
             disabledStats2,
@@ -94,6 +98,7 @@ function configureDifferentIndexStates() {
             upToDateProgress,
             upToDateProgressWithErrors,
             staleProgress,
+            idleStaleProgress,
             disabledProgress1,
             pausedProgress1,
             disabledProgress2,
@@ -102,6 +107,13 @@ function configureDifferentIndexStates() {
             erroredProgress,
         ].filter((x) => x)
     );
+}
+
+function configureSingleIndex([stats, progress]: [IndexStats, IndexProgress]) {
+    const { indexesService } = mockServices;
+
+    indexesService.withGetStats([stats]);
+    indexesService.withGetProgress([progress].filter((x) => x));
 }
 
 export const EmptyView: StoryFn = () => {
@@ -150,6 +162,20 @@ export const DifferentIndexNodeStatesSingleNode: StoryFn = () => {
 export const DifferentIndexNodeStatesSharded: StoryFn = () => {
     commonInit("sharded");
     configureDifferentIndexStates();
+
+    return <IndexesPage />;
+};
+
+export const IdleIndex: StoryFn = () => {
+    commonInit("singleNode");
+    configureSingleIndex(IndexesStubs.getIdleIndex());
+
+    return <IndexesPage />;
+};
+
+export const IdleIndexStillIndexing: StoryFn = () => {
+    commonInit("singleNode");
+    configureSingleIndex(IndexesStubs.getIdleStaleInProgressIndex());
 
     return <IndexesPage />;
 };
