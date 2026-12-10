@@ -61,12 +61,13 @@ describe("ImportResultModal", () => {
         Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
     });
 
-    it("marks a row processed with errors as a warning rather than a failure", () => {
+    it("marks a row processed with errors and the whole import as completed with errors", () => {
         const { screen } = rtlRender(modal(smugglerResult({ Subscriptions: processed(2) }), "Completed"));
 
         const statusIcon = screen.getByText("Processed with errors").querySelector("i");
         expect(statusIcon).toHaveClass("text-warning");
         expect(statusIcon).not.toHaveClass("text-danger");
+        expect(screen.getByText("Completed with errors")).toBeInTheDocument();
     });
 
     it("shows pending for phases the import has not reached yet", () => {

@@ -74,11 +74,23 @@ export function isCommentLine(line: string, commentCharacter: string): boolean {
     return line.trimStart().startsWith(commentCharacter);
 }
 
+export function getActiveCommentCharacter({
+    isAllowComments,
+    commentCharacter,
+}: Pick<ImportFromCsvFormData["csvOptions"], "isAllowComments" | "commentCharacter">): string | null {
+    return isAllowComments ? commentCharacter.trim() || null : null;
+}
+
+function getCsvLines(sample: string, commentCharacter: string | null): string[] {
+    return splitNonEmptyLines(sample).filter((line) => !commentCharacter || !isCommentLine(line, commentCharacter));
+}
+
 export function hasCollectionColumn(sample: string, commentCharacter: string | null): boolean {
-    const header = splitNonEmptyLines(sample).find(
-        (line) => !commentCharacter || !isCommentLine(line, commentCharacter)
-    );
-    return header?.includes("@metadata.@collection") ?? false;
+    return getCsvLines(sample, commentCharacter)[0]?.includes("@metadata.@collection") ?? false;
+}
+
+export function hasNoRowsToImport(file: File, sample: string, commentCharacter: string | null): boolean {
+    return file.size > 0 && file.size <= CSV_SAMPLE_BYTES && getCsvLines(sample, commentCharacter).length <= 1;
 }
 
 const IMPORT_COLLECTION_MESSAGE = /Import collection: (.+)$/;

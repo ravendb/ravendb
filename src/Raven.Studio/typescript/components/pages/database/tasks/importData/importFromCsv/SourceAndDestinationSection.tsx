@@ -1,5 +1,5 @@
-import React from "react";
-import { useController, useFormContext, useFormState } from "react-hook-form";
+import React, { useState } from "react";
+import { useController, useFormContext, useFormState, useWatch } from "react-hook-form";
 import Card from "react-bootstrap/Card";
 import { FormGroup, FormInput, FormValidationMessage } from "components/common/Form";
 import { Icon } from "components/common/Icon";
@@ -8,6 +8,9 @@ import { detectCsvOptions } from "components/pages/database/tasks/importData/imp
 import {
     CSV_FILE_EXTENSIONS,
     DEFAULT_IMPORT_FROM_CSV_FORM_DATA,
+    getActiveCommentCharacter,
+    hasCollectionColumn,
+    hasNoRowsToImport,
     readCsvSample,
 } from "components/pages/database/tasks/importData/importFromCsv/importFromCsvUtils";
 import FieldLabel from "components/common/FieldLabel";
@@ -33,11 +36,19 @@ export default function SourceAndDestinationSection() {
         formState: { isSubmitting },
     } = useController({ control, name: "source.file" });
     const { value: hasDetectedOptions, setValue: setHasDetectedOptions } = useBoolean(false);
+    const [fileSample, setFileSample] = useState<string | null>(null);
+    const commentCharacter = getActiveCommentCharacter(useWatch({ control, name: "csvOptions" }));
+    const isCollectionFromFile = fileSample != null && hasCollectionColumn(fileSample, commentCharacter);
+    const hasNoRows =
+        fileField.value != null &&
+        fileSample != null &&
+        hasNoRowsToImport(fileField.value, fileSample, commentCharacter);
 
     const handleFilesChange = async (files: File[]) => {
         const file = files[0] ?? null;
         fileField.onChange(file);
         setHasDetectedOptions(false);
+        setFileSample(null);
         if (!file) {
             return;
         }
@@ -51,6 +62,7 @@ export default function SourceAndDestinationSection() {
         if (getValues("source.file") !== file) {
             return;
         }
+        setFileSample(sample);
 
         const { delimiter, quote, commentCharacter } = detectCsvOptions(sample);
         const detected: DetectedCsvOptions = {
@@ -104,6 +116,11 @@ export default function SourceAndDestinationSection() {
                             <Icon icon="info" /> {t("csv.detectedOptions")}
                         </div>
                     )}
+                    {hasNoRows && (
+                        <div className="text-warning small mt-2">
+                            <Icon icon="warning" /> {t("csv.noRows")}
+                        </div>
+                    )}
                 </FormGroup>
                 <FormGroup marginClass="mb-0">
                     <FieldLabel
@@ -129,7 +146,18 @@ export default function SourceAndDestinationSection() {
                         type="text"
                         autoComplete="off"
                         placeholder={t("csv.collectionPlaceholder")}
+                        disabled={isCollectionFromFile}
                     />
+                    {isCollectionFromFile && (
+                        <div className="text-muted small mt-2">
+                            <Icon icon="info" />{" "}
+                            <StudioTrans
+                                ns="importData"
+                                i18nKey="csv.collectionFromColumn"
+                                components={{ strong: <strong /> }}
+                            />
+                        </div>
+                    )}
                 </FormGroup>
             </Card>
         </ImportSection>

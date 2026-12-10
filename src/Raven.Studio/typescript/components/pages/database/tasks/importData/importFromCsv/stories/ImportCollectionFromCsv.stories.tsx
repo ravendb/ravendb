@@ -18,6 +18,9 @@ interface ImportCollectionFromCsvStoryArgs {
     hasLongValues: boolean;
     hasValidationErrors: boolean;
     hasDetectedOptions: boolean;
+    hasEmptyFile: boolean;
+    hasNoRows: boolean;
+    hasCollectionColumn: boolean;
 }
 
 const LONG_FILE_NAME =
@@ -26,6 +29,8 @@ const LONG_FILE_NAME =
 const LONG_COLLECTION_NAME = "NorthwindOrdersImportedFromTheLegacyErpSystemIncludingAllHistoricalRecordsSince2015";
 
 const SEMICOLON_FILE_CONTENT = "# legacy export\nName;Title\nAndrew;'Vice President, Sales'";
+
+const COLLECTION_COLUMN_FILE_CONTENT = "@id,@metadata.@collection,Name\nregions/1,Regions,Eastern";
 
 function init({ databaseType }: ImportCollectionFromCsvStoryArgs) {
     const { accessManager, databases } = mockStore;
@@ -61,6 +66,9 @@ export default {
         hasLongValues: false,
         hasValidationErrors: false,
         hasDetectedOptions: false,
+        hasEmptyFile: false,
+        hasNoRows: false,
+        hasCollectionColumn: false,
     },
     render: (args) => {
         init(args);
@@ -83,6 +91,24 @@ export default {
             await userEvent.upload(
                 await canvas.findByTestId("file-input"),
                 new File([SEMICOLON_FILE_CONTENT], "employees.csv", { type: "text/csv" })
+            );
+        }
+        if (args.hasEmptyFile) {
+            await userEvent.upload(
+                await canvas.findByTestId("file-input"),
+                new File([], "empty.csv", { type: "text/csv" })
+            );
+        }
+        if (args.hasNoRows) {
+            await userEvent.upload(
+                await canvas.findByTestId("file-input"),
+                new File(["Name,Price\n"], "headers.csv", { type: "text/csv" })
+            );
+        }
+        if (args.hasCollectionColumn) {
+            await userEvent.upload(
+                await canvas.findByTestId("file-input"),
+                new File([COLLECTION_COLUMN_FILE_CONTENT], "regions.csv", { type: "text/csv" })
             );
         }
     },
@@ -108,4 +134,16 @@ export const ValidationErrors: Story = {
 
 export const DetectedOptions: Story = {
     args: { hasDetectedOptions: true },
+};
+
+export const EmptyFile: Story = {
+    args: { hasEmptyFile: true },
+};
+
+export const NoRows: Story = {
+    args: { hasNoRows: true },
+};
+
+export const CollectionFromFile: Story = {
+    args: { hasCollectionColumn: true },
 };
