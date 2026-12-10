@@ -68,20 +68,20 @@ export default {
     },
     play: async ({ canvas, args }) => {
         if (args.hasValidationErrors) {
-            await userEvent.click(canvas.getByLabelText("Allow comments"));
+            await userEvent.click(await canvas.findByLabelText("Allow comments"));
             await userEvent.type(canvas.getByRole("textbox", { name: "Comment character" }), ",");
             await userEvent.click(canvas.getByRole("button", { name: /Import collection/ }));
         }
         if (args.hasLongValues) {
             await userEvent.upload(
-                canvas.getByTestId("file-input"),
+                await canvas.findByTestId("file-input"),
                 new File(["Name\nChai"], LONG_FILE_NAME, { type: "text/csv" })
             );
             await userEvent.type(canvas.getByPlaceholderText("e.g. Orders"), LONG_COLLECTION_NAME);
         }
         if (args.hasDetectedOptions) {
             await userEvent.upload(
-                canvas.getByTestId("file-input"),
+                await canvas.findByTestId("file-input"),
                 new File([SEMICOLON_FILE_CONTENT], "employees.csv", { type: "text/csv" })
             );
         }
