@@ -93,6 +93,24 @@ namespace Raven.Server.Documents.ETL
 
         public abstract void Reset();
 
+        private volatile bool _hasState;
+
+        internal void OnStateRead(bool exists)
+        {
+            if (exists)
+            {
+                _hasState = true;
+                return;
+            }
+
+            // until the process writes its first state (after its first batch that processed documents), a missing state is not a reset
+            if (_hasState == false)
+                return;
+
+            _hasState = false;
+            Reset();
+        }
+
         public abstract void NotifyAboutWork(DatabaseChange change);
 
         public abstract bool ShouldTrackCounters();
@@ -122,12 +140,18 @@ namespace Raven.Server.Documents.ETL
 
         public static EtlProcessState GetProcessState(ServerStore serverStore, string database, string configurationName, string transformationName)
         {
+            return GetProcessState(serverStore, database, configurationName, transformationName, out _);
+        }
+
+        protected static EtlProcessState GetProcessState(ServerStore serverStore, string database, string configurationName, string transformationName, out bool exists)
+        {
             using (serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
             using (context.OpenReadTransaction())
             {
                 var stateBlittable = serverStore.Cluster.Read(context, EtlProcessState.GenerateItemName(database, configurationName, transformationName));
 
-                if (stateBlittable != null)
+                exists = stateBlittable != null;
+                if (exists)
                 {
                     return JsonDeserializationClient.EtlProcessState(stateBlittable);
                 }
@@ -203,7 +227,8 @@ namespace Raven.Server.Documents.ETL
             if (transformation.ApplyToAllDocuments == false)
                 _collections = new HashSet<string>(Transformation.Collections, StringComparer.OrdinalIgnoreCase);
 
-            LastProcessState = GetProcessState(Database, Configuration.Name, Transformation.Name);
+            LastProcessState = GetProcessState(serverStore, ShardHelper.ToDatabaseName(database.Name), Configuration.Name, Transformation.Name, out var hasState);
+            OnStateRead(hasState);
         }
 
         protected CancellationToken CancellationToken => _cts.Token;
