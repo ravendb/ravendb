@@ -1,4 +1,4 @@
-import { scaleTime } from "d3-scale";
+import d3 from "d3";
 import moment from "moment";
 import { MS_IN } from "common/constants/time";
 
@@ -17,7 +17,7 @@ export const TIMELINE_LABEL_WIDTH_IN_PX = 200;
 
 const MIN_CELL_WIDTH_IN_PX = 8;
 
-export const TIMELINE_STEPS_IN_MS = [
+const TIMELINE_STEPS_IN_MS = [
     MS_IN.second,
     5 * MS_IN.second,
     10 * MS_IN.second,
@@ -100,7 +100,7 @@ export function moveRangeToEnd(range: TimeRange, bounds: TimeRange): TimeRange {
 }
 
 export function createTimelineScale({ start, end }: TimeRange) {
-    return scaleTime().domain([start, end]).range([0, 100]).clamp(true);
+    return d3.time.scale().domain([start, end]).range([0, 100]).clamp(true);
 }
 
 const TICKS_COUNT = 8;

@@ -20,14 +20,14 @@ describe("AddNewOngoingTask", function () {
     });
 
     it("can switch to compact view", async () => {
-        const { screen } = rtlRender(<Default />);
+        const { screen, container } = rtlRender(<Default />);
 
         await screen.findByText(/External Replication/);
 
         const taskDescription = /Create a live replica of your database/;
         expect(screen.getByText(taskDescription)).toBeInTheDocument();
 
-        const compactRadio = screen.getByRole("radio", { name: "Compact view" });
+        const compactRadio = container.querySelector<HTMLInputElement>("#radio-toggle-right");
         fireEvent.click(compactRadio);
 
         expect(compactRadio).toBeChecked();

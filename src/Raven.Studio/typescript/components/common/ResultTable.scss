@@ -1,5 +1,6 @@
 @use "Content/scss/colors";
 @use "Content/scss/sizes";
+@use "Content/scss/bs5variables";
 
 // The extra `.table` class beats the app's `.bs5 .table > * > *` rule, which sets the cell padding and border.
 // The cell background follows `--bs-table-bg`, so it is set through that variable.
@@ -13,7 +14,7 @@
     thead th {
         --bs-table-bg: var(--panel-bg-3);
         padding: sizes.$gutter-xs;
-        font-weight: 600;
+        font-weight: bs5variables.$font-weight-semibold;
         border-bottom: sizes.$border-width solid colors.$border-color-light-var;
     }
 

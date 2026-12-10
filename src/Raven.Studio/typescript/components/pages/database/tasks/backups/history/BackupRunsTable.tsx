@@ -1,11 +1,17 @@
-import { RefObject, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ColumnDef, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import SizeGetter from "components/common/SizeGetter";
-import VirtualTable from "components/common/virtualTable/VirtualTable";
+import { BackupHistoryFilterQuery } from "commands/database/tasks/getBackupHistoryCommand";
+import { useLazyRows } from "components/common/virtualTable/hooks/useLazyRows";
+import LazyVirtualTable from "components/common/virtualTable/LazyVirtualTable";
+import { lazyTableOptions } from "components/common/virtualTable/utils/lazyTableUtils";
 import { virtualTableUtils } from "components/common/virtualTable/utils/virtualTableUtils";
+import { useResizeObserver } from "components/hooks/useResizeObserver";
+import { useServices } from "components/hooks/useServices";
 import { BackupDetailsButton, BackupNodeTag, BackupTaskLabel } from "./BackupHistoryCells";
 import { BackupStatusBadge } from "./BackupStatusBadge";
+import { UnreachableNodeAlerts } from "./UnreachableNodeAlerts";
 import {
+    BackupHistorySort,
     BackupRunReference,
     COLUMN_LABELS,
     formatDate,
@@ -14,48 +20,87 @@ import {
     getRunType,
     getTriggerLabel,
 } from "./backupHistoryUtils";
-import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
+import BackupHistoryUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryUnreachableNode;
 
 const SHOW_COLUMN_WIDTH_IN_PX = 48;
 
 interface BackupRunsTableProps {
-    runs: BackupHistoryRun[];
+    serverQuery: BackupHistoryFilterQuery;
     isServerWide: boolean;
-    tableContainerRef: RefObject<HTMLDivElement>;
+    sort: BackupHistorySort;
+    refreshKey: number;
+    emptyText: string;
+    reportedUnreachableNodeTags: string[];
 }
 
-export function BackupRunsTable(props: BackupRunsTableProps) {
-    return (
-        <SizeGetter
-            isHeighRequired
-            className="backup-history-runs-table"
-            style={{ height: virtualTableUtils.getHeightInPx(props.runs.length, Infinity) }}
-            render={(size) => <SizedBackupRunsTable {...props} {...size} />}
-        />
-    );
+interface BackupRunsResult extends pagedResult<BackupRunReference> {
+    unreachableNodes: BackupHistoryUnreachableNode[];
 }
 
-interface SizedBackupRunsTableProps extends BackupRunsTableProps {
-    width: number;
-    height: number;
-}
+export function BackupRunsTable({
+    serverQuery,
+    isServerWide,
+    sort,
+    refreshKey,
+    emptyText,
+    reportedUnreachableNodeTags,
+}: BackupRunsTableProps) {
+    const { tasksService } = useServices();
+    const containerRef = useRef<HTMLDivElement>(null);
+    const { width } = useResizeObserver({ ref: containerRef });
+    const [unreachableNodes, setUnreachableNodes] = useState<BackupHistoryUnreachableNode[]>([]);
 
-function SizedBackupRunsTable({ runs, isServerWide, tableContainerRef, width, height }: SizedBackupRunsTableProps) {
-    const data = useMemo(() => runs.map(getRunReference), [runs]);
+    const lazyRows = useLazyRows<BackupRunReference, BackupRunsResult>({
+        fetchData: async (skip, take) => {
+            const history = await tasksService.getBackupHistory({
+                ...serverQuery,
+                groupBy: "None",
+                sortBy: sort.sortBy,
+                descending: sort.isDescending,
+                start: skip,
+                pageSize: take,
+                countTotal: skip === 0,
+            });
+
+            return {
+                items: history.Runs.map(getRunReference),
+                totalResultCount: history.TotalResults,
+                unreachableNodes: history.UnreachableNodes,
+            };
+        },
+        onResult: (result) => setUnreachableNodes(result.unreachableNodes),
+        reloadDependencies: [serverQuery, sort, refreshKey],
+    });
+
     const columns = useMemo(
-        () => virtualTableUtils.fitColumnsToWidth(getColumns(isServerWide), width),
+        () => virtualTableUtils.fitColumnsToWidth(getColumns(isServerWide), width ?? 0),
         [isServerWide, width]
     );
 
     const table = useReactTable({
-        data,
+        ...lazyTableOptions,
+        data: lazyRows.data,
         columns,
-        defaultColumn: { enableSorting: false, enableColumnFilter: false },
         getRowId,
         getCoreRowModel: getCoreRowModel(),
     });
 
-    return <VirtualTable table={table} heightInPx={height} tableContainerRef={tableContainerRef} isEmpty={false} />;
+    return (
+        <div ref={containerRef} className="backup-history-runs-table">
+            <UnreachableNodeAlerts
+                nodes={unreachableNodes}
+                reportedNodeTags={reportedUnreachableNodeTags}
+                className="mb-2"
+            />
+            <LazyVirtualTable
+                table={table}
+                lazyRows={lazyRows}
+                isPaginated
+                itemsName="backups"
+                emptyMessage={emptyText}
+            />
+        </div>
+    );
 }
 
 function getRowId({ databaseName, taskId, shardNumber, entry }: BackupRunReference) {

@@ -25,8 +25,8 @@ export function SortDropdown(props: SortDropdownProps) {
             >
                 <div className="flex-grow d-flex align-items-center">{label}</div>
             </Dropdown.Toggle>
-            <Dropdown.Menu className="p-3">
-                <div className="hstack gap-4">{children}</div>
+            <Dropdown.Menu className="py-4 px-5">
+                <div className="hstack gap-5">{children}</div>
             </Dropdown.Menu>
         </Dropdown>
     );

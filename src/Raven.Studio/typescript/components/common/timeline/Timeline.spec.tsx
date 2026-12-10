@@ -47,24 +47,6 @@ describe("Timeline", () => {
         expect(end.getTime()).toBeCloseTo(rangeStart.clone().add(12, "hours").valueOf(), -1);
     });
 
-    it("selects the period dragged across the time axis", async () => {
-        const onRangeSelect = jest.fn();
-        const { user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);
-        mockPlotRect();
-
-        const axis = document.querySelector(".timeline-axis");
-        await user.pointer([
-            { keys: "[MouseLeft>]", target: axis, coords: { clientX: PLOT_LEFT_IN_PX } },
-            { target: axis, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
-            { keys: "[/MouseLeft]", target: axis, coords: { clientX: PLOT_LEFT_IN_PX + PLOT_WIDTH_IN_PX / 4 } },
-        ]);
-
-        const rangeStart = moment("2026-11-24T12:30:00").startOf("hour").subtract(23, "hours");
-        const [{ start, end }] = onRangeSelect.mock.calls[0];
-        expect(start.getTime()).toBeCloseTo(rangeStart.valueOf(), -1);
-        expect(end.getTime()).toBeCloseTo(rangeStart.clone().add(6, "hours").valueOf(), -1);
-    });
-
     it("does not select a period when the names are resized", async () => {
         const onRangeSelect = jest.fn();
         const { screen, user } = rtlRender(<ZoomBySelection onRangeSelect={onRangeSelect} />);

@@ -149,6 +149,8 @@ type OngoingTaskReducerAction =
     | ActionTaskLoaded
     | ActionSubscriptionConnectionDetailsLoaded;
 
+const serverWidePrefix = "Server Wide";
+
 // for external replication hubs we might have multiple tasks with same taskId
 // thus we need better comparator for those items
 const uniqueIdExtractor = (task: OngoingTaskInfo) => {
@@ -277,7 +279,7 @@ function mapSharedInfo(task: OngoingTask): OngoingTaskSharedInfo {
         mentorNodeTag: task.MentorNode,
         responsibleNodeTag: task.ResponsibleNode?.NodeTag,
         taskState: task.TaskState,
-        serverWide: TaskUtils.isServerWideTaskName(task.TaskName),
+        serverWide: task.TaskName.startsWith(serverWidePrefix),
     };
 
     switch (taskType) {
@@ -773,7 +775,7 @@ export const ongoingTasksReducer: Reducer<OngoingTasksState, OngoingTaskReducerA
                                     : null,
                                 taskMode: incomingTask.Mode,
                                 hasFiltering: incomingTask.WithFiltering,
-                                serverWide: TaskUtils.isServerWideTaskName(incomingTask.Name),
+                                serverWide: incomingTask.Name.startsWith(serverWidePrefix),
                                 taskType: "PullReplicationAsHub",
                                 mentorNodeTag: null,
                                 responsibleNodeTag: null,

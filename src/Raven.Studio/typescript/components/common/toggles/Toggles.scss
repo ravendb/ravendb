@@ -32,29 +32,6 @@ $toggle-knob-hover-scale: 0.9 !default;
     color: $toggle-knob-muted-color;
     font-weight: bolder;
 
-    &.radio-toggle-icon-only {
-        grid-template-columns: auto;
-
-        input {
-            width: 50%;
-            transform: none;
-
-            &:first-of-type {
-                left: 0;
-            }
-
-            &:last-of-type {
-                left: 50%;
-            }
-
-            &:checked {
-                z-index: 2;
-                pointer-events: auto;
-                cursor: default;
-            }
-        }
-    }
-
     input:disabled {
         opacity: 0 !important;
     }
@@ -142,14 +119,9 @@ $toggle-knob-hover-scale: 0.9 !default;
         cursor: pointer;
 
         //hover on toggle input
-        &:not(:checked):hover ~ .toggle-knob::after {
+        &:hover ~ .toggle-knob::after {
             transform: scale($toggle-knob-hover-scale);
             background-color: $toggle-knob-hover-bg;
-        }
-
-        &:focus-visible ~ .toggle-knob {
-            outline: 2px solid colors.$text-emphasis-var;
-            outline-offset: -2px;
         }
 
         &:checked {

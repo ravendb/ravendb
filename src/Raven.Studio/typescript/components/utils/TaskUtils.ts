@@ -6,13 +6,7 @@ import assertUnreachable from "./assertUnreachable";
 import OngoingTaskQueueSink = Raven.Client.Documents.Operations.OngoingTasks.OngoingTaskQueueSink;
 import IconName from "typings/server/icons";
 
-const SERVER_WIDE_TASK_NAME_PREFIX = "Server Wide";
-
 export default class TaskUtils {
-    static isServerWideTaskName(taskName: string): boolean {
-        return taskName.startsWith(SERVER_WIDE_TASK_NAME_PREFIX);
-    }
-
     static ongoingTaskToStudioTaskType(task: OngoingTask): StudioTaskType {
         if (task.TaskType === "QueueEtl") {
             const queueTask = task as OngoingTaskQueueEtl;
