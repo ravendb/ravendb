@@ -84,6 +84,7 @@ namespace Raven.Server.Documents.Revisions
                 }
             };
             CreateTrees(tx);
+            MarkStorageHashed(tx);
         }
 
         public Table EnsureRevisionTableCreated(Transaction tx, CollectionName collection)
@@ -402,7 +403,7 @@ namespace Raven.Server.Documents.Revisions
                     TransactionMarker = context.GetTransactionMarker(),
                     ResolvedField = flags.Contain(DocumentFlags.Resolved) ? (int)DocumentFlags.Resolved : 0,
                     FullChangeVector = changeVector
-                }, isInsert: true);
+                });
 
                 using (GetKeyPrefix(context, keys.Slices.LowerId, out Slice lowerIdPrefix))
                 {
@@ -602,6 +603,13 @@ namespace Raven.Server.Documents.Revisions
 
             if (nonPersistentFlags.Contain(NonPersistentDocumentFlags.FromReplication))
                 return result;
+
+            // deleting all of them needs no count; deleting old ones waits until the cleanup has passed the document
+            if ((documentDeleted && configuration.PurgeOnDelete) == false && CleanupHasNotPassed(context, table, lowerIdPrefix))
+            {
+                result.Remaining = result.PreviousCount;
+                return result;
+            }
 
 
             IEnumerable<Document> revisionsToDelete;
@@ -832,7 +840,6 @@ namespace Raven.Server.Documents.Revisions
             DocumentFlags tombstoneFlags)
         {
             var writeTables = new Dictionary<string, Table>();
-            long maxEtagDeleted = 0;
             var deleted = 0L;
 
             var first = true;
@@ -848,7 +855,6 @@ namespace Raven.Server.Documents.Revisions
                     continue;
                 }
 
-                maxEtagDeleted = Math.Max(maxEtagDeleted, lastRevisionToDelete.Etag);
                 DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
 
                 deleted++;
@@ -867,14 +873,12 @@ namespace Raven.Server.Documents.Revisions
 
                 if (skipLast == false)
                 {
-                    maxEtagDeleted = Math.Max(maxEtagDeleted, lastRevisionToDelete.Etag);
                     DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
                     deleted++;
                     UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, table, lastRevisionToDelete.Etag, increment: false);
                 }
             }
 
-            _database.DocumentsStorage.EnsureLastEtagIsPersisted(context, maxEtagDeleted);
             return deleted;
         }
 
@@ -959,7 +963,7 @@ namespace Raven.Server.Documents.Revisions
                         writeTables[collection.Name] = writeTable;
                     }
                 }
-                DeleteRevisionByKey(writeTable, in keys.Revision);
+                DeleteRevisionRow(writeTable, in keys.Revision);
             }
 
             revision.Dispose();
@@ -1138,7 +1142,7 @@ namespace Raven.Server.Documents.Revisions
             var databaseTime = _database.Time.GetUtcNow();
 
 
-            var conflictRevisionsCount = GetConflictRevisionsCount(context, table, prefixSlice);
+            var conflictRevisionsCount = GetConflictRevisionsCount(context, prefixSlice);
 
             var state = new ConflictedRevisionsDeletionState(revisionCount, conflictRevisionsCount, ConflictConfiguration.Default,
                 handlingFlags, databaseTime, documentDeleted);
@@ -1258,9 +1262,19 @@ namespace Raven.Server.Documents.Revisions
             }
         }
 
-        private long GetConflictRevisionsCount(DocumentsOperationContext context, Table table, Slice prefixSlice)
+        private static long GetConflictRevisionsCount(DocumentsOperationContext context, Slice prefixSlice)
         {
-            return ListConflictRevisionsOnce(context, table, prefixSlice) - 1;
+            var tree = context.Transaction.InnerTransaction.ReadTree(ConflictRevisionsSlice);
+            var values = tree.MultiCount(prefixSlice);
+            if (values == 0)
+                return 0;
+
+            using (var it = tree.MultiRead(prefixSlice))
+            using (DocumentsStorage.GetEtagAsSlice(context, ListedMarkerEtag, out var marker))
+            {
+                var hasMarker = it.Seek(marker) && SliceComparer.Equals(it.CurrentKey, marker);
+                return hasMarker ? values - 1 : values; // a document listed by a release that wrote markers
+            }
         }
 
         public enum RevisionType
@@ -1543,14 +1557,14 @@ namespace Raven.Server.Documents.Revisions
             return numbers.Increment(prefixedLowerId, delta);
         }
 
-        private void UpdateRevisionCountsByOne(DocumentsOperationContext context, DocumentFlags flags, Slice lowerIdPrefix, Table table, long etag, bool increment = true)
+        internal void UpdateRevisionCountsByOne(DocumentsOperationContext context, DocumentFlags flags, Slice lowerIdPrefix, Table table, long etag, bool increment = true)
         {
             var count = IncrementCountOfRevisions(context, lowerIdPrefix, increment ? 1 : -1);
 
             if (flags.Contain(DocumentFlags.Conflicted) || flags.Contain(DocumentFlags.Resolved))
             {
                 if (increment)
-                    AddConflictRevision(context, table, lowerIdPrefix, etag);
+                    AddConflictRevision(context, lowerIdPrefix, etag);
                 else
                     RemoveConflictRevision(context, lowerIdPrefix, etag);
             }
@@ -1559,15 +1573,13 @@ namespace Raven.Server.Documents.Revisions
                 RemoveConflictRevisionsListing(context, lowerIdPrefix);
         }
 
-        private void AddConflictRevision(DocumentsOperationContext context, Table table, Slice prefixedLowerId, long etag)
+        internal void AddConflictRevision(DocumentsOperationContext context, Slice prefixedLowerId, long etag)
         {
-            ListConflictRevisionsOnce(context, table, prefixedLowerId);
-
             using (DocumentsStorage.GetEtagAsSlice(context, etag, out var etagSlice))
                 context.Transaction.InnerTransaction.ReadTree(ConflictRevisionsSlice).MultiAdd(prefixedLowerId, etagSlice);
         }
 
-        private void RemoveConflictRevision(DocumentsOperationContext context, Slice prefixedLowerId, long etag)
+        internal void RemoveConflictRevision(DocumentsOperationContext context, Slice prefixedLowerId, long etag)
         {
             using (DocumentsStorage.GetEtagAsSlice(context, etag, out var etagSlice))
                 context.Transaction.InnerTransaction.ReadTree(ConflictRevisionsSlice).MultiDelete(prefixedLowerId, etagSlice);
@@ -1585,36 +1597,6 @@ namespace Raven.Server.Documents.Revisions
 
         // Etags start at 1; this marker makes a listed document's key exist even when it has no conflict revisions.
         private const long ListedMarkerEtag = -1;
-
-        // Returns the number of values under the key, the marker included.
-        private long ListConflictRevisionsOnce(DocumentsOperationContext context, Table table, Slice prefixedLowerId)
-        {
-            var tree = context.Transaction.InnerTransaction.ReadTree(ConflictRevisionsSlice);
-
-            var count = tree.MultiCount(prefixedLowerId);
-            if (count > 0)
-                return count;
-
-            using (DocumentsStorage.GetEtagAsSlice(context, ListedMarkerEtag, out var markerSlice))
-                tree.MultiAdd(prefixedLowerId, markerSlice);
-            count = 1;
-
-            foreach (var read in table.SeekForwardFrom(RevisionsSchema.Indexes[IdAndEtagSlice], prefixedLowerId, skip: 0, startsWith: true))
-            {
-                var tvr = read.Result.Reader;
-                using (var revision = TableValueToRevision(context, ref tvr, DocumentFields.Default))
-                {
-                    if (revision.Flags.Contain(DocumentFlags.Conflicted) == false && revision.Flags.Contain(DocumentFlags.Resolved) == false)
-                        continue;
-
-                    using (DocumentsStorage.GetEtagAsSlice(context, revision.Etag, out var etagSlice))
-                        tree.MultiAdd(prefixedLowerId, etagSlice);
-                    count++;
-                }
-            }
-
-            return count;
-        }
 
         public void Delete(DocumentsOperationContext context, string id, Slice lowerId, CollectionName collectionName, ChangeVector changeVector,
             long lastModifiedTicks, NonPersistentDocumentFlags nonPersistentFlags, DocumentFlags flags)
@@ -1697,7 +1679,7 @@ namespace Raven.Server.Documents.Revisions
                     TransactionMarker = context.GetTransactionMarker(),
                     ResolvedField = flags.Contain(DocumentFlags.Resolved) ? (int)DocumentFlags.Resolved : 0,
                     FullChangeVector = changeVector
-                }, isInsert: true);
+                });
 
                 UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, table, newEtag);
                 DeleteOldRevisions(context, table, lowerIdPrefix, collectionName, configuration, nonPersistentFlags, changeVector, lastModifiedTicks,
@@ -1735,6 +1717,7 @@ namespace Raven.Server.Documents.Revisions
             var deletedEtag = TableValueToEtag((int)RevisionsTable.DeletedEtag, ref tvr);
             var resolvedFlag = TableValueToFlags((int)RevisionsTable.Resolved, ref tvr);
 
+            table.Delete(tvr.Id); // only the row read: a 6.2 row's twin is merged by the revisions key cleanup, which counts it
             WriteRevisionTableRecord(context, table, in keys, new RevisionsTableRow
             {
                 EtagSwapBytes = Bits.SwapBytes(newEtag),
@@ -1745,14 +1728,14 @@ namespace Raven.Server.Documents.Revisions
                 LastModifiedTicks = revision.LastModified.Ticks,
                 TransactionMarker = context.GetTransactionMarker(),
                 ResolvedField = (int)resolvedFlag,
-                // Use incoming full CV: a Legacy source's `revision.ChangeVector` is version-only (field 0), would violate rule B.
-                FullChangeVector = incomingChangeVector
-            }, isInsert: false);
+                // A hashed row keeps its own full CV; a Legacy row's `revision.ChangeVector` is version-only (field 0), so it takes the incoming one.
+                FullChangeVector = copyTvr.Count > (int)RevisionsTable.FullChangeVector ? ReadChangeVectorFromTvr(context, ref copyTvr) : incomingChangeVector
+            });
 
             using (GetKeyPrefix(context, keys.Slices.LowerId, out var lowerIdPrefix))
             {
                 RemoveConflictRevision(context, lowerIdPrefix, revision.Etag);
-                AddConflictRevision(context, table, lowerIdPrefix, newEtag);
+                AddConflictRevision(context, lowerIdPrefix, newEtag);
             }
         }
 
@@ -2398,7 +2381,7 @@ namespace Raven.Server.Documents.Revisions
                     TransactionMarker = context.GetTransactionMarker(),
                     ResolvedField = flags.Contain(DocumentFlags.Resolved) ? (int)DocumentFlags.Resolved : 0,
                     FullChangeVector = changeVector
-                }, isInsert: true);
+                });
 
                 UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, table, newEtag);
             }
