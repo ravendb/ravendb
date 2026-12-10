@@ -45,8 +45,7 @@ export class IndexesStubs {
 
     static getIdleIndex(): [IndexStats, IndexProgress] {
         const stats = IndexesStubs.getGenericStats();
-        stats.Name = "IdleIndex";
-        stats.State = "Idle";
+        IndexesStubs.makeIdleAutoIndex(stats, "Auto/Orders/ByCompany");
 
         return [stats, null];
     }
@@ -82,11 +81,19 @@ export class IndexesStubs {
 
     static getIdleStaleInProgressIndex(): [IndexStats, IndexProgress] {
         const [stats, progress] = IndexesStubs.getStaleInProgressIndex();
-        stats.Name = "IdleStaleInProgress";
-        stats.State = "Idle";
+        IndexesStubs.makeIdleAutoIndex(stats, "Auto/Orders/ByEmployee");
         progress.Name = stats.Name;
+        progress.Type = stats.Type;
 
         return [stats, progress];
+    }
+
+    private static makeIdleAutoIndex(stats: IndexStats, name: string) {
+        stats.Name = name;
+        stats.Type = "AutoMap";
+        stats.State = "Idle";
+        stats.LockMode = "Unlock";
+        stats.ReduceOutputCollection = null;
     }
 
     static collectionStats(): { [key: string]: CollectionStats } {
