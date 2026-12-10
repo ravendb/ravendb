@@ -6,6 +6,7 @@ import { useEventsCollector } from "components/hooks/useEventsCollector";
 import { useImportUpload } from "components/pages/database/tasks/importData/shared/useImportUpload";
 import { ImportFromCsvFormData } from "components/pages/database/tasks/importData/importFromCsv/importFromCsvValidation";
 import {
+    getActiveCommentCharacter,
     hasCollectionColumn,
     readCsvSample,
     toCsvImportOptionsDto,
@@ -23,9 +24,7 @@ export function useImportFromCsvOperation() {
         reportEvent("csv", "import");
 
         const sample = await readCsvSample(source.file).catch((): string => "");
-        setIsCollectionFromFile(
-            hasCollectionColumn(sample, csvOptions.isAllowComments ? csvOptions.commentCharacter.trim() : null)
-        );
+        setIsCollectionFromFile(hasCollectionColumn(sample, getActiveCommentCharacter(csvOptions)));
 
         await upload((operationId, onUploadProgress) =>
             tasksService.importCollectionFromCsv(

@@ -130,6 +130,11 @@ export const Completed: StoryObj = {
         ),
 };
 
+export const CompletedWithErrors: StoryObj = {
+    render: () =>
+        render(smugglerResult({ Documents: withAttachments(processed(1_058, 1), processed(0)) }), "Completed", endTime),
+};
+
 const LONG_FOOTER_ACTION_LABEL =
     "Go to NorthwindOrdersImportedFromTheLegacyErpSystemIncludingAllHistoricalRecordsSince2015";
 

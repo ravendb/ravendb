@@ -119,7 +119,7 @@ export default function ImportResultModal({
                 </div>
                 <div className="import-result-row">
                     <span className="text-muted">{t("resultModal.status")}</span>
-                    <OperationStatusBadge status={status} />
+                    <OperationStatusBadge status={status} hasErrors={rows.some((row) => row.counts.ErroredCount > 0)} />
                 </div>
                 {status === "InProgress" && progress?.ShardNumber != null && (
                     <Alert variant="info" className="mt-3 mb-0">
@@ -179,12 +179,16 @@ export default function ImportResultModal({
     );
 }
 
-function OperationStatusBadge({ status }: { status: OperationStatus }) {
+function OperationStatusBadge({ status, hasErrors }: { status: OperationStatus; hasErrors: boolean }) {
     const t = useStudioTranslation("importData");
 
     switch (status) {
         case "Completed":
-            return (
+            return hasErrors ? (
+                <Badge bg="warning">
+                    <Icon icon="warning" /> {t("resultModal.operationStatus.completedWithErrors")}
+                </Badge>
+            ) : (
                 <Badge bg="success">
                     <Icon icon="check" /> {t("resultModal.operationStatus.completed")}
                 </Badge>

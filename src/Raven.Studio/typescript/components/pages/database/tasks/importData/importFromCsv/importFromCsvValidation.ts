@@ -11,7 +11,12 @@ const importFromCsvSchema = yup.object({
         file: yup
             .mixed<File>()
             .nullable()
-            .required(() => t("csv.validation.fileRequired")),
+            .required(() => t("csv.validation.fileRequired"))
+            .test(
+                "not-empty",
+                () => t("csv.validation.fileEmpty"),
+                (file) => !file || file.size > 0
+            ),
         collectionName: yup.string(),
     }),
     csvOptions: yup.object({

@@ -159,6 +159,9 @@ export default {
         detectedOptions: "CSV options were detected from the file. You can change them below.",
         goToCollection: "Go to {{collection}}",
         goToDocuments: "Go to documents",
+        noRows: "This file has no rows to import.",
+        collectionFromColumn:
+            "This file sets the collection for each row in the <strong>@metadata.@collection</strong> column, so this field isn't used.",
         fileInfo: {
             headersRequired: "CSV file must contain headers.",
             columnsAsProperties: "Each column will be treated as a property.",
@@ -194,6 +197,7 @@ export default {
         commentCharacter: "Comment character",
         validation: {
             fileRequired: "Select a CSV file to import",
+            fileEmpty: "The selected file is empty",
             commentRequired: "Enter a comment character",
             commentSingleCharacter: "Enter only one comment character",
             commentConflict: "The comment character must differ from the fields delimiter and the text qualifier",
@@ -333,6 +337,7 @@ export default {
         details_hide: "Hide details",
         operationStatus: {
             completed: "Completed",
+            completedWithErrors: "Completed with errors",
             failed: "Failed",
             canceled: "Canceled",
             inProgress: "In progress",

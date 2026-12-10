@@ -335,6 +335,34 @@ describe("ImportCollectionFromCsv", () => {
         expect(importCollectionFromCsv()).not.toHaveBeenCalled();
     });
 
+    it("does not import an empty file", async () => {
+        const rendered = rtlRender(<Default />);
+
+        await selectFile(rendered, new File([], "empty.csv"));
+        await clickImport(rendered);
+
+        expect(await rendered.screen.findByText("The selected file is empty")).toBeInTheDocument();
+        expect(importCollectionFromCsv()).not.toHaveBeenCalled();
+    });
+
+    it("warns that a file with only the header row has no rows to import", async () => {
+        const rendered = rtlRender(<Default />);
+
+        await selectFile(rendered, new File(["Name,Price\n"], "headers.csv"));
+
+        expect(await rendered.screen.findByText("This file has no rows to import.")).toBeInTheDocument();
+    });
+
+    it("disables the collection field when the file sets the collection per row", async () => {
+        const rendered = rtlRender(<Default />);
+        const { screen } = rendered;
+
+        await selectFile(rendered, new File(["@id,@metadata.@collection,Name\nregions/1,Regions,Eastern"], "r.csv"));
+
+        expect(await screen.findByText(/so this field isn't used/)).toBeInTheDocument();
+        expect(screen.getByPlaceholderText("e.g. Orders")).toBeDisabled();
+    });
+
     it("shows that the import is not available for a sharded database", () => {
         const { screen } = rtlRender(<Sharded />);
 
