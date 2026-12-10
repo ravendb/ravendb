@@ -98,6 +98,28 @@ public class RavenDB_28279 : RavenTestBase
     }
 
     [RavenFact(RavenTestCategory.Security)]
+    public async Task RequestThatFailsToResolveDatabaseDoesNotUpdateLastRequestTimes()
+    {
+        var setup = SetupSecuredServer();
+        var statistics = Server.Statistics;
+        var thumbprint = setup.UserCertificate.Thumbprint;
+
+        // authorized (the certificate lists the database), but the database doesn't exist
+        var missing = await SendAsync(StatsUrl(setup.MissingDatabaseTheUserCanAccess), setup.UserCertificate);
+        Assert.Equal(HttpStatusCode.InternalServerError, missing.Status);
+
+        Assert.Null(statistics.LastAuthorizedNonClusterAdminRequestTime);
+        Assert.False(statistics.LastRequestTimePerCertificate.ContainsKey(thumbprint));
+
+        // sanity: a request that reaches the database is counted
+        var allowed = await SendAsync(StatsUrl(setup.AllowedDatabase), setup.UserCertificate);
+        Assert.Equal(HttpStatusCode.OK, allowed.Status);
+
+        Assert.NotNull(statistics.LastAuthorizedNonClusterAdminRequestTime);
+        Assert.True(statistics.LastRequestTimePerCertificate.ContainsKey(thumbprint));
+    }
+
+    [RavenFact(RavenTestCategory.Security)]
     public async Task RemoteTaskTcpGetsSameResponseWhetherDatabaseExistsOrNot()
     {
         var setup = SetupSecuredServer();
