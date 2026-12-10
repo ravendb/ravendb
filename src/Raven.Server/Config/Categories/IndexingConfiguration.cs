@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -571,6 +571,13 @@ namespace Raven.Server.Config.Categories
         [IndexUpdateType(IndexUpdateType.Refresh)]
         [ConfigurationEntry("Indexing.Lucene.ReaderTermsIndexDivisor", ConfigurationEntryScope.ServerWideOrPerDatabaseOrPerIndex)]
         public int ReaderTermsIndexDivisor { get; set; }
+
+        [Description("EXPERT: How many postings the Lucene index writer keeps after a batch for the next one, so it does not allocate them again. " +
+                     "A posting is about 56 bytes, one for each distinct term of a batch. They are released when the index cleans up its memory. 0 keeps none.")]
+        [DefaultValue(512 * 1024)] // about 28 MB
+        [IndexUpdateType(IndexUpdateType.Refresh)]
+        [ConfigurationEntry("Indexing.Lucene.MaxRetainedPostings", ConfigurationEntryScope.ServerWideOrPerDatabaseOrPerIndex)]
+        public int LuceneMaxRetainedPostings { get; set; }
         
         [Description("Include score value in the metadata when sorting by score. Disabling this option could enhance query performance.")]
         [ConfigurationEntry("Indexing.Corax.IncludeDocumentScore", ConfigurationEntryScope.ServerWideOrPerDatabaseOrPerIndex)]

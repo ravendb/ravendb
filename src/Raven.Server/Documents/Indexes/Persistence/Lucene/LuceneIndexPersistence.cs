@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -215,6 +215,9 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene
 
             _converter?.Clean();
             _luceneIndexSearcherHolder.Cleanup(_index._indexStorage.Environment().PossibleOldestReadTransaction(null), mode);
+
+            // runs while no batch does
+            _indexWriter?.ReleaseBufferedMemory();
 
             if (mode.HasFlag(IndexCleanup.Writers))
             {

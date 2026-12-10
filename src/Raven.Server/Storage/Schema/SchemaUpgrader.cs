@@ -4,6 +4,7 @@ using System.Linq;
 using Raven.Client.Documents.Indexes;
 using Raven.Server.Documents;
 using Raven.Server.ServerWide;
+using Raven.Server.Storage.Schema.Updates.Documents;
 using Sparrow.Logging;
 using Voron;
 using Voron.Schema;
@@ -18,7 +19,7 @@ namespace Raven.Server.Storage.Schema
             
             public const int ConfigurationVersion = 50_000;
 
-            public const int DocumentsVersion = 72_003;
+            public const int DocumentsVersion = 72_004;
 
             public const int LuceneIndexVersion = 62_000;
 
@@ -115,6 +116,11 @@ namespace Raven.Server.Storage.Schema
                     var msg = $"Started schema upgrade from version #{updater.From} to version #{updater.To}";
                     _documentsStorage.DocumentDatabase.AddToInitLog?.Invoke(LogLevel.Debug, msg);
                 }
+
+                // the older steps run on the current Voron, whose rebalance frees the first leaf of a tree, so a step that deletes from
+                // a global index tree created outside the global page allocator would fail
+                if (_storageType == StorageType.Documents && updater.From < 72_003)
+                    From72003.MoveLegacyGlobalIndexTreesIntoAllocator(transactions.Write);
 
                 bool result = updater.Update(new UpdateStep(transactions)
                 {

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using Raven.Server.Config;
 using Raven.Server.Config.Attributes;
@@ -76,6 +76,7 @@ namespace FastTests.Issues
                 "Indexing.OrderByTicksAutomaticallyWhenDatesAreInvolved",
                 "Query.RegexTimeoutInMs",
                 "Indexing.Lucene.ReaderTermsIndexDivisor",
+                "Indexing.Lucene.MaxRetainedPostings",
                 "Indexing.Corax.DocumentsLimitForCompressionDictionaryCreation",
                 "Indexing.Corax.IncludeDocumentScore",
                 "Indexing.Corax.IncludeSpatialDistance",
