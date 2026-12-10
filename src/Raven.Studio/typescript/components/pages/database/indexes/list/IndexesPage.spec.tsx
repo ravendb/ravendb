@@ -9,6 +9,8 @@ const {
     SampleDataCluster,
     FaultyIndexSharded,
     FaultyIndexSingleNode,
+    IdleIndex,
+    IdleIndexStillIndexing,
     LicenseLimits: CommunityLimits,
 } = composeStories(stories);
 
@@ -54,6 +56,29 @@ describe("IndexesPage", function () {
         expect(openFaultyButtons).toHaveLength(2);
 
         expect(screen.queryByText(/Set State/)).not.toBeInTheDocument();
+    });
+
+    it("can show idle index that is up to date", async () => {
+        const { screen, getQueriesForElement } = rtlRender(<IdleIndex />);
+
+        const indexName = await screen.findByText("Auto/Orders/ByCompany");
+        const indexItem = getQueriesForElement(indexName.closest(".rich-panel-item"));
+
+        expect(indexItem.getAllByText("Idle")).toHaveLength(2);
+        expect(indexItem.getAllByClassName("icon-check")).toHaveLength(2);
+        expect(indexItem.getAllByClassName("icon-info")).toHaveLength(2);
+    });
+
+    it("can show idle index that is still indexing as running", async () => {
+        const { screen, getQueriesForElement } = rtlRender(<IdleIndexStillIndexing />);
+
+        const indexName = await screen.findByText("Auto/Orders/ByEmployee");
+        const indexItem = getQueriesForElement(indexName.closest(".rich-panel-item"));
+
+        expect(indexItem.getAllByText("Running")).toHaveLength(2);
+        expect(indexItem.queryByText("Idle")).not.toBeInTheDocument();
+        expect(indexItem.queryByClassName("icon-check")).not.toBeInTheDocument();
+        expect(indexItem.getAllByClassName("icon-info")).toHaveLength(2);
     });
 
     it("can show community limits", async () => {
