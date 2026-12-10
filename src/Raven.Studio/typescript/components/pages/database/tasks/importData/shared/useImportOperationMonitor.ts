@@ -91,12 +91,14 @@ export function useImportOperationMonitor() {
 
     const isAbortRequested = () => monitoredOperation.current?.isAbortRequested ?? false;
 
-    const markFaultedWhenNoProgress = () =>
-        updateState(monitoredOperation.current, (state) =>
+    const markEndedWhenNoProgress = () => {
+        const operation = monitoredOperation.current;
+        updateState(operation, (state) =>
             state.status === "InProgress" && !state.progress
-                ? { ...state, status: "Faulted", endTime: new Date() }
+                ? { ...state, status: operation.isAbortRequested ? "Canceled" : "Faulted", endTime: new Date() }
                 : state
         );
+    };
 
     return {
         operationState,
@@ -105,6 +107,6 @@ export function useImportOperationMonitor() {
         monitorOperation,
         abortOperation,
         isAbortRequested,
-        markFaultedWhenNoProgress,
+        markEndedWhenNoProgress,
     };
 }

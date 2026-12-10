@@ -27,7 +27,7 @@ export function useImportUpload() {
         monitorOperation,
         abortOperation,
         isAbortRequested,
-        markFaultedWhenNoProgress,
+        markEndedWhenNoProgress,
     } = useImportOperationMonitor();
 
     const handleUploadProgress = (percent: number) => {
@@ -63,9 +63,12 @@ export function useImportUpload() {
 
         try {
             await uploadFile(operationId, handleUploadProgress);
-        } catch {
+        } catch (error) {
+            if (!isAbortRequested()) {
+                messagePublisher.reportError(t("uploadFailed"), error?.responseText, error?.statusText);
+            }
             // when the upload fails before the server registers progress, monitorOperation never settles
-            markFaultedWhenNoProgress();
+            markEndedWhenNoProgress();
         } finally {
             if (isMounted()) {
                 setUploadPercent(null);
@@ -81,6 +84,5 @@ export function useImportUpload() {
         isResultModalOpen,
         closeResultModal,
         abortOperation,
-        isAbortRequested,
     };
 }

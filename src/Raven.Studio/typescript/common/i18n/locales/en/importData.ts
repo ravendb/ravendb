@@ -46,6 +46,10 @@ export default {
     toggleAll_deselect: "Deselect all",
     close: "Close",
     nextTaskIdError: "Could not get next task id.",
+    uploadFailed: "Failed to upload data",
+    uploadInProgressTitle: "Upload is in progress",
+    uploadInProgressMessage: "Please wait until uploading is complete.",
+    ok: "OK",
     migrate: {
         title: "Migrate data from another RavenDB Server",
         shardedNotAvailable:
@@ -92,9 +96,6 @@ export default {
         overwriteNote: "Note: Importing will overwrite any existing documents and indexes.",
         importButton: "Import database",
         commandButton: "Use import command",
-        uploadInProgressTitle: "Upload is in progress",
-        uploadInProgressMessage: "Please wait until uploading is complete.",
-        ok: "OK",
         invalidOptions: "Invalid import options",
         commandModal: {
             title: "Import command",
@@ -158,7 +159,6 @@ export default {
         detectedOptions: "CSV options were detected from the file. You can change them below.",
         goToCollection: "Go to {{collection}}",
         goToDocuments: "Go to documents",
-        uploadFailed: "Failed to upload data",
         fileInfo: {
             headersRequired: "CSV file must contain headers.",
             columnsAsProperties: "Each column will be treated as a property.",

@@ -70,32 +70,48 @@ describe("ImportCollectionFromCsv", () => {
         expect(await screen.findByText("CSV import")).toBeInTheDocument();
     });
 
-    it("aborts a running import and shows it as canceled without an upload error", async () => {
-        const operation = $.Deferred();
-        monitorOperation.mockImplementation(() => operation);
-        const killOperation = jest.mocked(mockServices.databasesService.mock.killOperation);
-        let rejectUpload: (error: unknown) => void;
-        importCollectionFromCsv().mockImplementationOnce(() => new Promise((_, reject) => (rejectUpload = reject)));
-        const reportError = jest.spyOn(messagePublisher, "reportError").mockImplementation(() => undefined);
-        const rendered = rtlRender(<Default />);
-        const { screen, user } = rendered;
+    it.each([
+        ["the operation fails before the upload", true],
+        ["the upload fails before the operation", false],
+    ])(
+        "aborts a running import and shows it as canceled without an upload error when %s",
+        async (_, isOperationFirst) => {
+            const operation = $.Deferred();
+            monitorOperation.mockImplementation(() => operation);
+            const killOperation = jest.mocked(mockServices.databasesService.mock.killOperation);
+            let rejectUpload: (error: unknown) => void;
+            importCollectionFromCsv().mockImplementationOnce(() => new Promise((_, reject) => (rejectUpload = reject)));
+            const reportError = jest.spyOn(messagePublisher, "reportError").mockImplementation(() => undefined);
+            const rendered = rtlRender(<Default />);
+            const { screen, user } = rendered;
 
-        await selectFile(rendered);
-        await clickImport(rendered);
-        await user.click(await screen.findByRole("button", { name: /Abort/ }));
-        const abortButtons = await screen.findAllByRole("button", { name: /Abort/ });
-        await user.click(abortButtons[abortButtons.length - 1]);
-        await waitFor(() => expect(killOperation).toHaveBeenCalledWith(expect.any(String), 1234));
+            await selectFile(rendered);
+            await clickImport(rendered);
+            await user.click(await screen.findByRole("button", { name: /Abort/ }));
+            const abortButtons = await screen.findAllByRole("button", { name: /Abort/ });
+            await user.click(abortButtons[abortButtons.length - 1]);
+            await waitFor(() => expect(killOperation).toHaveBeenCalledWith(expect.any(String), 1234));
 
-        await act(async () => {
-            operation.reject({ Message: "The operation was canceled" });
-            rejectUpload({ responseText: "The operation was canceled", statusText: "error" });
-        });
+            const rejectOperation = () => operation.reject({ Message: "The operation was canceled" });
+            const failUpload = () => rejectUpload({ responseText: "The operation was canceled", statusText: "error" });
 
-        expect(await screen.findByText("Canceled")).toBeInTheDocument();
-        expect(reportError).not.toHaveBeenCalled();
-        reportError.mockRestore();
-    });
+            const [failFirst, failSecond] = isOperationFirst
+                ? [rejectOperation, failUpload]
+                : [failUpload, rejectOperation];
+
+            await act(async () => {
+                failFirst();
+            });
+            expect(await screen.findByText("Canceled")).toBeInTheDocument();
+
+            await act(async () => {
+                failSecond();
+            });
+            expect(screen.getByText("Canceled")).toBeInTheDocument();
+            expect(reportError).not.toHaveBeenCalled();
+            reportError.mockRestore();
+        }
+    );
 
     it.each([
         ["the imported collection", CSV_FILE, "Go to Products", "collection=Products"],
@@ -112,7 +128,7 @@ describe("ImportCollectionFromCsv", () => {
         await selectFile(rendered, file);
         await clickImport(rendered);
 
-        const link = await rendered.screen.findByRole("button", { name: linkName });
+        const link = await rendered.screen.findByRole("link", { name: linkName });
         expect(link).toHaveAttribute("href", expect.stringContaining(expectedHref));
     });
 
@@ -137,7 +153,7 @@ describe("ImportCollectionFromCsv", () => {
         await clickImport(rendered);
 
         expect(await rendered.screen.findByText("Completed")).toBeInTheDocument();
-        expect(rendered.screen.queryByRole("button", { name: /Go to/ })).not.toBeInTheDocument();
+        expect(rendered.screen.queryByRole("link", { name: /Go to/ })).not.toBeInTheDocument();
     });
 
     function resolveImportWithReadCount(readCount: number) {
