@@ -1,25 +1,28 @@
 import "./IconAscii.scss";
 import { useEffect, useRef } from "react";
 import { useThemeColors } from "./useThemeColors";
-import { useMouseTracking } from "./useMouseTracking";
 import { useParticles } from "./useParticles";
 import { lerpColor } from "./helpers";
 import { settings, shapeTemplate } from "./config";
 import { chatbotActions, chatbotSelectors } from "components/shell/chatbot/store/chatbotSlice";
 import { useAppDispatch, useAppSelector } from "components/store";
 
+const WAVE_FRAME_INTERVAL_MS = 1000 / 20;
+const MOUSE_OUTSIDE_CANVAS = { x: -1000, y: -1000 };
+
 export default function AsciiLogo() {
     const dispatch = useAppDispatch();
     const isAnimationFinished = useAppSelector(chatbotSelectors.isAsciiAnimationFinished);
 
+    const wrapperRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const mouseRef = useMouseTracking();
     const particles = useParticles(shapeTemplate, settings);
     const { activeColor, baseColor } = useThemeColors();
 
     useEffect(() => {
+        const wrapper = wrapperRef.current;
         const canvas = canvasRef.current;
-        if (!canvas) {
+        if (!wrapper || !canvas) {
             return;
         }
 
@@ -34,36 +37,34 @@ export default function AsciiLogo() {
         canvas.style.width = `${settings.boxSize}px`;
         canvas.style.height = `${settings.boxSize}px`;
         ctx.scale(dpr, dpr);
+        ctx.font = settings.font;
+        ctx.textBaseline = "top";
 
-        let animationId = 0;
+        let frameRequestId = 0;
+        let waveTimeoutId = 0;
+        let isVisible = false;
         let frameCount = 0;
+        let mouseClientPosition: { x: number; y: number } | null = null;
         const scanEndIndex = particles.length + settings.scanTailPadding;
         let currentScanIndex = isAnimationFinished ? scanEndIndex : 0;
         const hoverRadiusSq = settings.hoverRadius * settings.hoverRadius;
-        let time = 0;
         let introFinished = isAnimationFinished;
 
-        const render = () => {
+        const drawFrame = (timestamp: number) => {
             ctx.clearRect(0, 0, settings.boxSize, settings.boxSize);
-            time += settings.gradientSpeed;
+            const wavePhase = timestamp * settings.gradientSpeedPerMs;
+            const mouse = getMousePositionOnCanvas();
 
             const isScanning = !introFinished && frameCount > settings.startDelay;
             if (isScanning && currentScanIndex < scanEndIndex) {
                 currentScanIndex += settings.charsPerFrame;
             }
 
-            ctx.font = settings.font;
-            ctx.textBaseline = "top";
-
-            const rect = canvas.getBoundingClientRect();
-            const mx = mouseRef.current.x - rect.left;
-            const my = mouseRef.current.y - rect.top;
-
             let hasActiveTimers = false;
 
             particles.forEach((p, index) => {
-                const dx = mx - p.centerX;
-                const dy = my - p.centerY;
+                const dx = mouse.x - p.centerX;
+                const dy = mouse.y - p.centerY;
                 const distSq = dx * dx + dy * dy;
                 const isHovered = distSq < hoverRadiusSq;
                 const isBeingScanned =
@@ -87,7 +88,7 @@ export default function AsciiLogo() {
 
                     if (index < currentScanIndex) {
                         const diagonalPos = p.x + p.y;
-                        const wave = Math.sin(diagonalPos * settings.gradientScale - time);
+                        const wave = Math.sin(diagonalPos * settings.gradientScale - wavePhase);
                         const factor = (wave + 1) / 2;
                         ctx.fillStyle = lerpColor(settings.color1, settings.color2, factor);
                     } else {
@@ -105,18 +106,74 @@ export default function AsciiLogo() {
             }
 
             frameCount++;
-            animationId = requestAnimationFrame(render);
+            return hasActiveTimers;
         };
 
-        render();
+        const getMousePositionOnCanvas = () => {
+            if (!mouseClientPosition) {
+                return MOUSE_OUTSIDE_CANVAS;
+            }
+            const rect = canvas.getBoundingClientRect();
+            return { x: mouseClientPosition.x - rect.left, y: mouseClientPosition.y - rect.top };
+        };
+
+        const stopFrames = () => {
+            window.clearTimeout(waveTimeoutId);
+            cancelAnimationFrame(frameRequestId);
+            frameRequestId = 0;
+        };
+
+        const requestFrame = () => {
+            window.clearTimeout(waveTimeoutId);
+            if (isVisible && !frameRequestId) {
+                frameRequestId = requestAnimationFrame(render);
+            }
+        };
+
+        const render = (timestamp: number) => {
+            frameRequestId = 0;
+            const hasActiveTimers = drawFrame(timestamp);
+
+            if (introFinished && !hasActiveTimers) {
+                waveTimeoutId = window.setTimeout(requestFrame, WAVE_FRAME_INTERVAL_MS);
+            } else {
+                requestFrame();
+            }
+        };
+
+        const handleMouseMove = (event: MouseEvent) => {
+            mouseClientPosition = { x: event.clientX, y: event.clientY };
+            requestFrame();
+        };
+
+        const handleMouseLeave = () => {
+            mouseClientPosition = null;
+        };
+
+        const visibilityObserver = new IntersectionObserver((entries) => {
+            isVisible = entries[entries.length - 1].isIntersecting;
+            if (isVisible) {
+                requestFrame();
+            } else {
+                stopFrames();
+            }
+        });
+
+        drawFrame(performance.now());
+        visibilityObserver.observe(canvas);
+        wrapper.addEventListener("mousemove", handleMouseMove);
+        wrapper.addEventListener("mouseleave", handleMouseLeave);
 
         return () => {
-            cancelAnimationFrame(animationId);
+            stopFrames();
+            visibilityObserver.disconnect();
+            wrapper.removeEventListener("mousemove", handleMouseMove);
+            wrapper.removeEventListener("mouseleave", handleMouseLeave);
         };
-    }, [mouseRef, activeColor, baseColor, isAnimationFinished]);
+    }, [activeColor, baseColor, isAnimationFinished]);
 
     return (
-        <div className="ascii-wrapper">
+        <div ref={wrapperRef} className="ascii-wrapper">
             <canvas ref={canvasRef} />
         </div>
     );
