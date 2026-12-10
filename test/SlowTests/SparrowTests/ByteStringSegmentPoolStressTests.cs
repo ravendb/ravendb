@@ -2,15 +2,15 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
+using FastTests;
 using Sparrow.Server;
 using Sparrow.Threading;
 using Sparrow.Utils;
 using Tests.Infrastructure;
 using Xunit;
 
-namespace FastTests.Sparrow;
+namespace SlowTests.SparrowTests;
 
-// Stress for PR 24178. Drop into test/FastTests/Sparrow and run with --filter ByteStringSegmentPoolStressTests.
 // Contexts are created on one thread and disposed on another, so segments keep moving between per-thread pools.
 // At the end every context is disposed and every pool is released, so every worker must be charged 0 bytes.
 public class ByteStringSegmentPoolStressTests(ITestOutputHelper output) : NoDisposalNeeded(output)
