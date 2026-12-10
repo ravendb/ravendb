@@ -702,8 +702,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene.Documents
                     field = new Field(name, streamBuffer, 0, streamLength, store);
                 }
 
-                field.Boost = 1;
-                field.OmitNorms = true;
+                field.ResetBoost();
 
                 AddToFieldsCache(cacheKey, _multipleItemsSameFieldCount.Count > 0, cached, new CachedFieldItem<Field>
                 {
@@ -717,6 +716,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene.Documents
                 BlittableObjectReader blittableReader = null;
 
                 field = cached.Field;
+                field.ResetBoost();
 
                 if (streamValue == null)
                 {
@@ -783,6 +783,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene.Documents
             else
             {
                 numericField = cached.Field;
+                numericField.ResetBoost();
             }
 
             return numericField;
