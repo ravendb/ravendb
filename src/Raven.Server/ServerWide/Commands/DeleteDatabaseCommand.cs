@@ -17,6 +17,7 @@ namespace Raven.Server.ServerWide.Commands
         public string[] FromNodes;
         public bool UpdateReplicationFactor = true;
         public int? ShardNumber = null;
+        public bool UseNormalizedBucketRanges;
 
         public DeleteDatabaseCommand()
         {
@@ -62,7 +63,11 @@ namespace Raven.Server.ServerWide.Commands
 
                             if (topology.ReplicationFactor == 1)
                             {
-                                if (record.Sharding.DoesShardHaveBuckets(ShardNumber.Value))
+                                var shardHasBuckets = UseNormalizedBucketRanges
+                                    ? record.Sharding.DoesShardHaveBuckets(ShardNumber.Value)
+                                    : record.Sharding.BucketRanges.Exists(r => r.ShardNumber == ShardNumber.Value); // pre-RavenDB-28095 behavior, see UseNormalizedBucketRanges
+
+                                if (shardHasBuckets)
                                     throw new RachisApplyException(
                                         $"Database {DatabaseName} cannot be deleted because it is the last copy of shard {ShardNumber.Value} and it still contains buckets.");
                                 if (record.Sharding.DoesShardHavePrefixes(ShardNumber.Value))
@@ -70,7 +75,8 @@ namespace Raven.Server.ServerWide.Commands
                                         $"Database {DatabaseName} cannot be deleted because it is the last copy of shard {ShardNumber.Value} and there are prefixes settings for this shard.");
 
                                 // the shard owns no buckets, so any entry left for it covers zero buckets and normalizing drops it (RavenDB-28095)
-                                ShardHelper.NormalizeBucketRanges(record.Sharding.BucketRanges);
+                                if (UseNormalizedBucketRanges)
+                                    ShardHelper.NormalizeBucketRanges(record.Sharding.BucketRanges);
                             }
 
                             RemoveDatabaseFromSingleNode(record, record.Sharding.Shards[ShardNumber.Value], node, shardNumber: ShardNumber, deletionInProgressStatus, etag);
@@ -144,6 +150,7 @@ namespace Raven.Server.ServerWide.Commands
             json[nameof(RaftCommandIndex)] = RaftCommandIndex;
             json[nameof(UpdateReplicationFactor)] = UpdateReplicationFactor;
             json[nameof(ShardNumber)] = ShardNumber;
+            json[nameof(UseNormalizedBucketRanges)] = UseNormalizedBucketRanges;
             if (FromNodes != null)
             {
                 json[nameof(FromNodes)] = new DynamicJsonArray(FromNodes);
