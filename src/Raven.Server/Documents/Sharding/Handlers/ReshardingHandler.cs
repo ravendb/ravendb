@@ -128,6 +128,9 @@ namespace Raven.Server.Documents.Sharding.Handlers
             var id = GetStringQueryString("id");
             var database = GetStringQueryString("name", required: false);
 
+            if (database != null && await CanAccessDatabaseAsync(database, requireAdmin: false, requireWrite: false) == false)
+                return;
+
             using (ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
             {
                 int? bucket = default;
