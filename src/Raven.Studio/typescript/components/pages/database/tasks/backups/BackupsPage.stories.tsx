@@ -1,15 +1,33 @@
 ﻿import React from "react";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
-import { withBootstrap5, withForceRerender, withStorybookContexts } from "test/storybookTestUtils";
+import {
+    databaseAccessArgType,
+    databaseArgType,
+    DatabaseType,
+    securityClearanceArgType,
+    withBootstrap5,
+    withForceRerender,
+    withStorybookContexts,
+} from "test/storybookTestUtils";
 import clusterTopologyManager from "common/shell/clusterTopologyManager";
 import { mockServices } from "test/mocks/services/MockServices";
 import { TasksStubs } from "test/stubs/TasksStubs";
 import { BackupsPage } from "./BackupsPage";
 import { mockStore } from "test/mocks/store/MockStore";
+import assertUnreachable from "components/utils/assertUnreachable";
+import SecurityClearance = Raven.Client.ServerWide.Operations.Certificates.SecurityClearance;
+
+interface BackupsPageStoryArgs {
+    isEmpty: boolean;
+    isDisabled: boolean;
+    isEncrypted: boolean;
+    databaseType: DatabaseType;
+    securityClearance: SecurityClearance;
+    databaseAccess: databaseAccessLevel;
+}
 
 export default {
     title: "Pages/Tasks/Backups/Backups Page",
-    component: BackupsPage,
     decorators: [withStorybookContexts, withForceRerender, withBootstrap5],
     parameters: {
         design: {
@@ -17,93 +35,110 @@ export default {
             url: "https://www.figma.com/design/MJ7dtcrwfaTbzxZ9KdETUS/Pages---Backups?node-id=0-1&t=GpTL2Q8MFkRYsMfj-1",
         },
     },
-} satisfies Meta<typeof BackupsPage>;
-
-function commonInit() {
-    const { accessManager, databases } = mockStore;
-
-    databases.withActiveDatabase_Sharded();
-    accessManager.with_securityClearance("ClusterAdmin");
-
-    clusterTopologyManager.default.localNodeTag = ko.pureComputed(() => "A");
-}
-
-interface BackupProps {
-    disabled: boolean;
-    encrypted: boolean;
-    empty: boolean;
-}
-
-export const Default: StoryObj<BackupProps> = {
     render: (args) => {
-        commonInit();
-
-        const { tasksService } = mockServices;
-        if (args.empty) {
-            tasksService.withGetTasks((dto) => {
-                dto.SubscriptionsCount = 0;
-                dto.OngoingTasks = [];
-                dto.PullReplications = [];
-            });
-            tasksService.withGetEtlProgress((dto) => {
-                dto.Results = [];
-            });
-
-            tasksService.withGetManualBackup((x) => (x.Status = null));
-        } else {
-            tasksService.withGetTasks((x) => {
-                const ongoingTask = TasksStubs.getPeriodicBackupListItem();
-                if (args.disabled) {
-                    ongoingTask.TaskState = "Disabled";
-                }
-                if (args.encrypted) {
-                    ongoingTask.IsEncrypted = true;
-                }
-                x.OngoingTasks = [ongoingTask];
-                x.PullReplications = [];
-                x.SubscriptionsCount = 0;
-            });
-            tasksService.withGetEtlProgress();
-            tasksService.withGetManualBackup();
-        }
-
+        commonInit(args);
         return <BackupsPage />;
     },
-    args: {
-        disabled: false,
-        empty: false,
-        encrypted: false,
+    argTypes: {
+        databaseType: databaseArgType,
+        securityClearance: securityClearanceArgType,
+        databaseAccess: databaseAccessArgType,
     },
+    args: {
+        isEmpty: false,
+        isDisabled: false,
+        isEncrypted: false,
+        databaseType: "cluster",
+        securityClearance: "ClusterAdmin",
+        databaseAccess: "DatabaseAdmin",
+    },
+} satisfies Meta<BackupsPageStoryArgs>;
+
+type Story = StoryObj<BackupsPageStoryArgs>;
+
+export const Default: Story = {};
+
+export const Empty: Story = {
+    args: { isEmpty: true },
 };
 
-export const FullView: StoryObj<BackupProps> = {
-    ...Default,
-    args: {
-        ...Default.args,
-        empty: false,
-    },
+export const Disabled: Story = {
+    args: { isDisabled: true },
 };
 
-export const EmptyView: StoryObj<BackupProps> = {
-    ...Default,
-    args: {
-        ...Default.args,
-        empty: true,
-    },
+export const Encrypted: Story = {
+    args: { isEncrypted: true },
 };
 
-export const Disabled: StoryObj<BackupProps> = {
-    ...Default,
-    args: {
-        ...Default.args,
-        disabled: true,
-    },
+export const Sharded: Story = {
+    args: { databaseType: "sharded" },
 };
 
-export const Encrypted: StoryObj<BackupProps> = {
-    ...Default,
-    args: {
-        ...Default.args,
-        encrypted: true,
-    },
+export const DatabaseAdminAccess: Story = {
+    args: { securityClearance: "ValidUser", databaseAccess: "DatabaseAdmin" },
 };
+
+export const ReadOnlyAccess: Story = {
+    args: { securityClearance: "ValidUser", databaseAccess: "DatabaseRead" },
+};
+
+function commonInit({
+    isEmpty,
+    isDisabled,
+    isEncrypted,
+    databaseType,
+    securityClearance,
+    databaseAccess,
+}: BackupsPageStoryArgs) {
+    const { accessManager } = mockStore;
+    const { tasksService } = mockServices;
+
+    const db = initActiveDatabase(databaseType);
+    accessManager.with_securityClearance(securityClearance);
+    accessManager.with_databaseAccess({ [db.name]: databaseAccess });
+
+    clusterTopologyManager.default.localNodeTag = ko.pureComputed(() => "A");
+
+    if (isEmpty) {
+        tasksService.withGetTasks((dto) => {
+            dto.SubscriptionsCount = 0;
+            dto.OngoingTasks = [];
+            dto.PullReplications = [];
+        });
+        tasksService.withGetEtlProgress((dto) => {
+            dto.Results = [];
+        });
+        tasksService.withGetManualBackup((x) => (x.Status = null));
+        return;
+    }
+
+    tasksService.withGetTasks((x) => {
+        const ongoingTask = TasksStubs.getPeriodicBackupListItem();
+        if (isDisabled) {
+            ongoingTask.TaskState = "Disabled";
+        }
+        if (isEncrypted) {
+            ongoingTask.IsEncrypted = true;
+        }
+        x.OngoingTasks = [ongoingTask];
+        x.PullReplications = [];
+        x.SubscriptionsCount = 0;
+    });
+    tasksService.withGetEtlProgress();
+    tasksService.withGetManualBackup();
+}
+
+function initActiveDatabase(databaseType: DatabaseType) {
+    const { databases } = mockStore;
+
+    switch (databaseType) {
+        case "sharded":
+            return databases.withActiveDatabase_Sharded();
+        case "cluster":
+            return databases.withActiveDatabase_NonSharded_Cluster();
+        case "singleNode":
+            return databases.withActiveDatabase_NonSharded_SingleNode();
+        default:
+            assertUnreachable(databaseType);
+    }
+}

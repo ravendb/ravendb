@@ -2,6 +2,8 @@
 @use "Content/scss/sizes";
 @use "Content/scss/bs5variables";
 
+$min-list-height: 320px;
+
 .backup-activity-page {
     height: 100%;
     overflow-y: auto;
@@ -11,8 +13,14 @@
         max-width: 400px;
     }
 
-    .backup-history-sort .sort-dropdown-toggle {
-        min-width: 0;
+    .backup-history-sort {
+        .sort-dropdown-toggle {
+            min-width: 0;
+        }
+
+        .dropdown-menu {
+            width: max-content;
+        }
     }
 
     .backup-history-view-container {
@@ -31,11 +39,18 @@
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
-    min-height: 0;
+    min-height: $min-list-height;
 
     &.backup-history-table-server-wide {
         --backup-history-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 1fr)
             minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 136px;
+    }
+
+    &.is-reloading,
+    .is-reloading {
+        opacity: 0.5;
+        pointer-events: none;
+        transition: opacity 0.2s 0.3s;
     }
 
     .backup-history-table-rows {
@@ -51,17 +66,6 @@
         z-index: 1;
         padding-bottom: sizes.$gutter-xs;
         background: colors.$body-bg-var;
-    }
-
-    .backup-history-runs-table {
-        flex: 0 1 auto;
-        min-height: 0;
-
-        .backup-history-task-label {
-            flex-direction: row;
-            align-items: baseline;
-            gap: sizes.$gutter-xxs;
-        }
     }
 
     .pagination-bar {
@@ -127,6 +131,20 @@
     .backup-history-group-summary {
         padding: sizes.$gutter-xxs sizes.$gutter-sm;
         font-size: bs5variables.$font-size-sm;
+    }
+}
+
+.backup-history-runs-table {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: $min-list-height;
+
+    .backup-history-task-label {
+        display: flex;
+        align-items: baseline;
+        gap: sizes.$gutter-xxs;
+        min-width: 0;
     }
 }
 

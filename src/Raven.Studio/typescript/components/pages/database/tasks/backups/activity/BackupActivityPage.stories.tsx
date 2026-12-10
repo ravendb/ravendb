@@ -88,11 +88,6 @@ export const TableSharded: Story = {
     play: showList,
 };
 
-export const TableReadOnlyAccess: Story = {
-    args: { databaseAccess: "DatabaseRead" },
-    play: showList,
-};
-
 export const TableEmpty: Story = {
     args: { isEmpty: true },
     play: showList,
@@ -105,10 +100,12 @@ export const TableLongValues: Story = {
 
 export const ClusterAdmin: Story = {
     args: { securityClearance: "ClusterAdmin" },
+    play: showList,
 };
 
 export const ReadOnlyAccess: Story = {
     args: { databaseAccess: "DatabaseRead" },
+    play: showList,
 };
 
 export const Empty: Story = {
@@ -183,6 +180,10 @@ export const NoMatchingBackups: Story = {
 
 export const LongRetentionPeriod: Story = {
     args: { retentionPeriodInDays: 90 },
+    play: async ({ canvas }) => {
+        await userEvent.click(await canvas.findByRole("button", { name: "Filter backups" }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Timespan" }));
+    },
 };
 
 export const UnreachableNode: Story = {

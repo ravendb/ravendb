@@ -29,6 +29,7 @@ import { databaseSelectors } from "components/common/shell/databaseSliceSelector
 import DatabaseUtils from "components/utils/DatabaseUtils";
 import { accessManagerSelectors } from "components/common/shell/accessManagerSliceSelectors";
 import { clusterSelectors } from "components/common/shell/clusterSlice";
+import { AccessPopover } from "components/common/AccessPopover";
 
 interface manualBackupListModel {
     backupType: Raven.Client.Documents.Operations.Backups.BackupType;
@@ -141,9 +142,10 @@ function ManualBackup(props: ManualBackupProps) {
 }
 
 export function BackupsPage() {
-    const isClusterAdminOrClusterNode = useAppSelector(accessManagerSelectors.isClusterAdminOrClusterNode);
-    const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
-    const hasDatabaseWriteAccess = useAppSelector(accessManagerSelectors.getHasDatabaseWriteAccess)();
+    const getCanHandleOperation = useAppSelector(accessManagerSelectors.getCanHandleOperation);
+    const canRestoreDatabase = getCanHandleOperation("Operator");
+    const canCreateBackup = getCanHandleOperation("DatabaseAdmin");
+    const canManageServerWideTasks = getCanHandleOperation("ClusterAdmin");
 
     const { tasksService } = useServices();
     const [manualBackup, setManualBackup] = useState<loadableData<manualBackupListModel>>({
@@ -239,9 +241,6 @@ export function BackupsPage() {
         fetchManualBackup();
     }, [fetchManualBackup, fetchTasks, initialLocation.nodeTag, initialLocation.shardNumber]);
 
-    const canNavigateToServerWideTasks = isClusterAdminOrClusterNode;
-    const serverWideTasksUrl = appUrl.forServerWideTasks();
-
     const navigateToRestoreDatabase = () => {
         const url = appUrl.forDatabases("restore");
         router.navigate(url);
@@ -278,50 +277,49 @@ export function BackupsPage() {
 
             <div className="flex-vertical">
                 <div className="flex-shrink-0 hstack gap-2 mb-4">
-                    {hasDatabaseAdminAccess && (
+                    <AccessPopover accessRequired="Operator">
                         <Button
                             variant="secondary"
                             onClick={navigateToRestoreDatabase}
                             title="Navigate to creating a new database from a backup"
+                            disabled={!canRestoreDatabase}
                         >
                             <Icon icon="restore-backup" /> Restore a database from a backup
                         </Button>
-                    )}
+                    </AccessPopover>
                     <a href={appUrl.forBackupActivity(db.name)} className="btn btn-secondary">
                         <Icon icon="backup-history" /> Backup activity
                     </a>
                     <FlexGrow />
-                    {hasDatabaseAdminAccess && (
-                        <AboutViewFloating>
-                            <AccordionItemWrapper targetId="1" icon="about" color="info">
-                                <p>
-                                    <strong>Backups</strong> save your data at a specific point in time and allow you to
-                                    restore your database to that point.
-                                </p>
-                                <div>
-                                    This view enables creating:
-                                    <ul>
-                                        <li className="margin-top-xxs">
-                                            <strong>Manual Backup</strong>
-                                            <br />
-                                            Create a one-time backup for this database.
-                                        </li>
-                                        <li className="margin-top-xxs">
-                                            <strong>Periodic Backups</strong>
-                                            <br />
-                                            Define an ongoing-task that will automatically create periodic backups for
-                                            this database at the defined schedule.
-                                        </li>
-                                    </ul>
-                                </div>
-                                <hr />
-                                <div className="small-label mb-2">useful links</div>
-                                <a href={backupDocsLink} target="_blank">
-                                    <Icon icon="newtab" /> Docs - Backups
-                                </a>
-                            </AccordionItemWrapper>
-                        </AboutViewFloating>
-                    )}
+                    <AboutViewFloating>
+                        <AccordionItemWrapper targetId="1" icon="about" color="info">
+                            <p>
+                                <strong>Backups</strong> save your data at a specific point in time and allow you to
+                                restore your database to that point.
+                            </p>
+                            <div>
+                                This view enables creating:
+                                <ul>
+                                    <li className="margin-top-xxs">
+                                        <strong>Manual Backup</strong>
+                                        <br />
+                                        Create a one-time backup for this database.
+                                    </li>
+                                    <li className="margin-top-xxs">
+                                        <strong>Periodic Backups</strong>
+                                        <br />
+                                        Define an ongoing-task that will automatically create periodic backups for this
+                                        database at the defined schedule.
+                                    </li>
+                                </ul>
+                            </div>
+                            <hr />
+                            <div className="small-label mb-2">useful links</div>
+                            <a href={backupDocsLink} target="_blank">
+                                <Icon icon="newtab" /> Docs - Backups
+                            </a>
+                        </AccordionItemWrapper>
+                    </AboutViewFloating>
                 </div>
 
                 <div className="flex-shrink-0">
@@ -330,13 +328,18 @@ export function BackupsPage() {
                         <span>Manual Backup</span>
                     </HrHeader>
 
-                    {hasDatabaseAdminAccess && (
-                        <div className="mb-3 flex-shrink-0">
-                            <Button variant="primary" title="Backup the database now" onClick={createManualBackup}>
+                    <div className="mb-3 flex-shrink-0">
+                        <AccessPopover accessRequired="DatabaseAdmin">
+                            <Button
+                                variant="primary"
+                                title="Backup the database now"
+                                onClick={createManualBackup}
+                                disabled={!canCreateBackup}
+                            >
                                 <Icon icon="backup" /> Create a Backup
                             </Button>
-                        </div>
-                    )}
+                        </AccessPopover>
+                    </div>
                 </div>
 
                 <ManualBackup model={manualBackup} />
@@ -344,15 +347,17 @@ export function BackupsPage() {
                 <div className="flex-shrink-0">
                     <HrHeader
                         right={
-                            canNavigateToServerWideTasks && (
-                                <a
-                                    className="btn btn-link btn-xs"
+                            <AccessPopover accessRequired="ClusterAdmin">
+                                <Button
+                                    size="xs"
+                                    variant="link"
                                     title="Navigate to the Server-Wide Tasks View"
-                                    href={serverWideTasksUrl}
+                                    href={appUrl.forServerWideTasks()}
+                                    disabled={!canManageServerWideTasks}
                                 >
                                     Go to Server-Wide Tasks View
-                                </a>
-                            )
+                                </Button>
+                            </AccessPopover>
                         }
                     >
                         <Icon icon="manage-ongoing-tasks" />
@@ -361,17 +366,18 @@ export function BackupsPage() {
                             {!hasPeriodicBackups && <LicenseRestrictedBadge licenseRequired="Professional +" />}
                         </span>
                     </HrHeader>
-                    {hasDatabaseWriteAccess && (
-                        <div className="mb-3">
+                    <div className="mb-3">
+                        <AccessPopover accessRequired="DatabaseAdmin">
                             <Button
                                 variant="primary"
                                 onClick={createNewPeriodicBackupTask}
                                 title="Create an ongoing periodic backup task"
+                                disabled={!canCreateBackup}
                             >
                                 <Icon icon="backup" /> Create a Periodic Backup
                             </Button>
-                        </div>
-                    )}
+                        </AccessPopover>
+                    </div>
                 </div>
 
                 <div className="flex-vertical">

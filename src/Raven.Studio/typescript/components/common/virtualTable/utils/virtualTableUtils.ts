@@ -77,10 +77,6 @@ function getHeightInPx(rowsCount: number, maxHeightInPx: number, rowHeight = def
     return Math.min(calculatedHeightInPx, maxHeightInPx);
 }
 
-function getRowsCountFittingHeight(heightInPx: number, rowHeight = defaultRowHeightInPx): number {
-    return Math.floor((heightInPx - paddingInPx - headerHeightInPx - scrollbarHeightInPx) / rowHeight);
-}
-
 function getTableContainerHeightInPx(heightInPx: number, isPaddingDisabled = false) {
     return Math.max(heightInPx - (isPaddingDisabled ? 0 : paddingInPx), minTableHeightInPx);
 }
@@ -90,6 +86,5 @@ export const virtualTableUtils = {
     fitColumnsToWidth,
     getTableBodyWidth,
     getHeightInPx,
-    getRowsCountFittingHeight,
     getTableContainerHeightInPx,
 };
