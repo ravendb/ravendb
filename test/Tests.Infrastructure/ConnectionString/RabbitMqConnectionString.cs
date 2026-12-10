@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.Loader;
-using Microsoft.IdentityModel.Protocols.Configuration;
 using RabbitMQ.Client;
 
 namespace Tests.Infrastructure.ConnectionString;
@@ -37,7 +36,7 @@ public class RabbitMqConnectionString : IDisposable
             return localConnectionString;
 
         if (Url.Value.Length == 0)
-            throw new InvalidConfigurationException($"Environment variable {RavenTestHelper.EnvironmentVariables.RabbitMqConnectionStringEnvName} is empty");
+            throw new InvalidOperationException($"Environment variable {RavenTestHelper.EnvironmentVariables.RabbitMqConnectionStringEnvName} is empty");
 
         _connection = CreateConnection(Url.Value, out var ex);
         if (_connection != null)
