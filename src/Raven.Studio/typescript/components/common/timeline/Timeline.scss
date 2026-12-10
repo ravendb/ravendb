@@ -33,6 +33,12 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
         flex: 1 1 auto;
         flex-direction: column;
         min-height: 0;
+
+        &.is-reloading {
+            opacity: 0.5;
+            pointer-events: none;
+            transition: opacity 0.2s 0.3s;
+        }
     }
 }
 
@@ -46,7 +52,9 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
 
     .btn-link {
         padding: 0;
+        font-size: inherit;
         font-weight: inherit;
+        line-height: inherit;
     }
 
     .timeline-breadcrumb-separator {

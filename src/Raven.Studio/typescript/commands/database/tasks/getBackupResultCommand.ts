@@ -2,7 +2,7 @@ import commandBase = require("commands/commandBase");
 import endpoints = require("endpoints");
 import BackupResult = Raven.Client.Documents.Operations.Backups.BackupResult;
 
-export interface BackupResultQuery {
+interface BackupResultQuery {
     taskId: number;
     createdAt: string;
     nodeTag: string;

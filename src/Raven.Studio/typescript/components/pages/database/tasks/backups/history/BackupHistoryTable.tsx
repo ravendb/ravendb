@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, RefObject, useRef, useState } from "react";
+import { Fragment, ReactNode, useRef, useState } from "react";
 import { useAsync } from "react-async-hook";
 import classNames from "classnames";
 import Button from "react-bootstrap/Button";
@@ -11,7 +11,6 @@ import { LoadError } from "components/common/LoadError";
 import { LoadingView } from "components/common/LoadingView";
 import { PaginationBar, PaginationBarState } from "components/common/PaginationBar";
 import { RichPanel } from "components/common/RichPanel";
-import { virtualTableUtils } from "components/common/virtualTable/utils/virtualTableUtils";
 import useBoolean from "components/hooks/useBoolean";
 import { useResettableState } from "components/hooks/useResettableState";
 import { useServices } from "components/hooks/useServices";
@@ -35,14 +34,10 @@ import {
     isBackupRunStatus,
 } from "./backupHistoryUtils";
 import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
-import BackupHistoryRun = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryRun;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
-const FALLBACK_PAGE_SIZE = 50;
 const GROUPS_PAGE_SIZE = 25;
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
-const MIN_LIST_HEIGHT_IN_PX = 320;
-const PAGINATION_BAR_HEIGHT_IN_PX = 59;
 const INCREMENTALS_PAGE_SIZE = 10;
 const NOT_COUNTED_TOTAL = -1;
 
@@ -54,10 +49,17 @@ interface BackupHistoryTableProps {
     refreshKey: number;
     emptyText: string;
     reportedUnreachableNodeTags: string[];
-    availableHeightInPx: number;
 }
 
-export function BackupHistoryTable({
+export function BackupHistoryTable({ groupBy, ...props }: BackupHistoryTableProps) {
+    if (groupBy === "None") {
+        return <BackupRunsTable {...props} />;
+    }
+
+    return <BackupGroupsTable groupBy={groupBy} {...props} />;
+}
+
+function BackupGroupsTable({
     serverQuery,
     isServerWide,
     sort,
@@ -65,12 +67,9 @@ export function BackupHistoryTable({
     refreshKey,
     emptyText,
     reportedUnreachableNodeTags,
-    availableHeightInPx,
 }: BackupHistoryTableProps) {
     const { tasksService } = useServices();
-    const defaultPageSize = getDefaultPageSize(groupBy, availableHeightInPx);
-    const [selectedPageSize, setSelectedPageSize] = useState<number>(null);
-    const pageSize = selectedPageSize ?? defaultPageSize;
+    const [pageSize, setPageSize] = useState(GROUPS_PAGE_SIZE);
     const rowsRef = useRef<HTMLDivElement>(null);
 
     const queryKeys = [serverQuery, sort, groupBy];
@@ -91,7 +90,7 @@ export function BackupHistoryTable({
             });
             const totalCount = history.TotalResults === NOT_COUNTED_TOTAL ? countedTotal : history.TotalResults;
 
-            return { history, groupBy, page, pageSize, totalCount };
+            return { history, page, pageSize, totalCount };
         },
         [serverQuery, groupBy, sort, page, pageSize, refreshKey],
         {
@@ -129,10 +128,10 @@ export function BackupHistoryTable({
         },
         pageSizeSelector: {
             pageSize,
-            options: [...new Set([pageSize, defaultPageSize, ...PAGE_SIZE_OPTIONS])].sort((a, b) => a - b),
+            options: PAGE_SIZE_OPTIONS,
             onChange: (nextPageSize) => {
                 setFirstItemIndex((loaded.page - 1) * loaded.pageSize);
-                setSelectedPageSize(nextPageSize);
+                setPageSize(nextPageSize);
                 scrollRowsToTop();
             },
         },
@@ -144,7 +143,6 @@ export function BackupHistoryTable({
                 "backup-history-table-server-wide": isServerWide,
                 "is-reloading": asyncHistory.loading,
             })}
-            style={{ minHeight: MIN_LIST_HEIGHT_IN_PX }}
             aria-busy={asyncHistory.loading}
         >
             <UnreachableNodeAlerts
@@ -152,59 +150,33 @@ export function BackupHistoryTable({
                 reportedNodeTags={reportedUnreachableNodeTags}
                 className="mb-2"
             />
-            {loaded.groupBy === "None" ? (
-                <BackupRunsList
-                    runs={history.Runs}
-                    isEmpty={totalCount === 0}
-                    isServerWide={isServerWide}
-                    emptyText={emptyText}
-                    tableContainerRef={rowsRef}
-                />
-            ) : (
-                <div ref={rowsRef} className="backup-history-table-rows">
-                    <div className="backup-history-table-header-container">
-                        <div className="backup-history-row backup-history-table-header">
-                            <div>{COLUMN_LABELS.taskName}</div>
-                            {isServerWide && <div>{COLUMN_LABELS.database}</div>}
-                            <div>{COLUMN_LABELS.node}</div>
-                            <div>{COLUMN_LABELS.type}</div>
-                            <div>{COLUMN_LABELS.trigger}</div>
-                            <div>{COLUMN_LABELS.date}</div>
-                            <div>{COLUMN_LABELS.duration}</div>
-                            <div>{COLUMN_LABELS.status}</div>
-                        </div>
+            <div ref={rowsRef} className="backup-history-table-rows">
+                <div className="backup-history-table-header-container">
+                    <div className="backup-history-row backup-history-table-header">
+                        <div>{COLUMN_LABELS.taskName}</div>
+                        {isServerWide && <div>{COLUMN_LABELS.database}</div>}
+                        <div>{COLUMN_LABELS.node}</div>
+                        <div>{COLUMN_LABELS.type}</div>
+                        <div>{COLUMN_LABELS.trigger}</div>
+                        <div>{COLUMN_LABELS.date}</div>
+                        <div>{COLUMN_LABELS.duration}</div>
+                        <div>{COLUMN_LABELS.status}</div>
                     </div>
-                    {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
-                    {history.Groups.map((group) => (
-                        <BackupGroupPanel
-                            key={getGroupKey(group)}
-                            group={group}
-                            serverQuery={serverQuery}
-                            isServerWide={isServerWide}
-                            reportedUnreachableNodeTags={reportedUnreachableNodeTags}
-                        />
-                    ))}
                 </div>
-            )}
+                {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
+                {history.Groups.map((group) => (
+                    <BackupGroupPanel
+                        key={getGroupKey(group)}
+                        group={group}
+                        serverQuery={serverQuery}
+                        isServerWide={isServerWide}
+                        reportedUnreachableNodeTags={reportedUnreachableNodeTags}
+                    />
+                ))}
+            </div>
             {totalCount > 0 && <PaginationBar pagination={pagination} />}
         </div>
     );
-}
-
-interface BackupRunsListProps {
-    runs: BackupHistoryRun[];
-    isEmpty: boolean;
-    isServerWide: boolean;
-    emptyText: string;
-    tableContainerRef: RefObject<HTMLDivElement>;
-}
-
-function BackupRunsList({ runs, isEmpty, isServerWide, emptyText, tableContainerRef }: BackupRunsListProps) {
-    if (isEmpty) {
-        return <EmptySet>{emptyText}</EmptySet>;
-    }
-
-    return <BackupRunsTable runs={runs} isServerWide={isServerWide} tableContainerRef={tableContainerRef} />;
 }
 
 interface BackupGroupPanelProps {
@@ -343,20 +315,6 @@ function IncrementalBackupRows({
 
 function getGroupKey(group: BackupGroup) {
     return `${group.DatabaseName}/${group.TaskId}/${group.ShardNumber}/${group.FullBackup.CreatedAt}`;
-}
-
-function getDefaultPageSize(groupBy: BackupHistoryGroupBy, availableHeightInPx: number) {
-    if (groupBy !== "None") {
-        return GROUPS_PAGE_SIZE;
-    }
-
-    if (!availableHeightInPx) {
-        return FALLBACK_PAGE_SIZE;
-    }
-
-    const rowsHeightInPx = Math.max(MIN_LIST_HEIGHT_IN_PX, availableHeightInPx) - PAGINATION_BAR_HEIGHT_IN_PX;
-
-    return Math.max(1, virtualTableUtils.getRowsCountFittingHeight(rowsHeightInPx));
 }
 
 function getPageRange(page: number, pageSize: number, totalCount: number) {

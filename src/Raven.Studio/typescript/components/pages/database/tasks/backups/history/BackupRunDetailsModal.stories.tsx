@@ -1,4 +1,5 @@
 import { Meta, StoryObj } from "@storybook/react-webpack5";
+import { fn } from "storybook/test";
 import { withBootstrap5, withForceRerender, withStorybookContexts } from "test/storybookTestUtils";
 import { mockServices } from "test/mocks/services/MockServices";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
@@ -18,6 +19,7 @@ interface BackupRunDetailsStoryArgs {
     hasLoadError: boolean;
     hasLongValues: boolean;
     isNodeUnreachable: boolean;
+    onClose: () => void;
 }
 
 export default {
@@ -34,21 +36,19 @@ export default {
             hasLongValues: args.hasLongValues,
         });
 
-        const onClose = () => {
-            // nothing to close in a story
-        };
-
         if (args.isNodeUnreachable) {
             return (
                 <BackupRunAtLocationModal
                     location={getLocation(run)}
                     isServerWide={args.isServerWide}
-                    onClose={onClose}
+                    onClose={args.onClose}
                 />
             );
         }
 
-        return <BackupRunDetailsModal run={getRunReference(run)} isServerWide={args.isServerWide} onClose={onClose} />;
+        return (
+            <BackupRunDetailsModal run={getRunReference(run)} isServerWide={args.isServerWide} onClose={args.onClose} />
+        );
     },
     argTypes: {
         status: {
@@ -70,6 +70,7 @@ export default {
         hasLoadError: false,
         hasLongValues: false,
         isNodeUnreachable: false,
+        onClose: fn(),
     },
 } satisfies Meta<BackupRunDetailsStoryArgs>;
 

@@ -1,5 +1,5 @@
 import "./BackupActivityPage.scss";
-import { ChangeEvent, useRef, useState } from "react";
+import { ChangeEvent, useState } from "react";
 import Form from "react-bootstrap/Form";
 import appUrl from "common/appUrl";
 import serverTime from "common/helpers/database/serverTime";
@@ -12,8 +12,6 @@ import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropd
 import { MultiRadioToggle } from "components/common/toggles/MultiRadioToggle";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import useDebouncedInput from "components/hooks/useDebouncedInput";
-import { useDebouncedValue } from "components/hooks/useDebouncedValue";
-import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useAppSelector } from "components/store";
 import { InputItem } from "components/models/common";
 import { BackupHistoryTable } from "components/pages/database/tasks/backups/history/BackupHistoryTable";
@@ -33,8 +31,6 @@ import { useBackupHistoryTimeline } from "components/pages/database/tasks/backup
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
 type BackupActivityViewMode = "timeline" | "list";
-
-const LIST_HEIGHT_DEBOUNCE_IN_MS = 300;
 
 const VIEW_MODE_ITEMS: InputItem<BackupActivityViewMode>[] = [
     { value: "timeline", label: "Timeline", icon: <Icon icon="timeseries" />, badgeColor: "secondary" },
@@ -65,12 +61,6 @@ interface BackupActivityViewProps {
 
 function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const isServerWide = databaseName == null;
-    const pageRef = useRef<HTMLDivElement>(null);
-    const { height: visibleHeight } = useResizeObserver({ ref: pageRef });
-    const toolbarRef = useRef<HTMLDivElement>(null);
-    const { height: toolbarHeight } = useResizeObserver({ ref: toolbarRef, box: "border-box" });
-    const listHeight = visibleHeight && toolbarHeight ? visibleHeight - toolbarHeight : undefined;
-    const debouncedListHeight = useDebouncedValue(listHeight, LIST_HEIGHT_DEBOUNCE_IN_MS) ?? listHeight;
     const [now, setNow] = useState(() => serverTime.default.getServerNow());
     const refreshNow = () => setNow(serverTime.default.getServerNow());
     const [refreshKey, setRefreshKey] = useState(0);
@@ -119,8 +109,8 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     };
 
     return (
-        <div ref={pageRef} className="content-padding vstack backup-activity-page">
-            <div ref={toolbarRef} className="d-flex flex-column flex-shrink-0 pb-3">
+        <div className="content-padding vstack backup-activity-page">
+            <div className="d-flex flex-column flex-shrink-0 pb-3">
                 <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
                     <AboutViewHeading
                         title="Backup Activity"
@@ -227,7 +217,6 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         refreshKey={refreshKey}
                         emptyText={rangeTexts.emptyText}
                         reportedUnreachableNodeTags={timelineUnreachableNodes.map((node) => node.NodeTag)}
-                        availableHeightInPx={debouncedListHeight}
                     />
                 ) : (
                     <BackupHistoryTimeline

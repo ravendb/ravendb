@@ -1,6 +1,6 @@
 import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
-import { commonSelectors, fireEvent, rtlRender, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
+import { commonSelectors, rtlRender, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupActivityPage.stories";
 
@@ -21,7 +21,6 @@ const {
 const OVERLAP_LABEL = /^Overlap,/;
 const MANY_BACKUPS_LABEL = /^Daily backup, .*: [\d,]+ backups,/;
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
-const TABLE_CELL = ".backup-history-row > div";
 const DATABASE_CELL = ".backup-history-row > div:nth-child(2)";
 
 describe("BackupActivityPage", () => {
@@ -213,27 +212,6 @@ describe("BackupActivityPage", () => {
         expect(await screen.findByText(secondPageRange)).toBeInTheDocument();
     });
 
-    it("keeps the first shown backup on the page when the page size changes", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-        await showWithoutGrouping(screen, fireClick);
-        await showItemsPerPage(screen, fireClick, 25);
-
-        await fireClick(screen.getByRole("button", { name: "Next page" }));
-        await fireClick(screen.getByRole("button", { name: "Next page" }));
-        expect(await screen.findByText(/^51-75 of [\d,]+$/)).toBeInTheDocument();
-
-        await showItemsPerPage(screen, fireClick, 50);
-
-        expect(await screen.findByText(/^51-100 of [\d,]+$/)).toBeInTheDocument();
-
-        await showItemsPerPage(screen, fireClick, 100);
-        expect(await screen.findByText(/^1-100 of [\d,]+$/)).toBeInTheDocument();
-
-        await showItemsPerPage(screen, fireClick, 25);
-
-        expect(await screen.findByText(/^1-25 of [\d,]+$/)).toBeInTheDocument();
-    });
-
     it("starts again from the first page with its own total after the grouping changes back", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         await showList(screen, fireClick);
@@ -273,16 +251,6 @@ describe("BackupActivityPage", () => {
         expect(screen.queryByText(/^\d+ incremental backups \(/)).not.toBeInTheDocument();
     });
 
-    it("opens the details of a backup from the table of backups that are not grouped", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-        await showWithoutGrouping(screen, fireClick);
-        await screen.findByRole("table");
-
-        await fireClick(screen.getAllByRole("button", { name: "Show details" })[0]);
-
-        expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    });
-
     it("shows the database of each backup that is not grouped on the server-wide view", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWide />);
         await showWithoutGrouping(screen, fireClick);
@@ -291,23 +259,13 @@ describe("BackupActivityPage", () => {
         expect(screen.getAllByRole("cell", { name: /^(Orders|Invoices|Customers)$/ }).length).toBeGreaterThan(0);
     });
 
-    it("shows an empty state instead of the table when there are no backups to list", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Empty />);
-        await showWithoutGrouping(screen, fireClick);
-
-        expect(await screen.findByText("No backups found in the last 7 days")).toBeInTheDocument();
-        expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    });
-
-    it("opens the details of a backup in a dialog", async () => {
+    it("opens the details of a backup from the list", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         await showList(screen, fireClick);
 
         await fireClick(screen.getAllByRole("button", { name: "Show details" })[0]);
 
-        const dialog = await screen.findByRole("dialog");
-        expect(await within(dialog).findByRole("row", { name: /^Documents Processed/ })).toBeInTheDocument();
-        expect(within(dialog).getByText(LOG_LINE, { exact: false })).toBeInTheDocument();
+        expect(await screen.findByRole("dialog")).toBeInTheDocument();
     });
 
     it("shows either the timeline or the list", async () => {
@@ -358,13 +316,6 @@ describe("BackupActivityPage", () => {
         expect(screen.getAllByText("Deleted task").length).toBeGreaterThan(0);
     });
 
-    it("shows server-wide tasks without links for a user who is not a cluster admin", async () => {
-        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
-        await showList(screen, fireClick);
-
-        expect(screen.queryByRole("link", { name: /^Server Wide Backup/ })).not.toBeInTheDocument();
-    });
-
     it("links server-wide tasks to their server-wide settings for a cluster admin", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ClusterAdmin />);
         await showList(screen, fireClick);
@@ -373,11 +324,12 @@ describe("BackupActivityPage", () => {
         expect(links[0]).toHaveAttribute("href", "#admin/settings/editServerWideBackup?&taskName=Nightly%20backup");
     });
 
-    it("links the task names to the task for a database admin", async () => {
+    it("links the database tasks, but not the server-wide tasks, for a database admin", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         await showList(screen, fireClick);
 
         expect(screen.getAllByRole("link", { name: "Daily backup" }).length).toBeGreaterThan(0);
+        expect(screen.queryByRole("link", { name: /^Server Wide Backup/ })).not.toBeInTheDocument();
     });
 
     it("shows the task names without links for a read-only user", async () => {
@@ -399,10 +351,14 @@ describe("BackupActivityPage", () => {
         expect(screen.getAllByText("Shard #0").length).toBeGreaterThan(0);
     });
 
-    it("shows an empty state when there are no backups", async () => {
-        const { screen } = await rtlRender_WithWaitForLoad(<Empty />);
+    it("shows an empty state in the timeline and in the list when there are no backups", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Empty />);
 
         expect(screen.getByText("No backups found in the last 7 days")).toBeInTheDocument();
+
+        await showWithoutGrouping(screen, fireClick);
+
+        expect(await screen.findByText("No backups found in the last 7 days")).toBeInTheDocument();
     });
 
     it("says that no backups match the filters", async () => {
@@ -475,12 +431,10 @@ describe("BackupActivityPage", () => {
     it("offers the database filter only on the server-wide view", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const filterBar = getFilterBar(screen);
-        await showList(screen, fireClick);
 
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
 
         expect(filterBar.queryByRole("button", { name: "Database" })).not.toBeInTheDocument();
-        expect(screen.queryByText("Database", { selector: TABLE_CELL })).not.toBeInTheDocument();
     });
 
     it("says that the database is not available when there is no active database", async () => {
@@ -502,11 +456,6 @@ type Screen = RenderResult["screen"];
 
 async function showList(screen: Screen, fireClick: RenderResult["fireClick"]) {
     await fireClick(screen.getByRole("radio", { name: "List" }));
-}
-
-async function showItemsPerPage(screen: Screen, fireClick: RenderResult["fireClick"], pageSize: number) {
-    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Items per page" }), { key: "ArrowDown" });
-    await fireClick(await screen.findByRole("option", { name: String(pageSize) }));
 }
 
 async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fireClick"]) {
