@@ -70,7 +70,6 @@ public unsafe partial class Pager : IDisposable
 
         pager.Write = Pal.rvn_get_writer(handle);
         var state = new State(pager, readOnlyMemory, writeMemory, memorySize, handle, pageSize ?? options.PageSize);
-        state.TotalPhysicalSpace = pager.GetPhysicalSize(state);
         pager.InstallState(state);
         if (Pal.rvn_pager_get_device_id(handle, out var deviceId, out _) == PalFlags.FailCodes.Success)
             pager.DeviceBudget = DeviceWriteBudget.GetForDevice(deviceId, filename, options.SyncWritebackBarrierCostThresholdTicks,
@@ -103,7 +102,6 @@ public unsafe partial class Pager : IDisposable
 
         pager.Write = Pal.rvn_get_writer(handle);
         var state = new State(pager, readOnlyMemory, writeMemory, memorySize, handle, options.PageSize);
-        state.TotalPhysicalSpace = memorySize;
         pager.InstallState(state);
         pager.Initialize(memorySize);
         pager._canPrefetch = false;
@@ -638,14 +636,6 @@ public unsafe partial class Pager : IDisposable
             PalHelper.ThrowLastError(rc, errorCode, "Failed to get file size for " + state.Pager.FileName);
 
         return (totalSize, physicalSize);
-    }
-
-    /// <summary>The bytes the file takes on disk, excluding any sparse regions.</summary>
-    public long GetPhysicalSize(State state)
-    {
-        var (allocatedSize, physicalSize) = GetFileSize(state);
-        Debug.Assert(allocatedSize == state.TotalAllocatedSize, $"The file {state.Pager.FileName} is {allocatedSize} bytes, but its mapping is {state.TotalAllocatedSize}");
-        return physicalSize;
     }
 
     public override string ToString()

@@ -41,7 +41,6 @@ public unsafe partial class Pager
         public readonly byte* WriteAddress;
         public readonly long NumberOfAllocatedPages;
         public readonly long TotalAllocatedSize;
-        public long TotalPhysicalSpace;
 
         public bool Disposed;
 
