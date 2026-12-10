@@ -324,7 +324,7 @@ export function JoinedIndexProgress(props: JoinedIndexProgressProps) {
             descClassName="d-flex align-items-center"
         >
             {stateText}
-            {stateText === "Idle" && <IdleIndexInfoIcon />}
+            {statusChecker.everyIdle() && <IdleIndexInfoIcon />}
         </ProgressCircle>
     );
 }
@@ -361,6 +361,7 @@ export function IndexProgress(props: IndexProgressProps) {
     }
 
     const icon = iconForState(nodeInfo.details.status);
+    const isIdle = nodeInfo.details.state === "Idle";
 
     if (nodeInfo.details.stale) {
         const progress = nodeInfo.progress
@@ -374,8 +375,10 @@ export function IndexProgress(props: IndexProgressProps) {
                 state="running"
                 icon={nodeInfo.details.status === "Running" ? null : icon}
                 progress={progress}
+                descClassName="d-flex align-items-center"
             >
                 {nodeInfo.details.status}
+                {isIdle && <IdleIndexInfoIcon />}
             </ProgressCircle>
         );
     }
@@ -386,13 +389,14 @@ export function IndexProgress(props: IndexProgressProps) {
         nodeInfo.details.status === "Pending"
     ) {
         return (
-            <ProgressCircle state="running" icon={icon}>
+            <ProgressCircle state="running" icon={icon} descClassName="d-flex align-items-center">
                 {nodeInfo.details.status}
+                {isIdle && <IdleIndexInfoIcon />}
             </ProgressCircle>
         );
     }
 
-    if (nodeInfo.details.state === "Idle") {
+    if (isIdle) {
         return (
             <ProgressCircle state="success" icon="check" descClassName="d-flex align-items-center">
                 Idle
@@ -415,6 +419,9 @@ function IdleIndexInfoIcon() {
         <PopoverWithHoverWrapper
             message={
                 <>
+                    This auto-index is Idle.
+                    <br />
+                    <br />
                     An auto-index becomes Idle when the time difference between its last-query-time and the most recent
                     time the database was queried (using any other index) exceeds a configurable threshold (default 30
                     min).
