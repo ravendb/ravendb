@@ -2003,7 +2003,6 @@ namespace Voron.Impl.Journal
                         pagesFlushed = pages.Length;
 
                         dataPager.EnsureContinuous(ref dataPagerState, pages[^1].page_num, pages[^1].count_of_pages);
-                        dataPagerState.TotalPhysicalSpace = dataPager.GetPhysicalSize(dataPagerState);
                         fixed (Pal.page_to_write* ptr = pages)
                         {
                             var rc = dataPager.Write(dataPagerState.Handle, ptr, pages.Length,  out var errorCode);
@@ -2061,10 +2060,6 @@ namespace Voron.Impl.Journal
                 try
                 {
                     MarkSparseRegionsInDataFile(regions);
-
-                    // the flush captured the file sizes before this deferred punch - refresh the physical size that storage reports read
-                    var dataPagerState = _waj._env.CurrentStateRecord.DataPagerState;
-                    dataPagerState.TotalPhysicalSpace = _waj._env.DataPager.GetPhysicalSize(dataPagerState);
                 }
                 catch (Exception e)
                 {

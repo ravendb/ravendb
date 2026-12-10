@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +7,7 @@ using Sparrow.Platform;
 using Tests.Infrastructure;
 using Voron;
 using Voron.Global;
+using Voron.Impl;
 using Voron.Impl.FreeSpace;
 using Voron.Impl.Journal;
 using Xunit;
@@ -332,6 +333,86 @@ public class SparseRegions(ITestOutputHelper output) : StorageTest(output)
             Assert.Equal(overflowSize, page.OverflowSize);
             Assert.False(page.AsSpan(PageHeader.SizeOf, overflowSize).ContainsAnyExcept((byte)2),
                 "Page rewritten by the in-progress flush was zeroed by the mid-flush deferred punch");
+        }
+    }
+
+    [RavenFact(RavenTestCategory.Voron)]
+    public void DeferredPunch_MidFlushPunchWhileTheFlushGrewTheFile()
+    {
+        // RavenDB-28240: a flush that grew the file publishes its state only under the write tx lock, and runs a queued sync's
+        // punch while it waits for that lock, so the published state is older than the file. The storage report must show the
+        // sizes of the file after the punch.
+        RequireFileBasedPager();
+        Options.ManualFlushing = true;
+        Options.ManualSyncing = true;
+        Options.PunchSparseRegionsOnIdleOnly = false;
+
+        List<long> first;
+        using (var tx = Env.WriteTransaction())
+        {
+            first = AllocateChunks(tx, 32);
+            tx.Commit();
+        }
+        Env.FlushLogToDataFile(); // not synced, so the sync below has work to do
+
+        using (var tx = Env.WriteTransaction())
+        {
+            AllocateChunks(tx, 96); // past the end of the file, so the next flush grows it
+            foreach (long page in first)
+            {
+                for (int j = 0; j < 256; j++)
+                    tx.LowLevelTransaction.FreePage(page + j);
+            }
+            tx.Commit();
+        }
+
+        var published = Env.CurrentStateRecord.DataPagerState;
+        using (var flushWrotePages = new ManualResetEventSlim())
+        {
+            Env.Journal.Applicator.ForTestingPurposesOnly().OnApplyJournalStateAfterFlush += flushWrotePages.Set;
+
+            Task flushTask;
+            using (Env.WriteTransaction()) // the flush cannot publish its state while this is open
+            {
+                flushTask = Task.Run(() => Env.FlushLogToDataFile());
+                Assert.True(flushWrotePages.Wait(TimeSpan.FromSeconds(60)), "expected the flush to write its pages and reach ApplyJournalStateAfterFlush");
+                Assert.True(Env.Journal.Applicator.HasPendingSparseRegions);
+
+                // the waiting flush thread runs the sync's tasks, the punch included
+                var syncTask = Task.Run(() =>
+                {
+                    using var sync = new WriteAheadJournal.JournalApplicator.SyncOperation(Env.Journal.Applicator);
+                    return sync.SyncDataFile();
+                });
+                Assert.True(syncTask.Wait(TimeSpan.FromSeconds(60)), "expected the sync to finish while the flush waits for the write tx lock");
+                Assert.True(syncTask.Result);
+
+                Assert.False(Env.Journal.Applicator.HasPendingSparseRegions, "expected the sync to punch the pending regions");
+                Assert.Same(published, Env.CurrentStateRecord.DataPagerState);
+                Assert.True(Env.DataPager.GetFileSize(published).AllocatedSize > published.TotalAllocatedSize, "expected the flush to grow the file");
+            }
+
+            Assert.True(flushTask.Wait(TimeSpan.FromSeconds(60)), "expected the flush to complete after the write tx was disposed");
+        }
+
+        (long allocated, long physical) = Env.DataPager.GetFileSize(Env.CurrentStateRecord.DataPagerState);
+        var report = Env.GenerateSizeReport(includeTempBuffers: false);
+        Assert.Equal(allocated, report.DataFileAllocatedSizeInBytes);
+        Assert.Equal(physical, report.DataFilePhysicalSizeInBytes);
+
+        static unsafe List<long> AllocateChunks(Transaction tx, int count)
+        {
+            var pages = new List<long>();
+            for (int i = 0; i < count; i++)
+            {
+                // 2MB
+                Page page = tx.LowLevelTransaction.AllocatePage(256);
+                page.Flags = PageFlags.Overflow | PageFlags.Single;
+                page.OverflowSize = (256 * Constants.Storage.PageSize) - PageHeader.SizeOf;
+                Memory.Set(page.DataPointer, 1, page.OverflowSize);
+                pages.Add(page.PageNumber);
+            }
+            return pages;
         }
     }
 
