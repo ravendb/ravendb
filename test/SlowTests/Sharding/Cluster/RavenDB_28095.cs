@@ -7,6 +7,9 @@ using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Client.ServerWide.Sharding;
 using Raven.Client.Util;
+using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Context;
+using Raven.Server.ServerWide.Commands.Sharding;
 using Raven.Server.Utils;
 using Tests.Infrastructure;
 using Xunit;
@@ -67,6 +70,67 @@ namespace SlowTests.Sharding.Cluster
                 }
 
                 await Sharding.Resharding.MoveShardForId(store, "users/1");
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Sharding)]
+        public async Task MigrationStuckOnBucketRangesLeftByAnOlderVersionCompletesAfterUpgradeEvenWhenItsFailedConfirmIsInTheRaftHistory()
+        {
+            // On a cluster hit by this bug the confirm already failed under its raft id, and the leader answers that raft id
+            // from its Raft history (the last Cluster.LogHistoryMaxEntries commands) without applying it again
+            // the raft id carries no database name, so this test needs a migration index no other test in this server uses
+            const long migrationIndex = 28095;
+            var databaseName = GetDatabaseName();
+
+            // put a confirm under the pre-RavenDB-28095 raft id into the history before the database exists, as an earlier failed confirm would be.
+            // The node tag is part of the raft id, so the node must have left the passive state first
+            await Server.ServerStore.EnsureNotPassiveAsync();
+            var legacyRaftId = ShardingStore.GenerateDestinationMigrationConfirmRaftId(LastBucket, migrationIndex, Server.ServerStore.NodeTag, useNormalizedBucketRanges: false);
+            try
+            {
+                await Server.ServerStore.SendToLeaderAsync(
+                    new DestinationMigrationConfirmCommand(LastBucket, migrationIndex, Server.ServerStore.NodeTag, databaseName, legacyRaftId, useNormalizedBucketRanges: false));
+            }
+            catch (Exception)
+            {
+                // fails: the database does not exist yet
+            }
+
+            using (Server.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+            using (context.OpenReadTransaction())
+                Assert.True(Server.ServerStore.Engine.LogHistory.HasHistoryLog(context, legacyRaftId, out _, out _, out _));
+
+            var options = CreateShardedOptions(record =>
+            {
+                record.Sharding.BucketRanges = new List<ShardBucketRange>
+                {
+                    new() { BucketRangeStart = 0, ShardNumber = 0 },
+                    new() { BucketRangeStart = 524288, ShardNumber = 1 },
+                    new() { BucketRangeStart = 1015808, ShardNumber = 2 },
+                    new() { BucketRangeStart = LastBucket, ShardNumber = 0 },
+                    new() { BucketRangeStart = LastBucket, ShardNumber = 1 }
+                };
+                record.Sharding.BucketMigrations = new Dictionary<int, ShardBucketMigration>
+                {
+                    [LastBucket] = new()
+                    {
+                        Bucket = LastBucket,
+                        SourceShard = 1,
+                        DestinationShard = 2,
+                        MigrationIndex = migrationIndex,
+                        Status = MigrationStatus.Moved
+                    }
+                };
+            });
+            options.ModifyDatabaseName = _ => databaseName;
+
+            using (var store = GetDocumentStore(options))
+            {
+                await Sharding.Resharding.WaitForMigrationComplete(store, LastBucket, timeout: TimeSpan.FromSeconds(60));
+
+                var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+                Assert.Equal("0->0, 524288->1, 1015808->2", Format(record.Sharding.BucketRanges));
+                Assert.Empty(record.Sharding.BucketMigrations);
             }
         }
 

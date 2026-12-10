@@ -173,7 +173,7 @@ namespace Raven.Server.Utils
                 var ranges = record.Sharding.BucketRanges;
 
                 // repair what older versions could leave behind: zero-width entries and unsorted ranges (RavenDB-28095).
-                // On a valid mapping this is a no-op, so the result of MoveBucket only differs from older versions where they produced an invalid mapping
+                // The result can differ from MoveBucketLegacy, so a Raft entry decides which one it applies (UseNormalizedBucketRanges)
                 NormalizeBucketRanges(ranges);
 
                 var index = FindBucketRangeIndex(ranges, bucket);
@@ -293,6 +293,152 @@ namespace Raven.Server.Utils
             }
         }
 
+        // Pre-RavenDB-28095 behavior, kept verbatim for Raft entries created without DestinationMigrationConfirmCommand.UseNormalizedBucketRanges
+        // (written by older versions, or while the cluster still had older nodes), so every node applies them the way they were originally applied.
+        // It can corrupt the mapping at boundary buckets. Do not use it for new code.
+        internal static void MoveBucketLegacy(this DatabaseRecord record, int bucket, int toShard)
+        {
+            try
+            {
+                if (bucket >= NumberOfBuckets)
+                {
+                    if (record.Sharding.Prefixed is not { Count: > 0 })
+                        throw new InvalidOperationException($"For database '{record.DatabaseName}' total number of buckets is {NumberOfBuckets}, requested: {bucket}");
+
+                    // prefixed range
+                }
+
+                if (bucket == 0)
+                {
+                    if (record.Sharding.BucketRanges[0].ShardNumber == toShard)
+                        return; // same shard
+
+                    record.Sharding.BucketRanges[0].BucketRangeStart++;
+                    record.Sharding.BucketRanges.Insert(0, new ShardBucketRange { BucketRangeStart = 0, ShardNumber = toShard });
+                    return;
+                }
+
+                if (bucket == NumberOfBuckets - 1)
+                {
+                    if (record.Sharding.BucketRanges[^1].ShardNumber == toShard)
+                        return; // same shard
+
+                    record.Sharding.BucketRanges.Add(new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+                    return;
+                }
+
+                for (int i = 0; i < record.Sharding.BucketRanges.Count - 1; i++)
+                {
+                    var start = record.Sharding.BucketRanges[i].BucketRangeStart;
+                    var end = record.Sharding.BucketRanges[i + 1].BucketRangeStart - 1;
+                    var size = end - start + 1;
+
+                    if (bucket <= end)
+                    {
+                        var currentShard = record.Sharding.BucketRanges[i].ShardNumber;
+                        if (currentShard == toShard)
+                            return; // same shard
+
+                        if (size == 1)
+                        {
+                            var next = record.Sharding.BucketRanges[i + 1].ShardNumber;
+                            var prev = record.Sharding.BucketRanges[i - 1].ShardNumber;
+
+                            if (next == toShard)
+                            {
+                                record.Sharding.BucketRanges[i + 1].BucketRangeStart--;
+                                record.Sharding.BucketRanges.RemoveAt(i);
+                            }
+
+                            if (prev == toShard)
+                            {
+                                record.Sharding.BucketRanges.RemoveAt(i);
+                            }
+
+                            if (next != toShard && prev != toShard)
+                                record.Sharding.BucketRanges[i].ShardNumber = toShard;
+
+                            return;
+                        }
+
+                        if (bucket == start)
+                        {
+                            record.Sharding.BucketRanges[i].BucketRangeStart++;
+
+                            if (record.Sharding.BucketRanges[i - 1].ShardNumber == toShard)
+                                return;
+
+                            record.Sharding.BucketRanges.Insert(i, new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+                            return;
+                        }
+
+                        if (bucket == end)
+                        {
+                            if (record.Sharding.BucketRanges[i + 1].ShardNumber == toShard)
+                            {
+                                record.Sharding.BucketRanges[i + 1].BucketRangeStart--;
+                                return;
+                            }
+
+                            record.Sharding.BucketRanges.Insert(i + 1, new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+                            return;
+                        }
+
+                        // split
+                        record.Sharding.BucketRanges.Insert(i + 1, new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+
+                        record.Sharding.BucketRanges.Insert(i + 2, new ShardBucketRange { BucketRangeStart = bucket + 1, ShardNumber = currentShard });
+                        return;
+                    }
+                }
+
+                var lastRange = record.Sharding.BucketRanges[^1];
+                if (bucket == lastRange.BucketRangeStart)
+                {
+                    if (toShard == record.Sharding.BucketRanges[^2].ShardNumber)
+                    {
+                        record.Sharding.BucketRanges[^1].BucketRangeStart++;
+                        return;
+                    }
+                }
+
+                if (lastRange.ShardNumber != toShard)
+                {
+                    // split last
+                    record.Sharding.BucketRanges.Insert(record.Sharding.BucketRanges.Count, new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+                    record.Sharding.BucketRanges.Insert(record.Sharding.BucketRanges.Count,
+                        new ShardBucketRange { BucketRangeStart = bucket + 1, ShardNumber = lastRange.ShardNumber });
+                }
+            }
+            finally
+            {
+                ValidateBucketsMappingLegacy(record);
+            }
+        }
+
+        private static void ValidateBucketsMappingLegacy(DatabaseRecord record)
+        {
+            if (record.Sharding.BucketRanges[0].BucketRangeStart != 0)
+                throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                    $"First mapping must start with zero, actual: {record.Sharding.BucketRanges[0].BucketRangeStart}");
+
+            var lastShard = record.Sharding.BucketRanges[0].ShardNumber;
+            var lastStart = 0;
+
+            for (int i = 1; i < record.Sharding.BucketRanges.Count - 1; i++)
+            {
+                var current = record.Sharding.BucketRanges[i];
+                if (current.BucketRangeStart <= lastStart)
+                    throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                        $"Overlap detected between mapping '{i}' and '{i - 1}' start: {current.BucketRangeStart}, previous end: {lastStart}");
+                if (current.ShardNumber == lastShard)
+                    throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                        $"Not merged shard continuous range detected between mapping '{i}' and '{i - 1}' at shard: {current.ShardNumber}");
+
+                lastStart = current.BucketRangeStart;
+                lastShard = current.ShardNumber;
+            }
+        }
         public static string GenerateStickyId(string id, char identityPartsSeparator)
         {
             Debug.Assert(id[^1] == identityPartsSeparator, "id[^1] == identityPartsSeparator");

@@ -4,6 +4,7 @@ using System.Linq;
 using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Sharding;
 using Raven.Client.Util;
+using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands;
 using Raven.Server.ServerWide.Commands.Sharding;
@@ -169,9 +170,9 @@ namespace FastTests.Sharding
             AssertRanges(record, (0, 0), (1, 1), (524288, 2), (Last, 0));
         }
 
-        [RavenFact(RavenTestCategory.Sharding)]
-        public void ConfirmingStuckMigration_CompletesIt()
+        private static DatabaseRecord StuckMigrationRecord()
         {
+            // As an older version left it: bucket 1048575 is being moved from #1 to #2 and the confirm failed with "Overlap detected"
             var record = Record((0, 0), (524288, 1), (1015808, 2), (Last, 0), (Last, 1));
             record.Sharding.Shards = new Dictionary<int, DatabaseTopology>
             {
@@ -183,16 +184,44 @@ namespace FastTests.Sharding
             {
                 [Last] = new() { Bucket = Last, SourceShard = 1, DestinationShard = 2, MigrationIndex = 14544566, Status = MigrationStatus.Moved }
             };
+            return record;
+        }
 
-            new DestinationMigrationConfirmCommand(Last, 14544566, "A", record.DatabaseName, ShardingStore.GenerateDestinationMigrationConfirmRaftId(Last, 14544566, "A"))
-                .UpdateDatabaseRecord(record, 14544568);
+        private static DestinationMigrationConfirmCommand Confirm(DatabaseRecord record, bool useNormalizedBucketRanges) =>
+            new(Last, 14544566, "A", record.DatabaseName,
+                ShardingStore.GenerateDestinationMigrationConfirmRaftId(Last, 14544566, "A", useNormalizedBucketRanges), useNormalizedBucketRanges);
+
+        [RavenFact(RavenTestCategory.Sharding)]
+        public void ConfirmingStuckMigration_CompletesIt()
+        {
+            var record = StuckMigrationRecord();
+
+            Confirm(record, useNormalizedBucketRanges: true).UpdateDatabaseRecord(record, 14544568);
 
             Assert.Equal(MigrationStatus.OwnershipTransferred, record.Sharding.BucketMigrations[Last].Status);
             AssertRanges(record, (0, 0), (524288, 1), (1015808, 2));
         }
 
         [RavenFact(RavenTestCategory.Sharding)]
-        public void DeletingLastCopyOfEmptyShard_SucceedsAndDropsItsZeroBucketEntry()
+        public void ConfirmWithoutNormalizedBucketRanges_AppliesLikeOlderVersions()
+        {
+            // Raft entries written by older versions (or while the cluster still has older nodes) must apply exactly as they did there
+            var record = StuckMigrationRecord();
+
+            var e = Assert.Throws<InvalidOperationException>(() => Confirm(record, useNormalizedBucketRanges: false).UpdateDatabaseRecord(record, 14544568));
+            Assert.Contains("Overlap detected", e.Message);
+        }
+
+        [RavenFact(RavenTestCategory.Sharding)]
+        public void ConfirmWithNormalizedBucketRanges_UsesItsOwnRaftId()
+        {
+            // the leader answers a raft id that is already in its history with the stored result, so the failed legacy confirm must not block the new one
+            Assert.NotEqual(
+                ShardingStore.GenerateDestinationMigrationConfirmRaftId(Last, 14544566, "A", useNormalizedBucketRanges: false),
+                ShardingStore.GenerateDestinationMigrationConfirmRaftId(Last, 14544566, "A", useNormalizedBucketRanges: true));
+        }
+
+        private static DatabaseRecord EmptyShardRecord()
         {
             // As an older version left it: shard 2 owns nothing but still has a zero-width entry
             var record = Record((0, 0), (524288, 1), (Last, 2), (Last, 1));
@@ -203,15 +232,36 @@ namespace FastTests.Sharding
                 [2] = new() { Members = new List<string> { "A" }, PriorityOrder = new List<string>(), ReplicationFactor = 1 }
             };
             record.Sharding.Prefixed = new List<PrefixedShardingSetting>();
+            return record;
+        }
 
-            new DeleteDatabaseCommand(ShardHelper.ToShardName(record.DatabaseName, 2), "raft-delete")
+        private static DeleteDatabaseCommand DeleteShard2(DatabaseRecord record, bool useNormalizedBucketRanges) =>
+            new(ShardHelper.ToShardName(record.DatabaseName, 2), "raft-delete")
             {
                 FromNodes = new[] { "A" },
                 ClusterNodes = new[] { "A" },
-                HardDelete = true
-            }.UpdateDatabaseRecord(record, 1);
+                HardDelete = true,
+                UseNormalizedBucketRanges = useNormalizedBucketRanges
+            };
+
+        [RavenFact(RavenTestCategory.Sharding)]
+        public void DeletingLastCopyOfEmptyShard_SucceedsAndDropsItsZeroBucketEntry()
+        {
+            var record = EmptyShardRecord();
+
+            DeleteShard2(record, useNormalizedBucketRanges: true).UpdateDatabaseRecord(record, 1);
 
             AssertRanges(record, (0, 0), (524288, 1));
+        }
+
+        [RavenFact(RavenTestCategory.Sharding)]
+        public void DeleteWithoutNormalizedBucketRanges_AppliesLikeOlderVersions()
+        {
+            var record = EmptyShardRecord();
+
+            var e = Assert.Throws<RachisApplyException>(() => DeleteShard2(record, useNormalizedBucketRanges: false).UpdateDatabaseRecord(record, 1));
+            Assert.Contains("still contains buckets", e.Message);
+            AssertRanges(record, (0, 0), (524288, 1), (Last, 2), (Last, 1));
         }
 
         [RavenFact(RavenTestCategory.Sharding)]
