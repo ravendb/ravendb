@@ -47,6 +47,12 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
         set => Requires = value ? Requires | RavenServiceRequirement.AzureQueueStorage : Requires & ~RavenServiceRequirement.AzureQueueStorage;
     }
 
+    public bool AzureSqlDatabaseRequired
+    {
+        get => Requires.HasFlag(RavenServiceRequirement.AzureSqlDatabase);
+        set => Requires = value ? Requires | RavenServiceRequirement.AzureSqlDatabase : Requires & ~RavenServiceRequirement.AzureSqlDatabase;
+    }
+
     public bool OracleSqlRequired
     {
         get => Requires.HasFlag(RavenServiceRequirement.OracleSql);
@@ -165,6 +171,9 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
             return skip;
 
         if (serviceRequirement.HasFlag(RavenServiceRequirement.MySqlCdc) && ShouldSkipMySqlCdc(out skip))
+            return skip;
+
+        if (serviceRequirement.HasFlag(RavenServiceRequirement.AzureSqlDatabase) && ShouldSkipAzureSqlDatabase(out skip))
             return skip;
         return null;
     }
@@ -371,6 +380,11 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
     private static bool ShouldSkipAzureQueueStorage(out string skipMessage)
     {
         return AzureQueueStorageHelper.ShouldSkip(out skipMessage);
+    }
+
+    private static bool ShouldSkipAzureSqlDatabase(out string skipMessage)
+    {
+        return AzureSqlDatabaseHelper.ShouldSkip(out skipMessage);
     }
 
     private static bool ShouldSkipSnowflake(out string skipMessage)

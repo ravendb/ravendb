@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Data.SqlClient;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
 using Raven.Client.Documents.Operations.ETL.SQL;
+using Raven.Server.Logging;
+using Sparrow.Logging;
+using Sparrow.Server.Logging;
 using DbProviderFactories = Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL.RelationalWriters.DbProviderFactories;
 
 namespace Raven.Server.Documents.CdcSink;
@@ -18,6 +22,8 @@ namespace Raven.Server.Documents.CdcSink;
 /// </summary>
 public static class CdcSinkSourceVerifier
 {
+    private static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer(typeof(CdcSinkSourceVerifier));
+
     /// <summary>
     /// Connects to the source and annotates <paramref name="schema"/> in place with verification
     /// findings. Connection/provider failures are surfaced as <see cref="CdcSinkSourceSchema.Errors"/>
@@ -323,22 +329,50 @@ public static class CdcSinkSourceVerifier
             dbName = (await cmd.ExecuteScalarAsync(token))?.ToString() ?? "unknown";
         }
 
-        // Check SQL Server Agent status — required for CDC capture/cleanup jobs
+        // Azure SQL Database (EngineEdition 5) has no SQL Server Agent and no sys.dm_server_services,
+        // so the Agent check below does not apply there.
+        const int azureSqlDatabaseEngineEdition = 5;
+        bool isAzureSqlDatabase;
         await using (var cmd = connection.CreateCommand())
         {
-            cmd.CommandText = @"
-                SELECT dss.[status]
-                FROM sys.dm_server_services dss
-                WHERE dss.[servicename] LIKE N'SQL Server Agent (%'";
+            cmd.CommandText = "SELECT CAST(SERVERPROPERTY('EngineEdition') AS int)";
+            isAzureSqlDatabase = await cmd.ExecuteScalarAsync(token) is int engineEdition && engineEdition == azureSqlDatabaseEngineEdition;
+        }
 
-            var agentStatus = await cmd.ExecuteScalarAsync(token);
-
-            // agentStatus = 4 means running. Null means we can't check (insufficient permissions, which is fine).
-            if (agentStatus != null && agentStatus != DBNull.Value && Convert.ToInt32(agentStatus) != 4)
+        // Check SQL Server Agent status — required for CDC capture/cleanup jobs
+        if (isAzureSqlDatabase == false)
+        {
+            await using (var cmd = connection.CreateCommand())
             {
-                schema.Warnings.Add(
-                    "SQL Server Agent is not running. CDC capture jobs require SQL Server Agent to be active. " +
-                    "Changes will not be captured until the Agent is started.");
+                cmd.CommandText = @"
+                    SELECT dss.[status]
+                    FROM sys.dm_server_services dss
+                    WHERE dss.[servicename] LIKE N'SQL Server Agent (%'";
+
+                object agentStatus;
+                try
+                {
+                    agentStatus = await cmd.ExecuteScalarAsync(token);
+                }
+                catch (SqlException e) when (e.Number is 300 or 208)
+                {
+                    // 300: the login lacks VIEW SERVER STATE (on SQL Server 2022, VIEW SERVER PERFORMANCE STATE),
+                    // for example a db_owner-only login. 208: this engine has no sys.dm_server_services
+                    // (documented for SQL Server only). Either way we can't check the Agent, which is fine.
+                    // Anything else, such as a broken connection, fails the verification with its own error.
+                    if (Logger.IsInfoEnabled)
+                        Logger.Info($"Could not check whether SQL Server Agent is running for database '{dbName}' (SQL error {e.Number}); continuing without the Agent check.", e);
+
+                    agentStatus = null;
+                }
+
+                // agentStatus = 4 means running. Null means we can't check (insufficient permissions, which is fine).
+                if (agentStatus != null && agentStatus != DBNull.Value && Convert.ToInt32(agentStatus) != 4)
+                {
+                    schema.Warnings.Add(
+                        "SQL Server Agent is not running. CDC capture jobs require SQL Server Agent to be active. " +
+                        "Changes will not be captured until the Agent is started.");
+                }
             }
         }
 
