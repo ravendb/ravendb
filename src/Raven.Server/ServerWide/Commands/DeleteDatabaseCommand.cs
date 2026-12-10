@@ -68,6 +68,9 @@ namespace Raven.Server.ServerWide.Commands
                                 if (record.Sharding.DoesShardHavePrefixes(ShardNumber.Value))
                                     throw new InvalidOperationException(
                                         $"Database {DatabaseName} cannot be deleted because it is the last copy of shard {ShardNumber.Value} and there are prefixes settings for this shard.");
+
+                                // the shard owns no buckets, so any entry left for it covers zero buckets and normalizing drops it (RavenDB-28095)
+                                ShardHelper.NormalizeBucketRanges(record.Sharding.BucketRanges);
                             }
 
                             RemoveDatabaseFromSingleNode(record, record.Sharding.Shards[ShardNumber.Value], node, shardNumber: ShardNumber, deletionInProgressStatus, etag);

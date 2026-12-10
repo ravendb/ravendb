@@ -25,10 +25,16 @@ public sealed class ShardingConfiguration
 
     internal static bool DoesShardHaveBuckets(List<ShardBucketRange> bucketRanges, int shardNumber)
     {
-        foreach (var bucketRange in bucketRanges)
+        for (int i = 0; i < bucketRanges.Count; i++)
         {
-            if (bucketRange.ShardNumber == shardNumber)
-                return true;
+            if (bucketRanges[i].ShardNumber != shardNumber)
+                continue;
+
+            // an entry sharing its start with the next one covers zero buckets (left by older versions, RavenDB-28095)
+            if (i + 1 < bucketRanges.Count && bucketRanges[i + 1].BucketRangeStart == bucketRanges[i].BucketRangeStart)
+                continue;
+
+            return true;
         }
 
         return false;
