@@ -1,11 +1,21 @@
 ﻿using System;
 using Raven.Client.Documents.Changes;
+using Raven.Server.Logging;
 using Raven.Server.ServerWide.Context;
+using Sparrow.Logging;
+using Sparrow.Server.Logging;
 
 namespace Raven.Server.Documents.Changes
 {
     public sealed class DocumentsChanges : DocumentsChangesBase<ChangesClientConnection, DocumentsOperationContext>
     {
+        private readonly RavenLogger _logger;
+
+        public DocumentsChanges(string databaseName)
+        {
+            _logger = RavenLogManager.Instance.GetLoggerForDatabase<DocumentsChanges>(databaseName);
+        }
+
         public event Action<DocumentChange> OnDocumentChange;
 
         public event Action<CounterChange> OnCounterChange;
@@ -22,7 +32,23 @@ namespace Raven.Server.Documents.Changes
                 return;
 
             foreach (var connection in Connections)
-                connection.Value.SendIndexChanges(indexChange);
+            {
+                if (connection.Value.IsDisposed)
+                    continue;
+
+                try
+                {
+                    connection.Value.SendIndexChanges(indexChange);
+                }
+                catch (Exception e)
+                {
+                    if (connection.Value.IsDisposed)
+                        continue;
+
+                    if (_logger.IsInfoEnabled)
+                        _logger.Info($"Failed to send the '{indexChange.Type}' notification of index '{indexChange.Name}' to changes connection {connection.Key}", e);
+                }
+            }
         }
 
         public void RaiseInternalDocumentChangeNotification(DocumentChange documentChange)

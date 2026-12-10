@@ -93,8 +93,7 @@ namespace Raven.Server.Documents
                     var key = result.Key.Content;
                     using (Slice.External(tx.Allocator, key.Ptr + sizeof(int), key.Length - sizeof(int), out var hash))
                     {
-                        var info = tree.GetStreamInfo(hash, writable: false);
-                        total += info->TotalSize;
+                        total += tree.GetStreamSize(hash).Value;
                     }
 
                     startSlice = result.Key.Clone(tx.Allocator);
@@ -133,21 +132,21 @@ namespace Raven.Server.Documents
                             goto default;
 
                         // unique stream for this bucket was add
-                        var info = tree.GetStreamInfo(hashSlice, writable: false);
+                        var addedSize = tree.GetStreamSize(hashSlice);
 
-                        if (info == null)
+                        if (addedSize == null)
                         {
                             // missing attachment!
                             return;
                         }
 
-                        streamSize = info->TotalSize;
+                        streamSize = addedSize.Value;
                         break;
                     case 0:
                         // unique stream for this bucket was remove
-                        info = tree.GetStreamInfo(hashSlice, writable: false);
-                        Debug.Assert(info != null, $"Try to remove stream {hashSlice}, but it is missing");
-                        streamSize = -info->TotalSize;
+                        var removedSize = tree.GetStreamSize(hashSlice);
+                        Debug.Assert(removedSize != null, $"Try to remove stream {hashSlice}, but it is missing");
+                        streamSize = -removedSize.Value;
                         break;
                     default:
                         streamSize = 0; // reference to this stream was added/removed

@@ -188,7 +188,7 @@ namespace Raven.Server.Documents
                 {
                     DisableIoMetrics = configuration.Storage.EnableIoMetrics == false
                 };
-                Changes = new DocumentsChanges();
+                Changes = new DocumentsChanges(this.Name);
                 TombstoneCleaner = new TombstoneCleaner(this);
                 DocumentsStorage = CreateDocumentsStorage(addToInitLog);
                 CompareExchangeStorage = new CompareExchangeStorage(this);

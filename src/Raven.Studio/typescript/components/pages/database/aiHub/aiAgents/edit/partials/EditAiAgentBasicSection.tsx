@@ -42,6 +42,7 @@ export default function EditAiAgentBasicSection({ isEditAiAgent }: EditAiAgentBa
                         "name",
                         "identifier",
                         "connectionStringName",
+                        "maxModelIterationsPerCall",
                         "systemPrompt",
                         "sampleObject",
                         "outputSchema",
@@ -116,6 +117,44 @@ export default function EditAiAgentBasicSection({ isEditAiAgent }: EditAiAgentBa
                             type="Ai"
                             modelType="Chat"
                         />
+                        <FormGroup>
+                            <FormLabel>
+                                Max model iterations per user prompt
+                                <PopoverWithHoverWrapper
+                                    placement="right"
+                                    message={
+                                        <>
+                                            A single user prompt can lead to several exchanges between the agent and the
+                                            LLM. When the LLM requests tools (query tools, action tools, or sub-agents),
+                                            the agent sends the tool results to the LLM once they are available and asks
+                                            for another response. Each LLM response that contains one or more tool calls
+                                            counts as one iteration. This setting limits the number of those iterations.
+                                            <br />
+                                            <br />
+                                            When the limit is reached, the LLM must reply without requesting tools. Set
+                                            this to <code>0</code> to prevent the LLM from requesting tools. Queries
+                                            configured to populate the initial context still run when the conversation
+                                            starts. A limit set in the conversation creation options takes priority over
+                                            this value.
+                                            <br />
+                                            <br />
+                                            When this agent runs as a sub-agent, it uses its parent agent&apos;s
+                                            remaining iterations as its limit. Every LLM response the sub-agent
+                                            receives, including the final reply, counts toward the parent agent&apos;s
+                                            limit.
+                                        </>
+                                    }
+                                >
+                                    <Icon icon="info-new" />
+                                </PopoverWithHoverWrapper>
+                            </FormLabel>
+                            <FormInput
+                                type="number"
+                                control={control}
+                                name="maxModelIterationsPerCall"
+                                placeholder={`Default (${DEFAULT_MAX_MODEL_ITERATIONS_PER_CALL})`}
+                            />
+                        </FormGroup>
                         <FormGroup>
                             <FormLabel>
                                 System prompt
@@ -203,6 +242,8 @@ export default function EditAiAgentBasicSection({ isEditAiAgent }: EditAiAgentBa
         </>
     );
 }
+
+const DEFAULT_MAX_MODEL_ITERATIONS_PER_CALL = 16;
 
 const agentDescriptionPlaceholder = `Describe the agent's purpose and capabilities. 
 E.g.: You are a customer support assistant for an e-commerce platform, capable of answering questions about products and orders.

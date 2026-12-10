@@ -8,6 +8,11 @@ import { OngoingTaskSharedInfo } from "../models/tasks";
 import TaskUtils from "../utils/TaskUtils";
 import getManualBackupCommand from "commands/database/tasks/getManualBackupCommand";
 import getPeriodicBackupStatusCommand from "commands/database/tasks/getPeriodicBackupStatusCommand";
+import getPeriodicBackupConfigurationCommand from "commands/database/tasks/getPeriodicBackupConfigurationCommand";
+import getPeriodicBackupConfigCommand from "commands/database/tasks/getPeriodicBackupConfigCommand";
+import savePeriodicBackupConfigurationCommand from "commands/database/tasks/savePeriodicBackupConfigurationCommand";
+import backupNowManualCommand from "commands/database/tasks/backupNowManualCommand";
+import getCronExpressionOccurrenceCommand from "commands/database/tasks/getCronExpressionOccurrenceCommand";
 import getOngoingTaskInfoCommand from "commands/database/tasks/getOngoingTaskInfoCommand";
 import getSubscriptionConnectionDetailsCommand from "commands/database/tasks/getSubscriptionConnectionDetailsCommand";
 import dropSubscriptionConnectionCommand from "commands/database/tasks/dropSubscriptionConnectionCommand";
@@ -62,6 +67,9 @@ import assertUnreachable from "components/utils/assertUnreachable";
 import importDatabaseFromFileCommand = require("commands/database/studio/importDatabaseFromFileCommand");
 import validateSmugglerOptionsCommand = require("commands/database/studio/validateSmugglerOptionsCommand");
 import getNextOperationIdCommand = require("commands/database/studio/getNextOperationIdCommand");
+import getMigratedServerUrlsCommand = require("commands/database/studio/getMigratedServerUrlsCommand");
+import getRemoteServerVersionWithDatabasesCommand = require("commands/database/studio/getRemoteServerVersionWithDatabasesCommand");
+import migrateRavenDbDatabaseCommand = require("commands/database/studio/migrateRavenDbDatabaseCommand");
 
 export default class TasksService {
     async getOngoingTasks(databaseName: string, location: databaseLocationSpecifier) {
@@ -119,6 +127,28 @@ export default class TasksService {
 
     async getPeriodicBackupStatus(...args: ConstructorParameters<typeof getPeriodicBackupStatusCommand>) {
         return new getPeriodicBackupStatusCommand(...args).execute();
+    }
+
+    async getPeriodicBackupConfiguration(...args: ConstructorParameters<typeof getPeriodicBackupConfigurationCommand>) {
+        return new getPeriodicBackupConfigurationCommand(...args).execute();
+    }
+
+    async getPeriodicBackupServerLimits(...args: ConstructorParameters<typeof getPeriodicBackupConfigCommand>) {
+        return new getPeriodicBackupConfigCommand(...args).execute();
+    }
+
+    async savePeriodicBackupConfiguration(
+        ...args: ConstructorParameters<typeof savePeriodicBackupConfigurationCommand>
+    ) {
+        return new savePeriodicBackupConfigurationCommand(...args).execute();
+    }
+
+    async startManualBackup(...args: ConstructorParameters<typeof backupNowManualCommand>) {
+        return new backupNowManualCommand(...args).execute();
+    }
+
+    async getCronExpressionOccurrence(...args: ConstructorParameters<typeof getCronExpressionOccurrenceCommand>) {
+        return new getCronExpressionOccurrenceCommand(...args).execute();
     }
 
     async getCdcSinkTaskInfo(...args: Parameters<typeof getOngoingTaskInfoCommand.forCdcSink>) {
@@ -379,5 +409,17 @@ export default class TasksService {
 
     async importDatabaseFromFile(...args: ConstructorParameters<typeof importDatabaseFromFileCommand>) {
         return new importDatabaseFromFileCommand(...args).execute();
+    }
+
+    async getMigratedServerUrls(...args: ConstructorParameters<typeof getMigratedServerUrlsCommand>) {
+        return new getMigratedServerUrlsCommand(...args).execute();
+    }
+
+    async getRemoteServerBuildInfo(...args: ConstructorParameters<typeof getRemoteServerVersionWithDatabasesCommand>) {
+        return new getRemoteServerVersionWithDatabasesCommand(...args).execute();
+    }
+
+    async migrateRavenDbDatabase(...args: ConstructorParameters<typeof migrateRavenDbDatabaseCommand>) {
+        return new migrateRavenDbDatabaseCommand(...args).execute();
     }
 }

@@ -332,6 +332,16 @@
                             <div class="help-block" data-bind="validationMessage: $root.editedEmbeddingsGeneration().embeddingsCacheExpiration"></div>
                         </div>
                     </div>
+                    <div class="toggle margin-top-sm mb-0">
+                        <input id="storeChunkText" type="checkbox" data-bind="checked: storeChunkText">
+                        <label for="storeChunkText">
+                            Store chunk text
+                            <i class="store-chunk-text" data-bind="css: $root.isSharded ? 'icon-warning text-warning' : 'icon-info text-info'"></i>
+                        </label>
+                    </div>
+                    <div class="text-muted small toggle-hint" data-bind="visible: !isNew()">
+                        To apply this setting to documents the task has already processed, turn on <strong>"Regenerate embeddings for all documents"</strong> before saving.
+                    </div>
                     <div class="toggle margin-top-sm mb-0" data-bind="visible: !isNew()">
                         <input id="reset" type="checkbox" data-bind="checked: resetScript">
                         <label for="reset">Regenerate embeddings for all documents</label>

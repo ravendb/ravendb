@@ -73,6 +73,7 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
     isDocumentExpirationEnabled = ko.observable<boolean>(false);
     enableDocumentExpiration = ko.observable<boolean>(false);
     isCommunityLicense = licenseModel.getStatusValue("Type") === "Community";
+    isSharded = this.db.isSharded();
 
     testConnectionResult = ko.observable<Raven.Server.Documents.AI.AiConnectionTestResult>();
 
@@ -217,6 +218,22 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
             {
                 content: `<small class="margin-top-xs no-padding-left">
                               Set how long the generated embeddings will be retained in the database.
+                          </small>`
+            });
+
+        popoverUtils.longWithHover($(".store-chunk-text"),
+            {
+                content: this.isSharded
+                    ? `<small class="margin-top-xs no-padding-left">
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search highlighting can return matching chunk text in query results only on non-sharded databases.
+                              On sharded databases, you can inspect the stored text in the embeddings documents.<br/>
+                              Storing the text uses more disk space.
+                          </small>`
+                    : `<small class="margin-top-xs no-padding-left">
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search queries that request highlighting can return the stored text of matching chunks.<br/>
+                              This uses more disk space.
                           </small>`
             });
 

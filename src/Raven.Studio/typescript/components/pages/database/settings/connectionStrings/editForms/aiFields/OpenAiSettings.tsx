@@ -20,6 +20,8 @@ import { SelectOption } from "components/common/select/Select";
 import { useAsyncDebounce } from "components/hooks/useAsyncDebounce";
 import TemperatureField from "./TemperatureField";
 import PromptCacheField from "./PromptCacheField";
+import ChatApiField from "./ChatApiField";
+import ReasoningEffortField from "./ReasoningEffortField";
 
 type FormData = ConnectionFormData<AiConnection>;
 
@@ -45,6 +47,7 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
             OrganizationId: formValues.openAiSettings.organizationId,
             ProjectId: formValues.openAiSettings.projectId,
             ReasoningEffort: formValues.modelType === "Chat" ? formValues.openAiSettings.reasoningEffort : null,
+            ChatApi: formValues.modelType === "Chat" ? formValues.openAiSettings.chatApi : null,
             Temperature: formValues.openAiSettings.isSetTemperature ? formValues.openAiSettings.temperature : null,
         };
         return isServerWide
@@ -93,7 +96,7 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
         <>
             <div className="mb-2">
                 <FormLabel>
-                    API Key
+                    API key
                     <PopoverWithHoverWrapper message="The API key used to authenticate requests to OpenAI or any OpenAI-compatible provider.">
                         <Icon icon="info" color="info" id="apiKey" margin="ms-1" />
                     </PopoverWithHoverWrapper>
@@ -110,7 +113,7 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 <FormSelectAutocomplete
                     control={control}
                     name="openAiSettings.endpoint"
-                    placeholder="Select an endpoint (or enter new one)"
+                    placeholder="Select an endpoint (or enter a new one)"
                     options={endpointOptions}
                 />
             </div>
@@ -183,46 +186,16 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
                 </FormLabel>
                 <FormInput control={control} name="openAiSettings.projectId" type="text" />
             </div>
-            {formValues.modelType === "Chat" && (
-                <div className="mb-2">
-                    <FormLabel>
-                        Reasoning effort <OptionalLabel />
-                        <PopoverWithHoverWrapper
-                            message={
-                                <>
-                                    <p>
-                                        The <code>reasoning_effort</code> to send to the provider, controlling the
-                                        reasoning depth of supported models (such as the GPT-5 family). Lower values
-                                        reduce internal reasoning, which may improve latency and reduce variability in
-                                        responses.
-                                    </p>
-                                    <p>
-                                        Typical values are <code>none</code>, <code>minimal</code>, <code>low</code>,{" "}
-                                        <code>medium</code>, <code>high</code>, <code>xhigh</code> and <code>max</code>.
-                                        Model families accept different subsets, for example <code>minimal</code> is
-                                        rejected by <code>gpt-5.1</code> and later, which take <code>none</code>{" "}
-                                        instead.
-                                    </p>
-                                    <p>
-                                        The value is sent as supplied and is not validated by RavenDB. Providers match
-                                        it exactly, e.g. OpenAI accepts lowercase values only. If not set, the field is
-                                        omitted and the model applies its own default.
-                                    </p>
-                                </>
-                            }
-                        >
-                            <Icon icon="info" color="info" id="reasoningEffort" margin="ms-1" />
-                        </PopoverWithHoverWrapper>
-                    </FormLabel>
-                    <FormSelectAutocomplete
-                        control={control}
-                        name="openAiSettings.reasoningEffort"
-                        placeholder="Select a reasoning effort or enter a new one (leave empty for model default)"
-                        options={reasoningEffortOptions}
-                        isClearable
-                    />
-                </div>
-            )}
+            <ChatApiField
+                baseName="openAiSettings"
+                defaultDescription={
+                    <>
+                        Uses Responses if the Endpoint field is empty or the URL has <code>api.openai.com</code> as its
+                        host. Uses Chat Completions for all other endpoints.
+                    </>
+                }
+            />
+            <ReasoningEffortField baseName="openAiSettings" />
             {formValues.modelType === "TextEmbeddings" && (
                 <div className="mb-2">
                     <FormLabel>
@@ -259,7 +232,3 @@ export default function OpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: b
 }
 
 const endpointOptions: SelectOption[] = ["https://api.openai.com/v1/"].map((x) => ({ label: x, value: x }));
-
-const reasoningEffortOptions: SelectOption[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"].map(
-    (x) => ({ label: x, value: x })
-);

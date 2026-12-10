@@ -37,8 +37,14 @@ import { useSheetDirtyFlag, useViewSheet, ViewSheet } from "components/common/sp
 import { remoteAttachmentsConstants } from "components/pages/database/settings/remoteAttachments/remoteAttachmentsConstants";
 import { remoteAttachmentsUtils } from "components/pages/database/settings/remoteAttachments/remoteAttachmentsUtils";
 import { OptionWithIcon, SelectOptionWithIcon, SingleValueWithIcon } from "components/common/select/Select";
-import { storageClassOptions } from "components/utils/common";
+import { formDestinationsUtils } from "components/common/formDestinations/utils/formDestinationsUtils";
+import { S3Destination } from "components/common/formDestinations/utils/formDestinationsTypes";
 import { ConditionalPopover } from "components/common/ConditionalPopover";
+
+const DEFAULT_S3_FORM_DATA: S3Destination = {
+    ...defaultS3FormData,
+    storageClass: formDestinationsUtils.DEFAULT_S3_STORAGE_CLASS,
+};
 
 interface DestinationPanelProps extends RemoteAttachmentsDestinationFormData {
     onEdit: (id: string) => void;
@@ -96,6 +102,7 @@ export function DestinationPanel({
                         >
                             <Button
                                 variant="secondary"
+                                title="Edit destination"
                                 onClick={() => onEdit(identifier)}
                                 disabled={!hasDatabaseAdminAccess}
                             >
@@ -111,6 +118,7 @@ export function DestinationPanel({
                         >
                             <Button
                                 variant="danger"
+                                title="Delete destination"
                                 onClick={() => onDelete(identifier)}
                                 disabled={!hasDatabaseAdminAccess}
                             >
@@ -170,12 +178,14 @@ export function DestinationEditorPanel({ editingDestinationId }: CreateNewDestin
             case "s3":
                 return manageServerService.testPeriodicBackupCredentials(
                     "S3",
-                    mapS3ToDto({ ...formValues.s3, isEnabled: true })
+                    mapS3ToDto({ ...formValues.s3, isEnabled: true }),
+                    { shouldReportFailedTest: false }
                 );
             case "azure":
                 return manageServerService.testPeriodicBackupCredentials(
                     "Azure",
-                    mapAzureToDto({ ...formValues.azure, isEnabled: true })
+                    mapAzureToDto({ ...formValues.azure, isEnabled: true }),
+                    { shouldReportFailedTest: false }
                 );
             default:
                 break;
@@ -188,7 +198,7 @@ export function DestinationEditorPanel({ editingDestinationId }: CreateNewDestin
                 asyncTest.reset();
 
                 const setProviderState = (provider: DestinationProviderType, isEnabled: boolean) => {
-                    const defaults = provider === "s3" ? defaultS3FormData : defaultAzureFormData;
+                    const defaults = provider === "s3" ? DEFAULT_S3_FORM_DATA : defaultAzureFormData;
                     if (!values[provider]) {
                         setValue(provider, { ...defaults, isEnabled }, { shouldDirty: true });
                     } else {
@@ -229,7 +239,7 @@ export function DestinationEditorPanel({ editingDestinationId }: CreateNewDestin
     return (
         <FormProvider {...form}>
             <form className="h-100 d-flex flex-column" onSubmit={handleSubmit(handleSaveDestination)}>
-                <ViewSheet.Header className="panel-bg-2 align-items-center" isPinHidden>
+                <ViewSheet.Header className="panel-bg-2 align-items-center" isPinHidden isCloseHidden>
                     <h3 className="m-0">
                         <Icon icon="global" addon="settings" color="primary" margin="me-1" />
                         <span>{editingDestinationId ? "Edit Destination" : "Define New Destination"}</span>
@@ -288,7 +298,7 @@ function getDefaultValues(
             s3:
                 editingDestination.provider === "s3"
                     ? {
-                          ...defaultS3FormData,
+                          ...DEFAULT_S3_FORM_DATA,
                           ...editingDestination.s3,
                           isEnabled: true,
                       }
@@ -302,7 +312,7 @@ function getDefaultValues(
 
     return {
         provider: "s3",
-        s3: { ...defaultS3FormData, storageClass: storageClassOptions[0].value, isEnabled: true },
+        s3: { ...DEFAULT_S3_FORM_DATA, isEnabled: true },
         azure: defaultAzureFormData,
     };
 }

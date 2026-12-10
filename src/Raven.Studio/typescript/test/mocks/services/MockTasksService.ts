@@ -16,6 +16,7 @@ import TaskErrors = Raven.Server.Documents.TasksErrors.TaskErrors;
 import EtlTaskStats = Raven.Server.Documents.ETL.Stats.EtlTaskStats;
 import OngoingTaskPullReplicationAsHub = Raven.Client.Documents.Operations.OngoingTasks.OngoingTaskPullReplicationAsHub;
 import CdcTestResult = Raven.Client.Documents.Operations.CdcSink.Test.CdcTestResult;
+import BuildInfoWithResourceNames = Raven.Server.Smuggler.Migration.BuildInfoWithResourceNames;
 
 function handlerIdForLocation(handlerId: string, location: databaseLocationSpecifier) {
     return [handlerId, location.nodeTag, location.shardNumber].filter((x) => x != null).join("-");
@@ -79,6 +80,25 @@ export default class MockTasksService extends AutoMockService<TasksService> {
                 return { OperationId: operationId };
             }
         );
+    }
+
+    withMigrateRavenDb(opts?: {
+        buildInfo?: Partial<BuildInfoWithResourceNames>;
+        buildInfoError?: string;
+        serverUrls?: string[];
+    }) {
+        this.mocks.getMigratedServerUrls.mockResolvedValue({
+            List: opts?.serverUrls ?? ["http://raven-old-1:8080", "https://raven-old-2:8080"],
+        });
+
+        this.mocks.getRemoteServerBuildInfo.mockImplementation(async () => {
+            if (opts?.buildInfoError) {
+                throw mockJQueryError(opts.buildInfoError);
+            }
+            return { ...TasksStubs.remoteServerBuildInfo(), ...opts?.buildInfo };
+        });
+
+        this.mocks.migrateRavenDbDatabase.mockResolvedValue({ OperationId: 1234 });
     }
 
     withGetTasksPerLocation(
@@ -277,6 +297,49 @@ export default class MockTasksService extends AutoMockService<TasksService> {
 
     withBackupLocation(dto?: Raven.Server.Web.Studio.DataDirectoryResult) {
         return this.mockResolvedValue(this.mocks.getBackupLocation, dto, TasksStubs.backupLocation());
+    }
+
+    withPeriodicBackupServerLimits(dto?: MockedValue<periodicBackupServerLimitsResponse>) {
+        return this.mockResolvedValue(
+            this.mocks.getPeriodicBackupServerLimits,
+            dto,
+            TasksStubs.periodicBackupServerLimits()
+        );
+    }
+
+    withPeriodicBackupConfiguration(
+        dto?: MockedValue<Raven.Client.Documents.Operations.Backups.PeriodicBackupConfiguration>
+    ) {
+        return this.mockResolvedValue(
+            this.mocks.getPeriodicBackupConfiguration,
+            dto,
+            TasksStubs.periodicBackupConfiguration()
+        );
+    }
+
+    withThrowingPeriodicBackupConfiguration() {
+        this.mocks.getPeriodicBackupConfiguration.mockRejectedValue(mockJQueryError("Task not found"));
+    }
+
+    withSavePeriodicBackupConfiguration() {
+        return this.mockResolvedValue(this.mocks.savePeriodicBackupConfiguration, null, {
+            TaskId: 1,
+            RaftCommandIndex: 1,
+        });
+    }
+
+    withStartManualBackup() {
+        return this.mockResolvedValue(this.mocks.startManualBackup, null, { OperationId: 1, ResponsibleNode: "A" });
+    }
+
+    withCronExpressionOccurrence(
+        dto?: MockedValue<Raven.Server.Web.Studio.StudioTasksHandler.NextCronExpressionOccurrence>
+    ) {
+        return this.mockResolvedValue(
+            this.mocks.getCronExpressionOccurrence,
+            dto,
+            TasksStubs.cronExpressionOccurrence()
+        );
     }
 
     withLocalFolderPathOptions(dto?: Raven.Server.Web.Studio.FolderPathOptions) {

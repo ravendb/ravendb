@@ -6,7 +6,6 @@ const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const CssMinimizerPlugin = require("css-minimizer-webpack-plugin");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const CopyPlugin = require("copy-webpack-plugin");
-const { CleanWebpackPlugin } = require("clean-webpack-plugin");
 const ZipPlugin = require("zip-webpack-plugin");
 
 module.exports = (_, args) => {
@@ -36,6 +35,7 @@ module.exports = (_, args) => {
             filename: "assets/[name].js",
             chunkFilename: isProductionMode ? "assets/[name].[contenthash:8].js" : "assets/[name].js",
             publicPath: "/studio/",
+            clean: isProductionMode,
         },
         plugins: getPlugins({ isProductionMode, isWatchMode, ignoreCssOrder }),
         optimization: {
@@ -273,12 +273,6 @@ function getPlugins({ isProductionMode, isWatchMode, ignoreCssOrder }) {
     }
 
     if (isProductionMode) {
-        plugins.unshift(
-            new CleanWebpackPlugin({
-                verbose: true,
-            })
-        );
-
         plugins.push(
             new ZipPlugin({
                 filename: "Raven.Studio.zip",

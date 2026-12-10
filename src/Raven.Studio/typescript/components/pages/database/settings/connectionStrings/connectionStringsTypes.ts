@@ -145,6 +145,11 @@ export interface AzureServiceBusConnection extends ConnectionBase {
     };
 }
 
+export type OpenAiChatApiConnectorSettings = Extract<
+    AiConnection["connectorType"],
+    "openAiSettings" | "azureOpenAiSettings" | "ollamaSettings"
+>;
+
 export interface AiConnection extends ConnectionBase {
     type: Extract<StudioConnectionType, "Ai">;
     identifier?: string;
@@ -169,7 +174,6 @@ export interface AiConnection extends ConnectionBase {
         enablePromptCache?: boolean;
         isSetTemperature?: boolean;
         temperature?: number;
-        // No UI yet: kept from the loaded connection string so a save does not clear it
         reasoningEffort?: string;
         chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
     };
@@ -195,10 +199,9 @@ export interface AiConnection extends ConnectionBase {
         embeddingsMaxConcurrentBatches?: number;
         isSetTemperature?: boolean;
         temperature?: number;
-        // No UI yet: kept from the loaded connection string so a save does not clear it
-        apiKey?: string;
         reasoningEffort?: string;
         chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
+        apiKey?: string;
         enablePromptCache?: boolean;
     };
     embeddedSettings?: {
@@ -216,7 +219,6 @@ export interface AiConnection extends ConnectionBase {
         enablePromptCache?: boolean;
         isSetTemperature?: boolean;
         temperature?: number;
-        // No UI yet: kept from the loaded connection string so a save does not clear it
         chatApi?: Raven.Client.Documents.Operations.AI.OpenAiChatApiType;
     };
     mistralAiSettings?: {

@@ -568,7 +568,7 @@ class storageReport extends viewModelBase {
         this.tooltip.transition()
             .duration(200)
             .style("opacity", 1);
-        let html = "<span class='name'>Name: " + d.name + "</span>";
+        let html = "<span class='name'>Name: " + generalUtils.escapeHtml(d.name) + "</span>";
         if (d.showType) {
             html += "<span>Type: <strong>" + _.upperFirst(d.type) + "</strong></span>";
         }

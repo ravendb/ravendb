@@ -4,6 +4,10 @@ import { mockStore } from "test/mocks/store/MockStore";
 import RemoteAttachments from "components/pages/database/settings/remoteAttachments/RemoteAttachments";
 import { mockServices } from "test/mocks/services/MockServices";
 import { DatabasesStubs } from "test/stubs/DatabasesStubs";
+import {
+    DestinationProvider,
+    remoteAttachmentsConstants,
+} from "components/pages/database/settings/remoteAttachments/remoteAttachmentsConstants";
 
 export default {
     title: "Pages/Settings/Remote Attachments",
@@ -20,17 +24,23 @@ interface RemoteAttachmentsStoryArgs {
     databaseAccess: databaseAccessLevel;
     hasRemoteAttachments: boolean;
     hasRemoteDestinations: boolean;
+    destinationProvider: DestinationProvider;
 }
 
 export const DefaultRemoteAttachments: StoryObj<RemoteAttachmentsStoryArgs> = {
     name: "Remote Attachments",
     argTypes: {
         databaseAccess: databaseAccessArgType,
+        destinationProvider: {
+            control: "radio",
+            options: remoteAttachmentsConstants.destinationProviderList,
+        },
     },
     args: {
         databaseAccess: "DatabaseAdmin",
         hasRemoteAttachments: true,
         hasRemoteDestinations: true,
+        destinationProvider: "s3",
     },
     render: (args) => {
         const { accessManager, license, databases } = mockStore;
@@ -40,11 +50,7 @@ export const DefaultRemoteAttachments: StoryObj<RemoteAttachmentsStoryArgs> = {
         license.with_LicenseLimited({
             HasRemoteAttachments: args.hasRemoteAttachments,
         });
-        databasesService.withRemoteAttachmentsConfiguration(
-            args.hasRemoteDestinations
-                ? DatabasesStubs.remoteAttachmentsConfiguration()
-                : DatabasesStubs.emptyRemoteAttachmentsConfiguration()
-        );
+        databasesService.withRemoteAttachmentsConfiguration(getRemoteAttachmentsConfiguration(args));
 
         accessManager.with_databaseAccess({
             [db.name]: args.databaseAccess,
@@ -53,3 +59,12 @@ export const DefaultRemoteAttachments: StoryObj<RemoteAttachmentsStoryArgs> = {
         return <RemoteAttachments />;
     },
 };
+
+function getRemoteAttachmentsConfiguration({ hasRemoteDestinations, destinationProvider }: RemoteAttachmentsStoryArgs) {
+    if (!hasRemoteDestinations) {
+        return DatabasesStubs.emptyRemoteAttachmentsConfiguration();
+    }
+    return destinationProvider === "azure"
+        ? DatabasesStubs.remoteAttachmentsConfigurationWithAzureDestination()
+        : DatabasesStubs.remoteAttachmentsConfiguration();
+}

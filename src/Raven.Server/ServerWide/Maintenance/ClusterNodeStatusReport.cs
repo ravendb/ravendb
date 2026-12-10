@@ -125,6 +125,7 @@ namespace Raven.Server.ServerWide.Maintenance
             public TimeSpan? LastQueried;
             public bool IsStale;
             public IndexState State;
+            public IndexRunningStatus Status;
             public long? LastTransactionId; // this is local, so we don't serialize it
         }
 
@@ -193,7 +194,8 @@ namespace Raven.Server.ServerWide.Maintenance
                     [nameof(stat.Value.LastQueried)] = stat.Value.LastQueried,
                     [nameof(stat.Value.IsSideBySide)] = stat.Value.IsSideBySide,
                     [nameof(stat.Value.IsStale)] = stat.Value.IsStale,
-                    [nameof(stat.Value.State)] = stat.Value.State
+                    [nameof(stat.Value.State)] = stat.Value.State,
+                    [nameof(stat.Value.Status)] = stat.Value.Status
                 };
             }
 
