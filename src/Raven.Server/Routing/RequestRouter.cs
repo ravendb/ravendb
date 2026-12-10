@@ -20,6 +20,7 @@ using Raven.Server.ServerWide;
 using Raven.Server.Utils;
 using Raven.Server.Web;
 using Raven.Server.Utils.Metrics;
+using Sparrow;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 using Sparrow.Logging;
@@ -94,7 +95,8 @@ namespace Raven.Server.Routing
             return tryMatch.Value;
         }
 
-        internal async ValueTask<(bool Authorized, AuthenticationStatus Status, string CertificateThumbprint)> TryAuthorizeAsync(RouteInformation route, HttpContext context, string databaseName)
+        // databaseName is a segment of the URL: it's turned into a string only when a check needs it, see CanAccessRoute
+        internal async ValueTask<(bool Authorized, AuthenticationStatus Status, string CertificateThumbprint)> TryAuthorizeAsync(RouteInformation route, HttpContext context, StringSegment databaseName)
         {
             var feature = context.Features.Get<IHttpAuthenticationFeature>() as AuthenticateConnection;
 
@@ -153,7 +155,7 @@ namespace Raven.Server.Routing
                 }
 
 
-                await UnlikelyFailAuthorizationAsync(context, databaseName, feature, route.AuthorizationStatus);
+                await UnlikelyFailAuthorizationAsync(context, databaseName.Value, feature, route.AuthorizationStatus);
                 return (false, feature.Status, feature.Certificate?.Thumbprint);
             }
 
@@ -166,7 +168,7 @@ namespace Raven.Server.Routing
 
                 feature.WaitingForTwoFactorAuthentication();
 
-                await UnlikelyFailAuthorizationAsync(context, databaseName, feature, route.AuthorizationStatus);
+                await UnlikelyFailAuthorizationAsync(context, databaseName.Value, feature, route.AuthorizationStatus);
 
                 return (false, AuthenticationStatus.TwoFactorAuthFromInvalidLimit, feature.Certificate?.Thumbprint);
             }
@@ -175,7 +177,7 @@ namespace Raven.Server.Routing
         }
 
 
-        internal bool CanAccessRoute(RouteInformation route, HttpContext context, string databaseName, AuthenticateConnection feature)
+        internal bool CanAccessRoute(RouteInformation route, HttpContext context, StringSegment databaseName, AuthenticateConnection feature)
         {
             switch (route.AuthorizationStatus)
             {
@@ -224,9 +226,10 @@ namespace Raven.Server.Routing
                             if (route.AuthorizationStatus == AuthorizationStatus.Operator || route.AuthorizationStatus == AuthorizationStatus.ClusterAdmin)
                                 goto case AuthenticationStatus.None;
 
-                            if (databaseName == null)
+                            if (databaseName.HasValue == false)
                                 return true;
-                            if (feature.CanAccess(databaseName, route.AuthorizationStatus == AuthorizationStatus.DatabaseAdmin, route.EndpointType == EndpointType.Write))
+                            // only this status needs the name as a string; Operator and ClusterAdmin never allocate it
+                            if (feature.CanAccess(databaseName.Value, route.AuthorizationStatus == AuthorizationStatus.DatabaseAdmin, route.EndpointType == EndpointType.Write))
                                 return true;
 
                             goto case AuthenticationStatus.None;
@@ -304,9 +307,9 @@ namespace Raven.Server.Routing
                     {
                         // Authorize before the database is resolved (TryGetHandler, below), so a caller who may not access it
                         // can't tell whether it exists and can't make us load it (RavenDB-28279). Use the name from the URL.
-                        string databaseName = tryMatch.Value.TypeOfRoute == RouteInformation.RouteType.Databases
-                            ? reqCtx.RouteMatch.GetCapture().Value
-                            : null;
+                        StringSegment databaseName = tryMatch.Value.TypeOfRoute == RouteInformation.RouteType.Databases
+                            ? reqCtx.RouteMatch.GetCapture()
+                            : default;
 
                         var (authorized, authorizationStatus, thumbprint) = await TryAuthorizeAsync(tryMatch.Value, context, databaseName);
                         status = authorizationStatus;
