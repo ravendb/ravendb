@@ -164,7 +164,9 @@ public partial class RavenTestBase
                 AsymmetricAlgorithm pk = null;
                 try
                 {
+#pragma warning disable SYSLIB0057
                     serverCertificate = new X509Certificate2(certBytes, (string)null, X509KeyStorageFlags.MachineKeySet | CertificateLoaderUtil.FlagsForExport);
+#pragma warning restore SYSLIB0057
                 }
                 catch (Exception e)
                 {

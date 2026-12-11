@@ -25,6 +25,7 @@ using Sparrow.Json;
 using Sparrow.Platform;
 using Sparrow.Utils;
 using Size = Sparrow.Size;
+using AsyncHelpers = Raven.Client.Util.AsyncHelpers;
 
 namespace Raven.Client.Documents.Conventions
 {
