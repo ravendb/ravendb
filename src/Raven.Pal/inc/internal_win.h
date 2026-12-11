@@ -39,6 +39,13 @@ struct handle_global_state
     int64_t anonymous_max_size;
 };
 
+struct journal_handle
+{
+    HANDLE file;
+    // opened with FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED, as WriteFileGather requires
+    bool can_gather;
+};
+
 // This state represent a single handle to the pager on a file
 // multiple such instances may exists at the same time
 struct handle
