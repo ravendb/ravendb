@@ -79,11 +79,11 @@
     <PackageVersion Include="Nito.AsyncEx.Coordination" Version="5.1.2" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
-    <PackageVersion Include="NuGet.Commands" Version="6.14.4" />
-    <PackageVersion Include="NuGet.PackageManagement" Version="6.14.4" />
-    <PackageVersion Include="NuGet.ProjectModel" Version="6.14.4" />
-    <PackageVersion Include="NuGet.Protocol" Version="6.14.4" />
-    <PackageVersion Include="NuGet.Resolver" Version="6.14.4" />
+    <PackageVersion Include="NuGet.Commands" Version="8.0.1" />
+    <PackageVersion Include="NuGet.PackageManagement" Version="8.0.1" />
+    <PackageVersion Include="NuGet.ProjectModel" Version="8.0.1" />
+    <PackageVersion Include="NuGet.Protocol" Version="8.0.1" />
+    <PackageVersion Include="NuGet.Resolver" Version="8.0.1" />
     <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
