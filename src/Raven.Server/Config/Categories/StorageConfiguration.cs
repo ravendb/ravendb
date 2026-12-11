@@ -270,17 +270,17 @@ namespace Raven.Server.Config.Categories
         [ConfigurationEntry("Storage.LowPriorityFlushAndSync", ConfigurationEntryScope.ServerWideOnly)]
         public bool LowPriorityFlushAndSync { get; set; }
         
-        [Description("EXPERT: The queue size to use for I/O ring operations, minimum 3. Use -1 to disable I/O ring entirely, which is only honored when Storage.WriteMode=Auto.")]
+        [Description("EXPERT: The queue size to use for I/O ring operations (Linux), minimum 3. Use -1 to disable I/O ring entirely, which is only honored when Storage.WriteMode=Auto.")]
         [DefaultValue(1024)]
         [ConfigurationEntry("Storage.IoRingQueueSize", ConfigurationEntryScope.ServerWideOnly)]
         public int IoRingQueueSize { get; set; }
 
-        [Description("EXPERT: The number of data files (one per database, index and internal store) that can be open with the I/O ring at the same time. Opening a data file beyond this number fails. By default, the process's limit on open files (RLIMIT_NOFILE) on Linux, and 1048576 on Windows. On Linux, the I/O ring holds at most the process's limit on open files, and older kernels (such as 5.10) at most 32768 files.")]
+        [Description("EXPERT: The number of data files (one per database, index and internal store) that can be open with the I/O ring (Linux) at the same time. Opening a data file beyond this number fails. By default, the process's limit on open files (RLIMIT_NOFILE). The I/O ring holds at most the process's limit on open files, and older kernels (such as 5.10) at most 32768 files.")]
         [DefaultValue(null)]
         [ConfigurationEntry("Storage.IoRingMaxFiles", ConfigurationEntryScope.ServerWideOnly)]
         public int? IoRingMaxFiles { get; set; }
 
-        [Description("EXPERT: The write mode for writing to the data file (Auto/VectoredFileIo/FileIo/IoRing).")]
+        [Description("EXPERT: The write mode for writing to the data file (Auto/VectoredFileIo/FileIo/IoRing). IoRing is supported on Linux only, and VectoredFileIo everywhere except Windows.")]
         [DefaultValue(Pal.RvnWriteMode.Auto)]
         [ConfigurationEntry("Storage.WriteMode", ConfigurationEntryScope.ServerWideOnly)]
         public Pal.RvnWriteMode WriteMode { get; set; }
@@ -346,6 +346,19 @@ namespace Raven.Server.Config.Categories
                 throw new InvalidOperationException(
                     $"'{maxFilesKey}' is set to {IoRingMaxFiles}, but the I/O ring needs room for at least one data file. " +
                     $"Remove '{maxFilesKey}' to use the default (the process's limit on open files), or set '{modeKey}' to stop using the I/O ring.");
+            }
+
+            if (PlatformDetails.RunningOnLinux == false && WriteMode == Pal.RvnWriteMode.IoRing)
+            {
+                throw new InvalidOperationException(
+                    $"'{modeKey}' is set to '{Pal.RvnWriteMode.IoRing}', which is supported on Linux only. Use '{modeKey}={Pal.RvnWriteMode.Auto}'.");
+            }
+
+            if (PlatformDetails.RunningOnWindows && WriteMode == Pal.RvnWriteMode.VectoredFileIo)
+            {
+                throw new InvalidOperationException(
+                    $"'{modeKey}' is set to '{Pal.RvnWriteMode.VectoredFileIo}', which is not supported on Windows. " +
+                    $"Use '{modeKey}={Pal.RvnWriteMode.Auto}' or '{modeKey}={Pal.RvnWriteMode.FileIo}'.");
             }
 
             if (WriteMode == Pal.RvnWriteMode.IoRing && IoRingQueueSize == -1)

@@ -73,11 +73,22 @@ namespace FastTests.Issues
         }
 
         [RavenTheory(RavenTestCategory.Configuration | RavenTestCategory.Voron)]
-        [InlineData("IoRing", "3")]
-        [InlineData("IoRing", "1024")]
         [InlineData("Auto", "-1")]
         [InlineData("Auto", "1024")]
         public void ValidIoRingQueueSizePassesValidation(string writeMode, string queueSize)
+        {
+            AssertQueueSizePassesValidation(writeMode, queueSize);
+        }
+
+        [RavenMultiplatformTheory(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Linux)]
+        [InlineData("IoRing", "3")]
+        [InlineData("IoRing", "1024")]
+        public void ValidIoRingQueueSizeUnderExplicitIoRingWriteModePassesValidation(string writeMode, string queueSize)
+        {
+            AssertQueueSizePassesValidation(writeMode, queueSize);
+        }
+
+        private static void AssertQueueSizePassesValidation(string writeMode, string queueSize)
         {
             var configuration = RavenConfiguration.CreateForServer(null);
             configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), writeMode);
