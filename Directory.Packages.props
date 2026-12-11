@@ -66,11 +66,11 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Configuration" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Resilience" Version="11.1.0" />
     <PackageVersion Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
@@ -100,7 +100,7 @@
     <PackageVersion Include="NLog" Version="5.5.1" />
     <PackageVersion Include="NLog.Web.AspNetCore" Version="5.5.0" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
-    <PackageVersion Include="Npgsql" Version="10.0.4" />
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="NuGet.Commands" Version="8.0.1" />
     <PackageVersion Include="NuGet.PackageManagement" Version="8.0.1" />
     <PackageVersion Include="NuGet.ProjectModel" Version="8.0.1" />
@@ -166,6 +166,8 @@
   <ItemGroup Condition="'$(TargetFramework)' != '' AND !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
     <PackageVersion Update="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Update="Microsoft.Bcl.Memory" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageVersion Update="System.Collections.Immutable" Version="10.0.16" />
     <PackageVersion Update="System.Diagnostics.DiagnosticSource" Version="10.0.16" />
     <PackageVersion Update="System.DirectoryServices.Protocols" Version="10.0.16" />
