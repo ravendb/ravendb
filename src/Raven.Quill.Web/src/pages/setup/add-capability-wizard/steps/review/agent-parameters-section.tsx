@@ -73,7 +73,8 @@ function ParameterItem({ index, remove }: { index: number; remove: () => void })
     return (
         <ConfigItemCard
             isExpanded={parameter.isExpanded}
-            editTitle="Configure parameter"
+            name={parameter.name}
+            titlePlaceholder="Configure parameter"
             summary={
                 <>
                     <div className="flex min-w-0 items-center gap-2">
