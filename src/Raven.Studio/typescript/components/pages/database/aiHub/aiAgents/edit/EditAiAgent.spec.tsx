@@ -61,6 +61,16 @@ describe("EditAiAgent", () => {
         expect(screen.getByLabelText(selectors.summaryPrefixLabel)).toHaveValue("");
     });
 
+    it("shows the name of the edited tool in its header", async () => {
+        const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+
+        await fireClick(screen.getByRole("button", { name: /Add new query tool/ }));
+        expect(screen.getByRole("heading", { name: "Configure query tool" })).toBeInTheDocument();
+
+        await fillInput(screen.getByLabelText("Tool name"), "GetOrdersByCompany");
+        expect(screen.getByRole("heading", { name: "GetOrdersByCompany" })).toBeInTheDocument();
+    });
+
     it("saves the changed iterations limit and prefix together with the prompts that were not changed", async () => {
         const { screen, fireClick, fillInput } = await rtlRender_WithWaitForLoad(<CustomAdvancedSettings />);
         const saveAiAgent = mockServices.aiAgentService.getMock("saveAiAgent");
