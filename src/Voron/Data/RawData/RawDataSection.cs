@@ -402,7 +402,7 @@ namespace Voron.Data.RawData
             var rawDataSmallPageHeader = PageHeaderFor(_llt, PageNumber);
             var rawDataSectionPageHeader = (RawDataSmallSectionPageHeader*)rawDataSmallPageHeader;
 
-            for (var i = 0; i < rawDataSectionPageHeader->NumberOfPages; i++)
+            for (var i = 0; i < rawDataSectionPageHeader->NumberOfPages + 1; i++) // +1 for the header page
             {
                 _llt.FreePage(rawDataSmallPageHeader->PageNumber + i);
             }
