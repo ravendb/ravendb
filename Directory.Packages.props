@@ -19,7 +19,7 @@
     <PackageVersion Include="CloudNative.CloudEvents.Kafka" Version="3.9.0" />
     <PackageVersion Include="CloudNative.CloudEvents.NewtonsoftJson" Version="2.9.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
-    <PackageVersion Include="CsvHelper" Version="33.1.0" />
+    <PackageVersion Include="CsvHelper" Version="34.1.0" />
     <PackageVersion Include="DasMulli.Win32.ServiceUtils.Signed" Version="1.1.0" />
     <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.18.3" />
     <PackageVersion Include="FluentFTP" Version="55.1.0" />
