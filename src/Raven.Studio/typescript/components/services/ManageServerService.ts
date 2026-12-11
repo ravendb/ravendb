@@ -99,11 +99,8 @@ export default class ManageServerService {
         return new saveServerWideCustomSorterCommand(...args).execute();
     }
 
-    async testPeriodicBackupCredentials(
-        type: Raven.Server.Documents.PeriodicBackup.PeriodicBackupConnectionType,
-        config: Raven.Client.Documents.Operations.Backups.BackupSettings
-    ) {
-        return new testPeriodicBackupCredentialsCommand(type, config).execute();
+    async testPeriodicBackupCredentials(...args: ConstructorParameters<typeof testPeriodicBackupCredentialsCommand>) {
+        return new testPeriodicBackupCredentialsCommand(...args).execute();
     }
 
     async getServerSettings() {

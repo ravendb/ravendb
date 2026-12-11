@@ -322,7 +322,7 @@ class timeSeriesPlotDetails extends viewModelBase {
         this.tabInfo = ko.pureComputed(() => {
            const documentIdsSet = new Set<string>();
            const allData = [...this.rangeTimeSeries, ...this.pointTimeSeries];
-           allData.map(x => documentIdsSet.add(`<span class="document-id">${genUtils.escapeHtml(x.documentId)}</span> - ${x.name}`));
+           allData.map(x => documentIdsSet.add(`<span class="document-id">${genUtils.escapeHtml(x.documentId)}</span> - ${genUtils.escapeHtml(x.name)}`));
            
            return `<div class="tab-info-tooltip padding padding-sm">
                        <div class="margin-bottom margin-bottom-sm"><strong>Time Series Graph for:</strong></div>

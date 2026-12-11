@@ -22,6 +22,15 @@ namespace Raven.Client.Json.Serialization.SystemTextJson.Internal
         {
             Context = context;
             _manualBlittableJsonDocumentBuilder = new ManualBlittableJsonDocumentBuilder<UnmanagedWriteBuffer>(context, BlittableJsonDocumentBuilder.UsageMode.None);
+            Renew();
+        }
+
+        /// <summary>
+        /// Starts a new document, discarding whatever wasn't finalized and read with <see cref="CreateReader"/>
+        /// (the reader owns the buffer of its document, so a new one is taken from the context)
+        /// </summary>
+        public void Renew()
+        {
             _manualBlittableJsonDocumentBuilder.Reset(BlittableJsonDocumentBuilder.UsageMode.None);
             _manualBlittableJsonDocumentBuilder.StartWriteObjectDocument();
         }

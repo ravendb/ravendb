@@ -253,7 +253,7 @@ async function navigateToStep(
     }
 
     // Continue to SECURITY
-    continueButton = await canvas.findByRole("button", { name: /Continue|Skip license/ });
+    continueButton = await canvas.findByRole("button", { name: /Continue/ });
     await waitFor(() => expect(continueButton).not.toBeDisabled());
     await userEvent.click(continueButton, {
         pointerEventsCheck: 0,

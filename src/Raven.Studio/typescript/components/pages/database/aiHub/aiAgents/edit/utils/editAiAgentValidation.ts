@@ -1,6 +1,7 @@
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { schemaFieldUtils } from "components/common/sampleObjectAndSchemaFields/schemaFieldUtils";
+import genUtils from "common/generalUtils";
 import { aiAgentParametersUtils } from "../../utils/aiAgentParametersUtils";
 
 type AiAgentParameterValueType = Raven.Client.Documents.Operations.AI.Agents.AiAgentParameterValueType;
@@ -134,6 +135,7 @@ const editSchema = yup.object({
             isEditing: yup.boolean(),
         })
     ),
+    maxModelIterationsPerCall: yup.number().nullable().integer().min(0).max(genUtils.integerMaxValue),
 
     // Trimming
     trimming: yup
@@ -148,6 +150,7 @@ const editSchema = yup.object({
                 .nullable()
                 .positive()
                 .integer()
+                .max(genUtils.integerMaxValue)
                 .when(["method", "isEnableHistory", "isSetHistoryExpiration"], {
                     is: (method: AiAgentTrimmingMethod, isEnableHistory: boolean, isSetHistoryExpiration: boolean) =>
                         method != null && isEnableHistory && isSetHistoryExpiration,
@@ -161,6 +164,9 @@ const editSchema = yup.object({
             // Tokens
             maxTokensBeforeSummarization: yup.number().nullable().positive().integer(),
             maxTokensAfterSummarization: yup.number().nullable().positive().integer(),
+            summarizationTaskBeginningPrompt: yup.string().nullable(),
+            summarizationTaskEndPrompt: yup.string().nullable(),
+            summarizationResultPrefix: yup.string().nullable(),
         })
         .nullable(),
 

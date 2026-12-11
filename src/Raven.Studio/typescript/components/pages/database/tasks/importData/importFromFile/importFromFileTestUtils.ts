@@ -1,4 +1,8 @@
-import { connectionStringTokens, databaseSettingTokens, ongoingTaskTokens } from "./importFromFileUtils";
+import {
+    connectionStringTokens,
+    databaseSettingTokens,
+    ongoingTaskTokens,
+} from "components/pages/database/tasks/importData/shared/importOptionsUtils";
 
 type ImportOptions = Raven.Client.Documents.Smuggler.DatabaseSmugglerImportOptions;
 type DatabaseItemType = Raven.Client.Documents.Smuggler.DatabaseItemType;
@@ -23,6 +27,17 @@ export const adminDefaultOperateOnTypes: DatabaseItemType[] = [
 export const allSettingTokens = Object.values(databaseSettingTokens);
 export const allOngoingTaskTokens = Object.values(ongoingTaskTokens);
 export const allConnectionStringTokens = Object.values(connectionStringTokens);
+
+type DatabaseRecordItemType = Raven.Client.Documents.Smuggler.DatabaseRecordItemType;
+
+export const adminDefaultRecordTypes: DatabaseRecordItemType[] = [
+    ...allSettingTokens,
+    ...allOngoingTaskTokens,
+    ...allConnectionStringTokens,
+    "LockMode",
+    "QueueSinks",
+    "IndexesHistory",
+];
 
 export const adminDefaultDto: Partial<Record<keyof ImportOptions, unknown>> = {
     IncludeExpired: true,

@@ -11,7 +11,7 @@ describe("BackupsPage", function () {
         const { screen } = rtlRender(<EmptyView />);
 
         expect(await screen.findByText(/Create a Periodic Backup/)).toBeInTheDocument();
-        expect(await screen.findByText(/Create a Backup/)).toBeInTheDocument();
+        expect(await screen.findByText(/Create a One-Time Backup/)).toBeInTheDocument();
         expect(await screen.findByText(/Restore a database from a backup/)).toBeInTheDocument();
 
         expect(await screen.findByText(/No periodic backup tasks created/)).toBeInTheDocument();
@@ -22,7 +22,7 @@ describe("BackupsPage", function () {
         const { screen } = rtlRender(<FullView />);
 
         expect(await screen.findByText(/Create a Periodic Backup/)).toBeInTheDocument();
-        expect(await screen.findByText(/Create a Backup/)).toBeInTheDocument();
+        expect(await screen.findByText(/Create a One-Time Backup/)).toBeInTheDocument();
         expect(await screen.findByText(/Restore a database from a backup/)).toBeInTheDocument();
 
         expect(await screen.findByText(/Raven Backup/)).toBeInTheDocument();

@@ -327,8 +327,8 @@ export function BackupsPage() {
 
                     {hasDatabaseAdminAccess && (
                         <div className="mb-3 flex-shrink-0">
-                            <Button variant="primary" title="Backup the database now" onClick={createManualBackup}>
-                                <Icon icon="backup" /> Create a Backup
+                            <Button variant="primary" title="Back up the database now" onClick={createManualBackup}>
+                                <Icon icon="backup" /> Create a One-Time Backup
                             </Button>
                         </div>
                     )}

@@ -8,6 +8,7 @@ import { defaultTransformScript } from "./useImportFromFileForm";
 import {
     adminDefaultDto,
     adminDefaultOperateOnTypes,
+    adminDefaultRecordTypes,
     allConnectionStringTokens,
     allOngoingTaskTokens,
     allSettingTokens,
@@ -76,6 +77,7 @@ const enterpriseDefaultRecordTypes: DatabaseRecordItemType[] = [
     ...without(allOngoingTaskTokens, "GenAiEtls", "AiAgents"),
     // AI connection strings stay: embeddings generation (Enterprise) still uses them
     ...allConnectionStringTokens,
+    "IndexesHistory",
 ];
 
 const professionalDefaultRecordTypes: DatabaseRecordItemType[] = [
@@ -96,6 +98,7 @@ const professionalDefaultRecordTypes: DatabaseRecordItemType[] = [
     "SinkPullReplications",
     "RavenConnectionStrings",
     "SqlConnectionStrings",
+    "IndexesHistory",
 ];
 
 const communityDefaultRecordTypes: DatabaseRecordItemType[] = [
@@ -105,6 +108,7 @@ const communityDefaultRecordTypes: DatabaseRecordItemType[] = [
     "Expiration",
     "Sorters",
     "Analyzers",
+    "IndexesHistory",
 ];
 
 const tasksMocks = () => ({
@@ -314,10 +318,10 @@ describe("ImportDatabaseFromFile", () => {
             await rendered.fireClick(rendered.screen.getByRole("button", { name: /Reset to default/ }));
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual(professionalDefaultRecordTypes);
+            expect(recordTypesOf(dto)).toIncludeSameMembers([...professionalDefaultRecordTypes, "QueueSinks"]);
         });
 
-        it("expands to the server defaults minus restricted when the user asks for everything", async () => {
+        it("lists every allowed record type when the user asks for everything", async () => {
             const rendered = rtlRender(
                 <Default
                     hasAllLicenseFeatures
@@ -332,11 +336,10 @@ describe("ImportDatabaseFromFile", () => {
             await fireClick(screen.getByRole("button", { name: /Import all settings/ }));
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual([
+            expect(recordTypesOf(dto)).toIncludeSameMembers([
                 ...professionalDefaultRecordTypes,
                 "LockMode",
                 "QueueSinks",
-                "IndexesHistory",
             ]);
         });
 
@@ -443,6 +446,22 @@ describe("ImportDatabaseFromFile", () => {
             expect(screen.getAllByTestId("license-restricted-badge")).toHaveLength(19);
         });
 
+        it("keeps tasks restricted after mount unchecked when the customized tasks are reset to default", async () => {
+            const rendered = rtlRender(<Default hasAllLicenseFeatures licenseType="EnterpriseAi" />);
+            const { screen, fireClick } = rendered;
+            await selectFile(rendered);
+
+            await act(async () => {
+                mockStore.license.with_License({ Type: "Community", ...licenseTiers.Community });
+            });
+            const customizeTasksButton = screen.getByRole("button", { name: /Reset to default/ });
+            await fireClick(customizeTasksButton);
+            await fireClick(customizeTasksButton);
+
+            expect(getSwitch(rendered, "OLAP ETLs")).not.toBeChecked();
+            expect(getSwitch(rendered, "OLAP Connection Strings")).not.toBeChecked();
+        });
+
         it("locks only the rows of a single missing feature and drops just those from the DTO", async () => {
             const rendered = rtlRender(
                 <Default hasAllLicenseFeatures licenseType="Enterprise" licenseOverrides={{ HasSqlEtl: false }} />
@@ -455,13 +474,14 @@ describe("ImportDatabaseFromFile", () => {
             expect(screen.getAllByTestId("license-restricted-badge")).toHaveLength(2);
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual(
-                without(
+            expect(recordTypesOf(dto)).toEqual([
+                ...without(
                     [...allSettingTokens, ...allOngoingTaskTokens, ...allConnectionStringTokens],
                     "SqlEtls",
                     "SqlConnectionStrings"
-                )
-            );
+                ),
+                "IndexesHistory",
+            ]);
         });
 
         it("sharded database: locks the tasks the shards cannot run and PostgreSQL, keeps connection strings", async () => {
@@ -507,6 +527,7 @@ describe("ImportDatabaseFromFile", () => {
                     "RemoteAttachments"
                 ),
                 ...allConnectionStringTokens,
+                "IndexesHistory",
             ]);
         });
 
@@ -741,14 +762,14 @@ describe("ImportDatabaseFromFile", () => {
     });
 
     describe("configuration", () => {
-        it("requests IndexesHistory alone when index history is the only customization", async () => {
+        it("drops IndexesHistory from the whole record when index history is unchecked", async () => {
             const rendered = rtlRender(<Default hasAllLicenseFeatures />);
             await selectFile(rendered);
 
             await toggle(rendered, "Include Index History");
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual(["IndexesHistory"]);
+            expect(recordTypesOf(dto)).toEqual(without(adminDefaultRecordTypes, "IndexesHistory"));
             expect(operateOnTypesOf(dto)).toEqual(adminDefaultOperateOnTypes);
         });
 
@@ -767,14 +788,14 @@ describe("ImportDatabaseFromFile", () => {
             expect(operateOnTypesOf(dto)).toEqual(without(adminDefaultOperateOnTypes, "Indexes"));
         });
 
-        it("lists every setting explicitly - never None - when tasks are excluded", async () => {
+        it("lists every setting explicitly when tasks are excluded", async () => {
             const rendered = rtlRender(<Default hasAllLicenseFeatures />);
             await selectFile(rendered);
 
             await toggle(rendered, /Include Connection Strings & Ongoing Tasks/);
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual(allSettingTokens);
+            expect(recordTypesOf(dto)).toEqual([...allSettingTokens, "LockMode", "IndexesHistory"]);
         });
 
         it("emits only the checked tasks once ongoing tasks are customized", async () => {
@@ -787,7 +808,13 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "RavenDB ETLs");
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual([...allSettingTokens, "RavenEtls", ...allConnectionStringTokens]);
+            expect(recordTypesOf(dto)).toEqual([
+                ...allSettingTokens,
+                "RavenEtls",
+                ...allConnectionStringTokens,
+                "LockMode",
+                "IndexesHistory",
+            ]);
         });
 
         it("returns to None after Reset to default", async () => {
@@ -813,7 +840,13 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "Custom Sorters");
 
             const dto = await importAndGetDto(rendered);
-            expect(recordTypesOf(dto)).toEqual(["Sorters", ...allOngoingTaskTokens, ...allConnectionStringTokens]);
+            expect(recordTypesOf(dto)).toEqual([
+                "Sorters",
+                ...allOngoingTaskTokens,
+                ...allConnectionStringTokens,
+                "QueueSinks",
+                "IndexesHistory",
+            ]);
         });
 
         it("blocks the import when nothing is left to include", async () => {
@@ -821,15 +854,13 @@ describe("ImportDatabaseFromFile", () => {
             const { screen, fireClick } = rendered;
             await selectFile(rendered);
 
-            // artificial / legacy / index history default off, so the bulk buttons start as "Select all":
-            // the first click turns everything on and flips them to "Deselect all"
-            const [documentsBulk, entitiesBulk] = screen.getAllByRole("button", { name: "Select all" });
+            const documentsBulk = screen.getByRole("button", { name: "Select all" });
+            const entitiesBulk = screen.getByRole("button", { name: "Deselect all" });
             await fireClick(documentsBulk);
             expect(documentsBulk).toHaveTextContent("Deselect all");
             await fireClick(documentsBulk);
             await fireClick(entitiesBulk);
-            expect(entitiesBulk).toHaveTextContent("Deselect all");
-            await fireClick(entitiesBulk);
+            expect(entitiesBulk).toHaveTextContent("Select all");
             await fireClick(screen.getAllByRole("button", { name: /^Customize$/ })[1]);
             await fireClick(screen.getByRole("checkbox", { name: "Select all database settings" }));
 
@@ -872,7 +903,7 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "Set max read operations per second");
 
             await expectImportRejected(rendered);
-            expect(rendered.screen.getByText("Value is required")).toBeInTheDocument();
+            expect(rendered.screen.getByText("Required")).toBeInTheDocument();
         });
 
         it("sends the encryption key only when the file is marked encrypted", async () => {
@@ -894,7 +925,7 @@ describe("ImportDatabaseFromFile", () => {
             await toggle(rendered, "Imported file is encrypted");
 
             await expectImportRejected(rendered);
-            expect(rendered.screen.getByText("Encryption key is required")).toBeInTheDocument();
+            expect(rendered.screen.getByText("Required")).toBeInTheDocument();
         });
     });
 

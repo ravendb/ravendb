@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Features.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
@@ -226,7 +227,7 @@ namespace Raven.Server
                             [nameof(ExceptionDispatcher.ExceptionSchema.Url)] = $"{context.Request.Path}{context.Request.QueryString}",
                             [nameof(ExceptionDispatcher.ExceptionSchema.Type)] = e.GetType().FullName,
                             [nameof(ExceptionDispatcher.ExceptionSchema.Message)] = e.Message,
-                            [nameof(ExceptionDispatcher.ExceptionSchema.Error)] = e.ToString()
+                            [nameof(ExceptionDispatcher.ExceptionSchema.Error)] = CanSeeErrorDetails(context) ? e.ToString() : $"{e.GetType().FullName}: {e.Message}"
                         };
 
 #if EXCEPTION_ERROR_HUNT
@@ -274,6 +275,19 @@ namespace Raven.Server
                     _logger.Debug($"{context.Request.Method} {context.Request.Path.Value}{context.Request.QueryString.Value} - {context.Response.StatusCode} - {elapsedMilliseconds:#,#;;0} ms", exception);
                 }
             }
+        }
+
+        private bool CanSeeErrorDetails(HttpContext context)
+        {
+            // the stack trace and inner exceptions are for operators: a caller that isn't authenticated gets only the type and message (RavenDB-28280)
+            if (_server.Configuration.Security.AuthenticationEnabled == false)
+                return true;
+
+            RavenServer.AuthenticateConnection feature = context.Features.Get<IHttpAuthenticationFeature>() as RavenServer.AuthenticateConnection;
+            if (feature == null || feature.WrongProtocolMessage != null)
+                return false;
+
+            return feature.Status is RavenServer.AuthenticationStatus.Allowed or RavenServer.AuthenticationStatus.Operator or RavenServer.AuthenticationStatus.ClusterAdmin;
         }
 
         private static void CheckDatabaseShutdownAndThrowIfNeeded(RequestHandlerContext context, ref Exception e)

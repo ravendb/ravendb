@@ -147,7 +147,6 @@ class aceEditorBindingHandler {
 
         aceEditor.setOption("enableBasicAutocompletion", true);
         aceEditor.setOption("enableLiveAutocompletion", true);
-        aceEditor.setOption("newLineMode", "windows");
         aceEditor.setTheme(theme);
         aceEditor.setFontSize(fontSize);
         aceEditor.getSession().setUseWorker(aceEditorBindingHandler.useWebWorkers);

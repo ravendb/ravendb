@@ -107,7 +107,7 @@ namespace Sparrow.Threading
                         // Reset the state for the next attempt. First backup the
                         // current task completion.
                         // Let everyone waiting know that this run failed
-                        localState.Item2.SetException(e);
+                        SetExceptionAndMarkObserved(localState.Item2, e);
 
                         // atomically replace both the flag and the task to wait, so new 
                         // callers to the Dispose are either getting the error or can start
@@ -121,7 +121,7 @@ namespace Sparrow.Threading
                     else if (typeof(TOperationMode) == typeof(SingleAttempt))
                     {
                         // Let everyone waiting know that this run failed
-                        localState.Item2.SetException(e);
+                        SetExceptionAndMarkObserved(localState.Item2, e);
                     }
                     else
                     {
@@ -135,6 +135,17 @@ namespace Sparrow.Threading
             {
                 _operationModeData.LeaveDispose();
             }
+        }
+
+        /// <summary>
+        /// The caller that ran the dispose action rethrows the exception itself, so the task is awaited
+        /// only by concurrent callers, if any. Mark it as observed, so a failed dispose with a single caller
+        /// doesn't raise <see cref="TaskScheduler.UnobservedTaskException"/> on finalization.
+        /// </summary>
+        private static void SetExceptionAndMarkObserved(TaskCompletionSource<object> tcs, Exception e)
+        {
+            tcs.SetException(e);
+            _ = tcs.Task.Exception;
         }
 
         public bool DisposedRequested => Disposed || _operationModeData.DuringDispose;
@@ -215,6 +226,7 @@ namespace Sparrow.Threading
                     // is over. This call to Wait may throw with an
                     // AggregateException
                     await localState.Item2.Task.ConfigureAwait(false);
+                    return;
                 }
 
                 try
@@ -231,7 +243,7 @@ namespace Sparrow.Threading
                         // Reset the state for the next attempt. First backup the
                         // current task completion.
                         // Let everyone waiting know that this run failed
-                        localState.Item2.SetException(e);
+                        SetExceptionAndMarkObserved(localState.Item2, e);
 
                         // atomically replace both the flag and the task to wait, so new 
                         // callers to the Dispose are either getting the error or can start
@@ -245,7 +257,7 @@ namespace Sparrow.Threading
                     else if (typeof(TOperationMode) == typeof(SingleAttempt))
                     {
                         // Let everyone waiting know that this run failed
-                        localState.Item2.SetException(e);
+                        SetExceptionAndMarkObserved(localState.Item2, e);
                     }
                     else
                     {
@@ -260,6 +272,17 @@ namespace Sparrow.Threading
             {
                 _operationModeData.LeaveDispose();
             }
+        }
+
+        /// <summary>
+        /// The caller that ran the dispose action rethrows the exception itself, so the task is awaited
+        /// only by concurrent callers, if any. Mark it as observed, so a failed dispose with a single caller
+        /// doesn't raise <see cref="TaskScheduler.UnobservedTaskException"/> on finalization.
+        /// </summary>
+        private static void SetExceptionAndMarkObserved(TaskCompletionSource<object> tcs, Exception e)
+        {
+            tcs.SetException(e);
+            _ = tcs.Task.Exception;
         }
 
         public bool Disposed

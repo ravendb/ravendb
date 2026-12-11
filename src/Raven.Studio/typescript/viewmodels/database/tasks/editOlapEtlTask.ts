@@ -61,7 +61,7 @@ class partitionTable {
     private generateColumns(): virtualColumn[] {
         const columns = this.dto.Columns;
         const width = Math.floor(Math.max(20, 100 / columns.length));
-        return columns.map(c => new textColumn<any>(this.gridController(), x => x[c.Name], c.Name + " (" + c.Type + ")", width + "%"));
+        return columns.map(c => new textColumn<any>(this.gridController(), x => x[c.Name], generalUtils.escapeHtml(c.Name + " (" + c.Type + ")"), width + "%"));
     }
     
     init() {

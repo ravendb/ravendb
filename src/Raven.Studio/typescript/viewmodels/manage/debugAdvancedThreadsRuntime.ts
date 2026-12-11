@@ -215,7 +215,7 @@ class debugAdvancedThreadsRuntime extends viewModelBase {
                     : "aggregated since this view was open";
 
                 const columns = [
-                    new actionColumn<ThreadInfo>(grid, (x) => this.showStackTrace(x), "Stack" satisfies ColumnHeader, () => `<i title="Click to view Stack Trace" class="icon-thread-stack-trace"></i>`, "55px"),
+                    new actionColumn<ThreadInfo>(grid, (x) => this.showStackTrace(x), "Stack" satisfies ColumnHeader, `<i title="Click to view Stack Trace" class="icon-thread-stack-trace"></i>`, "55px"),
                     new textColumn<ThreadInfo, ColumnHeader>(grid, x => x.Name, "Name", "20%", {
                         sortable: "string"
                     }),
