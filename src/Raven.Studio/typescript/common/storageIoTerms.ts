@@ -76,13 +76,15 @@ export const writeModeLabel: Record<WriteMode, string> = {
     IoRing: "I/O ring",
     VectoredFileIo: "Vectored file I/O",
     FileIo: "File I/O",
+    Mmap: "Memory-mapped",
 };
 
 export const writeModeHelp: Record<WriteMode, string> = {
-    Auto: "Auto: I/O ring if it can be set up at startup, otherwise vectored file I/O on Linux and file I/O on Windows.",
-    IoRing: "I/O ring (io_uring on Linux, IoRing on Windows): data file writes are queued and sent to the disk in batches.",
+    Auto: "Auto: on Linux, I/O ring if it can be set up at startup, otherwise vectored file I/O. On Windows, memory-mapped.",
+    IoRing: "I/O ring (io_uring, Linux only): data file writes are queued and sent to the disk in batches.",
     VectoredFileIo: "Vectored file I/O: one call writes several page ranges at once.",
     FileIo: "File I/O: one call per page range.",
+    Mmap: "Memory-mapped (Windows only): pages are copied into a mapped view of the data file and written to the disk at sync, in paced blocks.",
 };
 
 export const writeModeTermHelp =
