@@ -4,6 +4,7 @@ import Badge from "react-bootstrap/Badge";
 import { Icon } from "components/common/Icon";
 import RichAlert from "components/common/RichAlert";
 import FileDropzone from "components/common/FileDropzone";
+import { FormValidationMessage } from "components/common/Form";
 import ImportSection from "components/pages/database/tasks/importData/shared/ImportSection";
 import { ImportFromFileFormData } from "../importFromFileValidation";
 import {
@@ -39,20 +40,22 @@ export default function SelectFileSection() {
     return (
         <ImportSection<ImportFromFileFormData> id="select-file" title={t("sections.selectFile")} errorPaths={["file"]}>
             <div className="card p-4">
-                <FileDropzone
-                    onChange={(files) =>
-                        setValue("file", files[0] ?? null, { shouldValidate: true, shouldDirty: true })
-                    }
-                    maxFiles={1}
-                    validExtensions={[
-                        "ravendbdump",
-                        ...backupExtensions,
-                        "ravendb-snapshot",
-                        "ravendb-encrypted-snapshot",
-                    ]}
-                    displayedExtensions={["ravendbdump"]}
-                />
-                {fileError && <div className="text-danger mt-2">{fileError}</div>}
+                <div>
+                    <FileDropzone
+                        onChange={(files) =>
+                            setValue("file", files[0] ?? null, { shouldValidate: true, shouldDirty: true })
+                        }
+                        maxFiles={1}
+                        validExtensions={[
+                            "ravendbdump",
+                            ...backupExtensions,
+                            "ravendb-snapshot",
+                            "ravendb-encrypted-snapshot",
+                        ]}
+                        displayedExtensions={["ravendbdump"]}
+                    />
+                    {fileError && <FormValidationMessage className="mt-1">{fileError}</FormValidationMessage>}
+                </div>
                 {isBackupFile && <BackupFileAlert />}
                 <LicenseRestrictionsAlert items={licenseRestrictedItems} />
                 <MinPeriodWarningAlert />

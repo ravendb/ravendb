@@ -61,12 +61,13 @@ describe("ImportResultModal", () => {
         Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
     });
 
-    it("marks a row processed with errors as a warning rather than a failure", () => {
+    it("marks a row processed with errors and the whole import as completed with errors", () => {
         const { screen } = rtlRender(modal(smugglerResult({ Subscriptions: processed(2) }), "Completed"));
 
         const statusIcon = screen.getByText("Processed with errors").querySelector("i");
         expect(statusIcon).toHaveClass("text-warning");
         expect(statusIcon).not.toHaveClass("text-danger");
+        expect(screen.getByText("Completed with errors")).toBeInTheDocument();
     });
 
     it("shows pending for phases the import has not reached yet", () => {
@@ -97,6 +98,26 @@ describe("ImportResultModal", () => {
         );
 
         expect(screen.getByRole("log")).toHaveTextContent(/Reading documents\s*Import failed/);
+    });
+
+    it("lists only the documents row for a documents-only import", () => {
+        const { screen } = rtlRender(
+            <ImportResultModal
+                isDocumentsOnly
+                progress={smugglerResult({
+                    Documents: { ...processed(), LastEtag: 0, SkippedCount: 0, Attachments: counts() },
+                    Indexes: counts(),
+                    Subscriptions: counts(),
+                })}
+                status="Completed"
+                startTime={new Date()}
+                endTime={new Date()}
+                onClose={jest.fn()}
+            />
+        );
+
+        expect(screen.getByRole("cell", { name: "Documents" })).toBeInTheDocument();
+        expect(screen.getAllByRole("row")).toHaveLength(2);
     });
 
     it("hides the result table until progress arrives", () => {

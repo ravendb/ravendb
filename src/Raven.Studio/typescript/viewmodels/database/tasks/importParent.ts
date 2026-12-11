@@ -26,14 +26,6 @@ class importParent extends viewModelBase {
         this.router = durandalRouter.createChildRouter()
             .map([
                 {
-                    route: 'databases/tasks/import/csv',
-                    moduleId: this.wrapModuleId(require('viewmodels/database/tasks/importCollectionFromCsv')),
-                    title: 'Import collection from CSV file',
-                    nav: false,
-                    dynamicHash: appUrl.forCurrentDatabase().importCollectionFromCsv,
-                    requiredAccess: "DatabaseReadWrite"
-                },
-                {
                     route: 'databases/tasks/import/sql',
                     moduleId: this.wrapModuleId(require('viewmodels/database/tasks/importDatabaseFromSql')),
                     title: 'Import from SQL Database',

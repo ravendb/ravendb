@@ -30,13 +30,7 @@ class importDatabaseFromFileCommand extends commandBase {
 
         formData.append("file", this.file);
 
-        // must start true: getOptionsForImport's progress handler early-returns when !isUploading()
-        const isUploading = ko.observable<boolean>(true);
-        const uploadStatus = ko.observable<number>(0);
-        uploadStatus.subscribe((percent) => this.onUploadProgress(percent));
-
-        return this.post(url, formData, this.db, commandBase.getOptionsForImport(isUploading, uploadStatus), 0)
-            .fail((response: JQueryXHR) => this.reportError("Failed to upload data", response.responseText, response.statusText));
+        return this.post(url, formData, this.db, commandBase.getOptionsForUpload(this.onUploadProgress), 0);
     }
 }
 
