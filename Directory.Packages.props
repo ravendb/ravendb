@@ -28,7 +28,7 @@
     <PackageVersion Include="FubarDev.FtpServer.FileSystem.InMemory" Version="3.1.2" />
     <PackageVersion Include="Google.Api.Gax.Rest" Version="4.16.1" />
     <PackageVersion Include="Google.Cloud.Storage.V1" Version="4.16.0" />
-    <PackageVersion Include="Hl7.Fhir.R4" Version="5.13.4" />
+    <PackageVersion Include="Hl7.Fhir.R4" Version="6.10.0" />
     <PackageVersion Include="JetBrains.Annotations" Version="2026.2.0" />
     <PackageVersion Include="Jint" Version="3.1.6" />
     <PackageVersion Include="JunitXml.TestLogger" Version="8.1.0" />
