@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Sparrow;
 using Sparrow.Binary;
 using Sparrow.Server.Utils;
@@ -117,7 +118,6 @@ public partial class Hnsw
         private int _nextNodeIndex;
         // The lists, with their level, that back-links put over their cap during the batch. Read and written on the LLT thread.
         private readonly HashSet<(int Node, int Level)> _overfullLists = [];
-        private Queue<(int Node, int Level)> _listsToSelect;
 
         public int MaxConcurrentBatches = 512;
 
@@ -154,11 +154,33 @@ public partial class Hnsw
             int maxTasks = Math.Min(numberOfBatches, MaxConcurrentBatches);
             NodePlacementRunner runner = new(this, maxTasks, token);
             runner.Run();
+            SelectOverfullLists(runner, token);
+        }
 
-            // PERF: A list is selected once after the batch, rather than on every back-link that puts it over its cap.
-            _listsToSelect = new Queue<(int Node, int Level)>(_overfullLists);
+        // PERF: A list is selected once after the batch, rather than on every back-link that puts it over its cap. A selection reads the
+        // vectors of the edges of its list and writes that list alone, so a parallel loop selects the lists. A work item per list costs a
+        // hand-off to a pool worker and back, and a small batch keeps too few of them in flight for the workers to stay busy.
+        private void SelectOverfullLists(NodePlacementRunner runner, CancellationToken token)
+        {
+            var lists = new List<(int Node, int Level)>(_overfullLists.Count);
+            var loader = new NodePlacement(this, runner);
+            foreach (var (node, level) in _overfullLists)
+            {
+                if (_searchState.GetNodeByIndex(node).EdgesPerLevel[level].Count <= _searchState.Options.MaxEdgesAtLevel(level))
+                    continue;
+
+                // The LLT thread loads what the selection reads.
+                _ = _searchState.GetNodeByIndex(node).GetVectorUnmanagedSpan(_searchState);
+                loader.PrepareEdgesOnLLT(node, level);
+                lists.Add((node, level));
+            }
             _overfullLists.Clear();
-            new NodePlacementRunner(this, maxTasks, token, selectsOverfullLists: true).Run();
+
+            Parallel.For(0, lists.Count, new ParallelOptions { CancellationToken = token }, () => new NodePlacement(this, runner), (i, _, placement) =>
+            {
+                placement.SelectInPlace(lists[i].Node, lists[i].Level);
+                return placement;
+            }, _ => { });
         }
 
         private class NodePlacement(Registration parent, NodePlacementRunner runner)
@@ -415,25 +437,34 @@ public partial class Hnsw
                 }
             }
 
-            public IEnumerable<WorkItem> SelectOverfullLists()
+            // Selects the list of a node at a level, in place. Runs on any thread, while no other thread writes the nodes or reads this list.
+            public void SelectInPlace(int nodeIndex, int level)
             {
-                _filterEdgesWorker.Owner = this;
-                try
-                {
-                    while (runner.IsCancelled is false && parent._listsToSelect.TryDequeue(out var overfull))
-                    {
-                        if (_searchState.GetNodeByIndex(overfull.Node).EdgesPerLevel[overfull.Level].Count <= _searchState.Options.MaxEdgesAtLevel(overfull.Level))
-                            continue;
+                ref var node = ref _searchState.GetNodeByIndex(nodeIndex);
+                ref var ids = ref node.EdgesPerLevel[level];
+                ref var edges = ref node.EdgesIndexesPerLevel[level];
 
-                        _requiresEdgeFiltering.Clear();
-                        _requiresEdgeFiltering.Add(overfull.Node);
-                        foreach (var item in SelectRequiredLists(overfull.Level))
-                            yield return item;
-                    }
-                }
-                finally
+                _indexes.Clear();
+                _vectors.Clear();
+                foreach (var idx in edges.ToSpan())
                 {
-                    runner.Done();
+                    // A list may hold an edge twice, and keeps it once. PERF: The list is short, so a scan finds the repeated edge.
+                    if (idx == nodeIndex || _indexes.Contains(idx))
+                        continue;
+
+                    _indexes.Add(idx);
+                    _vectors.Add(_searchState.GetNodeByIndex(idx).GetVectorUnmanagedSpan(_searchState));
+                }
+
+                _filterEdgesWorker.Select(this, node.GetVectorUnmanagedSpan(_searchState), level);
+                PortableExceptions.ThrowIf<InvalidOperationException>(_candidates.Count == 0, "Cannot add a node to the graph without any edges after heuristic");
+
+                ids.Clear();
+                edges.Clear();
+                foreach (var idx in _candidates)
+                {
+                    ids.AddUnsafe(_searchState.GetNodeByIndex(idx).NodeId);
+                    edges.AddUnsafe(idx);
                 }
             }
 
@@ -550,6 +581,14 @@ public partial class Hnsw
                     _src = src;
                     CurrentNodeIndex = currentNodeIndex;
                     Level = level;
+                }
+
+                // Selects from the work lists of the owner, on the calling thread.
+                public void Select(NodePlacement owner, UnmanagedSpan src, int level)
+                {
+                    Owner = owner;
+                    Reset(src, -1, level);
+                    DoWork();
                 }
 
                 protected override void DoWork()
@@ -875,7 +914,7 @@ public partial class Hnsw
                 _inFlightIndexes.Remove(node);
             }
 
-            public NodePlacementRunner(Registration parent, int activeTasksCount, CancellationToken token, bool selectsOverfullLists = false)
+            public NodePlacementRunner(Registration parent, int activeTasksCount, CancellationToken token)
             {
                 _mainCts = CancellationTokenSource.CreateLinkedTokenSource(token, _errorCts.Token);
                 _activeTasksCount = activeTasksCount;
@@ -888,7 +927,7 @@ public partial class Hnsw
                 for (int i = 0; i < activeTasksCount; i++)
                 {
                     var placement = new NodePlacement(parent, this);
-                    Enqueue((selectsOverfullLists ? placement.SelectOverfullLists() : placement.Process()).GetEnumerator());
+                    Enqueue(placement.Process().GetEnumerator());
                 }
             }
 
