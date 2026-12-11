@@ -109,6 +109,7 @@ namespace Sparrow.Server.Platform
             RandomAccess = 1 << 10,
             Prefetch = 1 << 11,
             Anonymous = 1 << 12,
+            DataFile = 1 << 13, // an environment's data file, written in place
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -635,6 +636,7 @@ namespace Sparrow.Server.Platform
             VectoredFileIo,
             FileIo,
             IoRing,
+            Mmap,
         }
         
         [StructLayout(LayoutKind.Sequential)]

@@ -65,5 +65,24 @@ namespace FastTests.Issues
             var error = Assert.Throws<InvalidOperationException>(() => configuration.Initialize());
             Assert.Contains("not supported on Windows", error.Message);
         }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Windows)]
+        public void MmapWriteModeInitializesOnWindows()
+        {
+            var configuration = RavenConfiguration.CreateForServer(null);
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), "Mmap");
+
+            configuration.Initialize();
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Linux | RavenPlatform.OsX)]
+        public void MmapWriteModeFailsClearlyOutsideWindows()
+        {
+            var configuration = RavenConfiguration.CreateForServer(null);
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), "Mmap");
+
+            var error = Assert.Throws<InvalidOperationException>(() => configuration.Initialize());
+            Assert.Contains("Windows only", error.Message);
+        }
     }
 }

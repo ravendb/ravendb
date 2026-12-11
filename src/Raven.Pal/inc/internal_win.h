@@ -25,6 +25,10 @@ struct handle_global_state
 
     uint32_t ref_count;
     int32_t open_flags;
+    
+    // a mapped OPEN_FILE_DATA_FILE is written using a private writable mmap, to better control the writeback from Windows kernel
+    bool write_through_view;
+
     char* file_path;
     struct dirty_bitmap* dirty_bitmap;
 
