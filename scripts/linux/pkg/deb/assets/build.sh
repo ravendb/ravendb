@@ -16,24 +16,9 @@ export RAVENDB_VERSION_MINOR=$( egrep -o -e '^[0-9]+.[0-9]+' <<< "$RAVENDB_VERSI
 
 set -e
 
-MS_DEB_NAME="/cache/packages-microsoft-prod_${DISTRO_VERSION}.deb"
-if ! (test -f "${MS_DEB_NAME}" \
-    || wget -O "${MS_DEB_NAME}" "https://packages.microsoft.com/config/ubuntu/${DISTRO_VERSION}/packages-microsoft-prod.deb"); then
-     echo "Could not obtain packages-microsoft-prod.deb"
-     exit 1
-fi
-
-dpkg -i $MS_DEB_NAME
-
-# Microsoft's feed carries no .NET 8 runtime for Ubuntu 26.04 and later - it ships only 10.0 - so
-# the dependency lookup further down cannot resolve there and the build aborts. ppa:dotnet/backports
-# does serve 8.0 for those releases (this is the same PPA the v7.2 branch uses for every release).
-# Added only for 26.04+, so dependency resolution on the older releases, which works against
-# Microsoft's feed today, is left exactly as it was.
-if [[ $release -ge 26 ]]; then
-    add-apt-repository ppa:dotnet/backports -y
-fi
-
+# The .NET 10 runtime packages come from ppa:dotnet/backports (as on the v7.2 branch),
+# Microsoft's feed does not serve them for every supported Ubuntu release.
+add-apt-repository ppa:dotnet/backports -y
 apt update
 
 DOWNLOAD_URL=${DOWNLOAD_URL:-"https://daily-builds.s3.amazonaws.com/RavenDB-${RAVENDB_VERSION}-${RAVEN_PLATFORM}.tar.bz2"}
@@ -54,14 +39,10 @@ export DOTNET_RUNTIME_VERSION="$DOTNET_VERSION_MINOR"
 if [[ $release -eq 24 && $RAVEN_PLATFORM == "raspberry-pi" ]]; then
     DOTNET_RUNTIME_DEPS="libicu74, libc6 (>= 2.38), libgcc-s1 (>= 3.0), liblttng-ust1t64 (>= 2.13.0), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), zlib1g (>= 1:1.1.4)"
 else
-    if [[ $release -ge 24 ]]; then
-        DOTNET_RUNTIME_DEPS_PKG="dotnet-runtime-$DOTNET_RUNTIME_VERSION"
-    else
-        # Show dependencies for amd64 since that's the only platform Microsoft ships package for,
-        # however the dependencies are the same at the moment.
-        DOTNET_RUNTIME_DEPS_PKG="dotnet-runtime-deps-$DOTNET_RUNTIME_VERSION:amd64"
-    fi
-    
+    DOTNET_RUNTIME_DEPS_PKG="dotnet-runtime-$DOTNET_RUNTIME_VERSION"
+    # display available packages
+    apt-cache search dotnet-runtime
+
     # get depenencies and remove dotnet-host* dependencies
     DOTNET_RUNTIME_DEPS=$(apt show $DOTNET_RUNTIME_DEPS_PKG 2>/dev/null | sed -n -e 's/Depends: //p' | sed -E 's/(^|, )dotnet-host[^,]*(, |$)/\1/; s/, $//')
     if [ -z "$DOTNET_RUNTIME_DEPS" ]; then

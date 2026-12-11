@@ -292,7 +292,9 @@ namespace SlowTests.Issues
                 ModifyDatabaseName = s => dbNameA
             });
             long[] ids = new long[3];
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
             for (int i = 0; i < 3; i++)
             {
@@ -401,7 +403,9 @@ namespace SlowTests.Issues
                 await s.LoadAsync<object>("users/ayende");
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
             await storeA.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
             {
@@ -551,7 +555,9 @@ namespace SlowTests.Issues
                 await s.LoadAsync<object>("users/ayende");
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await storeB.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -677,7 +683,9 @@ namespace SlowTests.Issues
                 await s.SaveChangesAsync();
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await storeA.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -775,7 +783,9 @@ namespace SlowTests.Issues
                 ClientCertificate = adminCert,
             });
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             var result = await hubStore.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -859,7 +869,9 @@ namespace SlowTests.Issues
                 ClientCertificate = adminCert,
             });
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hubStore.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1002,7 +1014,9 @@ namespace SlowTests.Issues
                 ClientCertificate = adminCert,
             });
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hubStore.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1172,10 +1186,14 @@ namespace SlowTests.Issues
                 ClientCertificate = adminCert,
             });
 
+#pragma warning disable SYSLIB0057
             var fooCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
+#pragma warning disable SYSLIB0057
             var barCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate3Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hubStore.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1423,7 +1441,9 @@ namespace SlowTests.Issues
                 await s.SaveChangesAsync();
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(certificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await storeA.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1658,7 +1678,9 @@ namespace SlowTests.Issues
                 Assert.True(changeVector.Contains(sinkDatabaseId));
     }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(hubCertificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hub.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1784,7 +1806,9 @@ namespace SlowTests.Issues
                 Assert.True(changeVector.Contains(sinkClusterId));
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(hubCertificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hub.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -1927,7 +1951,9 @@ namespace SlowTests.Issues
                 Assert.True(hubDatabaseIds.Any(id => changeVector.Contains(id)));
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(hubCertificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hub.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
@@ -2053,7 +2079,9 @@ namespace SlowTests.Issues
                 Assert.True(changeVector.Contains(hubClusterId));
             }
 
+#pragma warning disable SYSLIB0057
             var pullCert = new X509Certificate2(File.ReadAllBytes(hubCertificates.ClientCertificate2Path), (string)null,
+#pragma warning restore SYSLIB0057
                 X509KeyStorageFlags.Exportable);
 
             await hub.Maintenance.SendAsync(new PutPullReplicationAsHubOperation(new PullReplicationDefinition
