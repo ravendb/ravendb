@@ -471,7 +471,7 @@ static int32_t _open_pager_file(HANDLE h,
         return SUCCESS;
     }
 
-    DWORD flProtect = (global_state->open_flags & OPEN_FILE_WRITABLE_MAP) ? PAGE_READWRITE : PAGE_READONLY;
+    DWORD flProtect = (global_state->open_flags & OPEN_FILE_WRITABLE_MAP) || global_state->write_through_view ? PAGE_READWRITE : PAGE_READONLY;
     m = CreateFileMapping(h, NULL, flProtect, 0, 0, NULL);
 
     if (m == NULL)
@@ -499,7 +499,7 @@ static int32_t _open_pager_file(HANDLE h,
         goto Error;
     }
 
-    if (global_state->open_flags & OPEN_FILE_WRITABLE_MAP)
+    if ((global_state->open_flags & OPEN_FILE_WRITABLE_MAP) || global_state->write_through_view)
     {
         wmem = MapViewOfFile(m, FILE_MAP_WRITE, 0, 0, 0);
         if (wmem == NULL)
@@ -530,7 +530,7 @@ static int32_t _open_pager_file(HANDLE h,
     handle_ptr->file_mapping_handle = INVALID_HANDLE_VALUE;
     *handle = handle_ptr;
     *memory = mem;
-    *writable_memory = wmem;
+    *writable_memory = (global_state->open_flags & OPEN_FILE_WRITABLE_MAP) ? wmem : NULL;
     *memory_size = file_size.QuadPart;
     return SUCCESS;
 
@@ -590,6 +590,9 @@ rvn_init_pager(const char *filename,
     }
     global_state->open_flags = open_flags;
     global_state->ref_count = 1;
+    if ((open_flags & OPEN_FILE_DATA_FILE) && (open_flags & (OPEN_FILE_READ_ONLY | OPEN_FILE_DO_NOT_MAP)) == 0 &&
+        g_cfg.write_mode != rvn_write_mode_file_io)
+        global_state->write_through_view = true;
     InitializeCriticalSection(&global_state->lock);
     LPCWSTR file_path_unicode = (LPCWSTR)filename;
     global_state->file_path = ConvertLPCWSTRToUTF8(file_path_unicode);
@@ -790,6 +793,20 @@ rvn_increase_pager_size(void *handle,
     *memory = NULL;
     *memory_size = 0;
 
+    // writes move to the new view, so the old one is flushed now: a sync only has to flush the newest view
+    if (handle_ptr->write_address != NULL && handle_ptr->global_state->write_through_view)
+    {
+        struct rvn_writeback_stats stats;
+        int32_t rc = rvn_pager_writeback_dirty(handle, 1, WRITEBACK_DEFAULT_BLOCK_SIZE, 0, &stats, detailed_error_code);
+        if (rc != SUCCESS)
+            return rc;
+        if (!FlushViewOfFile(handle_ptr->write_address, 0))
+        {
+            *detailed_error_code = GetLastError();
+            return FAIL_FLUSH_VIEW_OF_FILE;
+        }
+    }
+
     HANDLE h;
     if (!DuplicateHandle(GetCurrentProcess(),
                          handle_ptr->file_handle,
@@ -849,7 +866,7 @@ rvn_close_pager(
             *detailed_error_code = GetLastError();
             rc = FAIL_MAP_VIEW_OF_FILE;
         }
-        if (handle_ptr->global_state->open_flags & OPEN_FILE_WRITABLE_MAP)
+        if (handle_ptr->write_address != NULL)
         {
             if (!UnmapViewOfFile(handle_ptr->write_address))
             {
@@ -894,6 +911,12 @@ rvn_sync_pager(void *handle,
                int32_t *detailed_error_code)
 {
     struct handle *handle_ptr = handle;
+    if (handle_ptr->write_address != NULL && handle_ptr->global_state->write_through_view &&
+        !FlushViewOfFile(handle_ptr->write_address, 0))
+    {
+        *detailed_error_code = GetLastError();
+        return FAIL_SYNC_FILE;
+    }
     if (!FlushFileBuffers(handle_ptr->file_handle))
     {
         *detailed_error_code = GetLastError();
@@ -960,22 +983,42 @@ int32_t rvn_write_file_io(
     return SUCCESS;
 }
 
+static int32_t
+rvn_write_view(void *handle, struct page_to_write *buffers, int32_t count, int32_t *detailed_error_code)
+{
+    struct handle *handle_ptr = handle;
+    for (int32_t i = 0; i < count; i++)
+    {
+        int64_t offset = buffers[i].page_num * VORON_PAGE_SIZE;
+        int64_t size = (int64_t)buffers[i].count_of_pages * VORON_PAGE_SIZE;
+        if (offset + size > handle_ptr->allocation_size)
+        {
+            *detailed_error_code = ERROR_INVALID_PARAMETER;
+            return FAIL_WRITE_FILE;
+        }
+        memcpy((char *)handle_ptr->write_address + offset, buffers[i].ptr, (size_t)size);
+    }
+    _mark_dirty_pages(handle, buffers, count);
+    return SUCCESS;
+}
+
 EXPORT
 rvn_writer rvn_get_writer(void *handle)
 {
-    (void)handle;
-    return rvn_write_file_io;
+    return ((struct handle *)handle)->global_state->write_through_view ? rvn_write_view : rvn_write_file_io;
 }
 
-// Windows has no write ring, so FileIo is the only write mode
+// data files are written through a mapped view (Mmap, the default) or with WriteFile (FileIo); Windows has no write ring
 PRIVATE int32_t
 rvn_one_time_init(int32_t *detailed_error_code)
 {
     switch (g_cfg.write_mode)
     {
     case rvn_mode_default:
+    case rvn_write_mode_mmap:
+        g_cfg.write_mode = rvn_write_mode_mmap;
+        return SUCCESS;
     case rvn_write_mode_file_io:
-        g_cfg.write_mode = rvn_write_mode_file_io;
         return SUCCESS;
     default:
         *detailed_error_code = ERROR_NOT_SUPPORTED;

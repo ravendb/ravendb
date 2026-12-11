@@ -193,7 +193,7 @@ public class StorageIoAnalyzer(DebugPackageContent packageContent, DebugPackageA
             .GroupBy(r => r.Server.StorageIo.WriteMode.Effective)
             .Select(g => $"{g.Key} on {string.Join(", ", g.Select(DescribeNode))}"));
 
-        bool fellBack = nodes.Any(r => r.Server.StorageIo.WriteMode is { Configured: Pal.RvnWriteMode.Auto, Effective: not Pal.RvnWriteMode.IoRing });
+        bool fellBack = nodes.Any(r => r.Server.StorageIo.WriteMode is { Configured: Pal.RvnWriteMode.Auto, Effective: not (Pal.RvnWriteMode.IoRing or Pal.RvnWriteMode.Mmap) });
 
         clusterWideIssues.Add(new DetectedIssue(
             "Nodes write data files in different modes",
@@ -208,7 +208,7 @@ public class StorageIoAnalyzer(DebugPackageContent packageContent, DebugPackageA
         static string DescribeNode(DebugPackageNodeReport r)
         {
             StorageWriteModeInfo mode = r.Server.StorageIo.WriteMode;
-            bool expected = mode.Configured == mode.Effective || mode is { Configured: Pal.RvnWriteMode.Auto, Effective: Pal.RvnWriteMode.IoRing };
+            bool expected = mode.Configured == mode.Effective || mode is { Configured: Pal.RvnWriteMode.Auto, Effective: Pal.RvnWriteMode.IoRing or Pal.RvnWriteMode.Mmap };
             return expected ? r.NodeTag : $"{r.NodeTag} (configured {mode.Configured})";
         }
     }

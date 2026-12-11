@@ -280,7 +280,7 @@ namespace Raven.Server.Config.Categories
         [ConfigurationEntry("Storage.IoRingMaxFiles", ConfigurationEntryScope.ServerWideOnly)]
         public int? IoRingMaxFiles { get; set; }
 
-        [Description("EXPERT: The write mode for writing to the data file (Auto/VectoredFileIo/FileIo/IoRing). IoRing is supported on Linux only, and VectoredFileIo everywhere except Windows.")]
+        [Description("EXPERT: The write mode for writing to the data file (Auto/VectoredFileIo/FileIo/IoRing/Mmap). IoRing is supported on Linux only, Mmap on Windows only, and VectoredFileIo everywhere except Windows. On Windows, Auto writes data files through a memory-mapped view (Mmap) and FileIo writes them with WriteFile.")]
         [DefaultValue(Pal.RvnWriteMode.Auto)]
         [ConfigurationEntry("Storage.WriteMode", ConfigurationEntryScope.ServerWideOnly)]
         public Pal.RvnWriteMode WriteMode { get; set; }
@@ -358,7 +358,13 @@ namespace Raven.Server.Config.Categories
             {
                 throw new InvalidOperationException(
                     $"'{modeKey}' is set to '{Pal.RvnWriteMode.VectoredFileIo}', which is not supported on Windows. " +
-                    $"Use '{modeKey}={Pal.RvnWriteMode.Auto}' or '{modeKey}={Pal.RvnWriteMode.FileIo}'.");
+                    $"Use '{modeKey}={Pal.RvnWriteMode.Auto}', '{modeKey}={Pal.RvnWriteMode.Mmap}' or '{modeKey}={Pal.RvnWriteMode.FileIo}'.");
+            }
+
+            if (PlatformDetails.RunningOnWindows == false && WriteMode == Pal.RvnWriteMode.Mmap)
+            {
+                throw new InvalidOperationException(
+                    $"'{modeKey}' is set to '{Pal.RvnWriteMode.Mmap}', which is supported on Windows only. Use '{modeKey}={Pal.RvnWriteMode.Auto}'.");
             }
 
             if (WriteMode == Pal.RvnWriteMode.IoRing && IoRingQueueSize == -1)

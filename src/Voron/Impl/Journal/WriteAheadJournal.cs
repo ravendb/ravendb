@@ -752,7 +752,7 @@ namespace Voron.Impl.Journal
                 // last flushed journal might not exist because it could be already deleted and the only journal we have is empty
                 if (instanceOfLastFlushedJournal != null)
                 {
-                    _journalApplicator.SetLastFlushed(lastFlushedTxId, instanceOfLastFlushedJournal, toDelete, null);
+                    _journalApplicator.SetLastFlushed(lastFlushedTxId, instanceOfLastFlushedJournal, toDelete, null, _env.CurrentStateRecord.DataPagerState);
                 }
             }
 
@@ -967,14 +967,15 @@ namespace Voron.Impl.Journal
                 List<JournalFile> JournalsToDelete,
                 List<(string Path, long Journal)> PathsToSync,
                 TreeRootHeader Root,
-                long LastPageNumber)
+                long LastPageNumber,
+                Pager.State DataPagerState)
             {
                 public readonly SingleUseFlag DoneFlag = new();
 
                 public long JournalId => Journal?.Number ?? -1;
                 public bool IsValid => Journal != null && JournalsToDelete != null;
 
-                public static LastFlushState Empty => new(-1, null, null, null, default, -1);
+                public static LastFlushState Empty => new(-1, null, null, null, default, -1, null);
             }
 
             private LastFlushState _lastFlushed = LastFlushState.Empty;
@@ -1454,7 +1455,7 @@ namespace Voron.Impl.Journal
                     pathsToSync = _waj._linkedJournalsRecord.GetFoldersToSync(journalsToDelete.Max(x => x.Number));
                 }
 
-                SetLastFlushed(flushedRecord.TransactionId, journalFile, journalsToDelete, pathsToSync);
+                SetLastFlushed(flushedRecord.TransactionId, journalFile, journalsToDelete, pathsToSync, txw.DataPagerState);
 
                 if (_waj._files.Count == 0)
                 {
@@ -1513,14 +1514,13 @@ namespace Voron.Impl.Journal
             /// Push data to the drive, in a paced manner, so if we have 1GB to write, we won't push that all at once. 
             /// We send it in blocks, and that avoids saturating the I/O channels, so journal writes aren't "stuck in a traffic jam".
             /// </summary>
-            private Pal.WritebackStats WritebackDirtyRanges()
+            private Pal.WritebackStats WritebackDirtyRanges(Pager.State dataPagerState)
             {
                 var options = _waj._env.Options;
                 if (_writebackNotSupported)
                     return default;
 
                 var dataPager = _waj._env.DataPager;
-                var dataPagerState = _waj._env.CurrentStateRecord.DataPagerState;
                 var depth = PinnedWritebackDepth ?? DefaultWritebackPipelineDepth;
 
                 var rc = Pal.rvn_pager_writeback_dirty(dataPagerState.Handle, depth,
@@ -1778,15 +1778,15 @@ namespace Voron.Impl.Journal
                     DateTime startedAt = DateTime.UtcNow;
                     var sp = Stopwatch.StartNew();
                     var dataPager = parent._waj._env.DataPager;
-                    var currentStateRecord = parent._waj._env.CurrentStateRecord;
-                    var dataPagerState = currentStateRecord.DataPagerState;
+                    var dataPagerState = _lastFlushed.DataPagerState;
                     var options = parent._waj._env.Options;
                     var gate = options.SyncWritebackBlockSizeInMb > 0 ? options.DeviceWriteBudget : null;
 
                     // In trickle mode, we already initiated the writeback, so we don't need to do it again here.
                     // In drain mode, we drain first to avoid big I/O hitting all at once, causing congestion.
-                    bool drain = gate?.ShouldDrain() == true;
-                    Pal.WritebackStats writebackStats = drain ? parent.WritebackDirtyRanges() : default;
+                    // Windows has no trickle (FlushViewOfFile waits), so it always drains, in blocks, before the sync.
+                    bool drain = gate != null && (PlatformDetails.RunningOnWindows || gate.ShouldDrain());
+                    Pal.WritebackStats writebackStats = drain ? parent.WritebackDirtyRanges(dataPagerState) : default;
                     TimeSpan writeback = drain ? sp.Elapsed : TimeSpan.Zero;
 
                     // The coming sync will cover all the dirty pages, no need for trickling to the disk
@@ -2437,13 +2437,14 @@ namespace Voron.Impl.Journal
                 current.Release();
             }
 
-            public void SetLastFlushed(long lastTransactionId, JournalFile journalFile, List<JournalFile> journalFiles, List<(string Path, long Journal)> pathsToSync)
+            public void SetLastFlushed(long lastTransactionId, JournalFile journalFile, List<JournalFile> journalFiles, List<(string Path, long Journal)> pathsToSync,
+                Pager.State dataPagerState)
             {
                 var lastFlushedTxHeader = journalFile.GetLastReadTxHeader(lastTransactionId, _waj._env.HeaderAccessor.JournalId);
          
                 var newState = new LastFlushState(lastTransactionId, 
                     journalFile, journalFiles, pathsToSync,
-                    lastFlushedTxHeader.Root, lastFlushedTxHeader.LastPageNumber);
+                    lastFlushedTxHeader.Root, lastFlushedTxHeader.LastPageNumber, dataPagerState);
 
                 if (lastTransactionId != lastFlushedTxHeader.TransactionId)
                 {
