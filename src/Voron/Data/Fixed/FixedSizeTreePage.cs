@@ -13,7 +13,7 @@ namespace Voron.Data.Fixed
     // The widths are chosen from the actual ranges, not from habit:
     //   _entrySize            <= a page, and a branch entry is 16 bytes
     //   LastSearchPosition    <= entries per page (~1000 at the smallest entry size)
-    //   _tombstoneBitmapSize  <= 126 bytes at the smallest entry size (see the assert)
+    //   _tombstoneBitmapSize  <= 126 bytes at the smallest entry size, computed once by the tree
     //   LastMatch             is only ever tested for its SIGN
     // PageSize is not stored at all: every construction site passes
     // Constants.Storage.PageSize, so it is a constant rather than a per-page field.
@@ -23,7 +23,7 @@ namespace Voron.Data.Fixed
         private readonly byte* _ptr;
         private ushort _entrySize;
 
-        private byte _tombstoneBitmapSize; // cached, 0 means uncomputed
+        private readonly byte _tombstoneBitmapSize; // of a leaf of this tree, also kept by a branch that may become a leaf
 
         public sbyte LastMatch; // sign only
         public short LastSearchPosition;
@@ -35,13 +35,15 @@ namespace Voron.Data.Fixed
             get => _ptr != null;
         }
 
-        public FixedSizeTreePage(byte* b, int entrySize, int pageSize)
+        public FixedSizeTreePage(byte* b, int entrySize, int pageSize, int tombstonesBitmapSize)
         {
             Debug.Assert(pageSize == Constants.Storage.PageSize,
                 $"FixedSizeTreePage assumes {Constants.Storage.PageSize} byte pages, got {pageSize}");
+            Debug.Assert(tombstonesBitmapSize == GetTombstonesLayout(pageSize, entrySize).BitmapSize,
+                $"tombstone bitmap of {tombstonesBitmapSize} bytes does not match entries of {entrySize} bytes");
 
             _ptr = b;
-            _tombstoneBitmapSize = 0;
+            _tombstoneBitmapSize = checked((byte)tombstonesBitmapSize);
             LastMatch = 0;
             LastSearchPosition = 0;
             Dirty = false;
@@ -55,7 +57,6 @@ namespace Voron.Data.Fixed
         public void RefreshEntrySize()
         {
             _entrySize = checked((ushort)(IsBranch ? FixedSizeTree<TVal>.BranchEntrySize : LeafEntrySize));
-            _tombstoneBitmapSize = 0;
         }
 
         private FixedSizeTreePageHeader* Header
@@ -286,18 +287,8 @@ namespace Voron.Data.Fixed
 
         private int TombstonesBitmapSize
         {
-            get
-            {
-                if (_tombstoneBitmapSize == 0)
-                {
-                    var size = GetTombstonesLayout(Constants.Storage.PageSize, LeafEntrySize).BitmapSize;
-                    Debug.Assert(size > 0 && size <= byte.MaxValue,
-                        $"tombstone bitmap of {size} bytes does not fit the byte-wide cache");
-                    _tombstoneBitmapSize = (byte)size;
-                }
-
-                return _tombstoneBitmapSize;
-            }
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get { return _tombstoneBitmapSize; }
         }
 
         private byte* TombstonesBitmap

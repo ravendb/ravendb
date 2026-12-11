@@ -984,10 +984,14 @@ namespace Voron
                 }
             }
 
+            (long AllocatedSize, long PhysicalSize) dataFile;
+            using (var tx = ReadTransaction())
+                dataFile = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState);
+
             return new SizeReport
             {
-                DataFilePhysicalSizeInBytes = _currentStateRecord.DataPagerState.TotalPhysicalSpace,
-                DataFileAllocatedSizeInBytes = _currentStateRecord.DataPagerState.TotalAllocatedSize,
+                DataFilePhysicalSizeInBytes = dataFile.PhysicalSize,
+                DataFileAllocatedSizeInBytes = dataFile.AllocatedSize,
                 JournalsInBytes = journalsSize,
                 HardLinkedJournalsInBytes = hardLinkedJournalsSize,
                 TempBuffersInBytes = tempBuffers,
@@ -1052,7 +1056,7 @@ namespace Voron
             return generator.Generate(new ReportInput
             {
                 AllocatedSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalAllocatedSize,
-                PhysicalSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalPhysicalSpace,
+                PhysicalSizeInBytes = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState).PhysicalSize,
                 NumberOfAllocatedPages = numberOfAllocatedPages,
                 NumberOfFreePages = numberOfFreePages,
                 NextPageNumber = NextPageNumber,
@@ -1368,7 +1372,7 @@ namespace Voron
             var detailedReportInput = new DetailedReportInput
             {
                 AllocatedSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalAllocatedSize,
-                PhysicalSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalPhysicalSpace,
+                PhysicalSizeInBytes = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState).PhysicalSize,
                 NumberOfAllocatedPages = numberOfAllocatedPages,
                 NumberOfFreePages = numberOfFreePages,
                 NextPageNumber = NextPageNumber,

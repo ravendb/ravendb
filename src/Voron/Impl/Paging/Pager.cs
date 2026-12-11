@@ -70,7 +70,6 @@ public unsafe partial class Pager : IDisposable
 
         pager.Write = Pal.rvn_get_writer(handle);
         var state = new State(pager, readOnlyMemory, writeMemory, memorySize, handle, pageSize ?? options.PageSize);
-        (state.TotalAllocatedSize, state.TotalPhysicalSpace) = pager.GetFileSize(state);
         pager.InstallState(state);
         if (Pal.rvn_pager_get_device_id(handle, out var deviceId, out _) == PalFlags.FailCodes.Success)
             pager.DeviceBudget = DeviceWriteBudget.GetForDevice(deviceId, filename, options.SyncWritebackBarrierCostThresholdTicks,
@@ -103,7 +102,6 @@ public unsafe partial class Pager : IDisposable
 
         pager.Write = Pal.rvn_get_writer(handle);
         var state = new State(pager, readOnlyMemory, writeMemory, memorySize, handle, options.PageSize);
-        state.TotalPhysicalSpace = memorySize;
         pager.InstallState(state);
         pager.Initialize(memorySize);
         pager._canPrefetch = false;

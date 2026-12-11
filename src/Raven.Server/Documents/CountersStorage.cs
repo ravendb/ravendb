@@ -36,7 +36,7 @@ namespace Raven.Server.Documents
         public const string DbIds = "@dbIds";
         public const string Values = "@vals";
         public const string CounterNames = "@names";
-        public static int SizeOfCounterValues = sizeof(CounterValues);
+        public static readonly int SizeOfCounterValues = sizeof(CounterValues); // readonly, so the JIT folds it
         public readonly IndexingMethods Indexing;
 
         internal readonly List<ByteStringContext<ByteStringMemoryCache>.InternalScope> _counterModificationMemoryScopes =
