@@ -10,6 +10,7 @@ using Raven.Client;
 using Raven.Client.Documents.Queries;
 using Raven.Client.Documents.Session;
 using Raven.Server.Documents;
+using Raven.Server.Integrations.PostgreSQL.VirtualCatalog;
 using Raven.Server.Logging;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -79,9 +80,13 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         // whether to suppress RqlQuery's auto-included id/json columns - if the user
         // explicitly listed columns, they shouldn't get magic extras tacked on.
         public static bool TryParse(string sql, int[] parameterTypes, DocumentDatabase documentDatabase, out string rql, out bool hasExplicitProjection)
+            => TryParse(sql, parameterTypes, documentDatabase, out rql, out hasExplicitProjection, out _);
+
+        public static bool TryParse(string sql, int[] parameterTypes, DocumentDatabase documentDatabase, out string rql, out bool hasExplicitProjection, out bool includeJsonColumn)
         {
             rql = null;
             hasExplicitProjection = false;
+            includeJsonColumn = false;
 
             if (Logger.IsDebugEnabled)
                 Logger.Debug($"{nameof(PgSqlToRqlTranslator)}.{nameof(TryParse)} invoked with SQL: {sql}");
@@ -112,6 +117,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     throw new NotSupportedException("Only SELECT statements are supported.");
 
                 hasExplicitProjection = HasExplicitProjection(stmt.Stmt.SelectStmt);
+                includeJsonColumn = ProjectionIncludesJsonColumn(stmt.Stmt.SelectStmt);
                 rql = TranslateSelectStatement(stmt.Stmt.SelectStmt, documentDatabase);
                 return LogSuccess(sql, rql);
             }
@@ -131,10 +137,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         // `SELECT count(*) FROM t [WHERE ...]` is the one scalar aggregate RQL answers exactly: a count
         // query (page size 0) drains the filtered enumerator and reports TotalResults. Kept out of
         // TryParse because its other callers (PowerBI) discard the count shape and must keep rejecting it.
-        public static bool TryParseScalarCount(string sql, DocumentDatabase documentDatabase, out string rql, out string[] columnNames)
+        public static bool TryParseScalarCount(string sql, DocumentDatabase documentDatabase, out string rql, out ScalarCountShape shape)
         {
             rql = null;
-            columnNames = null;
+            shape = null;
 
             try
             {
@@ -145,7 +151,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (stmts[0]?.Stmt?.SelectStmt is not { } selectStmt)
                     return false;
 
-                if (TryGetScalarCountColumns(selectStmt, out columnNames) == false)
+                if (TryGetScalarCountShape(selectStmt, out shape) == false)
                     return false;
 
                 rql = TranslateSelectStatement(selectStmt, documentDatabase, asScalarCount: true);
@@ -154,24 +160,26 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             catch (NotSupportedException)
             {
                 rql = null;
-                columnNames = null;
+                shape = null;
                 return false;
             }
         }
 
-        // Only count(*) qualifies: count(x) counts non-null values and count(distinct x) needs dedup,
+        // Only row-counting aggregates qualify: count(x) counts non-null values and count(distinct x) needs dedup,
         // neither of which TotalResults reports. Everything else - other aggregates, a bare column,
         // DISTINCT, GROUP BY - keeps falling through to ScalarAggregateWithoutGroupBy.
-        private static bool TryGetScalarCountColumns(SelectStmt selectStmt, out string[] columnNames)
+        private static bool TryGetScalarCountShape(SelectStmt selectStmt, out ScalarCountShape shape)
         {
-            columnNames = null;
+            shape = null;
 
             if (selectStmt.GroupClause is { Count: > 0 } ||
                 selectStmt.DistinctClause is { Count: > 0 } ||
                 selectStmt.SortClause is { Count: > 0 } ||
-                selectStmt.HavingClause != null ||
                 selectStmt.WithClause != null ||
                 selectStmt.LimitOffset != null)
+                return false;
+
+            if (selectStmt.HavingClause != null && IsRowCountPositiveTest(selectStmt.HavingClause) == false)
                 return false;
 
             // SQL `LIMIT 0` returns no rows at all, which this always-one-row path can't express.
@@ -186,30 +194,48 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 return false;
 
             var names = new string[targets.Count];
+            var nullWhenNoRows = new bool[targets.Count];
             for (int i = 0; i < targets.Count; i++)
             {
                 var resTarget = targets[i]?.ResTarget;
-                if (IsCountStar(resTarget?.Val?.FuncCall) == false)
+                var func = resTarget?.Val?.FuncCall;
+                if (IsRowCount(func) == false)
                     return false;
 
-                names[i] = string.IsNullOrWhiteSpace(resTarget.Name) ? "count" : resTarget.Name;
+                var isSum = IsSumOfOne(func);
+                nullWhenNoRows[i] = isSum;
+                names[i] = string.IsNullOrWhiteSpace(resTarget.Name) ? (isSum ? "sum" : "count") : resTarget.Name;
             }
 
-            columnNames = names;
+            shape = new ScalarCountShape(names, nullWhenNoRows, OnlyWhenRowsExist: selectStmt.HavingClause != null);
             return true;
         }
 
-        private static bool IsCountStar(FuncCall func)
+        private static bool IsRowCount(FuncCall func)
         {
-            if (func == null || func.AggStar == false || func.AggDistinct || func.AggFilter != null || func.Over != null)
-                return false;
-
-            if (func.Args is { Count: > 0 })
+            if (func == null || func.AggDistinct || func.AggFilter != null || func.Over != null)
                 return false;
 
             // Match the last name segment so PowerBI's `pg_catalog.count(*)` is recognized too.
             var name = func.Funcname is { Count: > 0 } ? func.Funcname[^1]?.String?.Sval : null;
-            return string.Equals(name, "count", StringComparison.OrdinalIgnoreCase);
+
+            if (string.Equals(name, "count", StringComparison.OrdinalIgnoreCase))
+            {
+                if (func.AggStar)
+                    return func.Args is not { Count: > 0 };
+
+                return func.Args is [{ AConst: { Isnull: false } }];
+            }
+
+            return string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) && IsSumOfOne(func);
+        }
+
+        private static bool IsRowCountPositiveTest(Node having)
+        {
+            return having.AExpr is { Kind: A_Expr_Kind.AexprOp, Name: [{ String.Sval: ">" }] } comparison &&
+                   IsRowCount(comparison.Lexpr?.FuncCall) &&
+                   PgSqlAstHelpers.TryReadNonNegativeIntConst(comparison.Rexpr, out var bound) &&
+                   bound == 0;
         }
 
         private static bool LogSuccess(string sql, string rql)
@@ -228,11 +254,16 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         private static string TranslateSelectStatement(SelectStmt selectStmt, DocumentDatabase documentDatabase = null, bool asScalarCount = false)
         {
+            selectStmt = ResolveOrdinalReferences(selectStmt);
+
             if (selectStmt.FromClause is [{ JoinExpr: not null }])
                 return TranslateSimpleJoin(selectStmt);
 
             if (selectStmt.FromClause is not [{ RangeVar: { Relname: var relname } rangeVar }])
                 throw new NotSupportedException("FROM clause with collection or index name is required");
+
+            if (IsSystemCatalogRelation(rangeVar))
+                throw new NotSupportedException($"\"{relname}\" is a PostgreSQL system catalog table, not a RavenDB collection");
 
             var isIndex = string.Equals(rangeVar.Schemaname, "indexes", StringComparison.OrdinalIgnoreCase);
 
@@ -242,22 +273,27 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (isIndex && (relname.Contains('\'') || relname.Contains('\\')))
                 throw new NotSupportedException("Unsupported index name");
 
+            if (isIndex == false)
+                RejectTextCastOfNonTextFieldInWhere(documentDatabase, relname, selectStmt.WhereClause, rangeVar.Alias?.Aliasname);
+
             var isGroupBy = selectStmt.GroupClause != null && selectStmt.GroupClause.Count > 0;
             var q = new AsyncDocumentQuery<JObject>(session: null, indexName: isIndex ? relname : null, collectionName: isIndex ? null : relname, isGroupBy: isGroupBy);
             var fromAlias = rangeVar.Alias?.Aliasname;
 
             // Build WHERE clause (must be applied before GROUP BY)
-            if (selectStmt.WhereClause != null)
-                TranslateWhereClause(q, selectStmt.WhereClause, fromAlias);
+            var whereCanMatch = selectStmt.WhereClause == null || TranslateWhereClause(q, selectStmt.WhereClause, fromAlias);
 
             if (isGroupBy)
             {
-                ApplyGroupBy(q, selectStmt, fromAlias);
+                ApplyGroupBy(q, selectStmt, fromAlias, isIndex ? null : documentDatabase, relname);
             }
             else if (asScalarCount)
             {
                 // The caller runs this as an RQL count query, so neither the projection nor the SQL
                 // bounds may be emitted: in SQL they cap the single output row, not the count.
+                if (whereCanMatch == false)
+                    WhereMatchesNothing(q);
+
                 return BuildRql(q);
             }
             else
@@ -271,7 +307,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
                 {
                     var sortTypeMap = isIndex ? null : TryBuildSortTypeMap(documentDatabase, relname, selectStmt.SortClause, fromAlias, aliasToField);
-                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, sortTypeMap, aliasToField);
+                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, selectStmt.TargetList, sortTypeMap, aliasToField);
                 }
             }
 
@@ -295,7 +331,64 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 q.Take(limit.Value);
             }
 
+            if (whereCanMatch == false)
+                q.Take(0);
+
             return BuildRql(q);
+        }
+
+        private static bool IsSystemCatalogRelation(RangeVar rangeVar)
+        {
+            if (string.IsNullOrEmpty(rangeVar.Schemaname))
+                return PgVirtualDatabase.TryGetTable("pg_catalog", rangeVar.Relname, out _);
+
+            return string.Equals(rangeVar.Schemaname, "pg_catalog", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(rangeVar.Schemaname, "information_schema", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void WhereMatchesNothing(AsyncDocumentQuery<JObject> q)
+        {
+            q.WhereTrue();
+            q.AndAlso();
+            q.NegateNext();
+            q.WhereTrue();
+        }
+
+        private static SelectStmt ResolveOrdinalReferences(SelectStmt selectStmt)
+        {
+            var hasGroupOrdinal = selectStmt.GroupClause.Any(n => n.AConst?.Ival != null);
+            var hasSortOrdinal = selectStmt.SortClause.Any(n => n.SortBy?.Node?.AConst?.Ival != null);
+            if (hasGroupOrdinal == false && hasSortOrdinal == false)
+                return selectStmt;
+
+            var resolved = selectStmt.Clone();
+
+            for (int i = 0; i < resolved.GroupClause.Count; i++)
+            {
+                if (resolved.GroupClause[i].AConst?.Ival != null)
+                    resolved.GroupClause[i] = TargetAtOrdinal(resolved, resolved.GroupClause[i]);
+            }
+
+            foreach (var sortNode in resolved.SortClause)
+            {
+                if (sortNode.SortBy?.Node?.AConst?.Ival != null)
+                    sortNode.SortBy.Node = TargetAtOrdinal(resolved, sortNode.SortBy.Node);
+            }
+
+            return resolved;
+        }
+
+        private static Node TargetAtOrdinal(SelectStmt selectStmt, Node ordinalNode)
+        {
+            var position = ordinalNode.AConst.Ival.Ival;
+            if (position < 1 || position > selectStmt.TargetList.Count || IsSelectStar(selectStmt.TargetList))
+                throw new NotSupportedException($"Position {position} is not in the select list");
+
+            var val = selectStmt.TargetList[position - 1].ResTarget?.Val;
+            if (val == null)
+                throw new NotSupportedException($"Position {position} is not in the select list");
+
+            return val.Clone();
         }
 
         private static string BuildRql(AsyncDocumentQuery<JObject> q)
@@ -390,7 +483,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (value is int or long or short or byte or uint or ulong or ushort or sbyte)
                 return Convert.ToString(value, CultureInfo.InvariantCulture);
 
-            if (value is float or double or decimal)
+            if (value is float or double)
+                return RqlNumberLiteral.Format((IFormattable)value);
+
+            if (value is decimal)
                 return Convert.ToString(value, CultureInfo.InvariantCulture);
 
             if (value is DateTime dt)
@@ -566,14 +662,15 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return string.IsNullOrWhiteSpace(alias) == false && string.IsNullOrWhiteSpace(path) == false;
         }
 
-        private static void ApplyGroupBy(AsyncDocumentQuery<JObject> q, SelectStmt selectStmt, string fromAlias)
+        private static void ApplyGroupBy(AsyncDocumentQuery<JObject> q, SelectStmt selectStmt, string fromAlias, DocumentDatabase documentDatabase, string collection)
         {
             if (selectStmt.GroupClause is not { Count: > 0 })
                 throw UnsupportedGroupBy();
 
             var groupFieldNames = new List<string>(capacity: selectStmt.GroupClause.Count);
-            foreach (var groupKeyNode in selectStmt.GroupClause)
+            foreach (var groupClauseNode in selectStmt.GroupClause)
             {
+                var groupKeyNode = PgSqlAstHelpers.UnwrapTextCastOfColumn(groupClauseNode);
                 if (groupKeyNode.ColumnRef == null)
                     throw UnsupportedGroupBy();
 
@@ -585,12 +682,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             }
 
             // RavenDB applies a group-by query's WHERE to the REDUCED result (post-aggregation), not
-            // the source rows. SQL HAVING is also post-aggregation but the bridge doesn't translate it.
-            // Both would silently corrupt the aggregates, so reject them — except a WHERE that touches
-            // only GROUP BY keys, which is equivalent whether applied before or after grouping.
-            if (selectStmt.HavingClause != null)
-                throw UnsupportedGroupByHaving();
-
+            // the source rows, so a WHERE is only safe when it touches GROUP BY keys alone.
             if (selectStmt.WhereClause != null)
             {
                 var keySet = new HashSet<string>(groupFieldNames, StringComparer.OrdinalIgnoreCase);
@@ -631,11 +723,14 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             // a group, and projecting the group keys gives back exactly the distinct tuples.
             if (hasAnyAggregate == false)
             {
+                if (selectStmt.HavingClause != null)
+                    throw UnsupportedGroupByHaving();
+
                 var groupSet = new HashSet<string>(groupFieldNames, StringComparer.OrdinalIgnoreCase);
                 var projected = new List<string>(targets.Count);
                 foreach (var t in targets)
                 {
-                    var val = t.ResTarget?.Val;
+                    var val = PgSqlAstHelpers.UnwrapTextCastOfColumn(t.ResTarget?.Val);
                     if (val?.ColumnRef == null)
                         throw UnsupportedGroupBy();
 
@@ -665,25 +760,21 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 return;
             }
 
-            // Aggregate path: only single-column GROUP BY is representable in RQL today.
-            if (groupFieldNames.Count != 1)
-                throw UnsupportedGroupBy();
-
-            var groupFieldName = groupFieldNames[0];
+            var groupKeys = new HashSet<string>(groupFieldNames, StringComparer.OrdinalIgnoreCase);
+            var projectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var projections = new List<string>(capacity: targets.Count);
             var aggregates = new List<GroupByAggregate>(capacity: targets.Count);
-            var groupKeyProjected = false;
             foreach (var t in targets)
             {
-                var val = t.ResTarget?.Val;
+                var val = PgSqlAstHelpers.UnwrapTextCastOfColumn(t.ResTarget?.Val);
                 if (val == null)
                     throw UnsupportedGroupBy();
 
                 if (val.FuncCall == null)
                 {
-                    projections.Add(BuildProjectionForGroupByTarget(val, groupFieldName, t.ResTarget?.Name, fromAlias));
-                    groupKeyProjected = true;
+                    projections.Add(BuildProjectionForGroupByTarget(val, groupKeys, t.ResTarget?.Name, fromAlias, out var projectedKey));
+                    projectedKeys.Add(projectedKey);
                     continue;
                 }
 
@@ -692,11 +783,77 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 projections.Add(aggregate.Projection);
             }
 
-            q.GroupBy(groupFieldName);
+            q.GroupBy(groupFieldNames[0], groupFieldNames.Skip(1).ToArray());
             q.SelectFields<JObject>(projections.ToArray());
 
+            if (selectStmt.HavingClause != null)
+                TranslateHavingClause(q, selectStmt.HavingClause, groupKeys, aggregates, fromAlias);
+
             if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
-                TranslateOrderByForGroupBy(q, selectStmt.SortClause, groupFieldName, groupKeyProjected, aggregates, fromAlias);
+            {
+                var keyOrderings = SampleFieldOrderingTypes(documentDatabase, collection, new HashSet<string>(groupFieldNames, StringComparer.Ordinal));
+                TranslateOrderByForGroupBy(q, selectStmt.SortClause, selectStmt.TargetList, groupKeys, projectedKeys, keyOrderings, aggregates, fromAlias);
+            }
+        }
+
+        private static void TranslateHavingClause(
+            AsyncDocumentQuery<JObject> q,
+            Node having,
+            HashSet<string> groupKeys,
+            IReadOnlyList<GroupByAggregate> aggregates,
+            string fromAlias)
+        {
+            var rewritten = RewriteHavingOperands(having.Clone(), groupKeys, aggregates, fromAlias);
+
+            if (SqlWhereParser.TryParse(rewritten, fromAlias, out var parsed) == false || TryFoldConstant(parsed) != null)
+                throw UnsupportedGroupByHaving();
+
+            q.AndAlso(wrapPreviousQueryClauses: true);
+            EmitWhere(q, SimplifyConstants(parsed), wrapInSubclause: true);
+        }
+
+        private static Node RewriteHavingOperands(Node node, HashSet<string> groupKeys, IReadOnlyList<GroupByAggregate> aggregates, string fromAlias)
+        {
+            if (node?.BoolExpr is { } boolExpr)
+            {
+                for (int i = 0; i < boolExpr.Args.Count; i++)
+                    boolExpr.Args[i] = RewriteHavingOperands(boolExpr.Args[i], groupKeys, aggregates, fromAlias);
+            }
+            else if (node?.AExpr is { } aExpr)
+            {
+                aExpr.Lexpr = RewriteHavingOperand(aExpr.Lexpr, groupKeys, aggregates, fromAlias);
+            }
+            else if (node?.NullTest != null)
+            {
+                throw UnsupportedGroupByHaving();
+            }
+
+            return node;
+        }
+
+        private static Node RewriteHavingOperand(Node operand, HashSet<string> groupKeys, IReadOnlyList<GroupByAggregate> aggregates, string fromAlias)
+        {
+            var column = PgSqlAstHelpers.UnwrapTextCastOfColumn(operand);
+            if (column?.ColumnRef != null)
+            {
+                if (groupKeys.Contains(ExtractFieldName(column, fromAlias) ?? string.Empty) == false)
+                    throw UnsupportedGroupByHaving();
+                return operand;
+            }
+
+            if (operand?.FuncCall is not { } funcCall)
+                return operand;
+
+            if (GetFuncNameOrThrow(funcCall) is not ("count" or "sum"))
+                throw UnsupportedGroupByHaving();
+
+            var expression = BuildAggregateProjectionForGroupByOrderBy(funcCall, fromAlias);
+            if (TryFindAggregate(aggregates, a => string.Equals(a.Expression, expression, StringComparison.OrdinalIgnoreCase), out var aggregate) == false ||
+                groupKeys.Contains(aggregate.OrderField) ||
+                aggregate.OrderField.Contains('.'))
+                throw UnsupportedGroupByHaving();
+
+            return new Node { ColumnRef = new ColumnRef { Fields = { new Node { String = new PgSqlParser.String { Sval = aggregate.OrderField } } } } };
         }
 
         // True iff every column referenced by the WHERE predicate is in <paramref name="allowed"/>.
@@ -717,6 +874,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         {
             if (node == null)
                 return true;
+            node = PgSqlAstHelpers.UnwrapTextCastOfColumn(node);
             if (node.ColumnRef != null)
             {
                 var f = ExtractFieldName(node, fromAlias);
@@ -752,8 +910,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         private static void TranslateOrderByForGroupBy(
             AsyncDocumentQuery<JObject> q,
             Google.Protobuf.Collections.RepeatedField<Node> sortClause,
-            string groupFieldName,
-            bool groupKeyProjected,
+            IReadOnlyList<Node> targetList,
+            HashSet<string> groupKeys,
+            HashSet<string> projectedKeys,
+            IReadOnlyDictionary<string, OrderingType> keyOrderings,
             IReadOnlyList<GroupByAggregate> aggregates,
             string fromAlias = null)
         {
@@ -763,42 +923,51 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (sortBy == null)
                     continue;
 
-                RejectUnsupportedSortModifiers(sortNode);
+                RejectSortUsing(sortBy);
 
                 string orderField;
                 OrderingType ordering;
+                var sortKey = PgSqlAstHelpers.UnwrapTextCastOfColumn(sortBy.Node);
 
-                if (sortBy.Node?.ColumnRef != null)
+                if (sortKey?.ColumnRef != null)
                 {
-                    var fieldName = ExtractFieldName(sortBy.Node, fromAlias);
+                    var fieldName = ExtractFieldName(sortKey, fromAlias);
                     if (string.IsNullOrWhiteSpace(fieldName))
                         throw UnsupportedOrderByForGroupBy();
 
-                    if (string.Equals(fieldName, groupFieldName, StringComparison.OrdinalIgnoreCase))
+                    if (groupKeys.TryGetValue(fieldName, out var groupKey))
                     {
-                        if (groupKeyProjected == false)
+                        if (projectedKeys.Contains(groupKey) == false)
                             throw UnsupportedOrderByForGroupBy();
 
                         // RQL sorts by the reduced field, so the key's SELECT alias is irrelevant here.
-                        orderField = groupFieldName;
+                        orderField = groupKey;
                         ordering = OrderingType.String;
+                        if (IsTextCastSortKey(sortBy.Node, targetList) == false && keyOrderings != null && keyOrderings.TryGetValue(groupKey, out var keyOrdering))
+                            ordering = keyOrdering;
+
+                        if (ordering != OrderingType.String && sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
+                            throw UnsupportedNullsPlacement();
                     }
                     else
                     {
                         var aggregate = FindAggregate(aggregates, a => string.Equals(a.OutputName, fieldName, StringComparison.OrdinalIgnoreCase));
-                        (orderField, ordering) = AggregateOrderTarget(aggregate, groupFieldName);
+                        (orderField, ordering) = AggregateOrderTarget(aggregate, groupKeys);
                     }
                 }
-                else if (sortBy.Node?.FuncCall != null)
+                else if (sortKey?.FuncCall != null)
                 {
-                    var expression = BuildAggregateProjectionForGroupByOrderBy(sortBy.Node.FuncCall, fromAlias);
+                    var expression = BuildAggregateProjectionForGroupByOrderBy(sortKey.FuncCall, fromAlias);
                     var aggregate = FindAggregate(aggregates, a => string.Equals(a.Expression, expression, StringComparison.OrdinalIgnoreCase));
-                    (orderField, ordering) = AggregateOrderTarget(aggregate, groupFieldName);
+                    (orderField, ordering) = AggregateOrderTarget(aggregate, groupKeys);
                 }
                 else
                 {
                     throw UnsupportedOrderByForGroupBy();
                 }
+
+                if (ordering == OrderingType.String)
+                    RejectNullsPlacementOtherThanRavenDbs(sortBy);
 
                 if (sortBy.SortbyDir == SortByDir.SortbyDesc)
                     q.OrderByDescending(orderField, ordering);
@@ -809,20 +978,32 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         private static GroupByAggregate FindAggregate(IReadOnlyList<GroupByAggregate> aggregates, Func<GroupByAggregate, bool> predicate)
         {
-            for (int i = 0; i < aggregates.Count; i++)
-            {
-                if (predicate(aggregates[i]))
-                    return aggregates[i];
-            }
+            if (TryFindAggregate(aggregates, predicate, out var aggregate))
+                return aggregate;
 
             throw UnsupportedOrderByForGroupBy();
         }
 
-        private static (string Field, OrderingType Ordering) AggregateOrderTarget(GroupByAggregate aggregate, string groupFieldName)
+        private static bool TryFindAggregate(IReadOnlyList<GroupByAggregate> aggregates, Func<GroupByAggregate, bool> predicate, out GroupByAggregate aggregate)
+        {
+            for (int i = 0; i < aggregates.Count; i++)
+            {
+                if (predicate(aggregates[i]))
+                {
+                    aggregate = aggregates[i];
+                    return true;
+                }
+            }
+
+            aggregate = default;
+            return false;
+        }
+
+        private static (string Field, OrderingType Ordering) AggregateOrderTarget(GroupByAggregate aggregate, HashSet<string> groupKeys)
         {
             // sum(<group key>) and the key itself resolve to the same RQL field name, so `order by`
             // would silently sort by the key instead of the aggregate.
-            if (string.Equals(aggregate.OrderField, groupFieldName, StringComparison.OrdinalIgnoreCase))
+            if (groupKeys.Contains(aggregate.OrderField))
                 throw UnsupportedOrderByForGroupBy();
 
             return (aggregate.OrderField, aggregate.Ordering);
@@ -894,6 +1075,21 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return target.ResTarget?.Val?.FuncCall != null;
         }
 
+        private static bool ProjectionIncludesJsonColumn(SelectStmt selectStmt)
+        {
+            if (selectStmt?.TargetList == null)
+                return false;
+
+            foreach (var t in selectStmt.TargetList)
+            {
+                var fields = PgSqlAstHelpers.UnwrapTextCastOfColumn(t?.ResTarget?.Val)?.ColumnRef?.Fields;
+                if (fields is { Count: > 0 } && fields[^1]?.String?.Sval is { } last && PgSyntheticColumns.IsJsonColumn(last))
+                    return true;
+            }
+
+            return false;
+        }
+
         // Returns parallel arrays: projectionFields are the RQL expressions, projectionAliases
         // are the SQL `AS <alias>` names (defaulting to the field expression itself when the
         // SQL projection had no explicit alias). QueryData.Fields/Projections renders
@@ -906,16 +1102,24 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             var projectionAliases = new List<string>(capacity: targetList.Count);
             var aliasToField = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var t in targetList)
+            for (int i = 0; i < targetList.Count; i++)
             {
-                var resTarget = t.ResTarget;
+                var resTarget = targetList[i].ResTarget;
                 var val = resTarget?.Val;
                 if (val == null)
                     throw UnsupportedSelectProjection();
 
                 var fieldName = TranslateSelectTargetValue(val, fromAlias);
                 if (fieldName == null)
+                {
+                    if (i != targetList.Count - 1 || (string.IsNullOrWhiteSpace(resTarget.Name) == false && PgSyntheticColumns.IsJsonColumn(resTarget.Name) == false))
+                        throw new NotSupportedException("The json column is supported only as the last SELECT item, under its own name");
+
+                    if (projectionFields.Count == 0)
+                        throw new NotSupportedException("The json column is supported only next to at least one document field");
+
                     continue; // e.g. PowerBI pseudo-column json()
+                }
 
                 projectionFields.Add(fieldName);
 
@@ -934,9 +1138,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 projectionAliases.Add(EscapeProjectionField(alias));
 
                 string sortableField = null;
-                if (val.ColumnRef != null)
+                var column = PgSqlAstHelpers.UnwrapTextCastOfColumn(val);
+                if (column.ColumnRef != null)
                 {
-                    var raw = ExtractFieldName(val, fromAlias);
+                    var raw = ExtractFieldName(column, fromAlias);
                     if (PgSyntheticColumns.IsDocumentIdColumn(raw) == false)
                         sortableField = raw;
                 }
@@ -950,6 +1155,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         private static string TranslateSelectTargetValue(Node val, string fromAlias)
         {
+            val = PgSqlAstHelpers.UnwrapTextCastOfColumn(val);
+
             if (val.ColumnRef != null)
             {
                 var fieldName = ExtractFieldName(val, fromAlias);
@@ -1104,13 +1311,13 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return $"{projection} as {EscapeProjectionField(sqlAlias)}";
         }
 
-        private static string BuildProjectionForGroupByTarget(Node val, string groupFieldName, string sqlAlias, string fromAlias = null)
+        private static string BuildProjectionForGroupByTarget(Node val, HashSet<string> groupKeys, string sqlAlias, string fromAlias, out string groupFieldName)
         {
             if (val.ColumnRef == null)
                 throw UnsupportedGroupBy();
 
             var field = ExtractFieldName(val, fromAlias);
-            if (string.Equals(field, groupFieldName, StringComparison.OrdinalIgnoreCase) == false)
+            if (field == null || groupKeys.TryGetValue(field, out groupFieldName) == false)
                 throw UnsupportedGroupBy();
 
             if (IsSafeRqlFieldPath(groupFieldName) == false)
@@ -1153,6 +1360,13 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     ordering = OrderingType.Long;
                     break;
 
+                case "sum" when IsSumOfOne(funcCall):
+                    RejectUnsupportedAggregateModifiers(funcCall);
+                    expr = "count()";
+                    orderField = Constants.Documents.Indexing.Fields.CountFieldName;
+                    ordering = OrderingType.Long;
+                    break;
+
                 case "sum":
                     expr = BuildSingleColumnAggregateProjection(funcName, funcCall, fromAlias);
                     orderField = ExtractFieldName(GetSingleArgOrThrow(funcCall), fromAlias);
@@ -1190,17 +1404,109 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return funcName switch
             {
                 "count" => BuildCountProjection(funcCall, fromAlias),
+                "sum" when IsSumOfOne(funcCall) => "count()",
                 "sum" => BuildSingleColumnAggregateProjection(funcName, funcCall, fromAlias),
                 _ => throw UnsupportedOrderByForGroupBy()
             };
         }
 
-        private static void TranslateWhereClause(AsyncDocumentQuery<JObject> q, Node whereNode, string fromAlias)
+        private static bool IsSumOfOne(FuncCall funcCall) =>
+            string.Equals(funcCall.Funcname is { Count: > 0 } ? funcCall.Funcname[^1]?.String?.Sval : null, "sum", StringComparison.OrdinalIgnoreCase) &&
+            funcCall.AggStar == false &&
+            funcCall.Args is [{ AConst.Ival: not null } arg] &&
+            arg.AConst.Ival.Ival == 1;
+
+        private static bool TranslateWhereClause(AsyncDocumentQuery<JObject> q, Node whereNode, string fromAlias)
         {
             if (SqlWhereParser.TryParse(whereNode, fromAlias, out var parsed) == false)
                 throw new NotSupportedException("Unsupported WHERE clause");
 
-            EmitWhere(q, parsed, wrapInSubclause: false);
+            var folded = TryFoldConstant(parsed);
+            if (folded != null)
+                return folded.Value;
+
+            EmitWhere(q, SimplifyConstants(parsed), wrapInSubclause: false);
+            return true;
+        }
+
+        private static bool? TryFoldConstant(ParsedWhere parsed)
+        {
+            switch (parsed)
+            {
+                case ParsedConstant c:
+                    return c.Value;
+
+                case ParsedNot n:
+                    return TryFoldConstant(n.Child) is { } inner ? !inner : (bool?)null;
+
+                case ParsedAnd a:
+                {
+                    var allTrue = true;
+                    foreach (var child in a.Children)
+                    {
+                        var f = TryFoldConstant(child);
+                        if (f == false)
+                            return false;
+                        if (f == null)
+                            allTrue = false;
+                    }
+                    return allTrue ? true : (bool?)null;
+                }
+
+                case ParsedOr o:
+                {
+                    var allFalse = true;
+                    foreach (var child in o.Children)
+                    {
+                        var f = TryFoldConstant(child);
+                        if (f == true)
+                            return true;
+                        if (f == null)
+                            allFalse = false;
+                    }
+                    return allFalse ? false : (bool?)null;
+                }
+
+                default:
+                    return null;
+            }
+        }
+
+        // Callers fold first (TryFoldConstant returned null), so every AND/OR here keeps a real child.
+        private static ParsedWhere SimplifyConstants(ParsedWhere parsed)
+        {
+            switch (parsed)
+            {
+                case ParsedAnd a:
+                {
+                    var kept = new List<ParsedWhere>();
+                    foreach (var child in a.Children)
+                    {
+                        if (TryFoldConstant(child) == true)
+                            continue;
+                        kept.Add(SimplifyConstants(child));
+                    }
+                    return kept.Count == 1 ? kept[0] : new ParsedAnd(kept);
+                }
+
+                case ParsedOr o:
+                {
+                    var kept = new List<ParsedWhere>();
+                    foreach (var child in o.Children)
+                    {
+                        if (TryFoldConstant(child) == false)
+                            continue;
+                        kept.Add(SimplifyConstants(child));
+                    }
+                    return kept.Count == 1 ? kept[0] : new ParsedOr(kept);
+                }
+
+                case ParsedNot n:
+                    return new ParsedNot(SimplifyConstants(n.Child));
+
+                default:
+                    return parsed;
+            }
         }
 
         private static void EmitWhere(AsyncDocumentQuery<JObject> q, ParsedWhere parsed, bool wrapInSubclause)
@@ -1390,7 +1696,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 ? new PgBoundParameterReference((int)value.Raw)
                 : value.Raw;
 
-        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
+        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyList<Node> targetList, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
         {
             // Fail the translation rather than silently dropping a sort key we can't map to a column -
             // a missing ORDER BY term returns mis-ordered rows with no error (caller falls through to the diagnoser).
@@ -1399,9 +1705,9 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 var sortBy = sortNode.SortBy
                              ?? throw new NotSupportedException("Unsupported ORDER BY clause (only column sort keys are supported)");
 
-                RejectUnsupportedSortModifiers(sortNode);
+                RejectSortUsing(sortBy);
 
-                var fieldName = ExtractFieldName(sortBy.Node, fromAlias);
+                var fieldName = ExtractFieldName(PgSqlAstHelpers.UnwrapTextCastOfColumn(sortBy.Node), fromAlias);
                 if (string.IsNullOrEmpty(fieldName))
                     throw new NotSupportedException("Unsupported ORDER BY expression (only column sort keys are supported)");
 
@@ -1413,8 +1719,13 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 // Pick the right ordering: type-inferred from the sampled doc when we have it,
                 // otherwise PG-style default (String / alphabetic).
                 var ordering = OrderingType.String;
-                if (sortTypeMap != null && sortTypeMap.TryGetValue(fieldName, out var inferred))
+                if (IsTextCastSortKey(sortBy.Node, targetList) == false && sortTypeMap != null && sortTypeMap.TryGetValue(fieldName, out var inferred))
                     ordering = inferred;
+
+                if (ordering == OrderingType.String)
+                    RejectNullsPlacementOtherThanRavenDbs(sortBy);
+                else if (sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
+                    throw UnsupportedNullsPlacement();
 
                 if (sortBy.SortbyDir == SortByDir.SortbyDesc)
                     q.OrderByDescending(fieldName, ordering);
@@ -1423,20 +1734,21 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             }
         }
 
-        // RQL has no NULLS FIRST / NULLS LAST and no operator-driven sort, and its own null ordering is
-        // not guaranteed to match what was asked for, so an approximation would sort by something else.
-        private static void RejectUnsupportedSortModifiers(Node sortNode)
+        private static void RejectSortUsing(SortBy sortBy)
         {
-            var sortBy = sortNode.SortBy;
-            if (sortBy == null)
-                return;
-
-            if (sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
-                throw new NotSupportedException("Unsupported ORDER BY clause (NULLS FIRST / NULLS LAST is not supported)");
-
             if (sortBy.SortbyDir == SortByDir.SortbyUsing)
                 throw new NotSupportedException("Unsupported ORDER BY clause (ORDER BY ... USING is not supported)");
         }
+
+        private static void RejectNullsPlacementOtherThanRavenDbs(SortBy sortBy)
+        {
+            var ravenDbPlacement = sortBy.SortbyDir == SortByDir.SortbyDesc ? SortByNulls.Last : SortByNulls.First;
+            if ((sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last) && sortBy.SortbyNulls != ravenDbPlacement)
+                throw UnsupportedNullsPlacement();
+        }
+
+        private static NotSupportedException UnsupportedNullsPlacement() =>
+            new("Unsupported ORDER BY clause (NULLS FIRST / NULLS LAST differs from RavenDB's null ordering)");
 
         // ORDER BY may name a SELECT alias instead of a field. RQL sorts on the underlying document
         // field, so the alias has to be resolved back or the sort targets a field that does not exist.
@@ -1479,7 +1791,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             {
                 if (sortNode.SortBy?.Node == null)
                     continue;
-                var name = ExtractFieldName(sortNode.SortBy.Node, fromAlias);
+                var name = ExtractFieldName(PgSqlAstHelpers.UnwrapTextCastOfColumn(sortNode.SortBy.Node), fromAlias);
                 if (string.IsNullOrEmpty(name))
                     continue;
                 if (TryResolveOrderByField(name, aliasToField, out var resolved) == false)
@@ -1487,7 +1799,12 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 fieldNames.Add(resolved);
             }
 
-            if (fieldNames.Count == 0)
+            return SampleFieldOrderingTypes(documentDatabase, collection, fieldNames);
+        }
+
+        private static Dictionary<string, OrderingType> SampleFieldOrderingTypes(DocumentDatabase documentDatabase, string collection, HashSet<string> fieldNames)
+        {
+            if (documentDatabase == null || string.IsNullOrWhiteSpace(collection) || fieldNames.Count == 0)
                 return null;
 
             BlittableJsonReaderObject sample = null;
@@ -1523,6 +1840,76 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 // Best-effort. Any failure (storage error, collection vanished, etc.) just falls
                 // back to default String ordering — never block translation on the type probe.
                 return null;
+            }
+        }
+
+        private static bool IsTextCastSortKey(Node sortKey, IReadOnlyList<Node> targetList)
+        {
+            if (sortKey == null)
+                return false;
+
+            if (ReferenceEquals(PgSqlAstHelpers.UnwrapTextCastOfColumn(sortKey), sortKey) == false)
+                return true;
+
+            if (sortKey.ColumnRef?.Fields is not [{ String.Sval: { } name }] || targetList == null)
+                return false;
+
+            foreach (var target in targetList)
+            {
+                var resTarget = target?.ResTarget;
+                if (resTarget?.Val != null && string.Equals(resTarget.Name, name, StringComparison.Ordinal))
+                    return ReferenceEquals(PgSqlAstHelpers.UnwrapTextCastOfColumn(resTarget.Val), resTarget.Val) == false;
+            }
+
+            return false;
+        }
+
+        private static void RejectTextCastOfNonTextFieldInWhere(DocumentDatabase documentDatabase, string collection, Node whereClause, string fromAlias)
+        {
+            if (documentDatabase == null || whereClause == null)
+                return;
+
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            CollectTextCastComparisonFields(whereClause, fields, fromAlias);
+
+            var types = SampleFieldOrderingTypes(documentDatabase, collection, fields);
+            if (types == null)
+                return;
+
+            foreach (var (field, ordering) in types)
+            {
+                if (ordering != OrderingType.String)
+                    throw new NotSupportedException($"Unsupported WHERE clause (CAST(\"{field}\" AS TEXT) compares the text form of a non-text field)");
+            }
+        }
+
+        private static void CollectTextCastComparisonFields(Node node, HashSet<string> fields, string fromAlias)
+        {
+            if (node == null)
+                return;
+
+            var column = PgSqlAstHelpers.UnwrapTextCastOfColumn(node);
+            if (ReferenceEquals(column, node) == false)
+            {
+                if (ExtractFieldName(column, fromAlias) is { } field)
+                    fields.Add(field);
+                return;
+            }
+
+            if (node.AExpr is { } aExpr)
+            {
+                CollectTextCastComparisonFields(aExpr.Lexpr, fields, fromAlias);
+                CollectTextCastComparisonFields(aExpr.Rexpr, fields, fromAlias);
+            }
+            else if (node.BoolExpr?.Args is { } args)
+            {
+                foreach (var arg in args)
+                    CollectTextCastComparisonFields(arg, fields, fromAlias);
+            }
+            else if (node.List?.Items is { } items)
+            {
+                foreach (var item in items)
+                    CollectTextCastComparisonFields(item, fields, fromAlias);
             }
         }
 

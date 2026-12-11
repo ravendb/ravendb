@@ -41,7 +41,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void WhereAmountGreaterThan()
         {
             var sql = "SELECT * FROM orders WHERE amount > 10";
-            var expected = "from 'orders' where amount > 10";
+            var expected = "from 'orders' where amount > 10.0";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -53,6 +53,97 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
             var expected = "from 'users' where name = 'ayende'";
 
             Assert.Equal(expected, Translate(sql));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantFalse_FoldsToLimitZero()
+        {
+            Assert.Equal("from 'Companies' limit 0, 0", Translate("SELECT * FROM \"public\".\"Companies\" WHERE 1=0"));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT * FROM \"public\".\"Products\" \"Products\" WHERE \"Products\".\"Discontinued\"", "from 'Products' where Discontinued = true")]
+        [InlineData("SELECT * FROM \"public\".\"Products\" \"Products\" WHERE NOT \"Products\".\"Discontinued\"", "from 'Products' where Discontinued = false")]
+        [InlineData("SELECT * FROM \"public\".\"Products\" \"Products\" WHERE \"Products\".\"Discontinued\" AND \"Products\".\"PricePerUnit\" > 20", "from 'Products' where Discontinued = true and PricePerUnit > 20.0")]
+        public void BareBooleanColumnPredicate_ComparesWithTheBooleanLiteral(string sql, string expected)
+        {
+            Assert.Equal(expected, Translate(sql));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT setting FROM pg_catalog.pg_settings WHERE name='max_index_keys'")]
+        [InlineData("SELECT setting FROM pg_settings WHERE name='max_index_keys'")]
+        [InlineData("SELECT * FROM pg_catalog.pg_stat_activity")]
+        [InlineData("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")]
+        [InlineData("SELECT count(*) FROM pg_catalog.pg_stat_activity")]
+        public void SystemCatalogRelation_IsNotTranslatedAsACollection(string sql)
+        {
+            Assert.False(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), out _));
+            Assert.False(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParseScalarCount(sql, documentDatabase: null, out _, out _));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT * FROM \"Tables\"", "from 'Tables'")]
+        [InlineData("SELECT * FROM \"public\".\"pg_settings\"", "from 'pg_settings'")]
+        public void CollectionNamedLikeANonPgCatalogTable_StillTranslates(string sql, string expected)
+        {
+            Assert.Equal(expected, Translate(sql));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT * FROM \"public\".\"Companies\" WHERE 1=0 LIMIT 10", "from 'Companies' limit 0, 0")]
+        [InlineData("SELECT * FROM \"public\".\"Companies\" WHERE 1=0 LIMIT 10 OFFSET 5", "from 'Companies' limit 5, 0")]
+        public void WhereConstantFalse_KeepsLimitZeroOverAnSqlLimit(string sql, string expected)
+        {
+            Assert.Equal(expected, Translate(sql));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantFalse_InACountQuery_FiltersOutEveryDocument()
+        {
+            Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParseScalarCount(
+                "SELECT count(*) FROM \"public\".\"Companies\" WHERE 1=0", documentDatabase: null, out var rql, out _));
+            Assert.Equal("from 'Companies' where true and not true", rql);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantTrue_IsDropped()
+        {
+            Assert.Equal("from 'Companies'", Translate("SELECT * FROM \"public\".\"Companies\" WHERE 1=1"));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void WhereConstantTrueAndedWithRealPredicate_KeepsOnlyReal()
+        {
+            Assert.Equal("from 'orders' where amount > 10.0", Translate("SELECT * FROM orders WHERE 1=1 AND amount > 10"));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void CastAndAliasQualifiedColumns_InProjection_Translate()
+        {
+            var rql = Translate("SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", \"t\".\"Employees\" AS \"Employees\" FROM \"public\".\"Companies\" \"t\"");
+            Assert.StartsWith("from 'Companies' select", rql);
+            Assert.Contains("Name", rql);
+            Assert.Contains("Employees", rql);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void ProjectionSelectingJson_SetsIncludeJsonFlag()
+        {
+            var sql = "SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"";
+            Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
+                sql, Array.Empty<int>(), null, out _, out _, out var includeJson));
+            Assert.True(includeJson);
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"")]
+        [InlineData("SELECT \"t\".\"json\", \"t\".\"Name\" FROM \"public\".\"Companies\" \"t\"")]
+        [InlineData("SELECT \"t\".\"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"doc\" FROM \"public\".\"Companies\" \"t\"")]
+        public void ProjectionPlacingJsonWhereTheResultCannotPutIt_DoesNotTranslate(string sql)
+        {
+            Assert.False(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
+                sql, Array.Empty<int>(), null, out _, out _, out _));
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
@@ -86,7 +177,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void WhereAnd()
         {
             var sql = "SELECT * FROM orders WHERE status = 'Pending' AND amount > 10";
-            var expected = "from 'orders' where status = 'Pending' and amount > 10";
+            var expected = "from 'orders' where status = 'Pending' and amount > 10.0";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -170,7 +261,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void NotBinary_FlipsViaNegateNext()
         {
             var sql = @"SELECT ""Company"" FROM ""public"".""Orders"" WHERE NOT (""Freight"" > 50) LIMIT 5";
-            var expected = "from 'Orders' where exists(Freight) and not Freight > 50 select Company limit 0, 5";
+            var expected = "from 'Orders' where exists(Freight) and not Freight > 50.0 select Company limit 0, 5";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -188,7 +279,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void WhereBetween()
         {
             var sql = "SELECT * FROM orders WHERE amount BETWEEN 10 AND 20";
-            var expected = "from 'orders' where amount between 10 and 20";
+            var expected = "from 'orders' where amount between 10.0 and 20.0";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -215,7 +306,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void WhereParenthesizedOrAndedWithComparison()
         {
             var sql = "SELECT * FROM orders WHERE (status = 'Pending' OR status = 'Shipped') AND amount > 10";
-            var expected = "from 'orders' where (status = 'Pending' or status = 'Shipped') and amount > 10";
+            var expected = "from 'orders' where (status = 'Pending' or status = 'Shipped') and amount > 10.0";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -281,7 +372,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void SelectColumnsWithWhere()
         {
             var sql = "SELECT id, status, shipTo.city FROM orders WHERE amount > 10";
-            var expected = "from 'orders' where amount > 10 select id(), status, shipto.city";
+            var expected = "from 'orders' where amount > 10.0 select id(), status, shipto.city";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -321,7 +412,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         {
             // A field name with spaces has no break-out characters, so it is quoted (via the builder)
             // rather than rejected.
-            Assert.Equal("from 'users' where 'Unit Price' > 10", Translate("SELECT * FROM users WHERE \"Unit Price\" > 10"));
+            Assert.Equal("from 'users' where 'Unit Price' > 10.0", Translate("SELECT * FROM users WHERE \"Unit Price\" > 10"));
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
@@ -997,13 +1088,32 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]
-        [InlineData("SELECT \"Freight\" FROM \"Orders\" ORDER BY \"Freight\" DESC NULLS LAST")]
-        [InlineData("SELECT \"Freight\" FROM \"Orders\" ORDER BY \"Freight\" NULLS FIRST")]
+        [InlineData("SELECT \"Freight\" FROM \"Orders\" ORDER BY \"Freight\" DESC NULLS FIRST")]
+        [InlineData("SELECT \"Freight\" FROM \"Orders\" ORDER BY \"Freight\" NULLS LAST")]
         [InlineData("SELECT \"Freight\" FROM \"Orders\" ORDER BY \"Freight\" USING >")]
         [InlineData("SELECT \"Company\", COUNT(*) FROM \"Orders\" GROUP BY \"Company\" ORDER BY \"Company\" NULLS LAST")]
+        [InlineData("SELECT \"Company\", COUNT(*) FROM \"Orders\" GROUP BY \"Company\" ORDER BY \"Company\" DESC NULLS FIRST")]
         public void OrderByWithAnUnsupportedSortModifier_IsRejected(string sql)
         {
             AssertRejected(sql);
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData(
+            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" ASC NULLS FIRST",
+            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" ASC")]
+        [InlineData(
+            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" DESC NULLS LAST",
+            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" DESC")]
+        [InlineData(
+            "SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"sum:Freight:ok\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 ASC NULLS FIRST LIMIT 5",
+            "SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"sum:Freight:ok\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC, 1 ASC LIMIT 5")]
+        [InlineData(
+            "SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC NULLS LAST",
+            "SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC")]
+        public void OrderByWithRavenDbsNullPlacement_TranslatesLikeThePlainSort(string withNulls, string plain)
+        {
+            Assert.Equal(Translate(plain), Translate(withNulls));
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]

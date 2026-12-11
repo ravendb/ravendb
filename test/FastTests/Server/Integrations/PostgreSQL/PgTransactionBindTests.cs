@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO.Pipelines;
 using System.Text;
@@ -82,6 +83,99 @@ namespace FastTests.Server.Integrations.PostgreSQL
 
             transaction.Sync();
             Assert.True(unnamed.Disposed);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task ReadBytesAsync_returns_exactly_the_requested_length()
+        {
+            var payload = Encoding.UTF8.GetBytes("hello");
+
+            var pipe = new Pipe();
+            await pipe.Writer.WriteAsync(payload);
+            await pipe.Writer.CompleteAsync();
+
+            using var messageReader = new MessageReader();
+            var result = await messageReader.ReadBytesAsync(pipe.Reader, payload.Length, CancellationToken.None);
+
+            Assert.Equal(payload.Length, result.Length);
+            Assert.Equal(payload, result);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Bind_decodes_text_parameter_without_trailing_garbage()
+        {
+            var value = Encoding.UTF8.GetBytes("Orders");
+            var bind = await ParseBindMessage(new List<byte[]> { value });
+
+            Assert.Single(bind.Parameters);
+            Assert.NotNull(bind.Parameters[0]);
+            Assert.Equal(value.Length, bind.Parameters[0].Length);
+            Assert.Equal(value, bind.Parameters[0]);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Bind_handles_null_parameter()
+        {
+            var bind = await ParseBindMessage(new List<byte[]> { null });
+
+            Assert.Single(bind.Parameters);
+            Assert.Null(bind.Parameters[0]);
+
+            using var query = new RqlQuery("from Orders", new[] { PgTypeOIDs.Text }, documentDatabase: null);
+            query.Bind(bind.Parameters, bind.ParameterFormatCodes, bind.ResultColumnFormatCodes);
+
+            Assert.Single(query.Parameters);
+            Assert.Null(query.Parameters["1"]);
+        }
+
+        private static async Task<Bind> ParseBindMessage(List<byte[]> parameters)
+        {
+            var body = new List<byte>();
+            body.Add(0);
+            body.Add(0);
+            AppendInt16(body, 0);
+            AppendInt16(body, (short)parameters.Count);
+            foreach (var p in parameters)
+            {
+                if (p == null)
+                {
+                    AppendInt32(body, -1);
+                }
+                else
+                {
+                    AppendInt32(body, p.Length);
+                    body.AddRange(p);
+                }
+            }
+            AppendInt16(body, 0);
+
+            var message = new List<byte>();
+            AppendInt32(message, body.Count + sizeof(int));
+            message.AddRange(body);
+            message.AddRange(new byte[sizeof(int)]);
+
+            var pipe = new Pipe();
+            await pipe.Writer.WriteAsync(message.ToArray());
+            await pipe.Writer.FlushAsync();
+
+            using var messageReader = new MessageReader();
+            var bind = new Bind();
+            await bind.Init(messageReader, pipe.Reader, CancellationToken.None);
+            return bind;
+        }
+
+        private static void AppendInt16(List<byte> target, short value)
+        {
+            Span<byte> tmp = stackalloc byte[sizeof(short)];
+            BinaryPrimitives.WriteInt16BigEndian(tmp, value);
+            target.AddRange(tmp.ToArray());
+        }
+
+        private static void AppendInt32(List<byte> target, int value)
+        {
+            Span<byte> tmp = stackalloc byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32BigEndian(tmp, value);
+            target.AddRange(tmp.ToArray());
         }
 
         private sealed class TrackingPgQuery() : PgQuery("from Tracking", Array.Empty<int>())

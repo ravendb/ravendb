@@ -1,11 +1,14 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Raven.Server.Integrations.PostgreSQL;
 using Raven.Server.Integrations.PostgreSQL.Exceptions;
+using Raven.Server.Integrations.PostgreSQL.Types;
 using Raven.Server.Integrations.PostgreSQL.VirtualCatalog;
 using Tests.Infrastructure;
 using Xunit;
@@ -33,6 +36,47 @@ namespace FastTests.Server.Integrations.PostgreSQL.VirtualCatalog
             Assert.NotNull(table);
             Assert.Single(table.Data);
             Assert.Equal("32", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT setting FROM pg_catalog.pg_settings WHERE name='max_index_keys'")]
+        [InlineData("SELECT setting FROM pg_settings WHERE name = 'max_index_keys'")]
+        public void Pg_settings_answers_a_setting_lookup(string sql)
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+            Assert.Single(table.Data);
+            Assert.Equal("32", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Catalog_rows_are_sent_in_the_binary_format_bound_after_describe()
+        {
+            const string sql = "select oid, typname from pg_type where typname = 'int4'";
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+
+            using var query = new VirtualInterpreterQuery(sql, Array.Empty<int>(), table);
+            await query.Init();
+            query.Bind(Array.Empty<byte[]>(), Array.Empty<short>(), new short[] { 1, 0 });
+
+            var rows = ParseDataRowCells(await ExecuteToWireAsync(query, TestContext.Current.CancellationToken));
+
+            var cells = Assert.Single(rows);
+            Assert.Equal(PgTypeOIDs.Int4, BinaryPrimitives.ReadInt32BigEndian(cells[0]));
+            Assert.Equal("int4", Encoding.UTF8.GetString(cells[1]));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Catalog_query_that_fails_with_its_bound_parameters_reports_an_error()
+        {
+            const string sql = "select nspname from pg_catalog.pg_namespace where nspname ~ $1";
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+
+            using var query = new VirtualInterpreterQuery(sql, new[] { PgTypeOIDs.Text }, table);
+            await query.Init();
+            query.Bind(new[] { Encoding.UTF8.GetBytes("(") }, Array.Empty<short>(), Array.Empty<short>());
+
+            var error = await Assert.ThrowsAsync<PgErrorException>(() => ExecuteToWireAsync(query, TestContext.Current.CancellationToken));
+            Assert.Equal(PgErrorCodes.FeatureNotSupported, error.ErrorCode);
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
@@ -1511,6 +1555,130 @@ ORDER BY ord";
             Assert.NotEqual(Regex.InfiniteMatchTimeout, regex.MatchTimeout);
         }
 
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_matches_a_non_first_branch_by_value()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'v' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("VIEW", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_with_no_matching_value_uses_else()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'x' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("OTHER", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Simple_case_first_branch_still_matches()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case 'r' when 'r' then 'TABLE' when 'v' then 'VIEW' else 'OTHER' end as table_type",
+                EmptyCtx(), out var table));
+            Assert.Equal("TABLE", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Searched_case_still_evaluates_boolean_conditions()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select case when 1 = 2 then 'a' when 2 = 2 then 'b' else 'c' end as r",
+                EmptyCtx(), out var table));
+            Assert.Equal("b", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("select case when 'pg_catalog' ~ '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'public' ~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        [InlineData("select case when 'information_schema' !~ '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'pg_class' !~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        [InlineData("select case when 'PG_CATALOG' ~* '^pg_' then 'Y' else 'N' end as r", "Y")]
+        [InlineData("select case when 'PG_CATALOG' ~ '^pg_' then 'Y' else 'N' end as r", "N")]
+        public void Posix_regex_operators_evaluate(string sql, string expected)
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+            Assert.Equal(expected, DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Bound_parameter_in_where_like_filters_rows()
+        {
+            var ctx = new VirtualQueryContext { Parameters = BuildParams("public") };
+
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select nspname from pg_catalog.pg_namespace where nspname like $1 order by nspname", ctx, out var table));
+            Assert.Single(table.Data);
+            Assert.Equal("public", DecodeCell(table, row: 0, column: 0));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Unbound_parameter_in_where_yields_empty()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select nspname from pg_catalog.pg_namespace where nspname like $1", EmptyCtx(), out var table));
+            Assert.Empty(table.Data);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Row_number_window_numbers_rows_in_order()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select nspname, row_number() over (partition by 1 order by nspname) as rn from pg_catalog.pg_namespace order by nspname",
+                EmptyCtx(), out var table));
+
+            Assert.Equal(3, table.Data.Count);
+            Assert.Equal("1", DecodeCell(table, row: 0, column: 1));
+            Assert.Equal("2", DecodeCell(table, row: 1, column: 1));
+            Assert.Equal("3", DecodeCell(table, row: 2, column: 1));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Row_number_window_keeps_a_null_partition_apart_from_a_blank_one()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select nspname, row_number() over (partition by case when nspname = 'pg_catalog' then null else ' ' end order by nspname) as rn from pg_catalog.pg_namespace order by nspname",
+                EmptyCtx(), out var table));
+
+            Assert.Equal(3, table.Data.Count);
+            Assert.Equal("information_schema", DecodeCell(table, row: 0, column: 0));
+            Assert.Equal("1", DecodeCell(table, row: 0, column: 1));
+            Assert.Equal("pg_catalog", DecodeCell(table, row: 1, column: 0));
+            Assert.Equal("1", DecodeCell(table, row: 1, column: 1));
+            Assert.Equal("public", DecodeCell(table, row: 2, column: 0));
+            Assert.Equal("2", DecodeCell(table, row: 2, column: 1));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("select nullif('a','a') as x", true)]
+        [InlineData("select nullif('a','b') as x", false)]
+        public void Nullif_returns_null_when_arguments_equal(string sql, bool expectNull)
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+            Assert.Single(table.Data);
+            var cell = table.Data[0].ColumnData.Span[0];
+            Assert.Equal(expectNull, cell.HasValue == false);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Pg_get_expr_returns_null()
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute("select pg_get_expr(null, 0) as adsrc", EmptyCtx(), out var table));
+            Assert.Single(table.Data);
+            Assert.False(table.Data[0].ColumnData.Span[0].HasValue);
+        }
+
+        private static IReadOnlyDictionary<string, object> BuildParams(params string[] values)
+        {
+            var d = new Dictionary<string, object>();
+            for (var i = 0; i < values.Length; i++)
+                d[(i + 1).ToString()] = values[i];
+            return d;
+        }
+
         // SQLAlchemy's psycopg2 dialect runs this hstore probe on EVERY connect (Apache Superset,
         // among others). Real PG returns 0 rows (no hstore type) and the client disables native
         // hstore and proceeds. RavenDB must do the same. The JOIN over pg_type/pg_namespace is
@@ -1681,15 +1849,16 @@ ORDER BY ord";
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
-        public void Pg_get_expr_is_not_implemented_and_is_never_reached_over_an_empty_pg_attrdef()
+        public void Pg_get_expr_returns_null_over_an_empty_pg_attrdef()
         {
             Assert.True(PgVirtualInterpreter.TryExecute(
                 "select pg_catalog.pg_get_expr(d.adbin, d.adrelid) from pg_catalog.pg_attrdef d",
                 EmptyCtx(), out var overEmptyTable));
             Assert.Empty(overEmptyTable.Data);
 
-            Assert.False(PgVirtualInterpreter.TryExecute(
-                "select pg_catalog.pg_get_expr(null, null)", EmptyCtx(), out _));
+            Assert.True(PgVirtualInterpreter.TryExecute(
+                "select pg_catalog.pg_get_expr(null, null)", EmptyCtx(), out var table));
+            Assert.False(table.Data[0].ColumnData.Span[0].HasValue);
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]

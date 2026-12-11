@@ -64,6 +64,9 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (node.TypeCast != null)
                 return TryEvaluate(node.TypeCast.Arg, scope, subqueryResolver, functionResolver, out value);
 
+            if (node.AIndirection != null)
+                return TryEvaluateIndirection(node.AIndirection, scope, subqueryResolver, functionResolver, out value);
+
             if (node.RelabelType != null)
                 return TryEvaluate(node.RelabelType.Arg, scope, subqueryResolver, functionResolver, out value);
 
@@ -84,14 +87,15 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (node.SqlvalueFunction != null && functionResolver != null)
                 return TryEvaluateSqlValueFunction(node.SqlvalueFunction, functionResolver, out value);
 
-            // ParamRef ($N): the parameter isn't bound at interpret time - the interpreter runs at
-            // Parse-time (Extended Query Protocol), before the Bind step. We resolve to NULL, which
-            // propagates through PG's three-valued logic: `oid = ANY($1)` becomes NULL -> row excluded.
-            // The net effect is an empty rowset with the right column shape, which is the correct
-            // degraded behavior for pgAdmin's type-introspection probe (it falls back to showing
-            // raw oids when the typname lookup returns nothing).
+            // ParamRef ($N): resolved from the bound parameters, routed through the function resolver
+            // under the reserved name "$<N>" (VirtualInterpreterQuery re-runs the interpreter after Bind
+            // with ctx.Parameters populated). When unbound - Parse-time, before Bind, or no resolver - it
+            // degrades to NULL, which propagates through PG's three-valued logic (`col LIKE $1` -> NULL ->
+            // row excluded), yielding an empty rowset with the right column shape.
             if (node.ParamRef != null)
             {
+                if (functionResolver != null && functionResolver("$" + node.ParamRef.Number, System.Array.Empty<object>(), out value))
+                    return true;
                 value = null;
                 return true;
             }
@@ -185,6 +189,25 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             return functionResolver(name, args, out value);
         }
 
+        private static bool TryEvaluateIndirection(A_Indirection indirection, RowScope scope, ScalarSubqueryResolver subqueryResolver, ScalarFunctionResolver functionResolver, out object value)
+        {
+            value = null;
+            if (indirection?.Arg == null || indirection.Indirection is not { Count: 1 })
+                return false;
+
+            var field = indirection.Indirection[0]?.String?.Sval;
+            if (string.IsNullOrEmpty(field))
+                return false;
+
+            if (TryEvaluate(indirection.Arg, scope, subqueryResolver, functionResolver, out var inner) == false)
+                return false;
+
+            if (inner is IReadOnlyDictionary<string, object> composite && composite.TryGetValue(field, out value))
+                return true;
+
+            return false;
+        }
+
         private static bool TryEvaluateConst(A_Const c, out object value)
         {
             value = null;
@@ -243,6 +266,12 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (caseExpr.Args is not { Count: > 0 } whens)
                 return false;
 
+            // libpg_query leaves a simple CASE unrewritten: each WHEN holds the value compared with the arg.
+            var hasArg = caseExpr.Arg != null;
+            object argValue = null;
+            if (hasArg && TryEvaluate(caseExpr.Arg, scope, subqueryResolver, functionResolver, out argValue) == false)
+                return false;
+
             foreach (var whenNode in whens)
             {
                 var when = whenNode?.CaseWhen;
@@ -252,7 +281,9 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
                 if (TryEvaluate(when.Expr, scope, subqueryResolver, functionResolver, out var cond) == false)
                     return false;
 
-                if (IsTruthy(cond))
+                var matched = hasArg ? CompareValues(argValue, cond) == 0 : IsTruthy(cond);
+
+                if (matched)
                 {
                     return TryEvaluate(when.Result, scope, subqueryResolver, functionResolver, out value);
                 }
@@ -338,6 +369,16 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             if (aExpr.Kind == A_Expr_Kind.AexprIn)
                 return TryEvaluateInExpr(aExpr, scope, subqueryResolver, functionResolver, out value);
 
+            if (aExpr.Kind == A_Expr_Kind.AexprNullif)
+            {
+                if (TryEvaluate(aExpr.Lexpr, scope, subqueryResolver, functionResolver, out var nullifLhs) == false)
+                    return false;
+                if (TryEvaluate(aExpr.Rexpr, scope, subqueryResolver, functionResolver, out var nullifRhs) == false)
+                    return false;
+                value = CompareValues(nullifLhs, nullifRhs) == 0 ? null : nullifLhs;
+                return true;
+            }
+
             // `x op ANY(array_expr)` - true if x op element holds for any array element. The
             // canonical use is `x = ANY(ARRAY(...))`, and we only handle equality here (extend
             // when other operators show up).
@@ -350,6 +391,13 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
 
                 if (aExpr.Name is not { Count: 1 } || aExpr.Name[0]?.String?.Sval != "=")
                     return false; // Only `= ANY(...)` for now.
+
+                if (anyRhs is string arrayText)
+                {
+                    if (PgArrayText.TryParse(arrayText, out var elements) == false)
+                        return false;
+                    anyRhs = elements;
+                }
 
                 if (anyRhs is not System.Collections.IEnumerable enumerable)
                 {
@@ -401,6 +449,20 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
                 var ignoreCase = op is "~~*" or "!~~*";
                 var matched = MatchLikePattern(lhs.ToString(), rhs.ToString(), ignoreCase);
                 value = op is "!~~" or "!~~*" ? !matched : matched;
+                return true;
+            }
+
+            if (op is "~" or "!~" or "~*" or "!~*")
+            {
+                if (lhs is null || rhs is null)
+                {
+                    value = null;
+                    return true;
+                }
+                var ignoreCase = op is "~*" or "!~*";
+                if (TryMatchPosixRegex(lhs.ToString(), rhs.ToString(), ignoreCase, out var matched) == false)
+                    return false;
+                value = op is "!~" or "!~*" ? !matched : matched;
                 return true;
             }
 
@@ -463,6 +525,40 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
             catch (RegexMatchTimeoutException)
             {
                 throw new PgErrorException(PgErrorCodes.StatementTooComplex, $"LIKE pattern took too long to evaluate: {pattern}");
+            }
+        }
+
+        private static readonly ConcurrentDictionary<(string Pattern, bool IgnoreCase), Regex> PosixRegexCache = new();
+
+        private static bool TryMatchPosixRegex(string input, string pattern, bool ignoreCase, out bool matched)
+        {
+            matched = false;
+            var key = (pattern, ignoreCase);
+            if (PosixRegexCache.TryGetValue(key, out var regex) == false)
+            {
+                var options = RegexOptions.CultureInvariant;
+                if (ignoreCase)
+                    options |= RegexOptions.IgnoreCase;
+                try
+                {
+                    regex = new Regex(pattern, options, LikeMatchTimeout);
+                }
+                catch (System.ArgumentException)
+                {
+                    return false;
+                }
+                if (PosixRegexCache.Count < LikeRegexCacheCap)
+                    PosixRegexCache.TryAdd(key, regex);
+            }
+
+            try
+            {
+                matched = regex.IsMatch(input);
+                return true;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                throw new PgErrorException(PgErrorCodes.StatementTooComplex, $"regex pattern took too long to evaluate: {pattern}");
             }
         }
 
