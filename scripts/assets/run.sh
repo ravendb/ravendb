@@ -16,15 +16,29 @@ if [[ -f "$VERSION_PATH" ]]; then
 fi
 
 if [[ $(uname -s | grep Darwin | wc -l) -gt 0 ]]; then
-	BROWSER_OPEN="open"
+    BROWSER_OPEN="open"
 fi 
+
+NON_INTERACTIVE=0
+for arg in "$@"; do
+    if [[ "$arg" == "-n" || "$arg" == "--non-interactive" ]]; then
+        NON_INTERACTIVE=1
+        break
+    fi
+done
 
 if [[ "$ASSEMBLY_VERSION" != "$VERSION" ]]; then
     echo "$ASSEMBLY_VERSION" > "$VERSION_PATH"
-    ${BROWSER_OPEN} "https://ravendb.net/first-run?type=start&ver=$ASSEMBLY_VERSION";
+    if [[ "$NON_INTERACTIVE" -eq 0 ]]; then
+        ${BROWSER_OPEN} "https://ravendb.net/first-run?type=start&ver=$ASSEMBLY_VERSION";
+    fi
 fi
 
 pushd $EXECUTABLE_DIR > /dev/null
 
-sleep 2 # avoid Firefox already open warning preventing from launching the Studio tab
-exec ./$EXECUTABLE --browser
+if [[ $# -eq 0 ]]; then
+    sleep 2 # avoid Firefox already open warning preventing from launching the Studio tab
+    exec ./$EXECUTABLE --browser
+fi
+
+exec ./$EXECUTABLE "$@"
