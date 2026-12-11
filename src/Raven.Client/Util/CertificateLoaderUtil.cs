@@ -24,13 +24,21 @@ internal static class CertificateLoaderUtil
         Exception exception = null;
         try
         {
+#pragma warning disable SYSLIB0057
             collection.Import(rawData, password, f);
+#pragma warning restore SYSLIB0057
         }
+#pragma warning disable CS0168 // Variable is declared but never used
         catch (Exception e)
+#pragma warning restore CS0168 // Variable is declared but never used
         {
+#if NET9_0_OR_GREATER
+            throw;
+#else
             exception = e;
             f = AddMachineKeySet(flags);
             collection.Import(rawData, password, f);
+#endif
         }
 
         LogIfNeeded(nameof(Import), f, exception);
@@ -40,14 +48,18 @@ internal static class CertificateLoaderUtil
     {
         // In order not to tirgger MAC verification during PKCS12 import, we have to use null as password instead of empty string,
         // since macOS security restrictions doesn't allow empty string as a password
+#pragma warning disable SYSLIB0057
         return CreateCertificate(f => new X509Certificate2(rawData, password == string.Empty ? null : password, f), flags);
+#pragma warning restore SYSLIB0057
     }
 
     internal static X509Certificate2 CreateCertificate(string fileName, string password = null, X509KeyStorageFlags? flags = null)
     {
         // In order not to tirgger MAC verification during PKCS12 import, we have to use null as password instead of empty string,
         // since macOS security restrictions doesn't allow empty string as a password
+#pragma warning disable SYSLIB0057
         return CreateCertificate(f => new X509Certificate2(fileName, password == string.Empty ? null : password, f), flags);
+#pragma warning restore SYSLIB0057
     }
 
     private static X509Certificate2 CreateCertificate(Func<X509KeyStorageFlags, X509Certificate2> creator, X509KeyStorageFlags? flag)
@@ -61,11 +73,17 @@ internal static class CertificateLoaderUtil
         {
             certificate = creator(f);
         }
-        catch(Exception e)
+#pragma warning disable CS0168 // Variable is declared but never used
+        catch (Exception e)
+#pragma warning restore CS0168 // Variable is declared but never used
         {
+#if NET9_0_OR_GREATER
+            throw;
+#else
             exception = e;
             f = AddMachineKeySet(flag);
             certificate = creator(f);
+#endif
         }
         
         LogIfNeeded(nameof(CreateCertificate), f, exception);
@@ -88,11 +106,13 @@ internal static class CertificateLoaderUtil
     private static void DebugAssertDoesntContainKeySet(X509KeyStorageFlags? flags)
     {
         const X509KeyStorageFlags keyStorageFlags =
-#if NETCOREAPP3_1_OR_GREATER 
+#if NETCOREAPP3_1_OR_GREATER
             X509KeyStorageFlags.EphemeralKeySet |
 #endif
-            X509KeyStorageFlags.UserKeySet |
-            X509KeyStorageFlags.MachineKeySet;
+#if !NET9_0_OR_GREATER
+            X509KeyStorageFlags.MachineKeySet |
+#endif
+            X509KeyStorageFlags.UserKeySet;
         
         Debug.Assert(flags.HasValue == false || (flags.Value & keyStorageFlags) == 0);
     }

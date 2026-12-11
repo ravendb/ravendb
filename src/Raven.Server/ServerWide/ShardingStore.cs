@@ -94,8 +94,7 @@ namespace Raven.Server.ServerWide
                 DisposeCertificate = DocumentConventions.DefaultForServer.DisposeCertificate,
                 ConfigureHttpMessageHandler = h =>
                 {
-                    var handler = (HttpClientHandler)h;
-                    handler.ServerCertificateCustomValidationCallback = ShardingCustomValidationCallback;
+                    DefaultRavenHttpClientFactory.AttachServerCertificateCustomValidationCallback(h, ShardingCustomValidationCallback);
                 }
             };
 

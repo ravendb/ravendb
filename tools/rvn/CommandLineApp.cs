@@ -345,7 +345,9 @@ namespace rvn
                     }
 
                     
+#pragma warning disable SYSLIB0057
                     X509Certificate2 clientCertificate = new(clientCertificatePathArg.Value);
+#pragma warning restore SYSLIB0057
                     var serverCertForCommunication = CertificateLoaderUtil.CreateCertificate(serverCertificatePathArg.Value, null, CertificateLoaderUtil.FlagsForExport);
                     if (SecretProtection.HasCertificateClientAuthEnhancedKeyUsage(serverCertForCommunication) == false)
                     {
