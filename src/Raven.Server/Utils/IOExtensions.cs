@@ -85,6 +85,9 @@ namespace Raven.Server.Utils
             if (PlatformDetails.RunningOnWindows)
                 (src, dst) = NormalizeLongPathPrefixOnWindows(src, dst);
 
+            if (IsSameDirectory(src, dst)) // first step we do, is delete dst, that is bad if this is the src too
+                throw new InvalidOperationException($"Cannot move the directory '{src}' to '{dst}' because it is the same directory");
+
             for (var i = 0; i < Retries; i++)
             {
                 try
@@ -105,6 +108,52 @@ namespace Raven.Server.Utils
                     RunGc(src, i);
                 }
             }
+        }
+
+        // Two different paths can be the same directory: a link, or a different letter case on a case-insensitive file system.
+        private static bool IsSameDirectory(string src, string dst)
+        {
+            string fullSrc = GetFullPathOfTarget(src);
+            string fullDst = GetFullPathOfTarget(dst);
+
+            if (string.Equals(fullSrc, fullDst, StringComparison.Ordinal))
+                return true;
+
+            // Only the file system knows if letter case matters. Ask it only when the paths differ in letter case, so other moves write nothing.
+            if (string.Equals(fullSrc, fullDst, StringComparison.OrdinalIgnoreCase) == false ||
+                Directory.Exists(fullSrc) == false || Directory.Exists(fullDst) == false)
+                return false;
+
+            string probeName = Guid.NewGuid().ToString("N");
+            string probe = Path.Combine(fullSrc, probeName);
+
+            try
+            {
+                File.WriteAllBytes(probe, "raven-move-probe"u8);
+            }
+            catch (Exception)
+            {
+                return true; // we cannot tell, and the move would delete the directory if it is the same
+            }
+
+            try
+            {
+                return File.Exists(Path.Combine(fullDst, probeName));
+            }
+            finally
+            {
+                DeleteFile(probe);
+            }
+        }
+
+        private static string GetFullPathOfTarget(string path)
+        {
+            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (Directory.Exists(fullPath) == false)
+                return fullPath;
+
+            FileSystemInfo target = Directory.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            return target == null ? fullPath : Path.TrimEndingDirectorySeparator(target.FullName);
         }
 
         public static void DeleteDirectory(string directory)

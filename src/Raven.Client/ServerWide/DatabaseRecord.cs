@@ -275,10 +275,14 @@ namespace Raven.Client.ServerWide
             AddIndexHistory(definition, source, revisionsToKeep, createdAt);
 
             definition.ClusterState ??= new IndexDefinitionClusterState();
+            definition.ClusterState.RenamedFrom = null;
+
+            if (existingDefinition == null)
+                ForgetRenamedFrom(definition.Name);
 
             if (isRolling)
             {
-                
+
                 definition.ClusterState.LastRollingDeploymentIndex = raftIndex;
                 if (differences == null || (differences.Value & IndexDefinition.ReIndexRequiredMask) != 0)
                 {
@@ -288,6 +292,16 @@ namespace Raven.Client.ServerWide
             }
 
             definition.ClusterState.LastIndex = raftIndex;
+        }
+
+        internal void ForgetRenamedFrom(string indexName)
+        {
+            // we add a new index with this name, but we may have _old_ indexes that were renamed from it, clear them
+            foreach (IndexDefinition definition in Indexes.Values)
+            {
+                if (definition.ClusterState != null && string.Equals(definition.ClusterState.RenamedFrom, indexName, StringComparison.OrdinalIgnoreCase))
+                    definition.ClusterState.RenamedFrom = null;
+            }
         }
 
         private void ValidateSchemaCollections(IndexDefinition definition)
@@ -394,7 +408,7 @@ namespace Raven.Client.ServerWide
             return fromDefinition == IndexDeploymentMode.Rolling;
         }
 
-        private void InitializeRollingDeployment(string indexName, DateTime createdAt, long raftIndex)
+        internal RollingIndex InitializeRollingDeployment(string indexName, DateTime createdAt, long raftIndex)
         {
             if (IsSharded)
             {
@@ -425,6 +439,8 @@ namespace Raven.Client.ServerWide
                 rollingIndex.ActiveDeployments[node] = deployment;
                 rollingIndex.RaftCommandIndex = raftIndex;
             }
+
+            return rollingIndex;
         }
 
         private string ChooseFirstNode()
