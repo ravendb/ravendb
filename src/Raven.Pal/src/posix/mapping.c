@@ -13,7 +13,7 @@
 #include <assert.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <libgen.h>
+#include <limits.h>
 
 #include "rvn.h"
 #include "status_codes.h"
@@ -60,16 +60,16 @@ rvn_create_and_mmap64_file(
         rc = FAIL_CALLOC;
         goto error_cleanup;
     }
+    mfh->fd = -1;
 
-    char* dup_path = strdup(path);
-    if (dup_path == NULL)
+    char directory_buffer[PATH_MAX];
+    char *directory = _dirname_r(path, directory_buffer);
+    if (directory == NULL)
     {
-        rc = FAIL_NOMEM;
+        rc = FAIL_OPEN_FILE;
         goto error_cleanup;
     }
-    char *directory = dirname(dup_path);
     rc = _ensure_path_exists(directory, detailed_error_code);
-    free(dup_path);
     if (rc != SUCCESS) 
         goto error_clean_with_error;
 
@@ -80,7 +80,7 @@ rvn_create_and_mmap64_file(
         goto error_cleanup;
     }
     mfh->flags = flags;
-    mfh->fd = open(path, O_RDWR | O_CREAT, S_IWUSR | S_IRUSR);
+    mfh->fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, S_IWUSR | S_IRUSR);
     if (mfh->fd == -1)
     {
         rc = FAIL_OPEN_FILE;
@@ -117,12 +117,14 @@ rvn_create_and_mmap64_file(
         rc = _allocate_file_space(mfh->fd, sz, detailed_error_code);
         if (rc != SUCCESS)
             goto error_clean_with_error;
-        if (_sync_directory_allowed(mfh->fd) == SYNC_DIR_ALLOWED)
-        {
-            rc = _sync_directory_for(path, detailed_error_code);
-            if (rc != SUCCESS)
-                goto error_clean_with_error;
-        }
+    }
+
+    /* the directory entry changes only when the file is created; a size change is persisted by syncing the file */
+    if (st.st_size == 0)
+    {
+        rc = _sync_directory_for(path, detailed_error_code);
+        if (rc != SUCCESS)
+            goto error_clean_with_error;
     }
 
     *actual_file_size = sz;
@@ -169,16 +171,10 @@ rvn_allocate_more_space(
     struct map_file_handle* mfh = (struct map_file_handle *)handle;
     int32_t rc = SUCCESS;
 
+    /* no directory sync: growing the file does not change its directory entry, and the data sync persists the new size */
     rc = _allocate_file_space(mfh->fd, new_length_after_adjustment, detailed_error_code);
     if (rc != SUCCESS)
         return rc;
-
-    if (_sync_directory_allowed(mfh->fd) == SYNC_DIR_ALLOWED)
-    {
-        rc = _sync_directory_for(mfh->path, detailed_error_code);
-        if (rc != SUCCESS)
-            return rc;
-    }
 
     int32_t mmap_flags = 0;
     if (mfh->flags & MMOPTIONS_COPY_ON_WRITE)
