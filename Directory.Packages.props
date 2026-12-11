@@ -57,21 +57,21 @@
     <PackageVersion Include="Microsoft.DotNet.xunit.performance" Version="1.0.0-alpha-build0041" />
     <PackageVersion Include="Microsoft.DotNet.xunit.performance.runner.cli" Version="1.0.0-alpha-build0041" />
     <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.CommandLine" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.CommandLine" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Abstractions" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Configuration" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Configuration" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Resilience" Version="11.1.0" />
     <PackageVersion Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
@@ -129,8 +129,8 @@
     <PackageVersion Include="System.Collections.Immutable" Version="11.0.1" />
     <PackageVersion Include="System.Data.HashFunction.Blake2" Version="2.0.0" />
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="11.0.1" />
-    <PackageVersion Include="System.Diagnostics.EventLog" Version="10.0.16" />
-    <PackageVersion Include="System.Diagnostics.PerformanceCounter" Version="10.0.16" />
+    <PackageVersion Include="System.Diagnostics.EventLog" Version="11.0.1" />
+    <PackageVersion Include="System.Diagnostics.PerformanceCounter" Version="11.0.1" />
     <PackageVersion Include="System.DirectoryServices.Protocols" Version="11.0.1" />
     <PackageVersion Include="System.Formats.Asn1" Version="11.0.1" />
     <PackageVersion Include="System.IO.Hashing" Version="11.0.1" />
@@ -140,13 +140,13 @@
     <PackageVersion Include="System.Numerics.Tensors" Version="11.0.1" />
     <PackageVersion Include="System.Private.Uri" Version="4.3.2" />
     <PackageVersion Include="System.Reflection.Metadata" Version="11.0.1" />
-    <PackageVersion Include="System.Runtime.Caching" Version="10.0.16" />
+    <PackageVersion Include="System.Runtime.Caching" Version="11.0.1" />
     <PackageVersion Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
     <PackageVersion Include="System.Runtime.Loader" Version="4.3.0" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageVersion Include="System.Security.Cryptography.X509Certificates" Version="4.3.2" />
-    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
+    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
     <PackageVersion Include="System.Text.Encodings.Web" Version="11.0.1" />
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <PackageVersion Include="System.Text.RegularExpressions" Version="4.3.1" />
@@ -166,18 +166,35 @@
   <ItemGroup Condition="'$(TargetFramework)' != '' AND !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
     <PackageVersion Update="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Update="Microsoft.Bcl.Memory" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Caching.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.CommandLine" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.FileExtensions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <PackageVersion Update="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Diagnostics.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Configuration" Version="10.0.16" />
     <PackageVersion Update="System.Collections.Immutable" Version="10.0.16" />
     <PackageVersion Update="System.Diagnostics.DiagnosticSource" Version="10.0.16" />
+    <PackageVersion Update="System.Diagnostics.EventLog" Version="10.0.16" />
+    <PackageVersion Update="System.Diagnostics.PerformanceCounter" Version="10.0.16" />
     <PackageVersion Update="System.DirectoryServices.Protocols" Version="10.0.16" />
     <PackageVersion Update="System.Formats.Asn1" Version="10.0.16" />
     <PackageVersion Update="System.IO.Hashing" Version="10.0.16" />
     <PackageVersion Update="System.Net.ServerSentEvents" Version="10.0.16" />
     <PackageVersion Update="System.Numerics.Tensors" Version="10.0.16" />
     <PackageVersion Update="System.Reflection.Metadata" Version="10.0.16" />
+    <PackageVersion Update="System.Runtime.Caching" Version="10.0.16" />
     <PackageVersion Update="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageVersion Update="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <PackageVersion Update="System.ServiceProcess.ServiceController" Version="10.0.16" />
     <PackageVersion Update="System.Text.Encodings.Web" Version="10.0.16" />
     <PackageVersion Update="System.Text.Json" Version="10.0.16" />
     <PackageVersion Update="System.Threading.Channels" Version="10.0.16" />
