@@ -410,16 +410,10 @@ void delete_global_state(struct handle_global_state *global_state)
     {
         return;
     }
-    rvn_io_ring_unregister_file(global_state); // before notify is closed, the unregister waits on it
-    if (global_state->notify != NULL)
-    {
-        CloseHandle(global_state->notify);
-    }
     if (global_state->file_path != NULL)
     {
         free(global_state->file_path);
     }
-    free(global_state->arena);
     _free_dirty_bitmaps(global_state->dirty_bitmap);
     DeleteCriticalSection(&global_state->lock);
     free(global_state);
@@ -588,8 +582,6 @@ rvn_init_pager(const char *filename,
     dwFlagsAndAttributes |= open_flags & OPEN_FILE_SEQUENTIAL_SCAN ? FILE_FLAG_SEQUENTIAL_SCAN : FILE_FLAG_RANDOM_ACCESS;
     dwFlagsAndAttributes |= open_flags & OPEN_FILE_READ_ONLY ? FILE_ATTRIBUTE_READONLY : 0;
 
-    rvn_write_mode write_mode = g_cfg.write_mode;
-
     struct handle_global_state *global_state = calloc(1, sizeof(struct handle_global_state));
     if (global_state == NULL)
     {
@@ -598,7 +590,6 @@ rvn_init_pager(const char *filename,
     }
     global_state->open_flags = open_flags;
     global_state->ref_count = 1;
-    global_state->io_ring_file = -1;
     InitializeCriticalSection(&global_state->lock);
     LPCWSTR file_path_unicode = (LPCWSTR)filename;
     global_state->file_path = ConvertLPCWSTRToUTF8(file_path_unicode);
@@ -608,25 +599,6 @@ rvn_init_pager(const char *filename,
         rc = FAIL_NOMEM;
         goto Error;
     }
-    global_state->notify = CreateEvent(NULL, TRUE, FALSE, NULL);
-    if (global_state->notify == NULL)
-    {
-        *detailed_error_code = GetLastError();
-        rc = FAIL_CREATE_EVENTFD;
-        goto Error;
-    }
-
-    if (write_mode == rvn_write_mode_io_ring && !io_ring_setup_successful())
-    {
-        // For writable maps, we don't need to create an io ring
-        if ((open_flags & OPEN_FILE_WRITABLE_MAP) == 0)
-        {
-            *detailed_error_code = ERROR_NOT_SUPPORTED;
-            rc = FAIL_CREATE_IO_RING;
-            goto Error;
-        }
-    }
-
     h = CreateFileW(file_path_unicode, dwDesiredAccess,
                     FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE,
                     NULL, OPEN_ALWAYS, dwFlagsAndAttributes, NULL);
@@ -639,23 +611,7 @@ rvn_init_pager(const char *filename,
 
     rc = _open_pager_file(h, global_state, initial_file_size, handle, memory, writable_memory, memory_size, detailed_error_code);
     if (rc == SUCCESS)
-    {
-        if (_uses_write_ring(open_flags))
-        {
-            rc = rvn_io_ring_register_file(global_state, ((struct handle *)*handle)->file_handle, detailed_error_code);
-            if (rc != SUCCESS)
-            {
-                int32_t ignored;
-                rvn_close_pager(*handle, &ignored); // the last reference: also deletes the global state
-                *handle = NULL;
-                *memory = NULL;
-                *writable_memory = NULL;
-                *memory_size = 0;
-                return rc;
-            }
-        }
         return SUCCESS;
-    }
 
 Error:
     if (h != INVALID_HANDLE_VALUE)
@@ -786,7 +742,6 @@ rvn_init_anonymous_pager(const char *name,
     }
     global_state->open_flags = open_flags | OPEN_FILE_ANONYMOUS;
     global_state->ref_count = 1;
-    global_state->io_ring_file = -1;
     InitializeCriticalSection(&global_state->lock);
     global_state->anonymous_max_size = (max_size + ALLOCATION_GRANULARITY - 1) & ~(ALLOCATION_GRANULARITY - 1);
     global_state->file_path = ConvertLPCWSTRToUTF8((LPCWSTR)name);
@@ -834,6 +789,7 @@ rvn_increase_pager_size(void *handle,
     struct handle *handle_ptr = handle;
     *memory = NULL;
     *memory_size = 0;
+
     HANDLE h;
     if (!DuplicateHandle(GetCurrentProcess(),
                          handle_ptr->file_handle,
@@ -1007,17 +963,31 @@ int32_t rvn_write_file_io(
 EXPORT
 rvn_writer rvn_get_writer(void *handle)
 {
+    (void)handle;
+    return rvn_write_file_io;
+}
+
+// Windows has no write ring, so FileIo is the only write mode
+PRIVATE int32_t
+rvn_one_time_init(int32_t *detailed_error_code)
+{
     switch (g_cfg.write_mode)
     {
-    case rvn_write_mode_io_ring:
-        return rvn_write_io_ring;
-
-    case rvn_write_mode_vectored_file_io:
+    case rvn_mode_default:
     case rvn_write_mode_file_io:
-        return rvn_write_file_io;
+        g_cfg.write_mode = rvn_write_mode_file_io;
+        return SUCCESS;
     default:
-        return io_ring_setup_successful() ? rvn_write_io_ring : rvn_write_file_io;
+        *detailed_error_code = ERROR_NOT_SUPPORTED;
+        return FAIL_INVALID_CONFIGURATION;
     }
+}
+
+EXPORT int32_t
+rvn_io_ring_limit_files_for_testing(int32_t max)
+{
+    (void)max;
+    return SUCCESS;
 }
 
 EXPORT int32_t

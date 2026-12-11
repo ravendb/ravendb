@@ -79,8 +79,8 @@ export const writeModeLabel: Record<WriteMode, string> = {
 };
 
 export const writeModeHelp: Record<WriteMode, string> = {
-    Auto: "Auto: I/O ring if it can be set up at startup, otherwise vectored file I/O on Linux and file I/O on Windows.",
-    IoRing: "I/O ring (io_uring on Linux, IoRing on Windows): data file writes are queued and sent to the disk in batches.",
+    Auto: "Auto: on Linux, I/O ring if it can be set up at startup, otherwise vectored file I/O. On Windows, file I/O.",
+    IoRing: "I/O ring (io_uring, Linux only): data file writes are queued and sent to the disk in batches.",
     VectoredFileIo: "Vectored file I/O: one call writes several page ranges at once.",
     FileIo: "File I/O: one call per page range.",
 };

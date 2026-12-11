@@ -11,7 +11,7 @@ namespace FastTests.Issues
         {
         }
 
-        [RavenFact(RavenTestCategory.Configuration | RavenTestCategory.Voron)]
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Linux)]
         public void DisablingIoRingUnderExplicitIoRingWriteModeFailsClearly()
         {
             var configuration = RavenConfiguration.CreateForServer(null);
@@ -23,7 +23,6 @@ namespace FastTests.Issues
         }
 
         [RavenTheory(RavenTestCategory.Configuration | RavenTestCategory.Voron)]
-        [InlineData("IoRing", "1024")]
         [InlineData("Auto", "-1")]
         [InlineData("Auto", "3")]
         [InlineData("FileIo", "-1")]
@@ -35,6 +34,36 @@ namespace FastTests.Issues
             configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.IoRingQueueSize), queueSize);
 
             configuration.Initialize();
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Linux)]
+        public void ValidIoRingWriteModeConfigurationInitializes()
+        {
+            var configuration = RavenConfiguration.CreateForServer(null);
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), "IoRing");
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.IoRingQueueSize), "1024");
+
+            configuration.Initialize();
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Windows | RavenPlatform.OsX)]
+        public void IoRingWriteModeFailsClearlyOutsideLinux()
+        {
+            var configuration = RavenConfiguration.CreateForServer(null);
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), "IoRing");
+
+            var error = Assert.Throws<InvalidOperationException>(() => configuration.Initialize());
+            Assert.Contains("Linux only", error.Message);
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration | RavenTestCategory.Voron, RavenPlatform.Windows)]
+        public void VectoredFileIoWriteModeFailsClearlyOnWindows()
+        {
+            var configuration = RavenConfiguration.CreateForServer(null);
+            configuration.SetSetting(RavenConfiguration.GetKey(x => x.Storage.WriteMode), "VectoredFileIo");
+
+            var error = Assert.Throws<InvalidOperationException>(() => configuration.Initialize());
+            Assert.Contains("not supported on Windows", error.Message);
         }
     }
 }
