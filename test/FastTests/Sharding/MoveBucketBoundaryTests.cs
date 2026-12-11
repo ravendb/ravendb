@@ -311,6 +311,45 @@ namespace FastTests.Sharding
         }
 
         [RavenFact(RavenTestCategory.Sharding)]
+        public void MixedVersionCluster_SameConfirmOnValidPrefixedRecord_RoutesBucketDifferentlyOnOldAndNewNodes()
+        {
+            // Why UseNormalizedBucketRanges must travel with the Raft entry: during a rolling upgrade every node applies the same
+            // DestinationMigrationConfirmCommand with its own code. On this valid record both versions succeed, but disagree on the owner
+            // of bucket 1048575: the old code checks BucketRanges[^1], which belongs to the prefixed block, sees shard 3 and skips the move
+            DatabaseRecord MigratingLastBucketToShard3()
+            {
+                var record = Record((0, 0), (524288, 1), (N, 2), (N + N / 2, 3));
+                record.Sharding.Prefixed = new List<PrefixedShardingSetting>
+                {
+                    new PrefixedShardingSetting("users/") { Shards = new List<int> { 2, 3 }, BucketRangeStart = N }
+                };
+                record.Sharding.Shards = Enumerable.Range(0, 4).ToDictionary(shard => shard, _ => new DatabaseTopology { Members = new List<string> { "A" } });
+                record.Sharding.BucketMigrations = new Dictionary<int, ShardBucketMigration>
+                {
+                    [Last] = new() { Bucket = Last, SourceShard = 1, DestinationShard = 3, MigrationIndex = 100, Status = MigrationStatus.Moved }
+                };
+                return record;
+            }
+
+            void ApplyConfirm(DatabaseRecord record, bool useNormalizedBucketRanges) =>
+                new DestinationMigrationConfirmCommand(Last, 100, "A", record.DatabaseName,
+                        ShardingStore.GenerateDestinationMigrationConfirmRaftId(Last, 100, "A", useNormalizedBucketRanges), useNormalizedBucketRanges)
+                    .UpdateDatabaseRecord(record, 101);
+
+            var onOldNode = MigratingLastBucketToShard3();
+            ApplyConfirm(onOldNode, useNormalizedBucketRanges: false);
+
+            var onNewNode = MigratingLastBucketToShard3();
+            ApplyConfirm(onNewNode, useNormalizedBucketRanges: true);
+
+            Assert.Equal(MigrationStatus.OwnershipTransferred, onOldNode.Sharding.BucketMigrations[Last].Status);
+            Assert.Equal(MigrationStatus.OwnershipTransferred, onNewNode.Sharding.BucketMigrations[Last].Status);
+
+            Assert.Equal(1, ClientShardHelper.FindBucketShard(onOldNode.Sharding.BucketRanges, Last));
+            Assert.Equal(3, ClientShardHelper.FindBucketShard(onNewNode.Sharding.BucketRanges, Last));
+        }
+
+        [RavenFact(RavenTestCategory.Sharding)]
         public void Validation_AcceptsSameShardAcrossPrefixBlockBoundary()
         {
             // valid config produced by FillPrefixedSharding: main range ends on #1, prefixed range starts on #1
