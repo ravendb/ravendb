@@ -207,11 +207,13 @@ public static partial class CoraxQueryBuilder
                                                        && indexSearcher.EntryIdPaginationSupportStatus == EntryIdPaginationSupportStatus.Supported
                                                        && metadata.FilterScript is null;
 
+                builderParameters.TermScanLimitedByTake = builderParameters.Take >= 0 && builderParameters.Query.SkipStatistics && everyTermYieldsAReturnedDocument;
+
                 var maxTermToScan = builderParameters.Take switch
                 {
                     < 0 => int.MaxValue, // meaning, take all
                     // We cannot apply this optimization when we are returning statistics (RavenDB-21525).
-                    var take when builderParameters.Query.SkipStatistics && everyTermYieldsAReturnedDocument => (long)take + 1,
+                    var take when builderParameters.TermScanLimitedByTake => (long)take + 1,
                     int.MaxValue => (long)int.MaxValue + 1, // avoid overflow
                     _ => int.MaxValue
                 };
@@ -1348,7 +1350,7 @@ public static partial class CoraxQueryBuilder
             {
                 var seed = field.Arguments is { Length: > 0 } ?
                     (int)Hashing.XXHash32.CalculateRaw(field.Arguments[0].NameOrValue) :
-                    Random.Shared.Next(); // use a random seed if none is provided  
+                    builderParameters.FreshRandomSeed ?? Random.Shared.Next(); // use a random seed if none is provided
                 sortArray[sortIndex++] = new OrderMetadata(seed);
                 continue;
             }
