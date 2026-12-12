@@ -508,9 +508,16 @@ namespace Raven.Client.Documents.Session.Operations
             if (_session.DocumentsById.TryGetValue(id, out var documentInfo) == false)
                 return;
 
-            documentInfo.ChangeVector = changeVector;
+            // if the document changed since we loaded it, keep our change vector (older servers don't send the field)
+            var isTrackedVersion = batchResult.TryGet(nameof(Constants.Fields.CommandData.ChangeVectorBeforeRevision), out string changeVectorBeforeRevision) == false ||
+                                   changeVectorBeforeRevision == documentInfo.ChangeVector;
 
-            HandleMetadataModifications(documentInfo, batchResult, id, changeVector);
+            if (isTrackedVersion)
+            {
+                documentInfo.ChangeVector = changeVector;
+
+                HandleMetadataModifications(documentInfo, batchResult, id, changeVector);
+            }
 
             var afterSaveChangesEventArgs = new AfterSaveChangesEventArgs(_session, documentInfo.Id, documentInfo.Entity);
             _session.OnAfterSaveChangesInvoke(afterSaveChangesEventArgs);
