@@ -224,6 +224,9 @@ namespace Raven.Server.ServerWide
             [nameof(PutServerWideConnectionStringCommand)] = 72_001,
             [nameof(RemoveServerWideConnectionStringCommand)] = 72_001,
             [nameof(EditSchemaValidationConfigurationCommand)] = 72_000,
+
+            // not a command: the version from which PutRollingIndexCommand.DeploymentRaftCommandIndex is sent
+            [$"{nameof(PutRollingIndexCommand)}.{nameof(PutRollingIndexCommand.DeploymentRaftCommandIndex)}"] = PutRollingIndexCommand.DeploymentRaftCommandIndexVersion,
         };
 
         public bool CanPutCommand(string command)
