@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -2795,6 +2796,89 @@ namespace Raven.Server.Documents.Revisions
                 var count = CountOfRevisions(context, prefixSlice);
                 return (revisions, count);
             }
+        }
+
+        /// <summary>
+        /// The revision's primary key in the form a snapshot token stores it: 24 bytes in base64url
+        /// (32 characters). Null when the revision is stored under its legacy key, which a token
+        /// cannot reference, and null when it is not there: a revisions policy can delete a revision
+        /// in the transaction that created it, which would mint a token that is already dead.
+        /// </summary>
+        internal string GetRevisionTokenKey(DocumentsOperationContext context, string changeVector)
+        {
+            var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
+            using (BuildRevisionKey(context, changeVector, out RevisionKey key, strict: false))
+            {
+                if (key.PrefixedHash.Size != RevisionKeySize || table.VerifyKeyExists(key.PrefixedHash) == false)
+                    return null;
+
+                return Base64Url.EncodeToString(key.PrefixedHash.AsReadOnlySpan());
+            }
+        }
+
+        /// <summary>
+        /// The revision whose primary key is <paramref name="tokenKey"/> (see <see cref="GetRevisionTokenKey"/>), or null.
+        /// </summary>
+        internal unsafe Document GetRevisionByTokenKey(DocumentsOperationContext context, ReadOnlySpan<char> tokenKey)
+        {
+            Span<byte> bytes = stackalloc byte[RevisionKeySize];
+            if (Base64Url.TryDecodeFromChars(tokenKey, bytes, out var written) == false || written != RevisionKeySize)
+                return null;
+
+            var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
+            fixed (byte* ptr = bytes)
+            using (Slice.External(context.Allocator, ptr, RevisionKeySize, out Slice key))
+            {
+                if (table.ReadByKey(key, out TableValueReader tvr) == false)
+                    return null;
+
+                return TableValueToRevision(context, ref tvr);
+            }
+        }
+
+        /// <summary>
+        /// Force-creates a revision for the given document, adding <see cref="DocumentFlags.HasRevisions"/>
+        /// if it is missing. Returns the document, or <c>null</c> if it does not exist;
+        /// <paramref name="revisionCreated"/> is false when a revision is already stored for the document's
+        /// current change vector, which is what the put dedupes on - not the content.
+        /// The returned document's <see cref="Document.Data"/> points at memory the put replaced - read only its metadata.
+        /// <paramref name="keepDocumentLastModified"/> is false only for the batch command, which has
+        /// always re-dated the document when adding the flag.
+        /// </summary>
+        public Document ForceCreateRevision(DocumentsOperationContext context, string documentId,
+            out bool revisionCreated, bool keepDocumentLastModified = true)
+        {
+            revisionCreated = false;
+
+            var document = _documentsStorage.Get(context, documentId);
+            if (document == null)
+                return null;
+
+            var clonedData = document.Data.Clone(context);
+
+            if (document.Flags.Contain(DocumentFlags.HasRevisions) == false)
+            {
+                document.Flags |= DocumentFlags.HasRevisions;
+
+                var putResult = _documentsStorage.Put(context, document.Id,
+                    document.ChangeVector,
+                    clonedData,
+                    lastModifiedTicks: keepDocumentLastModified ? document.LastModified.Ticks : null,
+                    flags: document.Flags,
+                    nonPersistentFlags: NonPersistentDocumentFlags.SkipRevisionCreation);
+
+                document.ChangeVector = putResult.ChangeVector;
+                document.LastModified = putResult.LastModified;
+            }
+
+            revisionCreated = Put(context, document.Id,
+                clonedData,
+                document.Flags,
+                nonPersistentFlags: NonPersistentDocumentFlags.ForceRevisionCreation,
+                context.GetChangeVector(document.ChangeVector),
+                document.LastModified.Ticks);
+
+            return document;
         }
 
         private IEnumerable<Document> GetRevisions(DocumentsOperationContext context, Slice prefixSlice, Slice lastKey, long start, long take)

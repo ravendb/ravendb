@@ -26,6 +26,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public MessagesList Messages { get; private set; } = new();
     public List<string> LinkedConversations = [];
 
+    /// <summary>
+    /// The conversations this one was copied from, oldest first. A copy inherits their messages and
+    /// the points on them, and those points name revisions of documents it does not own - this is
+    /// what says it is entitled to them.
+    /// </summary>
+    public List<string> CameFrom = [];
+
     public Dictionary<string, AiAgentActionRequest> OpenActionCalls = [];
     public AiUsage TotalUsage = new AiUsage();
     public AiUsage CurrentUsage = new AiUsage();
@@ -33,6 +40,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public string Id;
 
     public DateTime LastMessageAt;
+
+    /// <summary>
+    /// Kept on the document rather than read off the live messages: trimming takes them from the
+    /// front and a summary replaces them outright, and an archived copy still carries the number.
+    /// </summary>
+    public long LastMessageSeq;
+
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
@@ -96,7 +110,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             AddMessage(context, context.ReadObject(new DynamicJsonValue
             {
                 [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters)
+                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters),
+                [OpeningProperty] = true
             }, "system/msg"), usage: null);
         }
 
@@ -177,6 +192,44 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Whether every message written before the named one is still here, with nothing taken out
+    /// between them, and none of them a question the conversation was asked. A rewind with no
+    /// snapshot to return to is only sound when this holds: what it comes back to is then simply
+    /// what lies before that message. Trimming leaves a gap in the numbers, and what it took is not
+    /// coming back.
+    /// </summary>
+    public bool HoldsEverythingBefore(long seq)
+    {
+        if (Messages.Count == 0 || Messages[0].TryGet(SeqProperty, out long firstSeq) == false)
+            return false;
+
+        for (int i = 0; i < Messages.Count; i++)
+        {
+            if (Messages[i].TryGet(SeqProperty, out long messageSeq) == false || messageSeq != firstSeq + i)
+                return false;
+
+            if (messageSeq == seq)
+                return i > 0; // nothing comes before the conversation's first message
+
+            if (IsTheUsers(Messages[i]) && OpensTheConversation(Messages[i]) == false)
+                return false;
+        }
+
+        return false;
+    }
+
+    public static bool IsTheUsers(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
+    }
+
+    public static bool OpensTheConversation(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(OpeningProperty, out bool opening) && opening;
+    }
+
     public void EnsureInitialized()
     {
         if (Messages.Count == 0)
@@ -231,9 +284,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(Parameters)] = Parameters,
             [nameof(Messages)] = Messages.AsSerializable(),
             [nameof(LinkedConversations)] = LinkedConversations,
+            [nameof(CameFrom)] = new DynamicJsonArray(CameFrom),
             [nameof(TotalUsage)] = TotalUsage.ToJson(),
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
+            [nameof(LastMessageSeq)] = LastMessageSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -248,6 +303,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     public const string DateProperty = "date";
+    public const string SeqProperty = "seq";
+
+    /// <summary>
+    /// On the block of the agent's parameters, the one message the conversation opens with that
+    /// carries the user's role. Without it a rewind cannot tell it from a question.
+    /// </summary>
+    public const string OpeningProperty = "opening";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -260,6 +322,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
         msg.Modifications ??= new DynamicJsonValue(msg);
         msg.Modifications[DateProperty] = currentDate;
+        msg.Modifications[SeqProperty] = ++LastMessageSeq;
         if (usage != null)
             msg.Modifications[UsageProperty] = usage.ToJson();
         if (isNoSchema)
@@ -284,6 +347,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             throw new ArgumentException($"Missing Open Tool Calls in '{id}' conversation document");
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
+        document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -305,9 +369,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             Id = id,
             Messages = new MessagesList(messages, cloneArray: cloneMessages),
             LinkedConversations = historyDocs.Items.Select(s => s.ToString()).ToList(),
+            CameFrom = document.TryGet(nameof(CameFrom), out BlittableJsonReaderArray cameFrom) && cameFrom != null
+                ? cameFrom.Items.Select(s => s.ToString()).ToList()
+                : [],
             TotalUsage = JsonDeserializationClient.AiUsage(usage),
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
+            LastMessageSeq = lastMessageSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,
@@ -323,6 +391,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         {
             conversation.SubConversationIds = subConversationIds.Items.Select(m => ((LazyStringValue)m).ToString(CultureInfo.InvariantCulture)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
+
+        // Eagerly materialize messages to decouple from the original document's
+        // underlying memory, which may be backed by a read transaction that will be
+        // disposed before the messages are mutated (AddMessage, RemoveRange, etc.).
+        conversation.Messages.Materialize();
 
         return conversation;
     }

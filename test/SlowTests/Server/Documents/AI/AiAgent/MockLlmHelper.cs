@@ -34,6 +34,9 @@ internal class MockLlmConversationHandler(
 
     internal MockLlm LastClient { get; private set; }
 
+    // the version the turn reports back to the caller, which is not always the one it wrote
+    internal string ReportedChangeVector => _document.ChangeVector;
+
     protected internal override ChatCompletionClient CreateClient()
     {
         var settings = clientSettings ?? new OpenAiChatCompletionProvider(new OpenAiSettings("fake-key", "https://fake.openai.com", "gpt-4o"));
@@ -72,6 +75,10 @@ internal class MockLlm : ChatCompletionClient
         _onRequest = onRequest;
         _onToolResult = onToolResult;
     }
+
+    // without this the streaming path leaves the mock and reaches the network
+    protected override Task<HttpResponseMessage> SendStreamingRequestAsync(HttpRequestMessage request, CancellationToken token) =>
+        SendRequestAsync(request, token);
 
     protected override async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken token)
     {

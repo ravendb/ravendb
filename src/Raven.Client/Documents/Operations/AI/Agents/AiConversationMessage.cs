@@ -60,6 +60,13 @@ public class AiToolCallResult : IDynamicJson
 public class AiConversationMessage : IDynamicJson
 {
     /// <summary>
+    /// Identifies the message within its conversation, and orders it against the others.
+    /// Name it to rewind: the conversation goes back to the state this message was written into,
+    /// so this message and everything after it are discarded.
+    /// </summary>
+    public long Seq { get; set; }
+
+    /// <summary>
     /// The role of the message sender.
     /// </summary>
     public AiMessageRole Role { get; set; }
@@ -98,19 +105,39 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
+    /// The snapshot the turn that produced this message took, which froze the conversation exactly
+    /// as it stands here - this message included. Only the last message of a turn that asked for a
+    /// snapshot carries one.
+    ///
+    /// <para>
+    /// To rewind, prefer naming a message by its <see cref="Seq"/>: that discards the named message
+    /// and everything after it, which is what pressing a button on a message is taken to mean. This
+    /// token is the other direction - it restores the state this message was left in, so the
+    /// conversation then ends here. Forking it onto a new id copies that state instead.
+    /// </para>
+    ///
+    /// <para>
+    /// The revisions behind it can be purged, after which forking it is refused.
+    /// </para>
+    /// </summary>
+    public string SnapshotToken { get; set; }
+
+    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
     {
         return new DynamicJsonValue
         {
+            [nameof(Seq)] = Seq,
             [nameof(Role)] = Role.ToString(),
             [nameof(Content)] = Content,
             [nameof(Attachments)] = Attachments != null ? new DynamicJsonArray(Attachments) : null,
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId
+            [nameof(SubConversationId)] = SubConversationId,
+            [nameof(SnapshotToken)] = SnapshotToken
         };
     }
 }

@@ -26,6 +26,38 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? ExpirationInSec { get; set; }
     public int? MaxModelIterationsPerCall { get; set; }
 
+    /// <summary>
+    /// When set to <c>true</c>, the server snapshots the conversation document and all
+    /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
+    /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
+    /// on the last message of that turn, so a conversation read back carries its own rewind points -
+    /// unless chat trimming archived the whole turn, which leaves the token in the answer alone.
+    /// Without these points there is nothing to rewind to: a conversation that never asked for a
+    /// snapshot cannot be taken back.
+    ///
+    /// <para>
+    /// A turn that asks the user to run a tool spans two calls, and takes its point in the one that
+    /// finishes it: while it waits for the answer there is nothing to come back to.
+    /// </para>
+    ///
+    /// <para>
+    /// The snapshot is taken in the turn's own transaction, so a turn that is refused leaves no
+    /// point behind.
+    /// </para>
+    ///
+    /// <para>
+    /// <strong>Important:</strong> Snapshots are stored as document revisions. To control how many snapshots
+    /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
+    /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
+    /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
+    /// Once revisions are gone, any <see cref="AiAnswer{TAnswer}.SnapshotToken"/> referencing them becomes invalid
+    /// and <see cref="AiOperations.ForkConversationAsync"/> will fail.
+    /// </para>
+    ///
+    /// Default is <c>false</c>.
+    /// </summary>
+    public bool SnapshotEachTurn { get; set; }
+
     public AiConversationCreationOptions()
     {
     }
@@ -64,6 +96,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

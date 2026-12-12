@@ -7,6 +7,7 @@ using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -30,7 +31,12 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
+        private readonly Dictionary<long, AiConversationMessage> _messagesByKey = new();
+
+        // a conversation written before messages carried a number is read the way it was read then:
+        // two copies of a message are the same one when they were written at the same moment and say
+        // the same thing
+        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessagesWithNoNumber = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -239,23 +245,25 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private static (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
-        {
-            // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
-            // Add a hash of the serialized blittable message so identical messages dedup correctly,
-            // while distinct messages sharing the same timestamp do not collide.
-
-            msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-            var hash = msg.GetHashCode();
-            return (timestamp.Ticks, hash);
-        }
-
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            if (_seenMessageKeys.Add(CreateDeduplicationKey(msg)) == false) // already seen this message - skip
-                return;
+            var numbered = msg.TryGet(ConversationDocument.SeqProperty, out long key);
+            if (numbered)
+            {
+                if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
+                {
+                    TakeTheSnapshotTokenFromThisCopy(key, msg);
+                    return;
+                }
+            }
+            else
+            {
+                msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+                if (_seenMessagesWithNoNumber.Add((writtenAt.Ticks, msg.GetHashCode())) == false)
+                    return;
+            }
 
             if (TryCollectToolResponse(msg))
                 return;
@@ -282,7 +290,20 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
+            if (numbered)
+                _messagesByKey[key] = converted;
+
             _results.Add(converted);
+        }
+
+        // either copy's token names the same point
+        private void TakeTheSnapshotTokenFromThisCopy(long key, BlittableJsonReaderObject msg)
+        {
+            if (_messagesByKey.TryGetValue(key, out var collected) == false || collected == null || collected.SnapshotToken != null)
+                return;
+
+            if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken))
+                collected.SnapshotToken = snapshotToken;
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)
@@ -405,14 +426,19 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
+            msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string snapshotToken);
+            msg.TryGet(ConversationDocument.SeqProperty, out long seq);
+
             var result = new AiConversationMessage
             {
+                Seq = seq,
                 Role = apiRole.Value,
                 Content = content,
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId
+                SubConversationId = subConversationId,
+                SnapshotToken = snapshotToken
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

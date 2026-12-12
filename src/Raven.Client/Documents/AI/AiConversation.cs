@@ -100,7 +100,20 @@ internal class AiConversation : IAiConversationOperations
             return _conversationId;
         }
     }
-    
+
+    public async Task<AiForkConversationResult> RewindAsync(long seq, CancellationToken token = default)
+    {
+        var result = await _aiOperations.RewindConversationAsync(Id, seq, _changeVector, token).ConfigureAwait(false);
+
+        // the rewind rewrote the conversation, so carry its version as the new baseline or the next
+        // run on this instance reports a conflict against the version it replaced
+        _changeVector = result.ChangeVector;
+
+        return result;
+    }
+
+    public AiForkConversationResult Rewind(long seq) => AsyncHelpers.RunSync(() => RewindAsync(seq));
+
     public void AddArtificialActionWithResponse(string toolId, string actionResponse)
     {
         ValidationMethods.AssertNotNullOrEmpty(toolId, nameof(toolId));
@@ -460,7 +473,8 @@ internal class AiConversation : IAiConversationOperations
                 Answer = r.Response,
                 Status = _actionRequests.Count > 0 ? AiConversationResult.ActionRequired : AiConversationResult.Done,
                 Usage = r.Usage,
-                Elapsed = r.Elapsed
+                Elapsed = r.Elapsed,
+                SnapshotToken = r.SnapshotToken
             };
         }
         catch (ConcurrencyException e)
