@@ -43,13 +43,47 @@ namespace Voron.Data.Fixed
         private PagesByLevel _descentPages;
         private int _descentDepth; // the path of the last write is _descentPages[0.._descentDepth), the leaf is at _descentDepth
 
-        // A branch page holds 512 entries and is rebalanced at 128 or fewer, 9th level means the tree is corrupted.
-        private const int MaxDepth = 8;
+        // A balanced tree fits: a branch page holds 512 entries and is rebalanced at 128 or fewer. Trees written before RavenDB-27533
+        // are not balanced and can have leaves at any depth, the levels below this go to a separate array.
+        private const int InlineDepth = 8;
 
-        [InlineArray(MaxDepth)]
         private struct PagesByLevel
         {
-            private FixedSizeTreePage<TVal> _element;
+            [InlineArray(InlineDepth)]
+            private struct InlinePages
+            {
+                private FixedSizeTreePage<TVal> _element;
+            }
+
+            private InlinePages _inline;
+            private FixedSizeTreePage<TVal>[] _deeper; // level InlineDepth and below, only for the unbalanced trees written before RavenDB-27533
+
+            [UnscopedRef]
+            public ref FixedSizeTreePage<TVal> this[int level]
+            {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                get
+                {
+                    // the bounds check of the inline array is this same compare
+                    if ((uint)level < InlineDepth)
+                        return ref _inline[level];
+
+                    return ref Deeper(level);
+                }
+            }
+
+            // only the unbalanced trees written before RavenDB-27533 get here, so this stays out of every place the indexer is inlined
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private readonly ref FixedSizeTreePage<TVal> Deeper(int level) => ref _deeper[level - InlineDepth];
+
+            public readonly bool RequireGrowth(int level) => level >= InlineDepth && level - InlineDepth >= (_deeper?.Length ?? 0);
+
+            public void Grow()
+            {
+                var deeper = new FixedSizeTreePage<TVal>[_deeper == null ? InlineDepth : _deeper.Length * 2];
+                _deeper?.CopyTo(deeper, 0);
+                _deeper = deeper;
+            }
         }
 
         // Iterate hands them out again once they are disposed: a tree has one open iterator at a time
@@ -453,8 +487,8 @@ namespace Voron.Data.Fixed
 
         private FixedSizeTreePage<TVal> PageAtLevel(ref PagesByLevel pages, long pageNumber, int level)
         {
-            if (level >= MaxDepth)
-                ThrowTooDeep();
+            if (pages.RequireGrowth(level))
+                GrowPath(ref pages, pageNumber, level);
 
             var pointer = _tx.GetPage(pageNumber).Pointer;
             ref var page = ref pages[level];
@@ -465,10 +499,26 @@ namespace Voron.Data.Fixed
             return page;
         }
 
-        [DoesNotReturn]
-        private void ThrowTooDeep()
+        // Rare: only a tree written before RavenDB-27533 has a leaf more than InlineDepth levels below the root. Such a tree is not balanced,
+        // which is already a bad state, so this is out of the hot path, and the array of the deeper levels is allocated on the first use.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void GrowPath(ref PagesByLevel pages, long pageNumber, int level)
         {
-            throw new InvalidFixedSizeTree($"Fixed size tree {Name} is deeper than {MaxDepth} levels, so it is corrupted");
+            // A valid path has no page twice. A path that loops repeats a page at every level past the loop and the levels above it,
+            // and the deeper levels array doubles, so this finds it before the path is about twice that long.
+            for (int i = 0; i < level; i++)
+            {
+                if (pages[i].PageNumber == pageNumber)
+                    ThrowPathLoops(pageNumber, i, level);
+            }
+
+            pages.Grow();
+        }
+
+        [DoesNotReturn]
+        private void ThrowPathLoops(long pageNumber, int firstLevel, int level)
+        {
+            throw new InvalidFixedSizeTree($"Fixed size tree {Name} is corrupted, the path from the root reaches page {pageNumber} at level {firstLevel} and again at level {level}");
         }
 
         private FixedSizeTreePage<TVal> NewPage(FixedSizeTreePageFlags flags, long nearbyPage)
