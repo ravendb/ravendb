@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using JetBrains.Annotations;
+using Raven.Client.Util;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands;
 using Raven.Server.ServerWide.Context;
@@ -94,6 +95,21 @@ public abstract class AbstractCompareExchangeStorage
 #pragma warning disable CS0618
             return _serverStore.Cluster.GetCompareExchangeValue(context, keySlice);
 #pragma warning restore CS0618
+    }
+
+    /// <summary>
+    /// An atomic guard whose index is above <paramref name="maxAtomicGuardIndex"/> was written by a cluster transaction the
+    /// database has not applied yet, so the document it guards is still the old one: it is returned as missing.
+    /// </summary>
+    public (long Index, BlittableJsonReaderObject Value) GetCompareExchangeValue<TRavenTransaction>(TransactionOperationContext<TRavenTransaction> context, string key,
+        long? maxAtomicGuardIndex)
+        where TRavenTransaction : RavenTransaction
+    {
+        var result = GetCompareExchangeValue(context, key);
+        if (result.Index > maxAtomicGuardIndex && ClusterWideTransactionHelper.IsAtomicGuardKey(key))
+            return (-1, null);
+
+        return result;
     }
 
     public long GetLastCompareExchangeIndex(ClusterOperationContext context)
