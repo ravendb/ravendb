@@ -278,13 +278,12 @@ public class AiOperations
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
     /// With no earlier point to come back to the rewind is refused, unless the conversation still
     /// holds every message before the named one, which takes it back to its opening.
-    /// </para>
-    ///
-    /// <para>
+    /// </summary>
+    /// <remarks>
     /// Coming back to a point restores the state whole, numbering included, so a number read before a
     /// rewind can belong to another message after it. Pass the version you read to be told, rather than
     /// to have another message dropped in its place.
-    /// </summary>
+    /// </remarks>
     /// <param name="conversationId">The conversation to rewind.</param>
     /// <param name="seq">The message to discard, and with it everything after.</param>
     /// <param name="expectedChangeVector">The version the caller is working from, or null not to check.</param>
