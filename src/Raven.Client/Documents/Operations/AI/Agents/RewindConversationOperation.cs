@@ -64,7 +64,7 @@ public class RewindConversationOperation : IMaintenanceOperation<AiForkConversat
 
         public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
         {
-            url = $"{node.Url}/databases/{node.Database}/ai/agent/conversation/rewind";
+            url = $"{node.Url}/databases/{node.Database}/ai/agent/rewind";
 
             var body = new RewindConversationRequestBody
             {

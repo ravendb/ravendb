@@ -13,7 +13,7 @@ using Sparrow.Json;
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
-/// Processor for POST /ai/agent/conversation/rewind - takes the conversation back to the state the
+/// Processor for POST /ai/agent/rewind - takes the conversation back to the state the
 /// named message was written into, so that message and everything after it are discarded.
 /// </summary>
 internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHandlerProcessor<DatabaseRequestHandler, DocumentsOperationContext>
