@@ -906,15 +906,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             });
         }
 
-        foreach (var openActionCall in _document.OpenActionCalls)
-        {
-            if (openActionCall.Value.IsInternalToolCall() == false)
-            {
-                return true; //we have at least one user tool to handle
-            }
-        }
-        // no user tools to handle - all were internal system actions/ there are no actions
-        return false;
+        return TheTurnIsWaitingForTheUser();
     }
 
     public static BlittableJsonReaderObject CreateParameters(JsonOperationContext context, AiToolCall call, BlittableJsonReaderObject parameters)
@@ -1187,17 +1179,14 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             Debug.Assert(_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) == _childUserCalls.Count > 0,
                 "_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) != _childUserCalls.Count > 0");
            
-            foreach (var openCall in _document.OpenActionCalls.Values)
+            if (TheTurnIsWaitingForTheUser())
             {
-                if (openCall.IsInternalToolCall() == false)
-                {
-                    // We have pending tool-call results from the user;
-                    // skip reduction - persist the document now without history,
-                    // ensuring we can recover if TalkAsync fails.
-                    await TryPersistAsync(context, historyDocs: null);
-                    return false;
-                }
+                // skip reduction - persist the document now without history,
+                // ensuring we can recover if TalkAsync fails.
+                await TryPersistAsync(context, historyDocs: null);
+                return false;
             }
+
             HandleInternalSystemActions(context, _document.OpenActionCalls.Values.ToList(), token);
         }
 
