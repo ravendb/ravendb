@@ -5,7 +5,6 @@ using Raven.Client.Documents.Operations.CdcSink;
 using Raven.Client.Documents.Operations.ConnectionStrings;
 using Raven.Client.Documents.Operations.ETL.SQL;
 using Raven.Client.Documents.Operations.OngoingTasks;
-using Raven.Client.Exceptions;
 using Raven.Client.ServerWide.Operations;
 using Raven.Quill.Agents;
 using Raven.Quill.AiHelper;
@@ -256,39 +255,8 @@ public static class AppsEndpoints
         if (app is null)
             return Results.NotFound(new ApiErrorResponse($"no app with slug '{slug}'"));
 
-        var validationError = await AgentConfigValidator.ValidateAndPrepareAsync(store, slug, request, ct);
-        if (validationError is not null)
-            return validationError;
-
-        var body = request.Configuration;
-        
-        if (logger.IsInfoEnabled)
-            logger.Info(
-                $"Provisioning agent for app slug={app.Slug} name={body.Name} " +
-                $"identifier={(string.IsNullOrWhiteSpace(body.Identifier) ? "(server-assigned)" : body.Identifier)} " +
-                $"cs={body.ConnectionStringName} queries={body.Queries?.Count ?? 0}, " +
-                $"webhooks={request.ActionBindings?.Count ?? 0}");
-
-        try
-        {
-            var result = await AiAgentRegistrar.RegisterAsync(store, body, app.Database, ct);
-            await AiAgentRegistrar.RegisterBindingsAsync(store, app.Database, result.Identifier, request.ActionBindings, ct);
-            if (logger.AuditEnabled)
-                logger.Audit("POST",
-                    $"AiAgentConfiguration '{result.Identifier}' in App '{app.Slug}' " +
-                    $"actions=[{AgentActionBindings.DescribeTargetsForAudit(request.ActionBindings)}]",
-                    ctx);
-            return Results.Ok(new ProvisionAgentResponse(result.Identifier));
-        }
-        // map RavenDB validation to a 400 instead of a leaked 500
-        catch (RavenException ex)
-        {
-            if (logger.IsWarnEnabled)
-                logger.Warn(ex,
-                    $"Agent provisioning rejected by RavenDB for app slug={app.Slug} name={body.Name}");
-            return Results.BadRequest(new ApiErrorResponse(
-                $"agent configuration rejected: {RavenErrorText.Reason(ex)}"));
-        }
+        var (agentId, error) = await AiAgentRegistrar.ProvisionAsync(store, app, request, logger, ctx, ct);
+        return error is null ? Results.Ok(new ProvisionAgentResponse(agentId!)) : Results.BadRequest(error);
     }
 
     private static async Task CdcProgressAsync(

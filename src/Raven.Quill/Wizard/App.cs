@@ -15,4 +15,8 @@ internal sealed class App
     public string CdcTaskName { get; set; } = "";
 
     public DateTime CreatedAt { get; set; }
+
+    public string? AiAgentPlanId { get; set; }
+
+    public Dictionary<string, int>? AiAgentAppliedVersions { get; set; }
 }

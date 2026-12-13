@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Raven.Client.Documents.Operations.CdcSink;
+using Raven.Quill.AiHelper.AiAgentPlanner;
 using Raven.Quill.Contracts;
 
 namespace Raven.Quill.AiHelper.Migration;
@@ -16,15 +17,15 @@ namespace Raven.Quill.AiHelper.Migration;
 [JsonDerivedType(typeof(ReplyFrame), "reply")]
 [JsonDerivedType(typeof(DoneFrame), "done")]
 [JsonDerivedType(typeof(ErrorFrame), "error")]
-public abstract class MigrationFrame;
+public interface IMigrationFrame;
 
-public sealed class ProposalFrame : MigrationFrame
+public sealed class ProposalFrame : IMigrationFrame
 {
     [Required]
     public MigrationProposal Proposal { get; set; } = new();
 }
 
-public sealed class CollectionFrame : MigrationFrame
+public sealed class CollectionFrame : IMigrationFrame
 {
     [Required]
     public string Status { get; set; } = string.Empty;
@@ -38,13 +39,13 @@ public sealed class CollectionFrame : MigrationFrame
     public string[] Warnings { get; set; } = [];
 }
 
-public sealed class RemovedFrame : MigrationFrame
+public sealed class RemovedFrame : IMigrationFrame
 {
     public string? Collection { get; set; }
     public string? Reason { get; set; }
 }
 
-public sealed class ConventionsFrame : MigrationFrame
+public sealed class ConventionsFrame : IMigrationFrame
 {
     [Required]
     public PropertyCase PropertyCase { get; set; }
@@ -52,20 +53,20 @@ public sealed class ConventionsFrame : MigrationFrame
     public string? Notes { get; set; }
 }
 
-public sealed class NoteFrame : MigrationFrame
+public sealed class NoteFrame : IMigrationFrame, IAiAgentPlannerFrame
 {
     [Required]
     public string Text { get; set; } = string.Empty;
 }
 
-public sealed class ReplyFrame : MigrationFrame
+public sealed class ReplyFrame : IMigrationFrame, IAiAgentPlannerFrame
 {
     public string? Reply { get; set; }
     public string[]? Gaps { get; set; }
     public OpenQuestion[]? OpenQuestions { get; set; }
 }
 
-public sealed class DoneFrame : MigrationFrame
+public sealed class DoneFrame : IMigrationFrame, IAiAgentPlannerFrame
 {
     [Required]
     public string ConversationId { get; set; } = string.Empty;
@@ -76,7 +77,7 @@ public sealed class DoneFrame : MigrationFrame
     public double? UsagePercentage { get; set; }
 }
 
-public abstract class CollectionErrorFrame : MigrationFrame
+public abstract class CollectionErrorFrame : IMigrationFrame
 {
     [Required]
     public string Collection { get; set; } = string.Empty;
@@ -91,7 +92,7 @@ public sealed class RejectedCollectionFrame : CollectionErrorFrame
     public CdcSinkTableConfig? Config { get; set; }
 }
 
-public sealed class ErrorFrame : MigrationFrame
+public sealed class ErrorFrame : IMigrationFrame, IAiAgentPlannerFrame
 {
     [Required]
     public string Message { get; set; } = string.Empty;

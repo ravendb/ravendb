@@ -15,10 +15,10 @@ public sealed class MigrationTurns
 
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Turn>> _apps = new(StringComparer.OrdinalIgnoreCase);
 
-    public Turn TryBeginTurn(string slug, PlannerAgent agent, string? area)
+    public Turn TryBeginTurn(string slug, string key)
     {
         var running = Running(slug);
-        var turn = new Turn(running, GetKey(agent, area));
+        var turn = new Turn(running, key);
         if (running.TryAdd(turn.Key, turn) == false)
             return Refuse(turn, TurnAlreadyRunning);
 
@@ -41,9 +41,9 @@ public sealed class MigrationTurns
         return save;
     }
 
-    public void Stop(string slug, PlannerAgent agent, string? area)
+    public void Stop(string slug, PlannerAgent agent, string? name)
     {
-        if (Running(slug).TryGetValue(GetKey(agent, area), out var turn))
+        if (Running(slug).TryGetValue(GetKey(agent, name), out var turn))
             turn.Stop();
     }
 
@@ -54,8 +54,13 @@ public sealed class MigrationTurns
         return turn;
     }
 
-    private static string GetKey(PlannerAgent agent, string? area) =>
-        agent == PlannerAgent.Proposal ? nameof(PlannerAgent.Proposal) : $"{nameof(PlannerAgent.Area)}:{area}";
+    internal static string GetKey(PlannerAgent agent, string? name) => agent switch
+    {
+        PlannerAgent.Proposal => nameof(PlannerAgent.Proposal),
+        PlannerAgent.Area => $"{nameof(PlannerAgent.Area)}:{name}",
+        PlannerAgent.Agent => $"{nameof(PlannerAgent.Agent)}:{name}",
+        _ => throw new ArgumentOutOfRangeException(nameof(agent), agent, "unknown planner agent")
+    };
 
     private ConcurrentDictionary<string, Turn> Running(string slug) =>
         _apps.GetOrAdd(slug, _ => new ConcurrentDictionary<string, Turn>(StringComparer.OrdinalIgnoreCase));

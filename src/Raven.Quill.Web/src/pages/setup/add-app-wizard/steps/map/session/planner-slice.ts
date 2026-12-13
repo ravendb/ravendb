@@ -245,6 +245,6 @@ function stopTurnOnServer(slug: string | null, chatId: PlannerChatId): Promise<v
     }
 
     return api.services.setup.migrationStop(
-        chatId === null ? { slug, agent: "Proposal" } : { slug, agent: "Area", area: chatId },
+        chatId === null ? { slug, agent: "Proposal" } : { slug, agent: "Area", name: chatId },
     );
 }

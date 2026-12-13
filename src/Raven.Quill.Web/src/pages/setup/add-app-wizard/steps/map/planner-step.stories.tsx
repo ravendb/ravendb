@@ -539,7 +539,7 @@ export const StopArea: Story = {
         );
         await userEvent.click(await canvas.findByRole("button", { name: `Stop the ${SALES} agent` }));
 
-        await waitFor(() => expect(stoppedTurns).toEqual([{ slug: "acme-shop", agent: "Area", area: SALES }]));
+        await waitFor(() => expect(stoppedTurns).toEqual([{ slug: "acme-shop", agent: "Area", name: SALES }]));
     },
 };
 

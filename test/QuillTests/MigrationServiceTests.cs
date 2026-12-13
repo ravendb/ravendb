@@ -289,6 +289,7 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
             seeded.PlanSelectedTables = [new SelectedSourceTable("orders", "public")];
             seeded.LastMapPlanVersions = new() { ["Orders"] = 2 };
             seeded.AppliedPlanVersions = new() { ["Orders"] = 1 };
+            await session.StoreAsync(new App { Slug = Slug, AiAgentPlanId = "ai-agent-planner/1", AiAgentAppliedVersions = new() { ["Client loans"] = 9 } }, AppLookup.DocumentIdFor(Slug));
             await session.SaveChangesAsync();
         }
 
@@ -299,6 +300,9 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
 
         var state = await MigrationSamples.LoadStateAsync(store, Slug);
         Assert.Null(state!.PlanId);
+        var app = await AppLookup.LoadAppAsync(store, Slug, CancellationToken.None);
+        Assert.Null(app!.AiAgentPlanId);
+        Assert.Null(app.AiAgentAppliedVersions);
         Assert.Null(state.PlanSelectedTables);
         Assert.Null(state.LastMapPlanVersions);
         Assert.Null(state.AppliedPlanVersions);
@@ -414,7 +418,7 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
         Assert.Collection(Frames(ctx),
             f => Assert.IsType<CollectionFrame>(f),
             f => Assert.Contains("could not be reached", Assert.IsType<ErrorFrame>(f).Message));
-        Assert.Null(turns.TryBeginTurn(Slug, PlannerAgent.Proposal, area: null).Refusal);
+        Assert.Null(turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Proposal, null)).Refusal);
     }
 
     [RavenFact(RavenTestCategory.Quill)]
@@ -462,11 +466,11 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
     public void Stop_reaches_only_the_turn_of_its_agent()
     {
         var turns = new MigrationTurns();
-        using var proposal = turns.TryBeginTurn(Slug, PlannerAgent.Proposal, area: null);
-        using var areaNamedProposal = turns.TryBeginTurn(Slug, PlannerAgent.Area, "proposal");
-        using var sales = turns.TryBeginTurn(Slug, PlannerAgent.Area, "Sales");
+        using var proposal = turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Proposal, null));
+        using var areaNamedProposal = turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Area, "proposal"));
+        using var sales = turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Area, "Sales"));
 
-        turns.Stop(Slug, PlannerAgent.Proposal, area: null);
+        turns.Stop(Slug, PlannerAgent.Proposal, name: null);
 
         Assert.True(proposal.Stopped.IsCancellationRequested);
         Assert.False(areaNamedProposal.Stopped.IsCancellationRequested);
@@ -478,24 +482,25 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
     {
         var turns = new MigrationTurns();
 
-        var sales = turns.TryBeginTurn(Slug, PlannerAgent.Area, "Sales");
+        var sales = turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Area, "Sales"));
         Assert.Contains("working on the plan", turns.TryBeginSave(Slug).Refusal!.Message);
-        Assert.Contains("already running", turns.TryBeginTurn(Slug, PlannerAgent.Area, "Sales").Refusal!.Message);
+        Assert.Contains("already running", turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Area, "Sales")).Refusal!.Message);
         Assert.Contains("working on the plan", turns.TryBeginSave(Slug).Refusal!.Message);
         sales.Dispose();
 
         var save = turns.TryBeginSave(Slug);
         Assert.Null(save.Refusal);
-        Assert.Contains("being saved", turns.TryBeginTurn(Slug, PlannerAgent.Proposal, area: null).Refusal!.Message);
+        Assert.Contains("being saved", turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Proposal, null)).Refusal!.Message);
         Assert.Contains("being saved", turns.TryBeginSave(Slug).Refusal!.Message);
-        Assert.Null(turns.TryBeginTurn("other-app", PlannerAgent.Proposal, area: null).Refusal);
+        Assert.Null(turns.TryBeginTurn("other-app", MigrationTurns.GetKey(PlannerAgent.Proposal, null)).Refusal);
         save.Dispose();
 
-        Assert.Null(turns.TryBeginTurn(Slug, PlannerAgent.Proposal, area: null).Refusal);
+        Assert.Null(turns.TryBeginTurn(Slug, MigrationTurns.GetKey(PlannerAgent.Proposal, null)).Refusal);
     }
 
     [RavenTheory(RavenTestCategory.Quill)]
     [InlineData(PlannerAgent.Area, null)]
+    [InlineData(PlannerAgent.Agent, null)]
     [InlineData(PlannerAgent.Proposal, "Sales")]
     public async Task Stop_refuses_an_agent_without_its_area_or_a_proposal_with_one(PlannerAgent agent, string? area)
     {
@@ -750,20 +755,20 @@ public class MigrationServiceTests(ITestOutputHelper output) : RavenTestBase(out
             turns ?? new MigrationTurns(),
             new QuillLogger<MigrationService>());
 
-    private static (MigrationStream Stream, HttpContext Context) NewStream(bool browserGone = false)
+    private static (MigrationStream<IMigrationFrame> Stream, HttpContext Context) NewStream(bool browserGone = false)
     {
         var ctx = new DefaultHttpContext();
         ctx.Response.Body = new MemoryStream();
         if (browserGone)
             ctx.RequestAborted = new CancellationToken(canceled: true);
 
-        return (new MigrationStream(ctx), ctx);
+        return (new MigrationStream<IMigrationFrame>(ctx), ctx);
     }
 
-    private static List<MigrationFrame> Frames(HttpContext ctx) =>
+    private static List<IMigrationFrame> Frames(HttpContext ctx) =>
         Encoding.UTF8.GetString(((MemoryStream)ctx.Response.Body).ToArray())
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonSerializer.Deserialize<MigrationFrame>(line, NdjsonStream.JsonOpts)!)
+            .Select(line => JsonSerializer.Deserialize<IMigrationFrame>(line, NdjsonStream.JsonOpts)!)
             .ToList();
 
     private static void AssertSent(string body, string planId, string? area, string? prompt)

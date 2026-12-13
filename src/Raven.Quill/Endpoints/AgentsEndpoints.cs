@@ -9,6 +9,7 @@ using Raven.Quill.Hosting;
 using Raven.Quill.Logging;
 using Raven.Quill.Metrics;
 using Raven.Quill.Raven;
+using Raven.Quill.Wizard;
 using Raven.Server.Logging;
 
 namespace Raven.Quill.Endpoints;
@@ -133,7 +134,7 @@ public static class AgentsEndpoints
 
         var validationError = await AgentConfigValidator.ValidateAndPrepareAsync(store, slug, request, ct);
         if (validationError is not null)
-            return validationError;
+            return Results.BadRequest(validationError);
 
         // the server binds the identifier to the name (identifier is derived from it), so a
         // same-identifier update with a different name is rejected — surface that as a clear 400
@@ -198,6 +199,13 @@ public static class AgentsEndpoints
         using (var session = store.OpenAsyncSession(app.Database))
         {
             session.Delete(AgentActionBindings.IdFor(agent.Identifier));
+            await session.SaveChangesAsync(ct);
+        }
+
+        if (app.AiAgentAppliedVersions?.Remove(agent.Name) == true)
+        {
+            using var session = store.OpenAsyncSession();
+            session.Advanced.Patch<App, Dictionary<string, int>?>(AppLookup.DocumentIdFor(slug), saved => saved.AiAgentAppliedVersions, app.AiAgentAppliedVersions);
             await session.SaveChangesAsync(ct);
         }
 

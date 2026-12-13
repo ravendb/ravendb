@@ -358,7 +358,7 @@ describe("createPlannerSession", () => {
         await session.stop("Sales");
         await turn;
 
-        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", area: "Sales" });
+        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", name: "Sales" });
         expect(latestReply("Sales")?.status).toBe("stopped");
     });
 
@@ -491,7 +491,7 @@ describe("createPlannerSession", () => {
         store.resetPlannerState();
 
         await vi.waitFor(() => expect(setup.migrationStop).toHaveBeenCalledOnce());
-        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", area: "Sales" });
+        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", name: "Sales" });
         sales.stop();
     });
 
