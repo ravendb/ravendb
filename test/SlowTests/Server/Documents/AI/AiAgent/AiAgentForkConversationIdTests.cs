@@ -67,11 +67,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var snapshotToken = await TakeASnapshotAsync(database, "chats/42");
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "archives/fork-1");
-            Assert.Equal("archives/fork-1", forkResult.ConversationId);
+            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "copies/fork-1");
+            Assert.Equal("copies/fork-1", forkResult.ConversationId);
 
-            Assert.True(DocumentExists(store, "archives/fork-1"));
-            Assert.True(DocumentExists(store, "archives/fork-1/Search/abc"));
+            Assert.True(DocumentExists(store, "copies/fork-1"));
+            Assert.True(DocumentExists(store, "copies/fork-1/Search/abc"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

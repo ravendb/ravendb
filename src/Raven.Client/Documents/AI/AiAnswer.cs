@@ -37,7 +37,7 @@ public class AiAnswer<TAnswer>
     /// as it stands here, or to
     /// <see cref="AiOperations.RewindConversationAsync(string, string, string, System.Threading.CancellationToken)"/>
     /// to take the conversation itself back to this point, discarding what came after. Unless chat
-    /// trimming archived the whole turn, the same token is also kept on this answer in the
+    /// trimming moved the whole turn into history, the same token is also kept on this answer in the
     /// conversation itself, see <see cref="AiConversationMessage.SnapshotToken"/>.
     ///
     /// <para>

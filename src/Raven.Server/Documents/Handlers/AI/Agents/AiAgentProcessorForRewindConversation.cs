@@ -106,7 +106,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         }
     }
 
-    // trimming moves the message and the point before it into the archives, so those are searched too.
+    // trimming moves the message and the point before it into the history documents, so those are searched too.
     private Target FindTheMessageToRewindTo(DocumentsOperationContext context, ConversationDocument conversation, long seq)
     {
         var target = ReadTheMessages(conversation.Messages, seq);
@@ -115,13 +115,13 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
         for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && (target.Found == false || target.TokenBefore == null); i--)
         {
-            using var archive = storage.Get(context, conversation.LinkedConversations[i]);
-            if (archive?.Data == null)
+            using var historyDocument = storage.Get(context, conversation.LinkedConversations[i]);
+            if (historyDocument?.Data == null)
                 continue;
 
-            var archived = ConversationDocument.ToDocument(conversation.LinkedConversations[i], archive.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+            var history = ConversationDocument.ToDocument(conversation.LinkedConversations[i], historyDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
-            target = target.MergedWith(ReadTheMessages(archived.Messages, seq));
+            target = target.MergedWith(ReadTheMessages(history.Messages, seq));
         }
 
         return target;
@@ -161,16 +161,16 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         public bool IsAnOpeningMessage;
         public string TokenBefore;
 
-        public Target MergedWith(Target fromAnArchive)
+        public Target MergedWith(Target fromHistory)
         {
             if (Found == false)
             {
-                Found = fromAnArchive.Found;
-                IsTheUsers = fromAnArchive.IsTheUsers;
-                IsAnOpeningMessage = fromAnArchive.IsAnOpeningMessage;
+                Found = fromHistory.Found;
+                IsTheUsers = fromHistory.IsTheUsers;
+                IsAnOpeningMessage = fromHistory.IsAnOpeningMessage;
             }
 
-            TokenBefore ??= fromAnArchive.TokenBefore;
+            TokenBefore ??= fromHistory.TokenBefore;
 
             return this;
         }

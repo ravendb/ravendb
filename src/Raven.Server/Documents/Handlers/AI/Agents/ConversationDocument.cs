@@ -43,7 +43,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     /// <summary>
     /// Kept on the document rather than read off the live messages: trimming takes them from the
-    /// front and a summary replaces them outright, and an archived copy still carries the number.
+    /// front and a summary replaces them outright, and a copy kept in history still carries the number.
     /// </summary>
     public long LastMessageSeq;
 

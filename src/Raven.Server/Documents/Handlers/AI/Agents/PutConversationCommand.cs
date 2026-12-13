@@ -99,7 +99,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// Trimming can archive the whole turn and leave only the system prompt - the one message a
+        /// Trimming can move the whole turn into history and leave only the system prompt - the one message a
         /// conversation never comes back to.
         /// </summary>
         private bool TheTurnLeftNoMessageToCarryTheToken()

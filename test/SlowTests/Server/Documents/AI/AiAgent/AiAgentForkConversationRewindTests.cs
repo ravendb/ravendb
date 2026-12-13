@@ -294,7 +294,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            // the turn's own messages went to the archive, so the live conversation has nothing that
+            // the turn's own messages went into history, so the live conversation has nothing that
             // ends where the token points - and the system prompt is not it
             Assert.All(transcript.Messages, m => Assert.Null(m.SnapshotToken));
         }
@@ -456,7 +456,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var agent = CreateTestAgentWithTruncation();
 
-            // three turns overflow the agent's 5-message threshold, so truncation archives the earlier ones
+            // three turns overflow the agent's 5-message threshold, so truncation moves the earlier ones into history
             for (int i = 1; i <= 3; i++)
             {
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
@@ -730,7 +730,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B26_ARewindByAMessageWhosePointIsInAnArchive_FindsItThere()
+        public async Task B26_ARewindByAMessageWhosePointIsInHistory_FindsItThere()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -752,7 +752,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.RewindConversationAsync("chats/1", questionOfTheLastTurn.Seq, GetChangeVector(store, "chats/1"));
 
-            // the point it landed on came from an archive, so the conversation keeps its earlier turns
+            // the point it landed on came from history, so the conversation keeps its earlier turns
             var after = await GetDetailedMessagesAsync(store, "chats/1");
             Assert.Contains(after.Messages, m => m.Content?.Contains("turn 3") == true);
             Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("turn 4") == true);
@@ -1177,13 +1177,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
             // each turn ends in a summary, so the conversation is given a fresh block of parameters
-            // every time and the earlier ones are left behind in the archives
+            // every time and the earlier ones are left behind in history
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var blocks = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Where(m => m.Content?.Contains("customerId = 42") == true).ToList();
-            Assert.True(blocks.Count > 1, "the archives hold the openings of the earlier turns");
+            Assert.True(blocks.Count > 1, "history holds the openings of the earlier turns");
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", blocks[0].Seq, GetChangeVector(store, "chats/1")));
@@ -1218,7 +1218,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B45_ARewindInAConversationTrimmedWithNoArchive_IsRefused()
+        public async Task B45_ARewindInAConversationTrimmedWithNoHistory_IsRefused()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1261,7 +1261,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent);
 
-            // the opening the summary wrote is numbered above everything the archives hold, and the
+            // the opening the summary wrote is numbered above everything history holds, and the
             // conversation holds all of it - the question that follows can be taken back to
             var live = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Equal(2, live.Count());
@@ -1280,7 +1280,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B47_ARewindOfAHistoryArchive_IsRefused()
+        public async Task B47_ARewindOfAHistoryDocument_IsRefused()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1289,13 +1289,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             for (int i = 1; i <= 4; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent);
 
-            // an archive is an ordinary document and parses as a conversation, but rewinding one would
+            // a history document is an ordinary document and parses as a conversation, but rewinding one would
             // take the live conversation's sub-conversations with it
-            var archiveId = GetLinkedConversations(store, "chats/1").First();
-            var archived = (await GetDetailedMessagesAsync(store, archiveId)).Messages;
+            var historyId = GetLinkedConversations(store, "chats/1").First();
+            var history = (await GetDetailedMessagesAsync(store, historyId)).Messages;
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync(archiveId, archived.First(m => m.Role == AiMessageRole.User).Seq));
+                store.AI.RewindConversationAsync(historyId, history.First(m => m.Role == AiMessageRole.User).Seq));
 
             Assert.Contains("is not a conversation", ex.Message);
         }

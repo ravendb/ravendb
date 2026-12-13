@@ -251,14 +251,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F13_AMessageArchivedBeforeItsTokenWasWritten_IsShownOnceAndKeepsIt()
+        public async Task F13_AMessageMovedIntoHistoryBeforeItsTokenWasWritten_IsShownOnceAndKeepsIt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var agent = CreateTestAgentWithTruncation();
 
-            // trimming archives the conversation before the turn writes its token, so the archive copy lacks it
+            // trimming moves the conversation into history before the turn writes its token, so the copy there lacks it
             for (int i = 1; i <= 4; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
 
@@ -279,7 +279,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F14_ReadingForward_AlsoKeepsTheTokenOnAnArchivedMessage()
+        public async Task F14_ReadingForward_AlsoKeepsTheTokenOnAMessageInHistory()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -291,7 +291,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
 
-            // reading forward walks the archives first, and there the message has no token yet
+            // reading forward walks history first, and there the message has no token yet
             var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
                 ConversationId = "chats/1",

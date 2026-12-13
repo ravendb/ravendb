@@ -31,7 +31,7 @@ public class AiConversationCreationOptions : IDynamicJson
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
     /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
     /// on the last message of that turn, so a conversation read back carries its own rewind points -
-    /// unless chat trimming archived the whole turn, which leaves the token in the answer alone.
+    /// unless chat trimming moved the whole turn into history, which leaves the token in the answer alone.
     /// Without these points there is nothing to rewind to: a conversation that never asked for a
     /// snapshot cannot be taken back.
     ///
