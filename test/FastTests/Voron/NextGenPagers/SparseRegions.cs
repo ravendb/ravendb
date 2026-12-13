@@ -447,6 +447,25 @@ public class SparseRegions(ITestOutputHelper output) : StorageTest(output)
     }
 
     [RavenFact(RavenTestCategory.Voron)]
+    public void SizeReportOfADisposedEnvironment()
+    {
+        var env = Env;
+        using (var wtx = env.WriteTransaction())
+        {
+            wtx.CreateTree("items").Add("item", new byte[1024]);
+            wtx.Commit();
+        }
+
+        var before = env.GenerateSizeReport(includeTempBuffers: false);
+
+        // a database statistics request can still hold the environment of an index that was replaced
+        StopDatabase();
+
+        var after = env.GenerateSizeReport(includeTempBuffers: false);
+        Assert.Equal(before.DataFileAllocatedSizeInBytes, after.DataFileAllocatedSizeInBytes);
+    }
+
+    [RavenFact(RavenTestCategory.Voron)]
     public void MergeSparseRegions_ShouldReturnMinimumConsolidatedRanges()
     {
         var inputSource = new List<(long Start, long Count)>

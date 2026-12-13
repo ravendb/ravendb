@@ -984,14 +984,22 @@ namespace Voron
                 }
             }
 
-            (long AllocatedSize, long PhysicalSize) dataFile;
-            using (var tx = ReadTransaction())
-                dataFile = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState);
+            long allocatedSize, physicalSize;
+            try
+            {
+                using (var tx = ReadTransaction())
+                    (allocatedSize, physicalSize) = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState);
+            }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+            {
+                // this fails on environment shutdown (for example, a replaced index), we report the last state
+                allocatedSize = physicalSize = _currentStateRecord?.DataPagerState?.TotalAllocatedSize ?? 0;
+            }
 
             return new SizeReport
             {
-                DataFilePhysicalSizeInBytes = dataFile.PhysicalSize,
-                DataFileAllocatedSizeInBytes = dataFile.AllocatedSize,
+                DataFilePhysicalSizeInBytes = physicalSize,
+                DataFileAllocatedSizeInBytes = allocatedSize,
                 JournalsInBytes = journalsSize,
                 HardLinkedJournalsInBytes = hardLinkedJournalsSize,
                 TempBuffersInBytes = tempBuffers,
