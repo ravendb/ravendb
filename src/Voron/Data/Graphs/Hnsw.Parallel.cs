@@ -296,7 +296,7 @@ public partial class Hnsw
                 {
                     //  scoping n here, to avoid "leaking" the reference and async issues
                     ref var n = ref _searchState.GetNodeByIndex(currentNodeIndex);
-                    n.EdgesPerLevel.SetCapacity(_searchState.Llt.Allocator, nodeRandomLevel + 1);
+                    n.EnsureLevels(_searchState.Llt.Allocator, nodeRandomLevel + 1);
                     insertedVector = n.GetVectorUnmanagedSpan(_searchState);
                     AddEdgesFromInFlightNodes(ref n, createdNodeIndex);
                 }
@@ -400,6 +400,7 @@ public partial class Hnsw
 
                         ref var edgeList = ref edge.EdgesPerLevel[level];
                         edgeList.Add(_searchState.Llt.Allocator, node.NodeId);
+                        edge.Modified = true;
 
                         // PERF: The append keeps an index list that was in sync, so RegisterForPreloading and PrepareEdgesOnLLT do not rebuild it.
                         // A stale one is cleared, so that equal counts cannot make it look in sync.
@@ -466,6 +467,7 @@ public partial class Hnsw
                     ids.AddUnsafe(_searchState.GetNodeByIndex(idx).NodeId);
                     edges.AddUnsafe(idx);
                 }
+                node.Modified = true;
             }
 
             // Selects the lists in _requiresEdgeFiltering, and those that a selection queues again.
@@ -533,6 +535,7 @@ public partial class Hnsw
                 {
                     list.AddUnsafe(_searchState.GetNodeByIndex(idx).NodeId);
                 }
+                node.Modified = true;
 
                 // PERF: The candidates are node indexes, so the list of edge indexes is rewritten from them without a lookup in the node id table.
                 if (node.EdgesIndexesPerLevel.Count > level)
@@ -788,7 +791,7 @@ public partial class Hnsw
                 // The slow path runs RegisterForPreloading first, which sizes both lists.
                 // The all-in-memory fast path skips that step, so we must guarantee the slot
                 // exists before we ref into it. SetCapacity is a no-op when already sized.
-                n.EdgesPerLevel.SetCapacity(_searchState.Llt.Allocator, level + 1);
+                n.EnsureLevels(_searchState.Llt.Allocator, level + 1);
                 n.EdgesIndexesPerLevel.SetCapacity(_searchState.Llt.Allocator, level + 1);
 
                 ref var edgesList = ref n.EdgesPerLevel[level];
@@ -1129,7 +1132,7 @@ public partial class Hnsw
                 if (n.VectorLoaded is false)
                     batch.Add(n.NodeId);
                 
-                n.EdgesPerLevel.SetCapacity(searchState.Llt.Allocator, Level + 1);
+                n.EnsureLevels(searchState.Llt.Allocator, Level + 1);
                 n.EdgesIndexesPerLevel.SetCapacity(searchState.Llt.Allocator, Level + 1);
 
                 ref var edgesList = ref n.EdgesPerLevel[Level];

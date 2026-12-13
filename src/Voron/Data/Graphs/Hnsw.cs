@@ -371,6 +371,7 @@ public unsafe partial class Hnsw
 
             _newNodes.Add(Llt.Allocator, nodeIndex);
             _nodes[nodeIndex].VectorId = vectorId;
+            _nodes[nodeIndex].Modified = true;
 
             _nodeIdToIdx[newNodeId] = nodeIndex;
             return nodeIndex;
@@ -820,7 +821,7 @@ public unsafe partial class Hnsw
             var level = maxLevel;
             ref var entry = ref GetNodeByIndex(currentNodeIndex);
             EnsureEdgesDecoded(ref entry);
-            entry.EdgesPerLevel.SetCapacity(Llt.Allocator, maxLevel + 1);
+            entry.EnsureLevels(Llt.Allocator, maxLevel + 1);
             var distance = Distance(vector, dstIdx, currentNodeIndex);
             var indexes = new NativeList<int>();
             var nodeIds = new NativeList<long>();
@@ -1399,7 +1400,9 @@ public unsafe partial class Hnsw
             foreach (var (_, (_, nodeIndex, modifications)) in _vectorHashCache)
             {
                 ref var node = ref nodes[nodeIndex];
-                node.PostingListId = MergePostingList(node.PostingListId, modifications);
+                var postingListId = MergePostingList(node.PostingListId, modifications);
+                node.Modified |= postingListId != node.PostingListId;
+                node.PostingListId = postingListId;
             }
 
             // Intentionally zeroing the nodes var, we may realloc the underlying array in the insert vector phase
@@ -1579,6 +1582,12 @@ public unsafe partial class Hnsw
         // Returns false when the stored node is unchanged.
         bool PersistNode(ref Node node, ref ContextBoundNativeList<byte> byteBuffer)
         {
+            if (node.Modified == false)
+            {
+                AssertStoredAsItIs(ref node, ref byteBuffer);
+                return false;
+            }
+
             var encoded = node.Encode(ref byteBuffer);
             if (_searchState.TryGetLocationForNode(node.NodeId, out var locationId))
             {
@@ -1600,6 +1609,19 @@ public unsafe partial class Hnsw
             _searchState.RegisterNodeLocation(node.NodeId, locationId);
             encoded.CopyTo(storage);
             return true;
+        }
+
+        // A change that does not set Node.Modified would be lost, so Debug builds check every node without it against its stored bytes.
+        [Conditional("DEBUG")]
+        private void AssertStoredAsItIs(ref Node node, ref ContextBoundNativeList<byte> byteBuffer)
+        {
+            var stored = _searchState.TryGetLocationForNode(node.NodeId, out var locationId);
+            Debug.Assert(stored, "A node that was never stored is not marked as modified.");
+            if (stored == false)
+                return;
+
+            var encoded = node.Encode(ref byteBuffer);
+            Debug.Assert(Container.GetReadOnly(_searchState.Llt, new ContainerEntryId(locationId)).SequenceEqual(encoded), "A node changed without being marked as modified.");
         }
     }
 

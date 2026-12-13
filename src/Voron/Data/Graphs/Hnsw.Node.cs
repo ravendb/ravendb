@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Sparrow;
 using Sparrow.Compression;
+using Sparrow.Server;
 using Sparrow.Server.Utils;
 using Voron.Data.Containers;
 using Voron.Global;
@@ -50,6 +51,19 @@ public partial class Hnsw
         internal byte* EncodedLevels;
         internal int EncodedLevelsLength;
         internal int EncodedLevelCount;
+
+        // Set by every change to what Encode writes: a commit writes back only the nodes that have it.
+        internal bool Modified;
+
+        // Gives the node an edge list for each level below levels. A node that gets more levels is written back.
+        internal void EnsureLevels(ByteStringContext allocator, int levels)
+        {
+            if (EdgesPerLevel.Count >= levels)
+                return;
+
+            EdgesPerLevel.SetCapacity(allocator, levels);
+            Modified = true;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal int GetLevelCount() => CachedHeader != null ? CachedHeader->LevelCount : EncodedLevels != null ? EncodedLevelCount : EdgesPerLevel.Count;
