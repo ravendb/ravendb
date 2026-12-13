@@ -1067,12 +1067,13 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         return false;
     }
 
-    private async Task<string> GetDocumentIdAsync()
+    private Task<string> GetDocumentIdAsync() => GetDocumentIdAsync(server, database, _conversationId, _raftId);
+
+    internal static async Task<string> GetDocumentIdAsync(ServerStore server, DocumentDatabase database, string id, string raftId)
     {
-        var id = _conversationId;
-        if (id[^1] == '|')
+        if (string.IsNullOrEmpty(id) == false && id[^1] == '|')
         {
-            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, _raftId ?? Guid.NewGuid().ToString());
+            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, raftId ?? Guid.NewGuid().ToString());
             id = r.ClusterId;
         }
 
