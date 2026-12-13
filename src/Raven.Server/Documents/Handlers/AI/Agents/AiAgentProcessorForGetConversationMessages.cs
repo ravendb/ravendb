@@ -139,14 +139,10 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
     private static List<string> GetAttachmentNames(Document revision)
     {
         var names = new List<string>();
-        if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) &&
-            metadata.TryGet(Constants.Documents.Metadata.Attachments, out BlittableJsonReaderArray attachments))
+        foreach (var attachment in AttachmentsStorage.GetAttachmentsFromDocumentMetadata(revision.Data))
         {
-            foreach (BlittableJsonReaderObject attachment in attachments)
-            {
-                if (attachment.TryGet(nameof(AttachmentName.Name), out string name))
-                    names.Add(name);
-            }
+            if (attachment.TryGet(nameof(AttachmentName.Name), out string name))
+                names.Add(name);
         }
 
         return names;
