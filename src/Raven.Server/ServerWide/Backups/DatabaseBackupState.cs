@@ -235,5 +235,10 @@ namespace Raven.Server.ServerWide.Backups
         {
             return _decisionLog.TryGetLatest(out decision);
         }
+
+        internal void GetOutcomes(out BackupDecisionLog.OutcomeSnapshot failed, out BackupDecisionLog.OutcomeSnapshot completed)
+        {
+            _decisionLog.GetOutcomes(out failed, out completed);
+        }
     }
 }

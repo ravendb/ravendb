@@ -772,6 +772,7 @@ public class ServerBackupRunner : IDisposable
             ApplyBackupConfiguration(context, databaseName, configuration);
         }
 
+        var removedBackupTask = false;
         foreach (var deletedBackupTaskId in backupStates.Keys.Except(allBackupTaskIds))
         {
             if (backupStates.TryRemove(deletedBackupTaskId, out var backupState) == false)
@@ -779,7 +780,11 @@ public class ServerBackupRunner : IDisposable
 
             backupState.Stale.Raise();
             backupState.CancelRunningBackup(CancelReasonTaskDeleted);
+            removedBackupTask = true;
         }
+
+        if (removedBackupTask)
+            Decisions.RefreshSummary();
     }
 
     private void ApplyBackupConfiguration(ClusterOperationContext context, string databaseName, PeriodicBackupConfiguration configuration)
@@ -1176,6 +1181,8 @@ public class ServerBackupRunner : IDisposable
 
     private void StopTracking(string trackedName, ConcurrentDictionary<long, DatabaseBackupState> backupStates)
     {
+        var hadBackupTasks = backupStates.IsEmpty == false;
+
         foreach (var kvp in backupStates.ForceEnumerateInThreadSafeManner())
             kvp.Value.Stale.Raise();
 
@@ -1183,6 +1190,9 @@ public class ServerBackupRunner : IDisposable
 
         BackupsPerDatabasePerTaskId.TryRemove(new KeyValuePair<string, ConcurrentDictionary<long, DatabaseBackupState>>(trackedName, backupStates));
         _idleDatabases.TryRemove(trackedName, out _);
+
+        if (hadBackupTasks)
+            Decisions.RefreshSummary();
     }
 
     public RunningBackup OnGoingBackup(string databaseName, long taskId)
