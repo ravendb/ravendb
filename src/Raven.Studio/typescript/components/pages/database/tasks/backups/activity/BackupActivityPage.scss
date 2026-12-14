@@ -3,6 +3,14 @@
 @use "Content/scss/bs5variables";
 
 $min-list-height: 320px;
+$reloading-fade-duration: 0.2s;
+$reloading-fade-delay: 0.3s;
+
+@keyframes backup-history-fade-in {
+    from {
+        opacity: 0;
+    }
+}
 
 .backup-activity-page {
     height: 100%;
@@ -41,6 +49,7 @@ $min-list-height: 320px;
     --backup-history-columns: minmax(0, 1.6fr) minmax(0, 0.5fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.7fr)
         minmax(0, 1.2fr) minmax(0, 1.1fr) 136px;
 
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
@@ -51,11 +60,22 @@ $min-list-height: 320px;
             minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 136px;
     }
 
-    &.is-reloading,
     .is-reloading {
         opacity: 0.5;
         pointer-events: none;
-        transition: opacity 0.2s 0.3s;
+        transition: opacity $reloading-fade-duration $reloading-fade-delay;
+    }
+
+    .backup-history-reloading-spinner {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        animation: backup-history-fade-in $reloading-fade-duration $reloading-fade-delay backwards;
+    }
+
+    .backup-history-incrementals {
+        position: relative;
     }
 
     .backup-history-table-rows {
