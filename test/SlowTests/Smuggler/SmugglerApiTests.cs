@@ -2134,13 +2134,9 @@ namespace SlowTests.Smuggler
                             var tree = tx.ReadTree(TableSchema.CompressionDictionariesSlice);
                             using (var iterator = tree.Iterate(true))
                             {
-                                iterator.Seek(Slices.BeforeAllKeys);
-
-                                do
-                                {
-                                    var id = iterator.CurrentKey;
-                                    tree.Delete(id);
-                                } while (iterator.MoveNext());
+                                // a write invalidates the position of the iterator, so it seeks again after each delete
+                                while (iterator.Seek(Slices.BeforeAllKeys))
+                                    tree.Delete(iterator.CurrentKey);
                             }
 
                             tx.Commit();
