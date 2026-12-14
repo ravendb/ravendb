@@ -193,13 +193,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
-    /// Whether every message written before the named one is still here, with nothing taken out
-    /// between them, and none of them a question the conversation was asked. A rewind with no
-    /// snapshot to return to is only sound when this holds: what it comes back to is then simply
-    /// what lies before that message. Trimming leaves a gap in the numbers, and what it took is not
-    /// coming back.
+    /// Whether the named message is preceded by the conversation's opening and nothing else - no
+    /// earlier question, and no gap in the numbers where trimming took one away. Without a snapshot
+    /// that is the only state a rewind can come back to.
     /// </summary>
-    public bool HoldsEverythingBefore(long seq)
+    public bool OnlyTheOpeningComesBefore(long seq)
     {
         if (Messages.Count == 0 || Messages[0].TryGet(SeqProperty, out long firstSeq) == false)
             return false;

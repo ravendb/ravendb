@@ -276,7 +276,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         // the caller checked this against the version it read; a turn can have committed since, and
         // what it wrote decides whether there is still anything to come back to
-        if (conversation.HoldsEverythingBefore(_rewindFromSeq) == false)
+        if (conversation.OnlyTheOpeningComesBefore(_rewindFromSeq) == false)
         {
             throw new ConcurrencyException(
                 $"Cannot rewind conversation '{targetId}' to message {_rewindFromSeq}: the conversation changed and no " +

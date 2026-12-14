@@ -74,7 +74,7 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 snapshotToken = target.TokenBefore;
 
-                if (snapshotToken == null && conversation.HoldsEverythingBefore(seq) == false)
+                if (snapshotToken == null && conversation.OnlyTheOpeningComesBefore(seq) == false)
                 {
                     throw new BadRequestException(
                         $"Cannot rewind conversation '{conversationId}' to message {seq}: no snapshot was taken before it, " +
