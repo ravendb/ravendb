@@ -67,10 +67,14 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // no revisions means there is no earlier state to come back to, so only what the conversation
-        // already holds before the named message is kept
         if (_revisions.Count == 0)
+        {
+            if (_rewindFromSeq == 0)
+                throw new InvalidOperationException("A fork must carry the revisions its token named; only a rewind can arrive without any.");
+
+            // no snapshot was taken before the named message, so the conversation goes back to its opening
             return RewindToTheOpening(context, targetId);
+        }
 
         var origins = ReadTheConversationsThisOneCameFrom(context, _sourceConversationId);
 
