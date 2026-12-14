@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -379,11 +380,11 @@ namespace FastTests.Issues
         }
 
         // when the network is slower than the backup, every part waits for the previous one. each progress message is kept in the
-        // backup result, so the wait is reported at most every 10 seconds instead of once per part
+        // backup result, so the wait is reported at most once a second instead of once per part
         [RavenTheory(RavenTestCategory.BackupExportImport)]
         [InlineData(true)]
         [InlineData(false)]
-        public void Waiting_for_the_previous_part_is_reported_at_most_every_10_seconds(bool async)
+        public void Waiting_for_the_previous_part_is_reported_at_most_once_a_second(bool async)
         {
             const string waitingMessage = "Waiting for previous upload task to finish";
             const int parts = 30;
@@ -393,10 +394,12 @@ namespace FastTests.Issues
             var messages = new ConcurrentQueue<string>();
             var parameters = CreateParameters(client, new UploadToGoogleCloud(), onProgress: messages.Enqueue);
             var waitsReportedWhileWriting = -1;
+            var elapsedWhileWriting = TimeSpan.Zero;
 
             // one byte over the part size, so every write starts a part
             var partSize = TestGoogleCloudDirectUploadStream.PartSize + 1;
 
+            var sw = Stopwatch.StartNew();
             if (async)
             {
                 RunInsidePump(async () =>
@@ -409,6 +412,7 @@ namespace FastTests.Issues
                     }
 
                     waitsReportedWhileWriting = CountWaitingMessages();
+                    elapsedWhileWriting = sw.Elapsed;
                     await stream.DisposeAsync();
                 });
             }
@@ -424,6 +428,7 @@ namespace FastTests.Issues
                     }
 
                     waitsReportedWhileWriting = CountWaitingMessages();
+                    elapsedWhileWriting = sw.Elapsed;
                     stream.Dispose();
                 });
             }
@@ -431,8 +436,9 @@ namespace FastTests.Issues
             Assert.True(client.Finalized);
             Assert.Equal(parts * (long)partSize, client.Received.Length);
 
-            // the whole backup takes ~1 second, well within a single reporting interval
-            Assert.Equal(1, waitsReportedWhileWriting);
+            // all 30 parts wait, but the backup takes only ~1 second, so the wait is reported once at the start and at most once
+            // for every second that passed after that
+            Assert.InRange(waitsReportedWhileWriting, 1, (int)elapsedWhileWriting.TotalSeconds + 1);
 
             int CountWaitingMessages()
             {

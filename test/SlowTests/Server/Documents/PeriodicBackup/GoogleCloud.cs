@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -182,7 +182,7 @@ namespace SlowTests.Server.Documents.PeriodicBackup
             using (var client = new RavenGoogleCloudClient(GoogleCloudRetryFactAttribute.GoogleCloudSettings, DefaultConfiguration, cancellationToken: cts.Token))
             {
                 // the smallest request size, so the upload takes 13 requests
-                client.UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
+                client.ForTestingPurposesOnly().UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
 
                 try
                 {
@@ -227,7 +227,7 @@ namespace SlowTests.Server.Documents.PeriodicBackup
             using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
             using (var client = new RavenGoogleCloudClient(GoogleCloudRetryFactAttribute.GoogleCloudSettings, DefaultConfiguration, cancellationToken: cts.Token))
             {
-                client.UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
+                client.ForTestingPurposesOnly().UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
 
                 try
                 {
@@ -269,7 +269,7 @@ namespace SlowTests.Server.Documents.PeriodicBackup
             using (var client = new RavenGoogleCloudClient(GoogleCloudRetryFactAttribute.GoogleCloudSettings, DefaultConfiguration, cancellationToken: cts.Token))
             {
                 // the smallest chunk size, so every part spans several requests of the resumable upload
-                client.UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
+                client.ForTestingPurposesOnly().UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
 
                 try
                 {
@@ -313,7 +313,7 @@ namespace SlowTests.Server.Documents.PeriodicBackup
             using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
             using (var client = new RavenGoogleCloudClient(GoogleCloudRetryFactAttribute.GoogleCloudSettings, DefaultConfiguration, cancellationToken: cts.Token))
             {
-                client.UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
+                client.ForTestingPurposesOnly().UploadChunkSize = new Size(256, SizeUnit.Kilobytes);
 
                 try
                 {

@@ -19,7 +19,7 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
     private readonly CloudUploadStatus _cloudUploadStatus;
     private readonly Action<string> _onProgress;
     private readonly IDisposable _backupStatusIDisposable;
-    private static readonly TimeSpan WaitingReportInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan WaitingReportInterval = TimeSpan.FromSeconds(1);
     private readonly Stopwatch _sinceWaitingReported = new();
 
     private long _position;
