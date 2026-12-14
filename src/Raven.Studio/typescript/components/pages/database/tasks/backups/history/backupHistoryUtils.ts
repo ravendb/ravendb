@@ -51,6 +51,8 @@ type BackupHistoryCheckboxFilter = "runTypes" | "triggers" | "nodeTags" | "statu
 
 export type BackupHistoryFilterCounts = Record<BackupHistoryCheckboxFilter, Record<string, number>>;
 
+export type TrackLoading = <T>(load: Promise<T>) => Promise<T>;
+
 export interface BackupHistorySort {
     sortBy: BackupHistorySortBy;
     isDescending: boolean;
@@ -84,6 +86,8 @@ export interface BackupRunLocation {
 }
 
 const DEFAULT_TIMESPAN_IN_DAYS = 7;
+
+const ONE_TIME_BACKUPS_TASK_ID = 0;
 
 export const DEFAULT_SORT: BackupHistorySort = { sortBy: "Date", isDescending: true };
 
@@ -448,15 +452,16 @@ function mapToTimelineRows(rows: BackupTimelineRow[], mapping: TimelineMapping):
 
 function mapToTimelineRow(row: BackupTimelineRow, mapping: TimelineMapping): TimelineRow<BackupTimelineCell> {
     const taskName = getTaskName(row);
+    const isOneTimeBackupsRow = row.TaskId === ONE_TIME_BACKUPS_TASK_ID;
     const details = [
-        row.BackupType === "Snapshot" ? "Snapshot" : "Backup",
+        ...(isOneTimeBackupsRow ? [] : [row.BackupType === "Snapshot" ? "Snapshot" : "Backup"]),
         ...(row.IsTaskDeleted ? ["deleted task"] : []),
     ];
 
     return {
         id: `${row.DatabaseName}/${row.TaskId}/${row.ShardNumber ?? ""}`,
         title: row.ServerWideTaskName ?? taskName,
-        hint: `${taskName}\n${details.join(", ")}`,
+        hint: details.length > 0 ? `${taskName}\n${details.join(", ")}` : taskName,
         isMuted: row.IsTaskDeleted,
         cells: mapToTimelineCells(getRowBuckets(row, mapping), mapping),
     };

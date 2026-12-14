@@ -301,6 +301,7 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
 
         .timeline-label {
             padding-left: sizes.$gutter-xs;
+            color: colors.$text-emphasis-var;
             font-weight: bs5variables.$font-weight-semibold;
         }
     }
@@ -340,6 +341,7 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
         border-radius: sizes.$border-radius;
         background: none;
         color: inherit;
+        font-weight: bs5variables.$font-weight-semibold;
         text-align: start;
 
         &:hover {

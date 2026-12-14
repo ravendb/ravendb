@@ -93,7 +93,7 @@ function getFilterValueLabel(category: FilterCategory): string {
                 .map((x) => x.label)
                 .join(", ");
         case "singleChoice":
-            return category.options.find((x) => x.value === category.selectedValue)?.label;
+            return category.options.find((x) => x.value === (category.selectedValue ?? category.defaultValue))?.label;
         case "dateRange":
             return [category.value.start, category.value.end]
                 .map((x) => (x ? moment(x).format(DATE_RANGE_LABEL_FORMAT) : "..."))

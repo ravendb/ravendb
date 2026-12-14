@@ -27,6 +27,11 @@ $min-list-height: 320px;
         min-height: 0;
     }
 
+    .backup-history-view-container-timeline {
+        flex: 1 0 auto;
+        max-height: calc(100% - #{sizes.$gutter-xs});
+    }
+
     .backup-history-timeline {
         flex: 0 1 auto;
     }

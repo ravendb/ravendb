@@ -43,9 +43,24 @@ export function useTimelineCollapse(groups: TimelineGroup[]) {
         [isCollapsedByDefault]
     );
 
+    const expand = useCallback(
+        (subgroupKey: string) =>
+            setChosen((current) => {
+                const currentState: TimelineCollapseState = {
+                    isCollapsedByDefault: current.isCollapsedByDefault ?? isCollapsedByDefault,
+                    toggledKeys: current.toggledKeys,
+                };
+                if (!isSubgroupCollapsed(currentState, subgroupKey)) {
+                    return current;
+                }
+                return { ...currentState, toggledKeys: toggleKey(current.toggledKeys, subgroupKey) };
+            }),
+        [isCollapsedByDefault]
+    );
+
     const toggleAll = () => setChosen({ isCollapsedByDefault: isEverySubgroupExpanded, toggledKeys: new Set() });
 
-    return { state, hasSubgroups, isEverySubgroupExpanded, toggle, toggleAll };
+    return { state, hasSubgroups, isEverySubgroupExpanded, toggle, expand, toggleAll };
 }
 
 export function isSubgroupCollapsed({ isCollapsedByDefault, toggledKeys }: TimelineCollapseState, subgroupKey: string) {

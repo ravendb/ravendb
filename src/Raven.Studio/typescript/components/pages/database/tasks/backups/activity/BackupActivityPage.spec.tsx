@@ -1,6 +1,6 @@
 import { composeStories } from "@storybook/react-webpack5";
 import { mockServices } from "test/mocks/services/MockServices";
-import { commonSelectors, rtlRender, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
+import { act, commonSelectors, rtlRender, rtlRender_WithWaitForLoad, waitFor, within } from "test/rtlTestUtils";
 import { BackupHistoryStubs } from "test/stubs/BackupHistoryStubs";
 import * as stories from "./BackupActivityPage.stories";
 
@@ -14,14 +14,17 @@ const {
     LongRetentionPeriod,
     UnreachableNode,
     LoadError,
+    TableTimelineLoadError,
     DatabaseNotAvailable,
     ServerWide,
+    ServerWideManyTasks,
 } = composeStories(stories);
 
 const OVERLAP_LABEL = /^Overlap,/;
 const MANY_BACKUPS_LABEL = /^Daily backup, .*: [\d,]+ backups,/;
 const LOG_LINE = "[11:49:56 INFO] Backup completed.";
 const DATABASE_CELL = ".backup-history-row > div:nth-child(2)";
+const TIMELINE_LOAD_WARNING = "The filter counts and the timespan options could not be loaded";
 
 describe("BackupActivityPage", () => {
     it("groups the backups by node and marks the overlapping ones", async () => {
@@ -109,6 +112,14 @@ describe("BackupActivityPage", () => {
         expect(getZoomOutButton(screen)).toBeDisabled();
     });
 
+    it("shows the one-time backups of a node in one row that names no backup type", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<Default />);
+
+        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
+        expect(nodeA.getByText("One-time backups")).toHaveAttribute("title", "One-time backups");
+        expect(nodeA.getAllByRole("button", { name: /^One-time backups, / })).toHaveLength(2);
+    });
+
     it("keeps every task in the timeline when it has no backups in the shown period", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const getServerWideSection = () =>
@@ -138,6 +149,27 @@ describe("BackupActivityPage", () => {
         expect(getTimeRange(screen).getByText(overlapRange)).toBeInTheDocument();
     });
 
+    it("expands a collapsed database and zooms in when its overlap is clicked", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<ServerWideManyTasks />);
+
+        const nodeA = within(screen.getByRole("group", { name: "Node A" }));
+        const database = nodeA
+            .getAllByRole("group")
+            .find(
+                (group) =>
+                    within(group).queryByRole("button", { expanded: false }) &&
+                    within(group).queryAllByRole("button", { name: OVERLAP_LABEL }).length > 0
+            );
+        const databaseName = database.getAttribute("aria-label");
+        await fireClick(within(database).getAllByRole("button", { name: OVERLAP_LABEL })[0]);
+
+        expect(getZoomOutButton(screen)).toBeEnabled();
+        const expandedDatabase = within(
+            within(await screen.findByRole("group", { name: "Node A" })).getByRole("group", { name: databaseName })
+        );
+        expect(expandedDatabase.getByRole("button", { expanded: true })).toBeInTheDocument();
+    });
+
     it("loads the timeline once", async () => {
         const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
         getTimeline.mockClear();
@@ -153,10 +185,61 @@ describe("BackupActivityPage", () => {
         await fireClick(getManyBackupsCells(screen).at(-2));
 
         mockServices.tasksService.withBackupHistory(BackupHistoryStubs.emptyHistory());
-        await fireClick(screen.getByRole("button", { name: "Refresh" }));
+        await fireClick(getRefreshButton(screen));
 
         expect((await screen.findAllByText(/^No backups found in /)).length).toBeGreaterThan(0);
         expect(getZoomOutButton(screen)).toBeEnabled();
+    });
+
+    it("spins the refresh until the timeline and the list are loaded again", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showList(screen, fireClick);
+        await screen.findByText(/^1-25 of [\d,]+$/);
+
+        const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
+        const listResponse = holdNextResponse(mockServices.tasksService.getMock("getBackupHistory"));
+
+        await fireClick(getRefreshButton(screen));
+        await act(() => getTimeline.mock.results.at(-1).value);
+
+        expect(getRefreshButton(screen)).toBeDisabled();
+        expect(getRefreshButton(screen)).toHaveAttribute("aria-busy", "true");
+
+        await act(() => listResponse.release());
+
+        expect(getRefreshButton(screen)).toBeEnabled();
+        expect(getRefreshButton(screen)).toHaveAttribute("aria-busy", "false");
+    });
+
+    it("disables the refresh without spinning it while another page of the list loads", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showList(screen, fireClick);
+        await screen.findByText(/^1-25 of [\d,]+$/);
+
+        const nextPageResponse = holdNextResponse(mockServices.tasksService.getMock("getBackupHistory"));
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        expect(getRefreshButton(screen)).toBeDisabled();
+        expect(getRefreshButton(screen)).toHaveAttribute("aria-busy", "false");
+
+        await act(() => nextPageResponse.release());
+
+        expect(getRefreshButton(screen)).toBeEnabled();
+    });
+
+    it("links to the server-wide backup activity for every user", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<ReadOnlyAccess />);
+
+        expect(screen.getByRole("link", { name: "Server-Wide Backup Activity" })).toHaveAttribute(
+            "href",
+            "#admin/settings/backupActivity"
+        );
+    });
+
+    it("does not link to itself on the server-wide view", async () => {
+        const { screen } = await rtlRender_WithWaitForLoad(<ServerWide />);
+
+        expect(screen.queryByRole("link", { name: "Server-Wide Backup Activity" })).not.toBeInTheDocument();
     });
 
     it("shows the details of a backup clicked on the timeline", async () => {
@@ -226,6 +309,60 @@ describe("BackupActivityPage", () => {
         await showGroupedByFullBackup(screen, fireClick);
 
         expect(await screen.findByText(firstPageRange)).toBeInTheDocument();
+    });
+
+    it("starts again from the first page with the filtered total after a filter changes on a later page", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
+        await showList(screen, fireClick);
+
+        const totalCount = (await screen.findByText(/^1-25 of [\d,]+$/)).textContent.split(" of ")[1];
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+        expect(await screen.findByText(`26-50 of ${totalCount}`)).toBeInTheDocument();
+
+        const getHistory = mockServices.tasksService.getMock("getBackupHistory");
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Status" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
+
+        expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: ["Failed"], start: 0 }));
+        const filteredTotal = (await getHistory.mock.results.at(-1).value).TotalResults;
+        expect(filteredTotal.toLocaleString()).not.toBe(totalCount);
+        expect(
+            await screen.findByText(`1-${Math.min(filteredTotal, 25)} of ${filteredTotal.toLocaleString()}`)
+        ).toBeInTheDocument();
+    });
+
+    it("ignores the responses to older filters that come after the responses to newer ones", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const filterBar = getFilterBar(screen);
+        await showList(screen, fireClick);
+        await screen.findByText(/^1-25 of [\d,]+$/);
+
+        const getHistory = mockServices.tasksService.getMock("getBackupHistory");
+        const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
+        const staleHistory = holdNextResponse(getHistory);
+        const staleTimeline = holdNextResponse(getTimeline, (timeline) => ({ ...timeline, RetentionPeriodInDays: 90 }));
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Node" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Node A/ }));
+
+        const newerTotal: number = (await getHistory.mock.results.at(-1).value).TotalResults;
+        expect(newerTotal).toBeGreaterThan(25);
+        expect(await screen.findByText(`1-25 of ${newerTotal.toLocaleString()}`)).toBeInTheDocument();
+
+        await act(() => Promise.all([staleHistory.release(), staleTimeline.release()]));
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        const secondPageEnd = Math.min(newerTotal, 50);
+        expect(await screen.findByText(`26-${secondPageEnd} of ${newerTotal.toLocaleString()}`)).toBeInTheDocument();
+
+        await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
+        await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
+
+        expect(filterBar.getByRole("button", { name: "30 days (retention period)" })).toBeInTheDocument();
     });
 
     it("filters by the backup type shown in the table", async () => {
@@ -329,6 +466,7 @@ describe("BackupActivityPage", () => {
         await showList(screen, fireClick);
 
         expect(screen.getAllByRole("link", { name: "Daily backup" }).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(/^Server Wide Backup/).length).toBeGreaterThan(0);
         expect(screen.queryByRole("link", { name: /^Server Wide Backup/ })).not.toBeInTheDocument();
     });
 
@@ -381,6 +519,23 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "90 days (retention period)" }));
 
         expect(await screen.findByText("Last 90 days")).toBeInTheDocument();
+    });
+
+    it("keeps the timespan in its chip after the default timespan is picked there", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<LongRetentionPeriod />);
+        const filterBar = getFilterBar(screen);
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
+        await fireClick(filterBar.getByRole("button", { name: "90 days (retention period)" }));
+        await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
+
+        const chipToggle = await screen.findByTitle('Change "Timespan" filter');
+        await fireClick(chipToggle);
+        await fireClick(screen.getByRole("button", { name: "7 days" }));
+
+        expect(await screen.findByText("Last 7 days")).toBeInTheDocument();
+        expect(chipToggle).toHaveTextContent("Timespan:7 days");
     });
 
     it("warns about a node that did not answer", async () => {
@@ -437,6 +592,21 @@ describe("BackupActivityPage", () => {
         expect(filterBar.queryByRole("button", { name: "Database" })).not.toBeInTheDocument();
     });
 
+    it("warns above the list when the timeline cannot be loaded and loads it again on retry", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<TableTimelineLoadError />);
+        await showList(screen, fireClick);
+
+        expect(await screen.findByText(TIMELINE_LOAD_WARNING)).toBeInTheDocument();
+        expect(await screen.findByText(/^1-25 of [\d,]+$/)).toBeInTheDocument();
+
+        const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
+        const callsCount = getTimeline.mock.calls.length;
+        await fireClick(screen.getByRole("button", { name: "Retry" }));
+
+        expect(getTimeline).toHaveBeenCalledTimes(callsCount + 1);
+        expect(await screen.findByText(TIMELINE_LOAD_WARNING)).toBeInTheDocument();
+    });
+
     it("says that the database is not available when there is no active database", async () => {
         const { screen } = rtlRender(<DatabaseNotAvailable />);
 
@@ -452,6 +622,30 @@ describe("BackupActivityPage", () => {
 });
 
 type RenderResult = Awaited<ReturnType<typeof rtlRender_WithWaitForLoad>>;
+
+function holdNextResponse<TQuery, TResponse>(
+    mock: jest.MockInstance<Promise<TResponse>, [TQuery]>,
+    changeResponse: (response: TResponse) => TResponse = (response) => response
+) {
+    const load = mock.getMockImplementation();
+    let release: () => void;
+    const released = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    let response: Promise<TResponse>;
+
+    mock.mockImplementationOnce((query) => {
+        response = released.then(() => load(query)).then(changeResponse);
+        return response;
+    });
+
+    return {
+        release: () => {
+            release();
+            return response;
+        },
+    };
+}
 type Screen = RenderResult["screen"];
 
 async function showList(screen: Screen, fireClick: RenderResult["fireClick"]) {
@@ -476,6 +670,10 @@ async function selectGroupBy(screen: Screen, fireClick: RenderResult["fireClick"
 
 function getFilterBar(screen: Screen) {
     return within(screen.getByRole("search", { name: "Backup history filters" }));
+}
+
+function getRefreshButton(screen: Screen) {
+    return screen.getByRole("button", { name: "Refresh" });
 }
 
 function getTimeRange(screen: Screen) {

@@ -28,6 +28,7 @@ interface BackupActivityStoryArgs {
     hasOnlyDailyBackup: boolean;
     hasUnreachableNode: boolean;
     hasLoadError: boolean;
+    hasTimelineLoadError: boolean;
     tasksCount: number;
     retentionPeriodInDays: number;
 }
@@ -62,6 +63,7 @@ export default {
         hasOnlyDailyBackup: false,
         hasUnreachableNode: false,
         hasLoadError: false,
+        hasTimelineLoadError: false,
         tasksCount: 0,
         retentionPeriodInDays: 30,
     },
@@ -194,6 +196,11 @@ export const LoadError: Story = {
     args: { hasLoadError: true },
 };
 
+export const TableTimelineLoadError: Story = {
+    args: { hasTimelineLoadError: true },
+    play: showList,
+};
+
 export const DatabaseNotAvailable: Story = {
     args: { hasActiveDatabase: false },
 };
@@ -306,6 +313,7 @@ function commonInit({
     hasOnlyDailyBackup,
     hasUnreachableNode,
     hasLoadError,
+    hasTimelineLoadError,
     tasksCount,
     retentionPeriodInDays,
 }: BackupActivityStoryArgs) {
@@ -358,6 +366,10 @@ function commonInit({
             }),
             retentionPeriodInDays
         );
+    }
+
+    if (hasTimelineLoadError) {
+        tasksService.withBackupHistoryTimelineError();
     }
 }
 
