@@ -11,6 +11,7 @@ using Raven.Server.Documents.Replication.Senders;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Backups.Policies.Database;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow.Json;
@@ -1063,6 +1064,7 @@ public class BackupHistoryStorage
         foreach (var configuration in databaseRecord.PeriodicBackups)
         {
             if (query.MatchesTask(configuration.TaskId, source.ShardNumber) == false ||
+                BackupDisabledPolicy.IsDisabled(configuration, out _, out _) ||
                 BackupUtils.GetResponsibleNodeTag(context, source.DatabaseName, configuration.TaskId) != nodeTag)
                 continue;
 

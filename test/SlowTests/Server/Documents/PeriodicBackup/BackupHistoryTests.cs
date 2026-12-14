@@ -2493,6 +2493,21 @@ public class BackupHistoryTests : ClusterTestBase
 
             Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Weekly"), "Rows"));
             Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&node={leader.ServerStore.NodeTag}"), "Rows"));
+
+            config.TaskId = taskId;
+            config.Disabled = true;
+            var disableResult = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+            await Cluster.WaitForRaftIndexToBeAppliedInClusterAsync(disableResult.RaftCommandIndex);
+
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+
+            var createdAt = DateTime.UtcNow.AddMinutes(-10);
+            await StoreHistoryEntryAsync(follower, store.Database, taskId, createdAt, lastFullBackup: createdAt, taskName: "Monthly backup");
+
+            var disabledTaskRow = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+            Assert.Equal(follower.ServerStore.NodeTag, GetString(disabledTaskRow, "NodeTag"));
+            Assert.Equal(taskId, GetLong(disabledTaskRow, "TaskId"));
+            Assert.Single(GetObjects(disabledTaskRow, "Buckets"));
         }
     }
 
