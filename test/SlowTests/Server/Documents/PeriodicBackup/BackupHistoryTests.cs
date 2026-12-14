@@ -2427,6 +2427,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             Assert.Equal("One-time backups", GetString(row, "TaskName"));
             Assert.Equal(2, GetObjects(row, "Buckets").Count);
+            Assert.Null(GetString(row, "BackupType"));
         }
     }
 
@@ -2535,6 +2536,12 @@ public class BackupHistoryTests : ClusterTestBase
 
             Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Nightly"), "Rows"));
             Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], $"{query}&taskName=Daily"), "Rows"));
+
+            await StoreHistoryEntryAsync(server, store.Database, taskId, start.AddMinutes(10), lastFullBackup: start.AddMinutes(10), taskName: "Nightly backup", durationInMs: 60_000);
+
+            row = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Rows"));
+            Assert.Single(GetObjects(row, "Buckets"));
+            Assert.Equal(nameof(BackupType.Snapshot), GetString(row, "BackupType"));
         }
     }
 
