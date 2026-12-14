@@ -110,7 +110,7 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
 
     private void ReportWaitingForPreviousPart()
     {
-        // when the network is slower than the backup this happens for every part, and every message is kept in the backup result
+        // every message is kept in the backup result
         if (_sinceWaitingReported.IsRunning && _sinceWaitingReported.Elapsed < WaitingReportInterval)
             return;
 
