@@ -8,6 +8,7 @@ using Google.Apis.Upload;
 using Google.Cloud.Storage.V1;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Util;
+using Raven.Server.Documents.PeriodicBackup.GoogleCloud;
 using Object = Google.Apis.Storage.v1.Data.Object;
 
 namespace Raven.Server.Documents.PeriodicBackup.DirectUpload;
@@ -92,11 +93,7 @@ public sealed class GoogleCloudMultiPartUploader : IMultiPartUploader
                         Metadata = _metadata
                     },
                     source,
-                    new UploadObjectOptions
-                    {
-                        ChunkSize = _chunkSize,
-                        UploadValidationMode = UploadValidationMode.RejectAndThrow
-                    },
+                    RavenGoogleCloudClient.CreateUploadOptions(_chunkSize),
                     _uploadCts.Token,
                     new UploadProgressReporter(this)).ConfigureAwait(false);
             }

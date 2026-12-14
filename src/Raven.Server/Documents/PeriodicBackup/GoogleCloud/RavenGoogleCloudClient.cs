@@ -77,7 +77,7 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
         {
             return _client.UploadObject(
                 new Object { Bucket = _bucketName, Name = fileName, ContentType = "application/octet-stream", Metadata = metadata }, stream,
-                CreateUploadOptions(),
+                CreateUploadOptions(UploadChunkSizeInBytes),
                 progress: new Progress<IUploadProgress>(p =>
                 {
                     if (_progress == null)
@@ -106,7 +106,7 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
         {
             return _client.UploadObjectAsync(
                 new Object { Bucket = _bucketName, Name = fileName, ContentType = "application/octet-stream", Metadata = metadata }, stream,
-                CreateUploadOptions(),
+                CreateUploadOptions(UploadChunkSizeInBytes),
                 cancellationToken: CancellationToken,
                 progress: new Progress<IUploadProgress>(p =>
                 {
@@ -132,9 +132,14 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
                 }));
         }
 
-        private UploadObjectOptions CreateUploadOptions()
+        internal static UploadObjectOptions CreateUploadOptions(int chunkSize)
         {
-            return new UploadObjectOptions { ChunkSize = UploadChunkSizeInBytes };
+            return new UploadObjectOptions
+            {
+                ChunkSize = chunkSize,
+                // the SDK default, set explicitly so it can't change under us
+                UploadValidationMode = UploadValidationMode.RejectAndThrow
+            };
         }
 
         public IMultiPartUploader GetUploader(string key, Dictionary<string, string> metadata)
