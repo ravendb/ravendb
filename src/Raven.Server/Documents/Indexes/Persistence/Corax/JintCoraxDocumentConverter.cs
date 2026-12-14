@@ -310,7 +310,7 @@ public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBas
                         ? embeddingSourceDocumentCollectionNameJsv.AsString() 
                         : null;
                     
-                    object objectForIndexing = AbstractStaticIndexBase.LoadVectorJs(field.Name, path, embeddingGeneratorName, embeddingSourceDocumentId, embeddingSourceDocumentCollectionName, out var indexField);
+                    object objectForIndexing = AbstractStaticIndexBase.LoadVectorJs(field.Name, path, embeddingGeneratorName, embeddingSourceDocumentId, embeddingSourceDocumentCollectionName, _index.LoadVectorPathsAreConstant, out var indexField);
 
                     if (objectForIndexing is CoraxDynamicItem dynamicItem)
                     {

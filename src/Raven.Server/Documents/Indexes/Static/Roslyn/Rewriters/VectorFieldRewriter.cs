@@ -46,12 +46,12 @@ internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referen
 
                 referencedCollectionsRetriever.CreateReferencedCollections();
                 referencedCollectionsRetriever.ReferencedCollections.AddRange(names.Select(EmbeddingsHelper.GetEmbeddingDocumentCollectionName).Distinct());
-                return Rewrite();
+                return Rewrite(node.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax { Token.Value: string });
         }
 
         return base.VisitInvocationExpression(node);
 
-        SyntaxNode Rewrite()
+        SyntaxNode Rewrite(bool? isLoadVectorPathConstant = null)
         {
             var parent = GetAnonymousObjectMemberDeclaratorSyntax(node);
             var name = parent.NameEquals.Name.Identifier.Text;
@@ -60,6 +60,9 @@ internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referen
             var variable = SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, identifier);
 
             var arguments = node.ArgumentList.Arguments.Insert(0, SyntaxFactory.Argument(variable));
+            if (isLoadVectorPathConstant != null)
+                arguments = arguments.Insert(1, SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(isLoadVectorPathConstant.Value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression)));
+
             HasVectorField = true;
             return node.WithArgumentList(SyntaxFactory.ArgumentList(arguments));
         }

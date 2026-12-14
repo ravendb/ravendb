@@ -233,6 +233,8 @@ namespace Raven.Server.Documents.Indexes.Static
         
         public bool HasVectorFields { get; set; }
 
+        public bool LoadVectorPathsAreConstant { get; set; }
+
         public string Source;
 
         public IndexingFunc Reduce;

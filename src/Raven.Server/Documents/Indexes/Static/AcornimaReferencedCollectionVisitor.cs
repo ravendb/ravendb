@@ -12,6 +12,8 @@ namespace Raven.Server.Documents.Indexes.Static
         public bool HasLoadVector { get; private set; }
         
         public bool LoadVectorIsUsingDefaultCollection { get; private set; }
+
+        public bool HasDynamicLoadVectorPath { get; private set; }
         
         public bool HasCreateVector { get; private set; }
         public bool HasCompareExchangeReferences { get; private set; }
@@ -56,6 +58,9 @@ namespace Raven.Server.Documents.Indexes.Static
                             LoadVectorIsUsingDefaultCollection = true;
                         }
                         
+                        if (callExpression.Arguments[0] is not Literal { Value: string })
+                            HasDynamicLoadVectorPath = true;
+
                         HasLoadVector = true;
                         break;
                         
