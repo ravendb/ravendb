@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.ServerWide;
 using Raven.Server.Background;
@@ -13,7 +12,6 @@ using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow.Logging;
-using Sparrow.Utils;
 
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
@@ -44,29 +42,15 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
         }
     }
 
-    internal long DeleteDatabaseHistory(string databaseName)
+    internal async Task<long> CleanupAsync(DateTime utcNow)
     {
-        var databasesToClean = new Queue<DatabaseToClean>();
-
-        using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
-        using (context.OpenReadTransaction())
-            databasesToClean.Enqueue(new DatabaseToClean(databaseName, DateTime.MaxValue,
-                BackupHistoryStorage.GetTasksToClean(context, databaseName, DateTime.MaxValue, tasksToKeepNewestFullBackup: [])));
-
-        return AsyncHelpers.RunSync(() => DeleteExpiredEntriesAsync(databasesToClean, CancellationToken.None));
-    }
-
-    internal Task<long> CleanupAsync(DateTime utcNow) =>
-        DeleteExpiredEntriesAsync(GetDatabasesToClean(utcNow), CancellationToken);
-
-    private async Task<long> DeleteExpiredEntriesAsync(Queue<DatabaseToClean> databasesToClean, CancellationToken token)
-    {
+        var databasesToClean = GetDatabasesToClean(utcNow);
         var maxEntriesToDelete = _forTestingPurposes?.MaxEntriesToDeletePerCommand ?? MaxEntriesToDeletePerCommand;
         var deleted = 0L;
 
         while (true)
         {
-            token.ThrowIfCancellationRequested();
+            CancellationToken.ThrowIfCancellationRequested();
 
             var expiredEntries = TakeNextExpiredEntries(databasesToClean, maxEntriesToDelete);
             if (expiredEntries.Count == 0)

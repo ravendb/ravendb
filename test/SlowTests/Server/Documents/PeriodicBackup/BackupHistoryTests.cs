@@ -2945,6 +2945,10 @@ public class BackupHistoryTests : ClusterTestBase
         }, expectedVal: true), "precondition: the node should leave the database group");
 
         Assert.Equal(1, CountStoredEntries(backupNode));
+
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true));
+
+        await AssertWaitForValueAsync(() => Task.FromResult(CountStoredEntries(backupNode)), 0L);
     }
 
     // #26 and #27: old rows go only after a successful full backup, and the group of the newest full backup grows forever
