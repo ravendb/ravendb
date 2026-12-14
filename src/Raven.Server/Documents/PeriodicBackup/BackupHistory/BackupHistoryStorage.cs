@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.ServerWide;
 using Raven.Server.Documents.Replication.Senders;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Rachis;
@@ -321,6 +322,17 @@ public class BackupHistoryStorage
         }
 
         return deletedEntries;
+    }
+
+    internal static void DeleteDatabaseHistory(ClusterOperationContext context, DatabaseRecord record)
+    {
+        using (record.Sharding != null
+                   ? BackupHistorySchema.GetShardsKeyPrefix(context.Allocator, record.DatabaseName, out var databasePrefixSlice)
+                   : BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, record.DatabaseName, out databasePrefixSlice))
+        {
+            context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName).DeleteByPrimaryKeyPrefix(databasePrefixSlice);
+            context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName).DeleteByPrimaryKeyPrefix(databasePrefixSlice);
+        }
     }
 
     internal static Queue<(long TaskId, long? KeptFullBackupTicks)> GetTasksToClean(TransactionOperationContext context, string databaseName, DateTime cutoffTime,
@@ -1422,6 +1434,9 @@ public class BackupHistoryStorage
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDatabaseKeyPrefix(ByteStringContext allocator, string databaseName, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [], endsWithSeparator: true, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetShardsKeyPrefix(ByteStringContext allocator, string databaseName, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, $"{databaseName}$", [], endsWithSeparator: false, out keySlice);
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskKeyPrefix(ByteStringContext allocator, string databaseName, long taskId, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [taskId], endsWithSeparator: false, out keySlice);
