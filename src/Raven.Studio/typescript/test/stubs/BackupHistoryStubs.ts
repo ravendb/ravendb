@@ -415,6 +415,7 @@ export class BackupHistoryStubs {
             Counts: getCounts(scopedRuns, query),
             RetentionPeriodInDays: retentionPeriodInDays,
             UnreachableNodes: history.UnreachableNodes,
+            NonExistingDatabases: history.NonExistingDatabases,
         };
     }
 }
@@ -572,6 +573,7 @@ function createHistory(runs: BackupHistoryRun[]): BackupHistory {
         Runs: runs,
         TotalResults: runs.length,
         UnreachableNodes: [],
+        NonExistingDatabases: [],
     };
 }
 

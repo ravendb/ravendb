@@ -52,6 +52,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
                 backupHistory = query.MatchesNode(ServerStore.NodeTag)
                     ? BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query, groups: null)
                     : new BackupHistory();
+
+                backupHistory.NonExistingDatabases.AddRange(databaseRecords.NonExistingDatabases);
             }
 
             var otherNodeTags = GetOtherNodeTags();

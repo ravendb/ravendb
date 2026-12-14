@@ -75,6 +75,7 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
                 timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, IsRequestedDatabase, ServerStore.NodeTag, query, buckets);
+                timeline.NonExistingDatabases.AddRange(databaseRecords.NonExistingDatabases);
 
                 var requestedDatabaseRecords = databaseRecords.Where(databaseRecord => IsRequestedDatabase(databaseRecord.DatabaseName)).ToList();
                 timeline.RetentionPeriodInDays = query.MatchesNode(ServerStore.NodeTag) ? GetRetentionPeriodInDays(requestedDatabaseRecords) : 0;

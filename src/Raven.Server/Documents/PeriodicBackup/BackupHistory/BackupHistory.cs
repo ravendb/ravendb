@@ -14,7 +14,8 @@ public sealed class BackupHistory
     public List<BackupHistoryRun> Runs { get; init; } = [];
     public long TotalResults { get; set; }
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
-    
+    public List<string> NonExistingDatabases { get; init; } = [];
+
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
     private readonly HashSet<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks)> _groupsNotLoaded = [];
     private long _resultsOfOtherNodesNotReturned;
@@ -165,6 +166,7 @@ public sealed class BackupHistory
             [nameof(Groups)] = new DynamicJsonArray(Groups.Select(group => group.ToJson())),
             [nameof(Runs)] = new DynamicJsonArray(Runs.Select(run => run.ToJson())),
             [nameof(TotalResults)] = TotalResults,
-            [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
+            [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson())),
+            [nameof(NonExistingDatabases)] = new DynamicJsonArray(NonExistingDatabases)
         };
 }
