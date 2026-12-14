@@ -14,6 +14,7 @@ interface UseBackupHistoryTimelineProps {
     now: Date;
     timespanInDays: number;
     refreshKey: number;
+    isEnabled: boolean;
     trackLoading: TrackLoading;
     onTimelineLoaded: (timeline: BackupHistoryTimeline) => void;
 }
@@ -26,6 +27,7 @@ export function useBackupHistoryTimeline({
     now,
     timespanInDays,
     refreshKey,
+    isEnabled,
     trackLoading,
     onTimelineLoaded,
 }: UseBackupHistoryTimelineProps) {
@@ -54,25 +56,34 @@ export function useBackupHistoryTimeline({
         [databaseName, zoom.range, filters]
     );
 
+    const currentRequest = useMemo(
+        () => ({ serverQuery, range: zoom.range, stepInMs, refreshKey }),
+        [serverQuery, zoom.range, stepInMs, refreshKey]
+    );
+    const timelineRequest = useRef(currentRequest);
+    if (isEnabled) {
+        timelineRequest.current = currentRequest;
+    }
+    const request = timelineRequest.current;
+
     const asyncTimeline = useAsync(
         async () => {
-            if (stepInMs == null) {
+            if (request.stepInMs == null) {
                 return null;
             }
 
-            const range = zoom.range;
             const timeline = await trackLoading(
                 tasksService.getBackupHistoryTimeline({
-                    ...serverQuery,
-                    from: range.start,
-                    bucketsStart: getGridStart(range, stepInMs),
-                    bucketSizeInMs: stepInMs,
+                    ...request.serverQuery,
+                    from: request.range.start,
+                    bucketsStart: getGridStart(request.range, request.stepInMs),
+                    bucketSizeInMs: request.stepInMs,
                 })
             );
 
-            return { timeline, range, stepInMs };
+            return { timeline, range: request.range, stepInMs: request.stepInMs };
         },
-        [serverQuery, stepInMs, refreshKey],
+        [request],
         {
             setLoading: (state) => ({ ...state, loading: true }),
             onSuccess: (result, { isCurrent }) => {

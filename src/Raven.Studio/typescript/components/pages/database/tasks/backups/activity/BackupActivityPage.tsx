@@ -89,6 +89,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const [groupBy, setGroupBy] = useState<BackupHistoryGroupBy>("FullBackup");
     const [viewMode, setViewMode] = useState<BackupActivityViewMode>("timeline");
     const isListView = viewMode === "list";
+    const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
 
     const timelineState = useBackupHistoryTimeline({
         databaseName,
@@ -96,13 +97,14 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
         now,
         timespanInDays,
         refreshKey,
+        isEnabled: !isListView || isFilterMenuOpen,
         trackLoading,
         onTimelineLoaded: (loaded) => setRetentionPeriodInDays(loaded.RetentionPeriodInDays),
     });
     const { containerRef, zoom, serverQuery, asyncTimeline } = timelineState;
     const timeline = asyncTimeline.result?.timeline;
     const filterCategories = getFilterCategories(timeline ? getFilterCounts(timeline.Counts) : null);
-    const timelineUnreachableNodes = timeline?.UnreachableNodes ?? [];
+    const timelineUnreachableNodes = isListView ? [] : (timeline?.UnreachableNodes ?? []);
     const rangeTexts = getRangeTexts({ range: zoom.range, isZoomed: zoom.isZoomed, timespanInDays, hasActiveFilters });
 
     const sortByOptions = getSortByOptions(isServerWide);
@@ -219,7 +221,12 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                                 </SortDropdown>
                             </>
                         )}
-                        <FilterMenu categories={filterCategories} title="Filter backups" label="Filter" />
+                        <FilterMenu
+                            categories={filterCategories}
+                            title="Filter backups"
+                            label="Filter"
+                            onToggle={setIsFilterMenuOpen}
+                        />
                     </div>
                 </div>
             </div>

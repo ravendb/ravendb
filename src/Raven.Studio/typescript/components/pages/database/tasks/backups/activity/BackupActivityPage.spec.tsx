@@ -179,6 +179,31 @@ describe("BackupActivityPage", () => {
         expect(getTimeline).toHaveBeenCalledTimes(1);
     });
 
+    it("loads the timeline in the list only for the counts of the filters, when the filter menu opens", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
+        const filterBar = getFilterBar(screen);
+
+        await showWithoutGrouping(screen, fireClick);
+        await screen.findAllByRole("button", { name: "Show details" });
+        getTimeline.mockClear();
+        await fireClick(screen.getByRole("button", { name: "Refresh" }));
+        await screen.findAllByRole("button", { name: "Show details" });
+
+        expect(getTimeline).not.toHaveBeenCalled();
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Status" }));
+
+        expect(await filterBar.findByRole("checkbox", { name: /^Failed \d+$/ })).toBeInTheDocument();
+        expect(getTimeline).toHaveBeenCalledTimes(1);
+
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+        await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
+
+        expect(getTimeline).toHaveBeenCalledTimes(1);
+    });
+
     it("loads the latest backups again on refresh and stays zoomed in", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
 
