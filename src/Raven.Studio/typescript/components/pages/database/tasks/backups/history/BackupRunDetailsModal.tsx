@@ -63,6 +63,7 @@ export function BackupRunAtLocationModal({ location, isServerWide, onClose }: Ba
             to: new Date(from.getTime() + 1),
             groupBy: "None",
             pageSize: 1,
+            countTotal: false,
         });
 
         return {

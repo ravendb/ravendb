@@ -1,5 +1,7 @@
 import "./BackupActivityPage.scss";
 import { ChangeEvent, useState } from "react";
+import classNames from "classnames";
+import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import appUrl from "common/appUrl";
 import serverTime from "common/helpers/database/serverTime";
@@ -8,6 +10,7 @@ import ButtonWithSpinner from "components/common/ButtonWithSpinner";
 import { EmptySet } from "components/common/EmptySet";
 import { FilterChips, FilterMenu } from "components/common/filterMenu/FilterMenu";
 import { Icon } from "components/common/Icon";
+import RichAlert from "components/common/RichAlert";
 import { SortDropdown, SortDropdownRadioList } from "components/common/SortDropdown";
 import { MultiRadioToggle } from "components/common/toggles/MultiRadioToggle";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
@@ -25,6 +28,7 @@ import {
     getSortByOptions,
     GROUP_BY_OPTIONS,
     SORT_DIRECTION_OPTIONS,
+    TrackLoading,
 } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
 import { useBackupHistoryFilters } from "components/pages/database/tasks/backups/history/useBackupHistoryFilters";
 import { useBackupHistoryTimeline } from "components/pages/database/tasks/backups/history/useBackupHistoryTimeline";
@@ -65,7 +69,10 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const refreshNow = () => setNow(serverTime.default.getServerNow());
     const [refreshKey, setRefreshKey] = useState(0);
 
+    const { isLoading, isRefreshing, trackLoading, startRefresh } = useLoadingTracker();
+
     const refresh = () => {
+        startRefresh();
         refreshNow();
         setRefreshKey((key) => key + 1);
     };
@@ -89,6 +96,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
         now,
         timespanInDays,
         refreshKey,
+        trackLoading,
         onTimelineLoaded: (loaded) => setRetentionPeriodInDays(loaded.RetentionPeriodInDays),
     });
     const { containerRef, zoom, serverQuery, asyncTimeline } = timelineState;
@@ -109,8 +117,8 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     };
 
     return (
-        <div className="content-padding vstack backup-activity-page">
-            <div className="d-flex flex-column flex-shrink-0 pb-3">
+        <div className="content-padding pt-0 vstack backup-activity-page">
+            <div className="d-flex flex-column flex-shrink-0 pt-4 pb-3">
                 <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
                     <AboutViewHeading
                         title="Backup Activity"
@@ -119,10 +127,21 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         marginBottom={0}
                     />
                     <div className="d-flex align-items-center gap-2">
+                        {!isServerWide && (
+                            <a
+                                className="btn btn-link btn-sm"
+                                href={appUrl.forServerWideBackupActivity()}
+                                title="Go to the Server-Wide Backup Activity view"
+                            >
+                                <Icon icon="backup-history" />
+                                Server-Wide Backup Activity
+                            </a>
+                        )}
                         <ButtonWithSpinner
-                            variant="link"
                             icon="refresh"
-                            isSpinning={asyncTimeline.loading}
+                            isSpinning={isRefreshing}
+                            disabled={isLoading}
+                            aria-busy={isRefreshing}
                             onClick={refresh}
                             title="Load the latest backups"
                         >
@@ -205,9 +224,27 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                 </div>
             </div>
 
-            <div ref={containerRef} className="vstack flex-grow-1 gap-3 backup-history-view-container">
+            <div
+                ref={containerRef}
+                className={classNames("vstack flex-grow-1 gap-3 backup-history-view-container", {
+                    "backup-history-view-container-timeline": !isListView,
+                })}
+            >
                 <FilterChips categories={filterCategories} />
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
+                {isListView && asyncTimeline.status === "error" && (
+                    <RichAlert variant="warning">
+                        <div className="d-flex align-items-center gap-2">
+                            <span className="flex-grow-1">
+                                The filter counts and the timespan options could not be loaded
+                            </span>
+                            <Button variant="secondary" size="sm" onClick={() => asyncTimeline.execute()}>
+                                <Icon icon="refresh" />
+                                Retry
+                            </Button>
+                        </div>
+                    </RichAlert>
+                )}
                 {isListView ? (
                     <BackupHistoryTable
                         serverQuery={serverQuery}
@@ -215,6 +252,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         sort={sort}
                         groupBy={groupBy}
                         refreshKey={refreshKey}
+                        trackLoading={trackLoading}
                         emptyText={rangeTexts.emptyText}
                         reportedUnreachableNodeTags={timelineUnreachableNodes.map((node) => node.NodeTag)}
                     />
@@ -229,4 +267,25 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
             </div>
         </div>
     );
+}
+
+function useLoadingTracker() {
+    const [state, setState] = useState({ pendingLoadsCount: 0, isRefreshing: false });
+
+    const trackLoading: TrackLoading = (load) => {
+        setState((current) => ({ ...current, pendingLoadsCount: current.pendingLoadsCount + 1 }));
+        return load.finally(() =>
+            setState((current) => {
+                const pendingLoadsCount = current.pendingLoadsCount - 1;
+                return { pendingLoadsCount, isRefreshing: current.isRefreshing && pendingLoadsCount > 0 };
+            })
+        );
+    };
+
+    return {
+        isLoading: state.pendingLoadsCount > 0,
+        isRefreshing: state.isRefreshing,
+        trackLoading,
+        startRefresh: () => setState((current) => ({ ...current, isRefreshing: true })),
+    };
 }

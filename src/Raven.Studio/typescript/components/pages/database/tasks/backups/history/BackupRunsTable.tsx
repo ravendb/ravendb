@@ -19,6 +19,7 @@ import {
     getRunReference,
     getRunType,
     getTriggerLabel,
+    TrackLoading,
 } from "./backupHistoryUtils";
 import BackupHistoryUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryUnreachableNode;
 
@@ -29,6 +30,7 @@ interface BackupRunsTableProps {
     isServerWide: boolean;
     sort: BackupHistorySort;
     refreshKey: number;
+    trackLoading: TrackLoading;
     emptyText: string;
     reportedUnreachableNodeTags: string[];
 }
@@ -42,6 +44,7 @@ export function BackupRunsTable({
     isServerWide,
     sort,
     refreshKey,
+    trackLoading,
     emptyText,
     reportedUnreachableNodeTags,
 }: BackupRunsTableProps) {
@@ -52,15 +55,17 @@ export function BackupRunsTable({
 
     const lazyRows = useLazyRows<BackupRunReference, BackupRunsResult>({
         fetchData: async (skip, take) => {
-            const history = await tasksService.getBackupHistory({
-                ...serverQuery,
-                groupBy: "None",
-                sortBy: sort.sortBy,
-                descending: sort.isDescending,
-                start: skip,
-                pageSize: take,
-                countTotal: skip === 0,
-            });
+            const history = await trackLoading(
+                tasksService.getBackupHistory({
+                    ...serverQuery,
+                    groupBy: "None",
+                    sortBy: sort.sortBy,
+                    descending: sort.isDescending,
+                    start: skip,
+                    pageSize: take,
+                    countTotal: skip === 0,
+                })
+            );
 
             return {
                 items: history.Runs.map(getRunReference),

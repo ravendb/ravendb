@@ -74,9 +74,27 @@ interface TaskSchedule {
 
 type GetBucketStart = (date: string) => string;
 
+interface TimedRun {
+    nodeTag: string;
+    task: BackupTimelineOverlapTask;
+    start: number;
+    end: number;
+    isMatching: boolean;
+}
+
+interface TimedOverlap {
+    start: number;
+    end: number;
+    tasks: BackupTimelineOverlapTask[];
+}
+
 const DEFAULT_RETENTION_PERIOD_IN_DAYS = 30;
 
 const DEFAULT_DATABASE_NAME = "db1";
+
+const ONE_TIME_BACKUPS_TASK_ID = 0;
+
+const ONE_TIME_BACKUPS_TASK_NAME = "One-time backups";
 
 export const LONG_DATABASE_NAME = "orders-archive-of-the-west-europe-region-production-2026";
 
@@ -393,12 +411,7 @@ export class BackupHistoryStubs {
             Rows: Object.entries(groupBy(taskRuns, getTimelineRowKey)).map(([rowKey, rowTaskRuns]) =>
                 createTimelineRow(rowTaskRuns, runsByRow[rowKey] ?? [], getBucketStart)
             ),
-            Overlaps: Object.entries(
-                groupBy(
-                    runs.filter((run) => run.Status !== "Skipped"),
-                    (run) => run.NodeTag
-                )
-            ).flatMap(([nodeTag, nodeRuns]) => getTimelineOverlaps(nodeTag, nodeRuns, query)),
+            Overlaps: getTimelineOverlaps(history.Runs, query),
             Counts: getCounts(scopedRuns, query),
             RetentionPeriodInDays: retentionPeriodInDays,
             UnreachableNodes: history.UnreachableNodes,
@@ -422,7 +435,7 @@ function createTimelineRow(
         DatabaseName: latestRun.DatabaseName,
         TaskId: latestRun.TaskId,
         ShardNumber: latestRun.ShardNumber,
-        TaskName: latestRun.TaskName,
+        TaskName: latestRun.TaskId === ONE_TIME_BACKUPS_TASK_ID ? ONE_TIME_BACKUPS_TASK_NAME : latestRun.TaskName,
         BackupType: latestRun.BackupType,
         IsTaskDeleted: latestRun.IsTaskDeleted,
         ServerWideTaskName: latestRun.ServerWideTaskName,
@@ -438,39 +451,82 @@ function createTimelineRow(
     };
 }
 
-function getTimelineOverlaps(
-    nodeTag: string,
-    runs: BackupHistoryRun[],
-    query: BackupHistoryTimelineQuery
-): BackupTimelineOverlap[] {
-    const ranges = orderBy(
-        runs.map((run) => ({
-            task: { DatabaseName: run.DatabaseName, TaskName: run.TaskName },
-            start: Date.parse(run.CreatedAt),
-            end: Date.parse(run.CreatedAt) + Math.max(run.DurationInMs ?? 0, 1),
-        })),
-        (range) => range.start
+function getTimelineOverlaps(runs: BackupHistoryRun[], query: BackupHistoryTimelineQuery): BackupTimelineOverlap[] {
+    const timedRuns = runs.filter(isTimedRun).map((run) => getTimedRun(run, query));
+    const runsInRange = timedRuns.filter(
+        (run) => run.end > query.from.getTime() && run.start <= (query.to?.getTime() ?? Infinity)
     );
 
-    const overlaps: { start: number; end: number; tasks: BackupTimelineOverlapTask[] }[] = [];
-    ranges.forEach((range, index) => {
-        for (let otherIndex = index + 1; ranges[otherIndex]?.start < range.end; otherIndex++) {
-            const other = ranges[otherIndex];
-            if (getOverlapTaskKey(other.task) === getOverlapTaskKey(range.task)) {
-                continue;
-            }
-            overlaps.push({
-                start: other.start,
-                end: Math.min(range.end, other.end),
-                tasks: [range.task, other.task],
-            });
-        }
-    });
+    return Object.entries(groupBy(runsInRange, (run) => run.nodeTag)).flatMap(([nodeTag, nodeRuns]) =>
+        mergeOverlapsInBuckets(nodeTag, findOverlaps(nodeRuns), query)
+    );
+}
 
+function isTimedRun(run: BackupHistoryRun) {
+    return run.Status !== "Skipped" && !(run.Status === "Failed" && !run.DurationInMs);
+}
+
+function getTimedRun(run: BackupHistoryRun, query: BackupHistoryTimelineQuery): TimedRun {
+    const start = Date.parse(run.CreatedAt);
+
+    return {
+        nodeTag: run.NodeTag,
+        task: { DatabaseName: run.DatabaseName, TaskName: run.TaskName },
+        start,
+        end: start + Math.max(run.DurationInMs ?? 0, 1),
+        isMatching: isTaskInScope(run, query) && matchesValues(run, query),
+    };
+}
+
+function findOverlaps(runs: TimedRun[]): TimedOverlap[] {
+    const events = orderBy(
+        runs.flatMap((run) => [
+            { time: run.start, isStart: true, run },
+            { time: run.end, isStart: false, run },
+        ]),
+        [(event) => event.time, (event) => event.isStart]
+    );
+
+    const overlaps: TimedOverlap[] = [];
+    const activeTasks = new Map<string, { task: BackupTimelineOverlapTask; runsCount: number }>();
+    let activeMatchingRunsCount = 0;
+    let openOverlap: TimedOverlap | null = null;
+
+    for (const { time, isStart, run } of events) {
+        const change = isStart ? 1 : -1;
+        if (run.isMatching) {
+            activeMatchingRunsCount += change;
+        }
+
+        const taskKey = getOverlapTaskKey(run.task);
+        const runsCount = (activeTasks.get(taskKey)?.runsCount ?? 0) + change;
+        if (runsCount === 0) {
+            activeTasks.delete(taskKey);
+        } else {
+            activeTasks.set(taskKey, { task: run.task, runsCount });
+        }
+
+        if (activeTasks.size >= 2 && activeMatchingRunsCount > 0) {
+            openOverlap ??= { start: time, end: time, tasks: [] };
+            openOverlap.tasks.push(...[...activeTasks.values()].map((x) => x.task));
+        } else if (openOverlap) {
+            overlaps.push({ ...openOverlap, end: time });
+            openOverlap = null;
+        }
+    }
+
+    return overlaps;
+}
+
+function mergeOverlapsInBuckets(
+    nodeTag: string,
+    overlaps: TimedOverlap[],
+    query: BackupHistoryTimelineQuery
+): BackupTimelineOverlap[] {
     const overlapsInBuckets = overlaps.flatMap((overlap) => splitIntoBuckets(overlap, query));
 
     return Object.entries(groupBy(overlapsInBuckets, (overlap) => overlap.start)).map(([start, bucketOverlaps]) => ({
-        NodeTag: nodeTag,
+        NodeTag: nodeTag || null,
         Start: start,
         DurationInMs: sumBy(bucketOverlaps, (overlap) => overlap.durationInMs),
         Tasks: orderBy(
@@ -478,7 +534,7 @@ function getTimelineOverlaps(
                 bucketOverlaps.flatMap((overlap) => overlap.tasks),
                 getOverlapTaskKey
             ),
-            [(task) => task.DatabaseName, (task) => task.TaskName]
+            [(task) => task.DatabaseName.toLowerCase(), (task) => task.TaskName.toLowerCase()]
         ),
     }));
 }
@@ -698,27 +754,19 @@ function getTaskRuns(
 }
 
 function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, shardNumber: number): BackupHistoryRun[] {
-    const oneTimeCreatedAt = getTimeAgo(nowInMs, 1.5 * MS_IN.minute);
     const serverWideCreatedAt = getTimeAgo(nowInMs, 6 * MS_IN.hour);
 
     return [
-        {
-            DatabaseName: databaseName,
-            TaskId: 0,
-            TaskName: "One Time Backup #1",
-            ShardNumber: shardNumber,
-            IsTaskDeleted: false,
-            ServerWideTaskName: null,
-            NodeTag: nodeTag,
-            CreatedAt: oneTimeCreatedAt,
-            DurationInMs: 390,
-            BackupType: "Snapshot",
-            BackupKind: "Full",
-            LastFullBackup: oneTimeCreatedAt,
-            Trigger: "OneTime",
-            Status: "Completed",
-            Error: null,
-        },
+        createOneTimeRun(databaseName, nodeTag, shardNumber, {
+            name: "One Time Backup #1",
+            backupType: "Backup",
+            createdAt: getTimeAgo(nowInMs, 2 * MS_IN.day),
+        }),
+        createOneTimeRun(databaseName, nodeTag, shardNumber, {
+            name: "One Time Backup #2",
+            backupType: "Snapshot",
+            createdAt: getTimeAgo(nowInMs, 1.5 * MS_IN.minute),
+        }),
         {
             DatabaseName: databaseName,
             TaskId: 3,
@@ -754,6 +802,31 @@ function getOtherRuns(databaseName: string, nodeTag: string, nowInMs: number, sh
             Error: null,
         },
     ];
+}
+
+function createOneTimeRun(
+    databaseName: string,
+    nodeTag: string,
+    shardNumber: number,
+    run: { name: string; backupType: BackupType; createdAt: string }
+): BackupHistoryRun {
+    return {
+        DatabaseName: databaseName,
+        TaskId: ONE_TIME_BACKUPS_TASK_ID,
+        TaskName: run.name,
+        ShardNumber: shardNumber,
+        IsTaskDeleted: false,
+        ServerWideTaskName: null,
+        NodeTag: nodeTag,
+        CreatedAt: run.createdAt,
+        DurationInMs: 390,
+        BackupType: run.backupType,
+        BackupKind: "Full",
+        LastFullBackup: run.createdAt,
+        Trigger: "OneTime",
+        Status: "Completed",
+        Error: null,
+    };
 }
 
 function createRun(
