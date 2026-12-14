@@ -36,15 +36,10 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions, out var outsideTheConversation);
 
-        if (outsideTheConversation != null)
+        if (outsideTheConversation != null && _logger.IsInfoEnabled)
         {
-            if (_logger.IsInfoEnabled)
-            {
-                _logger.Info($"Conversation '{_conversationId}' was left without a snapshot: it names '{outsideTheConversation}' as a " +
-                             "sub-conversation, which lies outside the conversation and is not the snapshot's to freeze.");
-            }
-
-            return 0;
+            _logger.Info($"Conversation '{_conversationId}' names '{outsideTheConversation}' as a sub-conversation, which lies " +
+                         "outside the conversation - the snapshot leaves it alone and does not name it.");
         }
 
         var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId, out _);
@@ -106,21 +101,20 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
                 subId.StartsWith(rootConversationId, StringComparison.OrdinalIgnoreCase) == false ||
                 subId[rootConversationId.Length] != '/')
             {
-                outsideTheConversation = subId;
-                return;
+                outsideTheConversation ??= subId;
+                continue;
             }
 
-            // the sub-conversation is gone - an expiration outlives the root, which is written and
-            // given a new one on every turn - so there is nothing to freeze rather than something withheld
+            // the sub-conversation can be gone of its own accord: it inherits the root's expiration,
+            // and the root is written and given a new one on every turn
             var subDocument = database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
             if (subDocument == null)
                 continue;
 
             revisions[subId] = subDocument.ChangeVector;
 
-            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions, out outsideTheConversation);
-            if (outsideTheConversation != null)
-                return;
+            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions, out var deeper);
+            outsideTheConversation ??= deeper;
         }
     }
 

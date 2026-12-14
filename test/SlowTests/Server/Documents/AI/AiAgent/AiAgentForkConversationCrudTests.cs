@@ -217,8 +217,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
             Assert.Equal(0, CountRevisions(store, "companies/1"));
 
-            // and it offers no point at all rather than one that leaves that document out
-            Assert.Null(snapshotToken);
+            // and the token it returned is one the fork accepts
+            var fork = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
+            Assert.Equal("forked/1", fork.ConversationId);
+            Assert.False(DocumentExists(store, "forked/1/companies/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
