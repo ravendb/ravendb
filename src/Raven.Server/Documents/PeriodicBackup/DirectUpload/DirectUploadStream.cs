@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations.Backups;
@@ -18,6 +19,7 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
     private readonly CloudUploadStatus _cloudUploadStatus;
     private readonly Action<string> _onProgress;
     private readonly IDisposable _backupStatusIDisposable;
+    private readonly Func<Exception, Exception> _getCanceledOrTimeoutException;
 
     private long _position;
     private MemoryStream _writeStream = new();
@@ -38,11 +40,20 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
         _backupStatusIDisposable = _cloudUploadStatus.UpdateStats(parameters.IsFullBackup);
         _cloudUploadStatus.UploadProgress.ChangeState(UploadState.PendingUpload);
         _onProgress = parameters.OnProgress;
+        _getCanceledOrTimeoutException = parameters.GetCanceledOrTimeoutException;
 
         var progress = Progress.Get(_cloudUploadStatus.UploadProgress, parameters.OnProgress);
         Client = parameters.ClientFactory.Invoke(progress);
         _multiPartUploader = Client.GetUploader(parameters.Key, parameters.Metadata);
-        _multiPartUploader.Initialize();
+        try
+        {
+            _multiPartUploader.Initialize();
+        }
+        catch (Exception e)
+        {
+            ThrowCanceledOrTimeoutExceptionIfNeeded(e);
+            throw;
+        }
 
         parameters.RegisterOnBackupException?.Invoke(() => _abortUpload = true);
 
@@ -81,7 +92,16 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
         if (_uploadTask is { IsCompletedSuccessfully: false })
         {
             _onProgress.Invoke("Waiting for previous upload task to finish");
-            AsyncHelpers.RunSync(() => _uploadTask);
+
+            try
+            {
+                AsyncHelpers.RunSync(() => _uploadTask);
+            }
+            catch (Exception e)
+            {
+                ThrowCanceledOrTimeoutExceptionIfNeeded(e);
+                throw;
+            }
         }
 
         StartUploadTask();
@@ -99,7 +119,16 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
         if (_uploadTask is { IsCompletedSuccessfully: false })
         {
             _onProgress.Invoke("Waiting for previous upload task to finish");
-            await _uploadTask;
+
+            try
+            {
+                await _uploadTask;
+            }
+            catch (Exception e)
+            {
+                ThrowCanceledOrTimeoutExceptionIfNeeded(e);
+                throw;
+            }
         }
 
         StartUploadTask();
@@ -152,9 +181,10 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
 
                 _multiPartUploader.CompleteUpload();
             }
-            catch
+            catch (Exception e)
             {
                 AbortUpload();
+                ThrowCanceledOrTimeoutExceptionIfNeeded(e);
                 throw;
             }
 
@@ -207,9 +237,10 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
 
                 await _multiPartUploader.CompleteUploadAsync().ConfigureAwait(false);
             }
-            catch
+            catch (Exception e)
             {
                 await AbortUploadAsync().ConfigureAwait(false);
+                ThrowCanceledOrTimeoutExceptionIfNeeded(e);
                 throw;
             }
 
@@ -255,6 +286,13 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
     {
         _cloudUploadStatus.UploadProgress.ChangeState(UploadState.Aborted);
         _uploadTask?.IgnoreUnobservedExceptions();
+    }
+
+    private void ThrowCanceledOrTimeoutExceptionIfNeeded(Exception e)
+    {
+        var exception = _getCanceledOrTimeoutException?.Invoke(e);
+        if (exception != null)
+            ExceptionDispatchInfo.Throw(exception);
     }
 
     private void ReportAbortFailure(Exception e)
@@ -303,5 +341,7 @@ public abstract class DirectUploadStream<T> : Stream where T : IDirectUploader
         public Action<Action> RegisterOnBackupException { get; set; }
 
         public Action<string> OnProgress { get; set; }
+
+        public Func<Exception, Exception> GetCanceledOrTimeoutException { get; set; }
     }
 }
