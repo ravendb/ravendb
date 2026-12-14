@@ -20,23 +20,23 @@ public sealed class BackupHistoryTimeline
     private readonly Dictionary<(string NodeTag, string DatabaseName, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
 
-    internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, BackupTimelineBuckets buckets)
+    internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, BackupType? backupType, BackupTimelineBuckets buckets)
     {
         if (_rowsByKey.TryGetValue(GetRowKey(entry.NodeTag, task), out var row) == false)
-            row = AddRow(entry.NodeTag, task);
+            row = AddRow(entry.NodeTag, task, backupType);
 
         row.Add(entry, GetRowTaskName(task, entry.TaskName), buckets);
     }
 
-    internal void AddRowIfMissing(string nodeTag, BackupHistoryTask task, string taskName, BackupType backupType)
+    internal void AddRowIfMissing(string nodeTag, BackupHistoryTask task, string taskName, BackupType? backupType)
     {
         if (_rowsByKey.ContainsKey(GetRowKey(nodeTag, task)))
             return;
 
-        AddRow(nodeTag, task).SetTask(GetRowTaskName(task, taskName), backupType);
+        AddRow(nodeTag, task, backupType).SetTaskName(GetRowTaskName(task, taskName));
     }
 
-    private BackupTimelineRow AddRow(string nodeTag, BackupHistoryTask task)
+    private BackupTimelineRow AddRow(string nodeTag, BackupHistoryTask task, BackupType? backupType)
     {
         var row = new BackupTimelineRow
         {
@@ -44,6 +44,7 @@ public sealed class BackupHistoryTimeline
             DatabaseName = task.DatabaseName,
             TaskId = task.TaskId,
             ShardNumber = task.ShardNumber,
+            BackupType = task.IsOneTimeBackup ? null : backupType,
             IsTaskDeleted = task.IsDeleted
         };
         _rowsByKey.Add(GetRowKey(nodeTag, task), row);
