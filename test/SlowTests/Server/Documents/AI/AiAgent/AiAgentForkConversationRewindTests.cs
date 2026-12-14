@@ -1444,5 +1444,38 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
             Assert.DoesNotContain(after, m => m.Content?.Contains("turn 2") == true);
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B53_ARewindUnderSummarization_FindsThePointOfTheTurnBefore()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            for (int i = 1; i <= 3; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
+
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
+            // every question is in history: the summary leaves the live document without one
+            Assert.DoesNotContain(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)],
+                m => m["role"]?.ToString() == "user");
+
+            var before = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var questionOfTurnThree = before.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 3") == true);
+
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.DoesNotContain(after, m => m.Content?.Contains("turn 3") == true);
+            Assert.Contains(after, m => m.Content?.Contains("turn 2") == true);
+        }
+
     }
 }
