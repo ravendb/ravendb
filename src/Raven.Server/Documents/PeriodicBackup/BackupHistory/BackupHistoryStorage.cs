@@ -390,7 +390,7 @@ public class BackupHistoryStorage
     public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query,
         List<BackupGroupKey> groups)
     {
-        if (CanReadOnlyThePage(context, query, groups) || CanCountGroupsByKeys(query, groups))
+        if (CanReadOnlyThePage(context, query, groups))
             return GetBackupHistoryPage(context, databaseRecords, allDatabases, query);
 
         var backupHistory = new BackupHistory();
@@ -415,12 +415,8 @@ public class BackupHistoryStorage
     }
 
     private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query, List<BackupGroupKey> groups) =>
-        query.CountTotal == false && groups == null && query.FullBackupTicks.HasValue == false &&
+        groups == null && query.FullBackupTicks.HasValue == false &&
         (query.SortBy != BackupHistorySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
-
-    private static bool CanCountGroupsByKeys(BackupHistoryQuery query, List<BackupGroupKey> groups) =>
-        query.CountTotal && groups == null && query.FullBackupTicks.HasValue == false && query.GroupBy != BackupHistoryGroupBy.None &&
-        query.SortBy == BackupHistorySortBy.Date && query.HasFilters == false;
 
     private static BackupHistory GetBackupHistoryPage(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query)
     {
@@ -488,7 +484,7 @@ public class BackupHistoryStorage
             AddGroupsOfPage(context, table, MergeByTicks(groupsOfDatabases, group => group.FullBackupTicks, descendingByDate), query, limit, backupHistory);
         }
 
-        if (query.CountTotal)
+        if (query.ShouldCountTotal)
         {
             foreach (var source in sources)
                 AddGroupsNotOnThePage(context, table, source, query, fromTicks, toTicks, backupHistory);

@@ -1379,7 +1379,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             var runs = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&pageSize=1");
             Assert.Single(GetObjects(runs, "Runs"));
-            Assert.Equal(3, GetLong(runs, "TotalResults"));
+            Assert.Equal(-1, GetLong(runs, "TotalResults"));
         }
     }
 
@@ -1405,7 +1405,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             var group = Assert.Single(GetObjects(history, "Groups"));
             Assert.Equal(2, GetLong(group, "TaskId"));
-            Assert.Equal(2, GetLong(history, "TotalResults"));
+            Assert.Equal(-1, GetLong(history, "TotalResults"));
         }
     }
 
@@ -1439,7 +1439,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             var firstByName = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=TaskName&descending=false&pageSize=1");
             AssertSplitGroup(Assert.Single(GetObjects(firstByName, "Groups")), taskId: 1);
-            Assert.Equal(4, GetLong(firstByName, "TotalResults"));
+            Assert.Equal(-1, GetLong(firstByName, "TotalResults"));
 
             var firstByDatabase = await GetHistoryJsonAsync(context, store, [store.Database], "sortBy=Database&pageSize=1");
             AssertSplitGroup(Assert.Single(GetObjects(firstByDatabase, "Groups")), taskId: 4);
@@ -1581,6 +1581,72 @@ public class BackupHistoryTests : ClusterTestBase
                         await AssertPagesWithoutTheTotalAsync(context, letterStore, databases, $"groupBy=None&{query}", "Runs", DescribeRun, pageSize: 2);
                         await AssertPagesWithoutTheTotalAsync(context, letterStore, databases, $"groupBy=FullBackup&{query}", "Groups", DescribeGroup, pageSize: 2);
                     }
+                }
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldCountTheGroupsThatAreNotOnThePageOfEveryDatabaseAndShard()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var shardedStore = Sharding.GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var record = await shardedStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(shardedStore.Database));
+        var shardNames = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).Select(shardNumber => ShardHelper.ToShardName(shardedStore.Database, shardNumber)).ToList();
+
+        var start = DateTime.UtcNow.AddDays(-1);
+        for (var hour = 0; hour < 4; hour++)
+        {
+            var fullBackup = start.AddHours(hour);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddMinutes(10), lastFullBackup: fullBackup, isFull: false);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup.AddMinutes(20), lastFullBackup: fullBackup, isFull: false);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 2, fullBackup.AddMinutes(30), lastFullBackup: fullBackup.AddMinutes(30));
+
+            await StoreHistoryEntryAsync(server, shardNames[0], taskId: 1, fullBackup.AddMinutes(2), lastFullBackup: fullBackup.AddMinutes(2));
+            await StoreHistoryEntryAsync(server, shardNames[0], taskId: 1, fullBackup.AddMinutes(12), lastFullBackup: fullBackup.AddMinutes(2), isFull: false);
+            await StoreHistoryEntryAsync(server, shardNames[1], taskId: 1, fullBackup.AddMinutes(2), lastFullBackup: fullBackup.AddMinutes(2));
+        }
+
+        var range = $"&from={Uri.EscapeDataString(start.AddMinutes(15).ToString("O"))}&to={Uri.EscapeDataString(start.AddHours(2).AddMinutes(25).ToString("O"))}";
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            await AssertEveryPageCountsAllGroupsAsync([], "", expectedGroups: 16);
+            await AssertEveryPageCountsAllGroupsAsync([store.Database], "", expectedGroups: 8);
+            await AssertEveryPageCountsAllGroupsAsync([shardedStore.Database], "", expectedGroups: 8);
+            await AssertEveryPageCountsAllGroupsAsync([store.Database, shardedStore.Database], "", expectedGroups: 16);
+
+            await AssertEveryPageCountsAllGroupsAsync([], range, expectedGroups: 9);
+            await AssertEveryPageCountsAllGroupsAsync([store.Database], range, expectedGroups: 5);
+            await AssertEveryPageCountsAllGroupsAsync([shardedStore.Database], range, expectedGroups: 4);
+            await AssertEveryPageCountsAllGroupsAsync([store.Database, shardedStore.Database], range, expectedGroups: 9);
+
+            async Task AssertEveryPageCountsAllGroupsAsync(string[] databases, string query, int expectedGroups)
+            {
+                foreach (var descending in new[] { true, false })
+                {
+                    var groups = new List<string>();
+                    for (var pageStart = 0; ; pageStart++)
+                    {
+                        var pageQuery = $"groupBy=FullBackup&descending={descending}{query}&start={pageStart}&pageSize=1";
+                        var page = await GetHistoryJsonAsync(context, store, databases, pageQuery);
+                        Assert.True(expectedGroups == GetLong(page, "TotalResults"),
+                            $"{pageQuery} for [{string.Join(", ", databases)}]: expected a total of {expectedGroups}, got {GetLong(page, "TotalResults")}");
+
+                        var pageGroups = GetObjects(page, "Groups");
+                        if (pageGroups.Count == 0)
+                            break;
+
+                        var group = Assert.Single(pageGroups);
+                        group.TryGet("ShardNumber", out int? shardNumber);
+                        groups.Add($"{DescribeGroup(group)}/{shardNumber}");
+                    }
+
+                    Assert.Equal(expectedGroups, groups.Distinct().Count());
+                    Assert.Equal(expectedGroups, groups.Count);
                 }
             }
         }
@@ -1780,14 +1846,14 @@ public class BackupHistoryTests : ClusterTestBase
             var runs = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&node={selectedNodeTag}");
             Assert.Equal([(4L, start.AddMinutes(40)), (2L, start.AddMinutes(25)), (2L, start.AddMinutes(20)), (1L, start.AddMinutes(10))],
                 GetObjects(runs, "Runs").Select(run => (GetLong(run, "TaskId"), GetDateTime(run, "CreatedAt"))));
-            Assert.Equal(4, GetLong(runs, "TotalResults"));
+            Assert.Equal(-1, GetLong(runs, "TotalResults"));
             Assert.Empty(GetObjects(runs, "UnreachableNodes"));
 
             var groups = await GetHistoryJsonAsync(context, store, [store.Database], $"node={selectedNodeTag}");
             Assert.Equal([(4L, selectedNodeTag, 0L), (2L, selectedNodeTag, 1L), (1L, unselectedNodeTag, 1L)],
                 GetObjects(groups, "Groups").Select(group => (GetLong(group, "TaskId"), GetString(GetObject(group, "FullBackup"), "NodeTag"), GetLong(group, "IncrementalBackupsCount"))));
             Assert.All(GetObjects(groups, "Groups"), group => Assert.True(GetBool(group, "FullBackupInHistory")));
-            Assert.Equal(3, GetLong(groups, "TotalResults"));
+            Assert.Equal(-1, GetLong(groups, "TotalResults"));
             Assert.Empty(GetObjects(groups, "UnreachableNodes"));
 
             foreach (var sortBy in new[] { BackupHistorySortBy.Date, BackupHistorySortBy.Duration })
@@ -2058,7 +2124,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal([fullBackup.AddHours(2), fullBackup.AddHours(1), fullBackup], await GetRunTimesAsync("sortBy=Duration&descending=false"));
 
             var filtered = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&node={nodeTag}&status=Failed&status=Completed&pageSize=1");
-            Assert.Equal(2, GetLong(filtered, "TotalResults"));
+            Assert.Equal(-1, GetLong(filtered, "TotalResults"));
             Assert.Equal(fullBackup.AddHours(1), GetDateTime(Assert.Single(GetObjects(filtered, "Runs")), "CreatedAt"));
 
             async Task<List<DateTime>> GetRunTimesAsync(string filter) =>
@@ -2189,7 +2255,7 @@ public class BackupHistoryTests : ClusterTestBase
         {
             var failed = await GetHistoryJsonAsync(context, store, [store.Database], $"groupBy=None&status=Failed&node={nodeTag.ToLowerInvariant()}");
             Assert.Equal("Failed", GetString(Assert.Single(GetObjects(failed, "Runs")), "Status"));
-            Assert.Equal(1, GetLong(failed, "TotalResults"));
+            Assert.Equal(-1, GetLong(failed, "TotalResults"));
 
             var timelineQuery = GetTimelineQuery(start.AddMinutes(-1));
             var failedCounts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], $"{timelineQuery}&status=Failed&node={nodeTag.ToLowerInvariant()}"), "Counts");
@@ -2845,7 +2911,7 @@ public class BackupHistoryTests : ClusterTestBase
             var history = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&pageSize=2");
             var runs = GetObjects(history, "Runs");
 
-            Assert.Equal(3, GetLong(history, "TotalResults"));
+            Assert.Equal(-1, GetLong(history, "TotalResults"));
             Assert.Empty(GetObjects(history, "Groups"));
             Assert.Equal(2, runs.Count);
             Assert.All(runs, run => Assert.Equal("Incremental", GetString(run, "BackupKind")));
@@ -3402,7 +3468,7 @@ public class BackupHistoryTests : ClusterTestBase
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
             var history = await GetHistoryJsonAsync(context, store, [store.Database], query);
-            Assert.Equal(1, GetLong(history, "TotalResults"));
+            Assert.Equal(-1, GetLong(history, "TotalResults"));
             Assert.Equal(new[] { DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)) }, GetObjects(history, "Runs").Select(DescribeSeries));
             Assert.Equal(2, CountStoredEntries(server));
             Assert.Equal(1, CountStoredDetails(server));
@@ -3411,7 +3477,7 @@ public class BackupHistoryTests : ClusterTestBase
             await StoreSkippedRunAsync(start.AddMinutes(5), start);
 
             history = await GetHistoryJsonAsync(context, store, [store.Database], query);
-            Assert.Equal(3, GetLong(history, "TotalResults"));
+            Assert.Equal(-1, GetLong(history, "TotalResults"));
             Assert.Equal(new[]
             {
                 DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)),
@@ -3426,7 +3492,7 @@ public class BackupHistoryTests : ClusterTestBase
             await StoreSkippedRunAsync(start.AddMinutes(9), fullBackupOfAnotherNode, trigger: BackupTrigger.BackupNow, name: $"{taskName} renamed");
 
             history = await GetHistoryJsonAsync(context, store, [store.Database], query);
-            Assert.Equal(6, GetLong(history, "TotalResults"));
+            Assert.Equal(-1, GetLong(history, "TotalResults"));
             Assert.Equal(new[]
             {
                 DescribeSeries(start.AddMinutes(1), "Skipped", "Scheduled", 3, start.AddMinutes(3)),
@@ -3508,7 +3574,7 @@ public class BackupHistoryTests : ClusterTestBase
             }
 
             var incrementals = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None&runType=Incremental");
-            Assert.Equal(2, GetLong(incrementals, "TotalResults"));
+            Assert.Equal(-1, GetLong(incrementals, "TotalResults"));
             Assert.Equal(2, GetObjects(incrementals, "Runs").Count);
 
             var counts = GetObject(await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start.AddMinutes(-1))), "Counts");
@@ -3551,7 +3617,7 @@ public class BackupHistoryTests : ClusterTestBase
                         var query = $"{range}&sortBy={sortBy}&descending={descending}";
 
                         var runs = await GetHistoryJsonAsync(context, store, databases, $"groupBy=None&{query}");
-                        Assert.Equal(1, GetLong(runs, "TotalResults"));
+                        Assert.Equal(-1, GetLong(runs, "TotalResults"));
                         Assert.Equal(new[] { expectedSeries }, GetObjects(runs, "Runs").Select(DescribeSeries));
 
                         var pageOfRuns = await GetHistoryJsonAsync(context, store, databases, $"groupBy=None&{query}&countTotal=false");
@@ -3592,27 +3658,23 @@ public class BackupHistoryTests : ClusterTestBase
                         var expectedOrder = descending || sortBy == "Database" ? new[] { expectedRun, expectedSeries } : new[] { expectedSeries, expectedRun };
                         var query = $"groupBy=None&{range}&sortBy={sortBy}&descending={descending}";
 
-                        foreach (var countTotal in new[] { true, false })
+                        var pagedRuns = new List<string>();
+                        foreach (var pageStart in new[] { 0, 1, 2 })
                         {
-                            var pagedRuns = new List<string>();
-                            foreach (var pageStart in new[] { 0, 1, 2 })
-                            {
-                                var page = await GetHistoryJsonAsync(context, store, databases, $"{query}&countTotal={countTotal}&start={pageStart}&pageSize=1");
-                                pagedRuns.AddRange(GetObjects(page, "Runs").Select(DescribeSeries));
+                            var page = await GetHistoryJsonAsync(context, store, databases, $"{query}&start={pageStart}&pageSize=1");
+                            pagedRuns.AddRange(GetObjects(page, "Runs").Select(DescribeSeries));
 
-                                if (countTotal)
-                                    Assert.Equal(2, GetLong(page, "TotalResults"));
-                            }
-
-                            Assert.Equal(expectedOrder, pagedRuns);
+                            Assert.Equal(-1, GetLong(page, "TotalResults"));
                         }
 
+                        Assert.Equal(expectedOrder, pagedRuns);
+
                         var completedRuns = await GetHistoryJsonAsync(context, store, databases, $"{query}&status=Completed");
-                        Assert.Equal(1, GetLong(completedRuns, "TotalResults"));
+                        Assert.Equal(-1, GetLong(completedRuns, "TotalResults"));
                         Assert.Equal(new[] { expectedRun }, GetObjects(completedRuns, "Runs").Select(DescribeSeries));
 
                         var skippedRuns = await GetHistoryJsonAsync(context, store, databases, $"{query}&status=Skipped");
-                        Assert.Equal(1, GetLong(skippedRuns, "TotalResults"));
+                        Assert.Equal(-1, GetLong(skippedRuns, "TotalResults"));
                         Assert.Equal(new[] { expectedSeries }, GetObjects(skippedRuns, "Runs").Select(DescribeSeries));
                     }
                 }
@@ -3944,7 +4006,17 @@ public class BackupHistoryTests : ClusterTestBase
         }
 
         Assert.True(pages >= 3, $"precondition: {query} for [{string.Join(", ", databases)}] should have at least 3 pages, but has {pages}");
-        Assert.Equal(GetLong(await GetHistoryJsonAsync(context, store, databases, query), "TotalResults"), items);
+        Assert.Equal(IsTotalCounted(query) ? items : -1, GetLong(await GetHistoryJsonAsync(context, store, databases, query), "TotalResults"));
+    }
+
+    private static bool IsTotalCounted(string query)
+    {
+        var parameters = HttpUtility.ParseQueryString(query);
+        if (new[] { "taskName", "trigger", "runType", "node", "status" }.Any(name => parameters[name] != null))
+            return false;
+
+        return parameters["groupBy"] != nameof(BackupHistoryGroupBy.None) &&
+               parameters["sortBy"] is null or nameof(BackupHistorySortBy.Date) or nameof(BackupHistorySortBy.Database);
     }
 
     private static string DescribeRun(BlittableJsonReaderObject run) =>

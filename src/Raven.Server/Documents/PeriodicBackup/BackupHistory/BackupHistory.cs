@@ -110,7 +110,7 @@ public sealed class BackupHistory
 
     public void SortAndPage(BackupHistoryQuery query, bool keepGroupsWithoutFullBackup)
     {
-        TotalResults = query.CountTotal ? Groups.Count + Runs.Count + _groupsNotLoaded.Count + _resultsOfOtherNodesNotReturned : -1;
+        TotalResults = query.ShouldCountTotal ? Groups.Count + Runs.Count + _groupsNotLoaded.Count + _resultsOfOtherNodesNotReturned : -1;
 
         List<BackupGroup> groupsWithoutFullBackup = [];
         if (keepGroupsWithoutFullBackup)
