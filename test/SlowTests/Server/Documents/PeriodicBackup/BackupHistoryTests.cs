@@ -1053,15 +1053,40 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistoryTimeline_ShouldFailForARequestedDatabaseThatDoesNotExist()
+    public async Task BackupHistory_ShouldNameTheRequestedDatabasesThatDoNotExist()
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
         var missingDatabase = $"{store.Database}-missing";
+        var start = DateTime.UtcNow.AddMinutes(-10);
+        await StoreHistoryEntryAsync(Server, store.Database, taskId: 1, start, lastFullBackup: start);
 
-        using var response = await PostToEndpointAsync(store, "history/timeline", [missingDatabase], GetTimelineQuery(DateTime.UtcNow.AddHours(-1)));
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var history = await GetHistoryJsonAsync(context, store, [missingDatabase, store.Database], "groupBy=None");
+            Assert.Equal(store.Database, GetString(Assert.Single(GetObjects(history, "Runs")), "DatabaseName"));
+            Assert.Equal([missingDatabase], GetStrings(history, "NonExistingDatabases"));
 
-        Assert.False(response.IsSuccessStatusCode);
-        Assert.Contains($"'{missingDatabase}' does not exist", await response.Content.ReadAsStringAsync());
+            history = await GetHistoryJsonAsync(context, store, [missingDatabase], "groupBy=None");
+            Assert.Empty(GetObjects(history, "Runs"));
+            Assert.Equal([missingDatabase], GetStrings(history, "NonExistingDatabases"));
+
+            history = await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None");
+            Assert.Empty(GetStrings(history, "NonExistingDatabases"));
+
+            history = await GetHistoryJsonAsync(context, store, [], "groupBy=None");
+            Assert.Empty(GetStrings(history, "NonExistingDatabases"));
+
+            var timeline = await GetTimelineJsonAsync(context, store, [missingDatabase, store.Database], GetTimelineQuery(start.AddHours(-1)));
+            Assert.Equal(store.Database, GetString(Assert.Single(GetObjects(timeline, "Rows")), "DatabaseName"));
+            Assert.Equal([missingDatabase], GetStrings(timeline, "NonExistingDatabases"));
+
+            timeline = await GetTimelineJsonAsync(context, store, [missingDatabase], GetTimelineQuery(start.AddHours(-1)));
+            Assert.Empty(GetObjects(timeline, "Rows"));
+            Assert.Equal([missingDatabase], GetStrings(timeline, "NonExistingDatabases"));
+
+            timeline = await GetTimelineJsonAsync(context, store, [store.Database], GetTimelineQuery(start.AddHours(-1)));
+            Assert.Empty(GetStrings(timeline, "NonExistingDatabases"));
+        }
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
@@ -4046,6 +4071,12 @@ public class BackupHistoryTests : ClusterTestBase
     private static string GetString(BlittableJsonReaderObject json, string name)
     {
         return json.TryGet(name, out string value) ? value : null;
+    }
+
+    private static List<string> GetStrings(BlittableJsonReaderObject json, string name)
+    {
+        Assert.True(json.TryGet(name, out BlittableJsonReaderArray array) && array != null, $"Missing `{name}` in {json}");
+        return array.Select(value => value.ToString()).ToList();
     }
 
     private static List<string> GetOverlapTaskNames(BlittableJsonReaderObject overlap)

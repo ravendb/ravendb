@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Exceptions;
-using Raven.Client.Exceptions.Database;
 using Raven.Client.Extensions;
 using Raven.Client.Http;
 using Raven.Server.Documents.Handlers.Processors;
@@ -32,7 +31,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     private HashSet<string> _databaseNames;
 
-    private bool _oneDatabaseInRequest;
+    private bool _databasesInRequest;
 
     protected AbstractBackupHistoryHandlerProcessor([NotNull] RequestHandler requestHandler) : base(requestHandler)
     {
@@ -69,9 +68,9 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
     protected virtual async Task<bool> TryResolveDatabaseNamesAsync()
     {
         var requestedNames = new HashSet<string>(RequestedDatabaseNames, StringComparer.OrdinalIgnoreCase);
-        _oneDatabaseInRequest = requestedNames.Count == 1;
+        _databasesInRequest = requestedNames.Count > 0;
 
-        if (GetOptionalShardNumber(RequestHandler).HasValue && _oneDatabaseInRequest == false)
+        if (GetOptionalShardNumber(RequestHandler).HasValue && requestedNames.Count != 1)
             throw new BadRequestException($"'shardNumber' can be specified only with a single database in '{DatabasesProperty}'");
 
         if (requestedNames.Count > 0)
@@ -142,8 +141,8 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
                 var databaseRecord = ServerStore.Cluster.ReadRawDatabaseRecord(context, databaseName);
                 if (databaseRecord == null)
                 {
-                    if (_oneDatabaseInRequest && IsRequestedDatabase(databaseName))
-                        DatabaseDoesNotExistException.Throw(databaseName);
+                    if (_databasesInRequest && _databaseNames.Contains(databaseName))
+                        databaseRecords.NonExistingDatabases.Add(databaseName);
 
                     continue;
                 }
@@ -259,6 +258,8 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected sealed class DatabaseRecords : List<RawDatabaseRecord>, IDisposable
     {
+        public List<string> NonExistingDatabases { get; } = [];
+
         public void Dispose()
         {
             foreach (var databaseRecord in this)
