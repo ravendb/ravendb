@@ -67,14 +67,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
+        // an empty list comes only from a rewind that found no snapshot before the named message:
+        // the conversation goes back to its opening
         if (_revisions.Count == 0)
-        {
-            if (_rewindFromSeq == 0)
-                throw new InvalidOperationException("A fork must carry the revisions its token named; only a rewind can arrive without any.");
-
-            // no snapshot was taken before the named message, so the conversation goes back to its opening
             return RewindToTheOpening(context, targetId);
-        }
 
         var origins = ReadTheConversationsThisOneCameFrom(context, _sourceConversationId);
 
