@@ -68,7 +68,7 @@ function getFilterValueLabel(category: FilterCategory): string {
                 .map((x) => x.label)
                 .join(", ");
         case "singleChoice":
-            return category.options.find((x) => x.value === category.selectedValue)?.label;
+            return category.options.find((x) => x.value === (category.selectedValue ?? category.defaultValue))?.label;
     }
 }
 

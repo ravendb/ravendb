@@ -87,6 +87,22 @@ describe("Timeline", () => {
         expect(screen.getAllByRole("toolbar", { name: "Daily backup" }).length).toBeGreaterThan(0);
     });
 
+    it("expands a collapsed group when its overlap is clicked, also when it cannot zoom in", async () => {
+        const { screen, user } = rtlRender(<ManySubgroups />);
+        const orders = within(
+            within(screen.getByRole("group", { name: "Node A" })).getByRole("group", { name: "Orders" })
+        );
+        const clickOverlap = () => user.click(orders.getByRole("button", { name: /^Overlap,/ }));
+
+        expect(orders.queryByRole("toolbar", { name: "Daily backup" })).not.toBeInTheDocument();
+
+        await clickOverlap();
+        expect(orders.getByRole("toolbar", { name: "Daily backup" })).toBeInTheDocument();
+
+        await clickOverlap();
+        expect(orders.getByRole("toolbar", { name: "Daily backup" })).toBeInTheDocument();
+    });
+
     it("expands and collapses the groups of all nodes at once", async () => {
         const { screen, user } = rtlRender(<ManySubgroups />);
 

@@ -32,6 +32,7 @@ import {
     getTaskName,
     getTriggerLabel,
     isBackupRunStatus,
+    TrackLoading,
 } from "./backupHistoryUtils";
 import BackupGroup = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupGroup;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
@@ -47,6 +48,7 @@ interface BackupHistoryTableProps {
     sort: BackupHistorySort;
     groupBy: BackupHistoryGroupBy;
     refreshKey: number;
+    trackLoading: TrackLoading;
     emptyText: string;
     reportedUnreachableNodeTags: string[];
 }
@@ -65,6 +67,7 @@ function BackupGroupsTable({
     sort,
     groupBy,
     refreshKey,
+    trackLoading,
     emptyText,
     reportedUnreachableNodeTags,
 }: BackupHistoryTableProps) {
@@ -79,15 +82,17 @@ function BackupGroupsTable({
 
     const asyncHistory = useAsync(
         async () => {
-            const history = await tasksService.getBackupHistory({
-                ...serverQuery,
-                groupBy,
-                sortBy: sort.sortBy,
-                descending: sort.isDescending,
-                start: (page - 1) * pageSize,
-                pageSize,
-                countTotal: page === 1 || countedTotal == null,
-            });
+            const history = await trackLoading(
+                tasksService.getBackupHistory({
+                    ...serverQuery,
+                    groupBy,
+                    sortBy: sort.sortBy,
+                    descending: sort.isDescending,
+                    start: (page - 1) * pageSize,
+                    pageSize,
+                    countTotal: page === 1 || countedTotal == null,
+                })
+            );
             const totalCount = history.TotalResults === NOT_COUNTED_TOTAL ? countedTotal : history.TotalResults;
 
             return { history, page, pageSize, totalCount };

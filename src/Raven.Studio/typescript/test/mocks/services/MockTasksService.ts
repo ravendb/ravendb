@@ -322,6 +322,10 @@ export default class MockTasksService extends AutoMockService<TasksService> {
         return history;
     }
 
+    withBackupHistoryTimelineError() {
+        return this.mocks.getBackupHistoryTimeline.mockRejectedValue(new Error("Failed to load the backup timeline"));
+    }
+
     withBackupHistoryError() {
         this.mocks.getBackupHistoryTimeline.mockRejectedValue(new Error("Failed to load the backup timeline"));
         return this.mocks.getBackupHistory.mockRejectedValue(new Error("Failed to load the backup history"));

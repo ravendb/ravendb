@@ -5,7 +5,7 @@ import { useResizeObserver } from "components/hooks/useResizeObserver";
 import { useServices } from "components/hooks/useServices";
 import { useTimelineZoom } from "components/common/timeline/useTimelineZoom";
 import { getGridStart, getTimelineStep, TimeRange } from "components/common/timeline/timelineUtils";
-import { BackupHistoryFilters, getServerTriggers, getTimespanStart } from "./backupHistoryUtils";
+import { BackupHistoryFilters, getServerTriggers, getTimespanStart, TrackLoading } from "./backupHistoryUtils";
 import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryTimeline;
 
 interface UseBackupHistoryTimelineProps {
@@ -14,6 +14,7 @@ interface UseBackupHistoryTimelineProps {
     now: Date;
     timespanInDays: number;
     refreshKey: number;
+    trackLoading: TrackLoading;
     onTimelineLoaded: (timeline: BackupHistoryTimeline) => void;
 }
 
@@ -25,6 +26,7 @@ export function useBackupHistoryTimeline({
     now,
     timespanInDays,
     refreshKey,
+    trackLoading,
     onTimelineLoaded,
 }: UseBackupHistoryTimelineProps) {
     const { tasksService } = useServices();
@@ -59,12 +61,14 @@ export function useBackupHistoryTimeline({
             }
 
             const range = zoom.range;
-            const timeline = await tasksService.getBackupHistoryTimeline({
-                ...serverQuery,
-                from: range.start,
-                bucketsStart: getGridStart(range, stepInMs),
-                bucketSizeInMs: stepInMs,
-            });
+            const timeline = await trackLoading(
+                tasksService.getBackupHistoryTimeline({
+                    ...serverQuery,
+                    from: range.start,
+                    bucketsStart: getGridStart(range, stepInMs),
+                    bucketSizeInMs: stepInMs,
+                })
+            );
 
             return { timeline, range, stepInMs };
         },

@@ -100,6 +100,10 @@ interface TimelineProps<T extends TimelineCell> {
 
 export const TIMELINE_ZOOM_IN_HINT = "Click to zoom in";
 
+const EXPAND_HINT = "Click to expand";
+
+const EXPAND_AND_ZOOM_IN_HINT = "Click to expand and zoom in";
+
 const MAX_OVERLAP_NAMES_IN_TOOLTIP = 5;
 
 const MIN_SELECTION_WIDTH_IN_PX = 4;
@@ -120,9 +124,9 @@ type TimelineStyle = CSSProperties & Record<"--timeline-label-width", string>;
 
 type TimelineScale = ReturnType<typeof createTimelineScale>;
 
-type TrackItems<T extends TimelineCell> = { cells: T[] } | { overlaps: TimelineOverlap[] };
+type TrackItems<T extends TimelineCell> = { cells: T[] } | { overlaps: TimelineOverlap[]; subgroupKey?: string };
 
-type TrackItem<T extends TimelineCell> = { cell: T } | { overlap: TimelineOverlap };
+type TrackItem<T extends TimelineCell> = { cell: T } | { overlap: TimelineOverlap; subgroupKey?: string };
 
 interface SelectionStart {
     pointerId: number;
@@ -209,7 +213,7 @@ export function Timeline<T extends TimelineCell>({
             "cell" in found.item ? (
                 renderCellDetails(found.item.cell)
             ) : (
-                <OverlapDetails overlap={found.item.overlap} isClickable={onRangeSelect != null} />
+                <OverlapDetails overlap={found.item.overlap} hint={getOverlapHint(found.item.subgroupKey)} />
             );
         shownTooltipsCount.current += 1;
         setActiveTooltip({ overlayKey: shownTooltipsCount.current, target: found.element, content, groups });
@@ -221,6 +225,17 @@ export function Timeline<T extends TimelineCell>({
         }
     };
 
+    const isCollapsedSubgroup = (subgroupKey: string | undefined) =>
+        subgroupKey != null && isSubgroupCollapsed(collapse.state, subgroupKey);
+
+    const getOverlapHint = (subgroupKey: string | undefined) => {
+        const canZoomIn = onRangeSelect != null;
+        if (isCollapsedSubgroup(subgroupKey)) {
+            return canZoomIn ? EXPAND_AND_ZOOM_IN_HINT : EXPAND_HINT;
+        }
+        return canZoomIn ? TIMELINE_ZOOM_IN_HINT : null;
+    };
+
     const clickItem = (e: MouseEvent) => {
         const item = findItem(e.target)?.item;
         if (!item) {
@@ -229,9 +244,14 @@ export function Timeline<T extends TimelineCell>({
 
         if ("cell" in item) {
             onCellClick?.(item.cell);
-        } else {
-            onRangeSelect?.({ start: item.overlap.start, end: item.overlap.end });
+            return;
         }
+
+        if (isCollapsedSubgroup(item.subgroupKey)) {
+            collapse.expand(item.subgroupKey);
+            setActiveTooltip(null);
+        }
+        onRangeSelect?.({ start: item.overlap.start, end: item.overlap.end });
     };
 
     const getPlotPosition = (clientX: number) => {
@@ -527,7 +547,7 @@ const TimelineSubgroupRows = memo(function TimelineSubgroupRows({
                         overlaps={subgroup.overlaps}
                         range={rowsProps.range}
                         scale={rowsProps.scale}
-                        isClickable={rowsProps.isOverlapClickable}
+                        isClickable={rowsProps.isOverlapClickable || isCollapsed}
                     />
                 </div>
             </div>
@@ -692,7 +712,7 @@ function getTracksByKey<T extends TimelineCell>(groups: TimelineGroup<T>[]) {
 
         for (const subgroup of group.subgroups) {
             const subgroupKey = getTimelineKey(group.id, subgroup.id);
-            tracksByKey.set(getOverlapsTrackKey(subgroupKey), { overlaps: subgroup.overlaps });
+            tracksByKey.set(getOverlapsTrackKey(subgroupKey), { overlaps: subgroup.overlaps, subgroupKey });
             addRows(subgroupKey, subgroup.sections);
         }
     }
@@ -707,7 +727,7 @@ function findTrackItem<T extends TimelineCell>(track: TrackItems<T>, id: string)
     }
 
     const overlap = track.overlaps.find((x) => x.id === id);
-    return overlap ? { overlap } : null;
+    return overlap ? { overlap, subgroupKey: track.subgroupKey } : null;
 }
 
 function getRowTrackKey(parentKey: string, sectionId: string, rowId: string) {
@@ -788,7 +808,7 @@ function SelectionOverlay({ selection, scale }: { selection: RangeSelection; sca
     );
 }
 
-function OverlapDetails({ overlap, isClickable }: { overlap: TimelineOverlap; isClickable: boolean }) {
+function OverlapDetails({ overlap, hint }: { overlap: TimelineOverlap; hint: string | null }) {
     const hiddenNamesCount = overlap.names.length - MAX_OVERLAP_NAMES_IN_TOOLTIP;
 
     return (
@@ -802,7 +822,7 @@ function OverlapDetails({ overlap, isClickable }: { overlap: TimelineOverlap; is
                 ))}
                 {hiddenNamesCount > 0 && <li>and {hiddenNamesCount.toLocaleString()} more</li>}
             </ul>
-            {isClickable && <div className="text-muted mt-1">{TIMELINE_ZOOM_IN_HINT}</div>}
+            {hint && <div className="text-muted mt-1">{hint}</div>}
         </div>
     );
 }
