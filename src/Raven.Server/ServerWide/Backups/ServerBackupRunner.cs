@@ -285,7 +285,7 @@ public class ServerBackupRunner : IDisposable
             catch (Exception e)
             {
                 OnBackupStartFailure(backupState, nextBackup.IsFull, startTimeInUtc, e);
-                FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.AllInnerMessages(), reschedule: true);
+                FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
                 return;
             }
 
@@ -349,7 +349,7 @@ public class ServerBackupRunner : IDisposable
         catch (Exception e)
         {
             OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, e);
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.AllInnerMessages(), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
 
             if (isBackupNow)
                 throw;
@@ -387,6 +387,31 @@ public class ServerBackupRunner : IDisposable
         {
             if (_logger.IsErrorEnabled)
                 _logger.Error($"Failed to report backup start-failure for {backupState}.", reportError);
+        }
+    }
+
+    private static string GetFailureReason(Exception e)
+    {
+        var messages = new List<string>();
+        AddFailureMessages(e, messages);
+
+        return string.Join(" -> ", messages);
+    }
+
+    private static void AddFailureMessages(Exception e, List<string> messages)
+    {
+        for (var current = e; current != null; current = current.InnerException)
+        {
+            if (current is AggregateException { InnerExceptions.Count: > 1 } aggregateException)
+            {
+                foreach (var innerException in aggregateException.InnerExceptions)
+                    AddFailureMessages(innerException, messages);
+
+                return;
+            }
+
+            if (messages.Contains(current.Message) == false)
+                messages.Add(current.Message);
         }
     }
 
@@ -524,7 +549,7 @@ public class ServerBackupRunner : IDisposable
         }
         catch (Exception e)
         {
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.AllInnerMessages(), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
             tcs.TrySetException(e);
         }
 
@@ -607,7 +632,7 @@ public class ServerBackupRunner : IDisposable
 
             backupState.BackupStatus = runningBackupStatus;
 
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, e.ExtractSingleInnerException().AllInnerMessages(), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e.ExtractSingleInnerException()), reschedule: true);
             tcs.SetException(e);
         }
     }
@@ -1435,7 +1460,7 @@ public class ServerBackupRunner : IDisposable
         }
 
         OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, exception);
-        FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, exception.AllInnerMessages(), reschedule: true);
+        FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(exception), reschedule: true);
     }
 
     internal void OnIdleDatabaseUnloaded(DocumentDatabase database, IdleDatabaseSnapshot idleSnapshot)
