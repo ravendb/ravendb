@@ -217,10 +217,30 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
             Assert.Equal(0, CountRevisions(store, "companies/1"));
 
-            // and the token it returned is one the fork accepts
+            // and it offers no point at all rather than one that leaves that document out
+            Assert.Null(snapshotToken);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K25_ASnapshot_OfAConversationWhoseSubConversationIsGone_StillOffersAPoint()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            // a sub-conversation expires on its own while the root is given a new expiration every turn
+            DeleteDocument(store, "chats/1/sub1");
+
+            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+
+            Assert.NotNull(snapshotToken);
+
             var fork = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
-            Assert.False(DocumentExists(store, "forked/1/companies/1"));
+            Assert.False(DocumentExists(store, "forked/1/sub1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

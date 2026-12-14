@@ -34,7 +34,18 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
         var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions);
+        CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions, out var outsideTheConversation);
+
+        if (outsideTheConversation != null)
+        {
+            if (_logger.IsInfoEnabled)
+            {
+                _logger.Info($"Conversation '{_conversationId}' was left without a snapshot: it names '{outsideTheConversation}' as a " +
+                             "sub-conversation, which lies outside the conversation and is not the snapshot's to freeze.");
+            }
+
+            return 0;
+        }
 
         var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId, out _);
 
@@ -60,10 +71,13 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         return 1;
     }
 
+    /// <param name="outsideTheConversation">The first id named as a sub-conversation that the conversation does not own, if any</param>
     internal static void CollectSubConversationRevisions(DocumentDatabase database, DocumentsOperationContext context,
-        string rootConversationId, string documentId, Dictionary<string, string> revisions)
+        string rootConversationId, string documentId, Dictionary<string, string> revisions, out string outsideTheConversation)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
+
+        outsideTheConversation = null;
 
         List<string> subConversationIds = null;
         using (var document = database.DocumentsStorage.Get(context, documentId))
@@ -87,20 +101,26 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
                 continue;
 
             // SubConversationIds is an ordinary field: anything may be named there, and freezing it
-            // would write a revision to a document the conversation does not own - and the fork
-            // would refuse the token for naming it
+            // would write a revision to a document the conversation does not own
             if (subId.Length <= rootConversationId.Length ||
                 subId.StartsWith(rootConversationId, StringComparison.OrdinalIgnoreCase) == false ||
                 subId[rootConversationId.Length] != '/')
-                continue;
+            {
+                outsideTheConversation = subId;
+                return;
+            }
 
+            // the sub-conversation is gone - an expiration outlives the root, which is written and
+            // given a new one on every turn - so there is nothing to freeze rather than something withheld
             var subDocument = database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
             if (subDocument == null)
                 continue;
 
             revisions[subId] = subDocument.ChangeVector;
 
-            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions);
+            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions, out outsideTheConversation);
+            if (outsideTheConversation != null)
+                return;
         }
     }
 
