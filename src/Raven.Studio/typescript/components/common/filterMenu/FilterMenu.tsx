@@ -89,9 +89,10 @@ interface FilterMenuProps {
     categories: FilterCategory[];
     title: string;
     label?: string;
+    onToggle?: (isOpen: boolean) => void;
 }
 
-export function FilterMenu({ categories, title, label }: FilterMenuProps) {
+export function FilterMenu({ categories, title, label, onToggle }: FilterMenuProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [openCategoryKey, setOpenCategoryKey] = useState<string>(null);
     const categoryItems = useRef(new Map<string, HTMLElement>());
@@ -111,6 +112,7 @@ export function FilterMenu({ categories, title, label }: FilterMenuProps) {
 
     const toggleMenu = (nextIsOpen: boolean) => {
         setIsOpen(nextIsOpen);
+        onToggle?.(nextIsOpen);
         if (!nextIsOpen) {
             setOpenCategoryKey(null);
         }
