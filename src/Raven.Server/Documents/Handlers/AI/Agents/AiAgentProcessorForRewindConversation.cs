@@ -123,6 +123,12 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
             var history = ConversationDocument.ToDocument(conversation.LinkedConversations[i], historyDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
+            // everything this one holds was written after the message we are looking for
+            if (history.Messages.Count > 0 &&
+                history.Messages[0].TryGet(ConversationDocument.SeqProperty, out long firstSeq) &&
+                firstSeq > seq)
+                continue;
+
             target = target.MergedWith(ReadTheMessages(history.Messages, seq));
         }
 
