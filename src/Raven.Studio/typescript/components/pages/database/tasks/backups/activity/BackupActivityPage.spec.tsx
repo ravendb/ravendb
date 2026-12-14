@@ -227,6 +227,22 @@ describe("BackupActivityPage", () => {
         expect(getRefreshButton(screen)).toBeEnabled();
     });
 
+    it("shows a spinner over the grouped backups while another page loads", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showList(screen, fireClick);
+        await screen.findByText(/^1-25 of [\d,]+$/);
+
+        const nextPageResponse = holdNextResponse(mockServices.tasksService.getMock("getBackupHistory"));
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        expect(screen.getByTestId("loader")).toBeInTheDocument();
+
+        await act(() => nextPageResponse.release());
+
+        expect(screen.queryByTestId("loader")).not.toBeInTheDocument();
+        expect(screen.getByText(/^26-50 of [\d,]+$/)).toBeInTheDocument();
+    });
+
     it("links to the server-wide backup activity for every user", async () => {
         const { screen } = await rtlRender_WithWaitForLoad(<ReadOnlyAccess />);
 

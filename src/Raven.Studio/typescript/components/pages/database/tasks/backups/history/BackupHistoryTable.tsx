@@ -3,6 +3,7 @@ import { useAsync } from "react-async-hook";
 import classNames from "classnames";
 import Button from "react-bootstrap/Button";
 import Collapse from "react-bootstrap/Collapse";
+import Spinner from "react-bootstrap/Spinner";
 import pluralizeHelpers from "common/helpers/text/pluralizeHelpers";
 import { BackupHistoryFilterQuery } from "commands/database/tasks/getBackupHistoryCommand";
 import { EmptySet } from "components/common/EmptySet";
@@ -144,10 +145,7 @@ function BackupGroupsTable({
 
     return (
         <div
-            className={classNames("backup-history-table", {
-                "backup-history-table-server-wide": isServerWide,
-                "is-reloading": asyncHistory.loading,
-            })}
+            className={classNames("backup-history-table", { "backup-history-table-server-wide": isServerWide })}
             aria-busy={asyncHistory.loading}
         >
             <UnreachableNodeAlerts
@@ -155,7 +153,10 @@ function BackupGroupsTable({
                 reportedNodeTags={reportedUnreachableNodeTags}
                 className="mb-2"
             />
-            <div ref={rowsRef} className="backup-history-table-rows">
+            <div
+                ref={rowsRef}
+                className={classNames("backup-history-table-rows", { "is-reloading": asyncHistory.loading })}
+            >
                 <div className="backup-history-table-header-container">
                     <div className="backup-history-row backup-history-table-header">
                         <div>{COLUMN_LABELS.taskName}</div>
@@ -179,7 +180,13 @@ function BackupGroupsTable({
                     />
                 ))}
             </div>
-            {totalCount > 0 && <PaginationBar pagination={pagination} />}
+            {totalCount > 0 && (
+                <PaginationBar
+                    pagination={pagination}
+                    className={classNames({ "is-reloading": asyncHistory.loading })}
+                />
+            )}
+            {asyncHistory.loading && <ReloadingSpinner />}
         </div>
     );
 }
@@ -296,24 +303,35 @@ function IncrementalBackupRows({
             role="group"
             aria-label={`Incremental backups of ${getTaskLabel(getTaskName(group), isServerWide ? group.DatabaseName : null)}`}
             aria-busy={asyncRuns.loading}
-            className={classNames({ "is-reloading": asyncRuns.loading })}
+            className="backup-history-incrementals"
         >
-            <UnreachableNodeAlerts
-                nodes={history.UnreachableNodes}
-                reportedNodeTags={reportedUnreachableNodeTags}
-                className="p-2"
-            />
-            {history.Runs.map((run) => (
-                <BackupEntryRow
-                    key={`${run.NodeTag}/${run.CreatedAt}`}
-                    run={getRunReference(run)}
-                    isServerWide={isServerWide}
-                    isNested
+            <div className={classNames({ "is-reloading": asyncRuns.loading })}>
+                <UnreachableNodeAlerts
+                    nodes={history.UnreachableNodes}
+                    reportedNodeTags={reportedUnreachableNodeTags}
+                    className="p-2"
                 />
-            ))}
-            {pagination.totalPages > 1 && (
-                <PaginationBar pagination={pagination} className="backup-history-nested-pagination" />
-            )}
+                {history.Runs.map((run) => (
+                    <BackupEntryRow
+                        key={`${run.NodeTag}/${run.CreatedAt}`}
+                        run={getRunReference(run)}
+                        isServerWide={isServerWide}
+                        isNested
+                    />
+                ))}
+                {pagination.totalPages > 1 && (
+                    <PaginationBar pagination={pagination} className="backup-history-nested-pagination" />
+                )}
+            </div>
+            {asyncRuns.loading && <ReloadingSpinner />}
+        </div>
+    );
+}
+
+function ReloadingSpinner() {
+    return (
+        <div className="backup-history-reloading-spinner">
+            <Spinner className="spinner-gradient" data-testid="loader" />
         </div>
     );
 }
