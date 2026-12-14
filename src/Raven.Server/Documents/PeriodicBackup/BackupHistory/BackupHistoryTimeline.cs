@@ -15,6 +15,7 @@ public sealed class BackupHistoryTimeline
     public BackupHistoryCounts Counts { get; init; } = new();
     public int RetentionPeriodInDays { get; set; }
     public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
+    public List<string> NonExistingDatabases { get; init; } = [];
 
     private readonly Dictionary<(string NodeTag, string DatabaseName, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
@@ -180,7 +181,8 @@ public sealed class BackupHistoryTimeline
             [nameof(Overlaps)] = new DynamicJsonArray(Overlaps.Select(overlap => overlap.ToJson())),
             [nameof(Counts)] = Counts.ToJson(),
             [nameof(RetentionPeriodInDays)] = RetentionPeriodInDays,
-            [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson()))
+            [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson())),
+            [nameof(NonExistingDatabases)] = new DynamicJsonArray(NonExistingDatabases)
         };
 
     private readonly record struct OverlapTaskKey(string DatabaseName, string TaskName);
