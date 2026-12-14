@@ -610,9 +610,15 @@ namespace Voron.Data.BTrees
             throw new ArgumentException("Cannot add a value in a read only transaction on " + Name + " in " + _llt.Flags);
         }
 
+        // If this is the same value, then the tree was not changed since the last time we checked it. Used by iterators to detect changes.
+        // The *count* itself doesn't matter, just that it changed.
+        internal int Changes;
+
         public TreePage ModifyPage(TreePage page)
         {
             AssertNotDisposed();
+
+            Changes++;
 
             if (page.Dirty)
                 return page;
@@ -631,6 +637,8 @@ namespace Voron.Data.BTrees
         internal TreePage ModifyPage(long pageNumber, TreePage instance)
         {
             AssertNotDisposed();
+
+            Changes++;
 
             instance.Base = _llt.ModifyPage(pageNumber).Pointer;
             instance.Dirty = true;

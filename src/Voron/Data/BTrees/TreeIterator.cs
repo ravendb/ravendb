@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Sparrow.Server;
 using Voron.Data.Compression;
@@ -40,6 +41,7 @@ namespace Voron.Data.BTrees
         private bool _disposed;
 
         private DecompressedLeafPage _decompressedPage;
+        private int _changesAtSeek;
 
         public event Action<IIterator> OnDisposal;
 
@@ -136,6 +138,7 @@ namespace Voron.Data.BTrees
                 throw new ObjectDisposedException("TreeIterator " + _tree.Name);
 
             _pathDepth = 0;
+            _changesAtSeek = _tree.Changes;
             _currentPage = _tree.FindPageFor(key, this, _page, out TreeNodeHeader* node, allowCompressed: _tree.IsLeafCompressionSupported, backward: backward);
             if (_currentPage.IsCompressed)
             {
@@ -176,6 +179,8 @@ namespace Voron.Data.BTrees
             {
                 if (_disposed)
                     throw new ObjectDisposedException("TreeIterator " + _tree.Name);
+                if (_changesAtSeek != _tree.Changes)
+                    ThrowTreeModified();
 
                 if (_currentPage == null)
                     throw new InvalidOperationException("No current page was set");
@@ -194,6 +199,8 @@ namespace Voron.Data.BTrees
             {
                 if (_disposed)
                     throw new ObjectDisposedException("TreeIterator " + _tree.Name);
+                if (_changesAtSeek != _tree.Changes)
+                    ThrowTreeModified();
 
                 if (_currentPage == null)
                     throw new InvalidOperationException("No current page was set");
@@ -209,6 +216,8 @@ namespace Voron.Data.BTrees
         {
             if (_disposed)
                 throw new ObjectDisposedException("TreeIterator " + _tree.Name);
+            if (_changesAtSeek != _tree.Changes)
+                ThrowTreeModified();
             while (true)
             {
                 _currentPage.LastSearchPosition--;
@@ -263,6 +272,8 @@ namespace Voron.Data.BTrees
         {
             if (_disposed)
                 throw new ObjectDisposedException("TreeIterator " + _tree.Name);
+            if (_changesAtSeek != _tree.Changes)
+                ThrowTreeModified();
 
             while (_currentPage != null)
             {
@@ -357,6 +368,13 @@ namespace Voron.Data.BTrees
         public ValueReader CreateReaderForCurrent()
         {
             return _tree.GetValueReaderFromHeader(Current);
+        }
+
+        // a write can move, zero or release the pages of the path of the iterator, only Dispose or a new seek are valid after it
+        [DoesNotReturn]
+        private void ThrowTreeModified()
+        {
+            throw new InvalidOperationException($"The tree '{_tree.Name}' was modified while an iterator over it was open.");
         }
 
         public void Dispose()
