@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -25,11 +25,13 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
         // the amount of data the direct upload stream buffers before handing it over to the uploader. the uploader only copies a part
         // into its pipe (the requests are sized by UploadChunkSize), so a small part is enough, and it keeps the memory of the
         // stream low: it double buffers the parts in memory streams, each growing up to twice the part size
-        internal Size DirectUploadPartSize = new Size(4, SizeUnit.Megabytes);
+        internal static readonly Size DirectUploadPartSize = new Size(4, SizeUnit.Megabytes);
 
         // the size of a single request of the resumable upload session (regular and direct uploads), must be a multiple of 256 KiB.
         // every request pays a round trip, uploading 3 GB with 16 MiB requests was ~28% faster than with the SDK's default of 10 MiB
-        internal Size UploadChunkSize = new Size(16, SizeUnit.Megabytes);
+        private static readonly Size DefaultUploadChunkSize = new Size(16, SizeUnit.Megabytes);
+
+        private int UploadChunkSizeInBytes => (int)(_forTestingPurposes?.UploadChunkSize ?? DefaultUploadChunkSize).GetValue(SizeUnit.Bytes);
 
         private readonly StorageClient _client;
         private readonly string _projectId;
@@ -135,12 +137,12 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
 
         private UploadObjectOptions CreateUploadOptions()
         {
-            return new UploadObjectOptions { ChunkSize = (int)UploadChunkSize.GetValue(SizeUnit.Bytes) };
+            return new UploadObjectOptions { ChunkSize = UploadChunkSizeInBytes };
         }
 
         public IMultiPartUploader GetUploader(string key, Dictionary<string, string> metadata)
         {
-            return new GoogleCloudMultiPartUploader(_client, _bucketName, key, metadata, (int)UploadChunkSize.GetValue(SizeUnit.Bytes), _progress, CancellationToken);
+            return new GoogleCloudMultiPartUploader(_client, _bucketName, key, metadata, UploadChunkSizeInBytes, _progress, CancellationToken);
         }
 
         public Stream DownloadObject(string fileName)
@@ -292,6 +294,21 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
         public void Dispose()
         {
             _client?.Dispose();
+        }
+
+        private TestingStuff _forTestingPurposes;
+
+        internal TestingStuff ForTestingPurposesOnly()
+        {
+            if (_forTestingPurposes != null)
+                return _forTestingPurposes;
+
+            return _forTestingPurposes = new TestingStuff();
+        }
+
+        internal sealed class TestingStuff
+        {
+            internal Size? UploadChunkSize;
         }
     }
 }

@@ -10,7 +10,7 @@ public class GoogleCloudDirectUploadStream : DirectUploadStream<RavenGoogleCloud
 
     public GoogleCloudDirectUploadStream(Parameters parameters) : base(parameters)
     {
-        MinOnePartUploadSizeInBytes = Client.DirectUploadPartSize.GetValue(SizeUnit.Bytes);
+        MinOnePartUploadSizeInBytes = RavenGoogleCloudClient.DirectUploadPartSize.GetValue(SizeUnit.Bytes);
     }
 
     protected override void OnCompleteUploadInternal()

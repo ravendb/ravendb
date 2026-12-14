@@ -21,7 +21,8 @@ namespace Raven.Server.Documents.PeriodicBackup.DirectUpload;
 public sealed class GoogleCloudMultiPartUploader : IMultiPartUploader
 {
     private const string ContentType = "application/octet-stream";
-    private const int WriteBufferSizeHint = 81920;
+    // below the 85,000 bytes large object heap threshold, so the pipe rents its buffers from the small object heap
+    private const int WriteBufferSizeHint = 64 * 1024;
 
     private readonly StorageClient _client;
     private readonly string _bucketName;
