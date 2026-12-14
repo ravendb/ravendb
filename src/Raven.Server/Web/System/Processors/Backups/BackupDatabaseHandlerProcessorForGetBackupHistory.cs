@@ -89,9 +89,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
         if (nodeTags.Count == 0)
             return (answeredNodeTags, nodeTagsWithResultsNotReturned);
 
-        var pageSize = query.SortNeedsFullBackups && query.CountTotal
-            ? int.MaxValue
-            : (int)Math.Min((long)query.Start + query.PageSize, int.MaxValue);
+        var pageSize = (int)Math.Min((long)query.Start + query.PageSize, int.MaxValue);
 
         var pathAndQuery = GetPathAndQueryForNode(RequestHandler, NodePath, (RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
 
