@@ -243,7 +243,6 @@ namespace Raven.Server.Documents.PeriodicBackup
             serverStore.LicenseManager.AssertCanAddPeriodicBackup(configuration);
 
             AssertBackupConfigurationInternal(configuration);
-            // reject an invalid direct upload when the backup is requested, not after it has already started
             AssertDirectUpload(configuration, serverStore.Configuration.Backup);
             AssertDestinationAndRegionAreAllowed(configuration, serverStore);
             AssertOverrideConfigurationViaExternalScriptForNonClusterAdmin(configuration, serverStore, 

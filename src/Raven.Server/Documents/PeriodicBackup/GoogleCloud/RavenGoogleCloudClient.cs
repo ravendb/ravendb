@@ -22,13 +22,10 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
     {
         private static readonly Size DownloadChunkSize = new Size(1, SizeUnit.Megabytes);
 
-        // the amount of data the direct upload stream buffers before handing it over to the uploader. the uploader only copies a part
-        // into its pipe (the requests are sized by UploadChunkSize), so a small part is enough, and it keeps the memory of the
-        // stream low: it double buffers the parts in memory streams, each growing up to twice the part size
+        // small parts are enough: the uploader only copies them into its pipe
         internal static readonly Size DirectUploadPartSize = new Size(4, SizeUnit.Megabytes);
 
-        // the size of a single request of the resumable upload session (regular and direct uploads), must be a multiple of 256 KiB.
-        // every request pays a round trip, uploading 3 GB with 16 MiB requests was ~28% faster than with the SDK's default of 10 MiB
+        // a multiple of 256 KiB; 16 MiB was ~28% faster than the SDK's default of 10 MiB
         private static readonly Size DefaultUploadChunkSize = new Size(16, SizeUnit.Megabytes);
 
         private int UploadChunkSizeInBytes => (int)(_forTestingPurposes?.UploadChunkSize ?? DefaultUploadChunkSize).GetValue(SizeUnit.Bytes);
