@@ -106,15 +106,17 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         }
     }
 
-    // trimming moves the message and the point before it into the history documents, so those are searched too.
     private Target FindTheMessageToRewindTo(DocumentsOperationContext context, ConversationDocument conversation, long seq)
     {
         var target = ReadTheMessages(conversation.Messages, seq);
 
         var storage = RequestHandler.Database.DocumentsStorage;
 
-        for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && (target.Found == false || target.TokenBefore == null); i--)
+        for (int i = conversation.LinkedConversations.Count - 1; i >= 0; i--)
         {
+            if (target.HoldsTheMessageAndItsPoint)
+                break;
+
             using var historyDocument = storage.Get(context, conversation.LinkedConversations[i]);
             if (historyDocument?.Data == null)
                 continue;
@@ -160,6 +162,10 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         public bool IsTheUsers;
         public bool IsAnOpeningMessage;
         public string TokenBefore;
+
+        // Found names the message to drop, TokenBefore the state to come back to; trimming can
+        // leave them in different documents, so finding one does not end the search
+        public bool HoldsTheMessageAndItsPoint => Found && TokenBefore != null;
 
         public Target MergedWith(Target fromHistory)
         {
