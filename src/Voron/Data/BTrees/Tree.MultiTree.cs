@@ -138,6 +138,7 @@ namespace Voron.Data.BTrees
             // we are guaranteed not to use invalid structures, but we need to recreate them.
             {
                 page = ModifyPage(page);
+                using var keyCopy = CopyKeyIfItPointsInto(page, ref key);
                 var keyItem = page.GetNode(page.LastSearchPosition);
                 
                 for (int i = 0; i < newItems.Count; i++)
@@ -285,6 +286,8 @@ namespace Voron.Data.BTrees
                 nestedPage.AddDataNode(nestedPage.LastSearchPosition, value, 0);
                 return;
             }
+
+            using var keyCopy = CopyKeyIfItPointsInto(page, ref key);
 
             if (page.HasSpaceFor(_llt, value, 0))
             {

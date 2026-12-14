@@ -283,6 +283,7 @@ namespace Voron.Data.BTrees
         {
             var tombstoneNodeSize = page.GetRequiredSpace(keyToDelete, 0);
 
+            using var keyCopy = CopyKeyIfItPointsInto(page, ref keyToDelete);
             page = ModifyPage(page);
 
             if (page.HasSpaceFor(_llt, tombstoneNodeSize))
@@ -305,9 +306,9 @@ namespace Voron.Data.BTrees
                 ref var state = ref State.Modify();
                 state.NumberOfEntries--;
 
+                using var cursorRental = BuildCursor(keyToDelete, page, out var cursor);
                 RemoveLeafNode(decompressed);
 
-                using var cursorRental = BuildCursor(keyToDelete, page, out var cursor);
                 var treeRebalancer = new TreeRebalancer(_llt, this, cursor);
                 var changedPage = (TreePage)decompressed;
                 while (changedPage != null)

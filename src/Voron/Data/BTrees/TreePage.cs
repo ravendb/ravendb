@@ -746,6 +746,11 @@ namespace Voron.Data.BTrees
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int SizeUsedBy(int nodeSize) => nodeSize + (nodeSize & 1);
 
+
+        // used to check if we need to copy the slice before modifying the page
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool OverlapsMemoryOf(Slice slice) => slice.Content.Ptr + slice.Size > Base && slice.Content.Ptr < Base + PageSize;
+
         /// <summary>
         /// The size the page frees when the node at the position is removed
         /// </summary>

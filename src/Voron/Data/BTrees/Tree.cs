@@ -126,6 +126,7 @@ namespace Voron.Data.BTrees
             void IDisposable.Dispose()
             {
                 // the allocator may outlive the transaction (a context's allocator), so the memory goes back to it now
+
                 if (tree._recentlyFoundPages == null)
                     return;
 
@@ -444,6 +445,7 @@ namespace Voron.Data.BTrees
                 return new(this);
             }
             
+            using var keyCopy = CopyKeyIfItPointsInto(foundPage, ref key);
             var page = ModifyPage(foundPage);
 
             bool? shouldGoToOverflowPage = null;
@@ -1142,18 +1144,17 @@ namespace Voron.Data.BTrees
             ref var state = ref State.Modify();
             state.NumberOfEntries--;
 
-            RemoveLeafNode(page);
-
-            if (page.NumberOfEntries > 0 &&                          // an empty leaf is always removed
-                ((edgeLeaf &&                                        // the first or the last leaf waits until it is empty, so deletes in key order rebalance once per leaf
-                  State.Header.LeafPages > 2) ||                     // except the last two leaves, both would be edges and never merge
-                 page.UseMoreSizeThan(_llt.DataPager.PageMinSpace))) // above the fill threshold, no TreeRebalancer work
+            // decided before the removal, so BuildCursor() below is called while the key is still there
+            if (IsRebalanceNeededAfterRemoval(page, edgeLeaf) == false)
             {
+                RemoveLeafNode(page);
                 page.DebugValidate(this, State.Header.RootPageNumber);
                 return;
             }
 
             using var cursorRental = BuildCursor(key, page, out var cursor);
+            RemoveLeafNode(page);
+
             var treeRebalancer = new TreeRebalancer(_llt, this, cursor);
             var changedPage = page;
             while (changedPage != null)
@@ -1162,6 +1163,38 @@ namespace Voron.Data.BTrees
             }
 
             page.DebugValidate(this, State.Header.RootPageNumber);
+        }
+
+        private bool IsRebalanceNeededAfterRemoval(TreePage leaf, bool edgeLeaf)
+        {
+            if (leaf.NumberOfEntries == 1) // an empty leaf is always removed
+                return true;
+
+            // the first or the last leaf waits until it is empty, so deletes in key order rebalance once per leaf,
+            // except the last two leaves, both would be edges and never merge
+            if (edgeLeaf && State.Header.LeafPages > 2)
+                return false;
+
+            // above the fill threshold, no TreeRebalancer work
+            return leaf.UseMoreSizeThan(_llt.DataPager.PageMinSpace + leaf.SizeFreedByRemovalOf(leaf.LastSearchPosition)) == false;
+        }
+
+        // The key may be from the memory inside the page, which we are about to change, copy it if necessary
+        private ByteStringContext.InternalScope CopyKeyIfItPointsInto(TreePage page, ref Slice key)
+        {
+            if (page.OverlapsMemoryOf(key) is false)
+            {
+                if (page.IsCompressed is false)
+                    return default;
+
+                if (DecompressionsCache.TryGet(page.PageNumber, DecompressionUsage.Read, out var readCopy) is false)
+                    return default;
+
+                if (readCopy.OverlapsMemoryOf(key) is false)
+                    return default;
+            }
+
+            return Slice.From(_llt.Allocator, key.Content.Ptr, key.Size, ByteStringType.Immutable, out key);
         }
 
         public TreeIterator Iterate(bool prefetch)
