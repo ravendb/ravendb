@@ -31,12 +31,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly Dictionary<long, AiConversationMessage> _messagesByKey = new();
-
-        // a conversation written before messages carried a number is read the way it was read then:
-        // two copies of a message are the same one when they were written at the same moment and say
-        // the same thing
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessagesWithNoNumber = new();
+        private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -249,20 +244,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         {
             var msg = messages[index];
 
-            var numbered = msg.TryGet(ConversationDocument.SeqProperty, out long key);
-            if (numbered)
+            var key = KeyOf(msg);
+            if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
             {
-                if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
-                {
-                    TakeTheSnapshotTokenFromThisCopy(key, msg);
-                    return;
-                }
-            }
-            else
-            {
-                msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
-                if (_seenMessagesWithNoNumber.Add((writtenAt.Ticks, msg.GetHashCode())) == false)
-                    return;
+                TakeTheSnapshotTokenFromThisCopy(key, msg);
+                return;
             }
 
             if (TryCollectToolResponse(msg))
@@ -290,14 +276,24 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
-            if (numbered)
-                _messagesByKey[key] = converted;
+            _messagesByKey[key] = converted;
 
             _results.Add(converted);
         }
 
+        // a message written before this branch numbered them is identified the way it was then:
+        // the moment it was written and what it says
+        private static (long Number, int Hash) KeyOf(BlittableJsonReaderObject msg)
+        {
+            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq))
+                return (seq, 0);
+
+            msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+            return (writtenAt.Ticks, msg.GetHashCode());
+        }
+
         // either copy's token names the same point
-        private void TakeTheSnapshotTokenFromThisCopy(long key, BlittableJsonReaderObject msg)
+        private void TakeTheSnapshotTokenFromThisCopy((long Number, int Hash) key, BlittableJsonReaderObject msg)
         {
             if (_messagesByKey.TryGetValue(key, out var collected) == false || collected == null || collected.SnapshotToken != null)
                 return;

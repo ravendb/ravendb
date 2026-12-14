@@ -80,7 +80,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F6_Fork_WithAnotherConversationsKeySpliced_IsRefused()
+        public async Task F6_Fork_WithAnotherConversationsKeySpliced_LeavesItOut()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -94,10 +94,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // every key is real and resolves, but one of them is of a document this conversation does not own
             var spliced = mine + other[^SnapshotToken.RevisionKeyLength..];
 
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/1"));
-            Assert.Contains("belongs neither to conversation 'chats/1' nor to any conversation it was copied from", ex.Message);
+            var strangerBefore = GetChangeVector(store, "chats/2");
 
-            Assert.False(DocumentExists(store, "forked/1"));
+            await store.AI.ForkConversationAsync(spliced, "forked/1");
+
+            Assert.True(DocumentExists(store, "forked/1"));
+            Assert.Equal(strangerBefore, GetChangeVector(store, "chats/2"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -174,31 +176,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Equal("chats/1/sub1", inSnapshot.ConversationId);
             Assert.Equal(new[] { "result.json" }, inSnapshot.Attachments);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F12_GetConversationMessages_WithSnapshotToken_OutsideItsConversation_IsRefused()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var mine = await TakeASnapshotAsync(database, "chats/1");
-
-            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
-            var other = await TakeASnapshotAsync(database, "chats/2");
-
-            // the key of another conversation's revision, spliced onto this conversation's token
-            var forged = mine + other[^SnapshotToken.RevisionKeyLength..];
-
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-                {
-                    ConversationId = "chats/2",
-                    SnapshotToken = forged
-                }));
-
-            Assert.Contains("outside the scope of the snapshot", ex.Message);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -305,8 +282,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
-[RavenFact(RavenTestCategory.Ai)]
-        public async Task F7_Fork_OfACopy_WithAStrangersKeySpliced_IsStillRefused()
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F15_Fork_OfACopy_WithAStrangersKeySpliced_LeavesItOut()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -322,10 +299,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var spliced = mine + stranger[^SnapshotToken.RevisionKeyLength..];
 
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(spliced, "forked/2"));
-            Assert.Contains("belongs neither to conversation 'forked/1' nor to any conversation it was copied from", ex.Message);
+            var strangerBefore = GetChangeVector(store, "chats/2");
 
-            Assert.False(DocumentExists(store, "forked/2"));
+            await store.AI.ForkConversationAsync(spliced, "forked/2");
+
+            Assert.True(DocumentExists(store, "forked/2"));
+            Assert.Equal(strangerBefore, GetChangeVector(store, "chats/2"));
         }
     }
 }

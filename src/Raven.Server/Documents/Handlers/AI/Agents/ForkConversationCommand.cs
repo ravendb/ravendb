@@ -72,9 +72,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (_revisions.Count == 0)
             return RewindToTheOpening(context, targetId);
 
-        // Note: we trust the token to an extent — there is no trust boundary between generating
-        // and consuming it. The scope validation below is a defense against accidental misuse
-        // or corruption, not a security boundary.
         var origins = ReadTheConversationsThisOneCameFrom(context, _sourceConversationId);
 
         var revisionDocs = new List<(string OriginalId, string Prefix, BlittableJsonReaderObject Data)>(_revisions.Count);
@@ -94,25 +91,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                 ? _sourceConversationId
                 : origins.FirstOrDefault(origin => IsWithin(revisionId, origin));
 
+            // without a prefix of its own there is nothing to map the id onto, and copying it
+            // untouched would write over a document the fork was never asked about
             if (itBelongsTo == null)
-            {
-                throw new BadRequestException(
-                    $"The snapshot token contains a revision for document '{revisionId}' which belongs neither to " +
-                    $"conversation '{_sourceConversationId}' nor to any conversation it was copied from. Only those, " +
-                    "and their sub-conversations, are allowed.");
-            }
-
-            if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) && metadata != null)
-            {
-                metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection);
-                if (collection != null &&
-                    string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
-                {
-                    throw new BadRequestException(
-                        $"The snapshot token references a revision for document '{revisionId}' which belongs to collection '{collection}', " +
-                        $"not the expected '{Constants.Documents.Collections.AiAgentConversationCollection}' collection.");
-                }
-            }
+                continue;
 
             // The cleanup below releases the memory a revision read here points at
             revisionDocs.Add((revisionId, itBelongsTo, revision.Data.Clone(context)));
