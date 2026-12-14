@@ -1015,6 +1015,15 @@ public class BackupHistoryStorage
             foreach (var task in GetTasks(context, table, databaseRecord, source, taskId: null))
             {
                 var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
+                PeriodicBackupConfiguration configuration = null;
+                BackupHistoryEntry lastRun = null;
+                if (isRequestedTask && TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
+                {
+                    lastRun = GetBackupEntry(lastRunReader);
+                    configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
+                }
+
+                var backupType = configuration?.BackupType ?? lastRun?.BackupType;
 
                 var entriesOverlappingRange = ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry);
 
@@ -1036,17 +1045,13 @@ public class BackupHistoryStorage
 
                     var isMatching = isRequestedTask && query.Matches(entry);
                     if (isMatching)
-                        timeline.AddCell(entry, task, buckets);
+                        timeline.AddCell(entry, task, backupType, buckets);
 
                     timeline.AddRun(entry, task.DatabaseName, isMatching, buckets);
                 }
 
-                if (isRequestedTask && TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
-                {
-                    var lastRun = GetBackupEntry(lastRunReader);
-                    var configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
-                    AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, configuration?.BackupType ?? lastRun.BackupType);
-                }
+                if (lastRun != null)
+                    AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, backupType);
             }
 
             if (isRequestedDatabase(databaseRecord.DatabaseName))
@@ -1073,7 +1078,7 @@ public class BackupHistoryStorage
     }
 
     private static void AddRowIfMatching(BackupHistoryTimeline timeline, BackupHistoryQuery query, string nodeTag, BackupHistoryTask task, string taskName,
-        BackupType backupType)
+        BackupType? backupType)
     {
         if (query.MatchesNode(nodeTag) && query.MatchesTaskName(taskName))
             timeline.AddRowIfMissing(nodeTag, task, taskName, backupType);
