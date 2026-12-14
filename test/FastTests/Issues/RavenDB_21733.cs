@@ -12,6 +12,7 @@ using Raven.Client.Documents.Operations.Backups;
 using Raven.Server.Config;
 using Raven.Server.Documents.PeriodicBackup;
 using Raven.Server.Documents.PeriodicBackup.DirectUpload;
+using Raven.Server.Documents.PeriodicBackup.GoogleCloud;
 using Raven.Server.ServerWide;
 using Tests.Infrastructure;
 using Xunit;
@@ -79,6 +80,15 @@ namespace FastTests.Issues
             // the uploader reports the uploaded bytes, the final state is set by the DirectUploadStream
             Assert.Equal(expected.Length, progress.UploadProgress.UploadedInBytes);
             Assert.Equal(UploadState.Uploading, progress.UploadProgress.UploadState);
+        }
+
+        [RavenFact(RavenTestCategory.BackupExportImport)]
+        public void Regular_and_direct_uploads_use_the_same_options()
+        {
+            var options = RavenGoogleCloudClient.CreateUploadOptions(ChunkSize);
+
+            Assert.Equal(ChunkSize, options.ChunkSize);
+            Assert.Equal(UploadValidationMode.RejectAndThrow, options.UploadValidationMode);
         }
 
         [RavenTheory(RavenTestCategory.BackupExportImport)]
