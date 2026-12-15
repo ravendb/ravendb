@@ -939,6 +939,34 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_OfOneDatabaseShouldNotReadTheRunsOfAnotherDatabaseThatNeverOverlapIt()
+    {
+        using var requestedStore = GetDocumentStore();
+        using var otherStore = GetDocumentStore();
+
+        var from = DateTime.UtcNow.Date.AddDays(-7);
+        var to = from.AddDays(7);
+        var query = new BackupHistoryQuery { From = from, To = to };
+        var buckets = new BackupTimelineBuckets(from, TimeSpan.TicksPerHour, from, to);
+        string[] databaseNames = [requestedStore.Database, otherStore.Database];
+
+        await StoreHistoryEntriesAsync(Server, requestedStore.Database, Enumerable.Range(0, 7 * 24).Select(hour => (1L, from.AddHours(hour))), "Hourly backup",
+            durationInMs: 60_000);
+        var alone = ReadTimeline(requestedStore.Database, databaseNames, query, buckets);
+
+        var otherRuns = Enumerable.Range(1, 10).SelectMany(taskId => Enumerable.Range(0, 7 * 24 * 12).Select(run => ((long)taskId, from.AddMinutes(2 + 5 * run))));
+        await StoreHistoryEntriesAsync(Server, otherStore.Database, otherRuns, "Five minutes backup", durationInMs: 30_000);
+        var withOtherDatabase = ReadTimeline(requestedStore.Database, databaseNames, query, buckets);
+
+        var row = Assert.Single(withOtherDatabase.Timeline.Rows);
+        Assert.Equal(requestedStore.Database, row.DatabaseName);
+        Assert.Equal(7 * 24, row.Buckets.Count);
+        Assert.Empty(withOtherDatabase.Timeline.Overlaps);
+        Assert.True(withOtherDatabase.AllocatedBytes < 2 * alone.AllocatedBytes,
+            $"The timeline of '{requestedStore.Database}' allocated {alone.AllocatedBytes:N0} bytes alone and {withOtherDatabase.AllocatedBytes:N0} bytes with the runs of '{otherStore.Database}'.");
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Certificates)]
     public async Task BackupHistory_WithoutADatabaseShouldShowOnlyTheDatabasesTheUserCanAccess()
     {
@@ -3956,6 +3984,27 @@ public class BackupHistoryTests : ClusterTestBase
     private static Task StoreHistoryEntryAsync(RavenServer server, string databaseName, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull = true, string error = null,
         string taskName = "RavenDB-19358", long? durationInMs = null, bool skipped = false, BackupTrigger trigger = BackupTrigger.Scheduled)
     {
+        var entry = CreateHistoryEntry(server, taskId, createdAt, lastFullBackup, isFull, error, taskName, durationInMs, skipped, trigger);
+        return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
+    }
+
+    private static async Task StoreHistoryEntriesAsync(RavenServer server, string databaseName, IEnumerable<(long TaskId, DateTime CreatedAt)> runs, string taskName, long durationInMs)
+    {
+        foreach (var chunk in runs.Chunk(1_000))
+        {
+            var updates = chunk
+                .Select(run => new BackupHistoryUpdate(databaseName, run.TaskId,
+                    CreateHistoryEntry(server, run.TaskId, run.CreatedAt, lastFullBackup: run.CreatedAt, isFull: true, error: null, taskName, durationInMs, skipped: false,
+                        BackupTrigger.Scheduled), Result: null))
+                .ToList();
+
+            await server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand(updates));
+        }
+    }
+
+    private static BackupHistoryEntry CreateHistoryEntry(RavenServer server, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull, string error, string taskName,
+        long? durationInMs, bool skipped, BackupTrigger trigger)
+    {
         var status = new PeriodicBackupStatus
         {
             TaskId = taskId,
@@ -3969,8 +4018,7 @@ public class BackupHistoryTests : ClusterTestBase
             Error = error == null ? null : new Error { Exception = error, At = createdAt }
         };
 
-        var entry = new BackupHistoryEntry(status, taskName, trigger, skipped);
-        return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
+        return new BackupHistoryEntry(status, taskName, trigger, skipped);
     }
 
     private static long CountStoredEntries(RavenServer server)
@@ -4008,6 +4056,29 @@ public class BackupHistoryTests : ClusterTestBase
 
         var json = context.Sync.ReadForMemory(body, "backup-history");
         return GetObject(json, nameof(BackupHistory));
+    }
+
+    private (BackupHistoryTimeline Timeline, long AllocatedBytes) ReadTimeline(string requestedDatabase, string[] databaseNames, BackupHistoryQuery query,
+        BackupTimelineBuckets buckets)
+    {
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            var databaseRecords = databaseNames.Select(name => Server.ServerStore.Cluster.ReadRawDatabaseRecord(context, name)).ToList();
+            try
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, name => name == requestedDatabase, Server.ServerStore.NodeTag, query,
+                    buckets);
+
+                return (timeline, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            finally
+            {
+                foreach (var databaseRecord in databaseRecords)
+                    databaseRecord.Dispose();
+            }
+        }
     }
 
     private static async Task<BlittableJsonReaderObject> GetTimelineJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
