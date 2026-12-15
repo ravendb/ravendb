@@ -1009,15 +1009,21 @@ public class BackupHistoryStorage
     {
         var timeline = new BackupHistoryTimeline();
         var table = OpenHistoryTable(context);
+        var tasksReadOnlyForOverlaps = new List<(HistorySource Source, BackupHistoryTask Task)>();
 
         foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, shardNumber: null))
         {
             foreach (var task in GetTasks(context, table, databaseRecord, source, taskId: null))
             {
-                var isRequestedTask = isRequestedDatabase(task.DatabaseName) && query.MatchesTask(task.TaskId, task.ShardNumber);
+                if (isRequestedDatabase(task.DatabaseName) == false || query.MatchesTask(task.TaskId, task.ShardNumber) == false)
+                {
+                    tasksReadOnlyForOverlaps.Add((source, task));
+                    continue;
+                }
+
                 PeriodicBackupConfiguration configuration = null;
                 BackupHistoryEntry lastRun = null;
-                if (isRequestedTask && TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
+                if (TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
                 {
                     lastRun = GetBackupEntry(lastRunReader);
                     configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
@@ -1027,7 +1033,7 @@ public class BackupHistoryStorage
 
                 var entriesOverlappingRange = ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry);
 
-                foreach (var runBeforeRange in ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From))
+                foreach (var runBeforeRange in ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From).Select(GetBackupEntry))
                 {
                     if (runBeforeRange.LastSkippedAt >= buckets.From)
                     {
@@ -1035,15 +1041,15 @@ public class BackupHistoryStorage
                         continue;
                     }
 
-                    timeline.AddRun(runBeforeRange, task.DatabaseName, isRequestedTask && query.Matches(runBeforeRange), buckets);
+                    timeline.AddRun(runBeforeRange, task.DatabaseName, query.Matches(runBeforeRange), buckets);
                 }
 
                 foreach (var entry in entriesOverlappingRange)
                 {
-                    if (isRequestedTask && query.MatchesTaskName(entry.TaskName))
+                    if (query.MatchesTaskName(entry.TaskName))
                         timeline.Counts.Add(entry, query);
 
-                    var isMatching = isRequestedTask && query.Matches(entry);
+                    var isMatching = query.Matches(entry);
                     if (isMatching)
                         timeline.AddCell(entry, task, backupType, buckets);
 
@@ -1056,6 +1062,20 @@ public class BackupHistoryStorage
 
             if (isRequestedDatabase(databaseRecord.DatabaseName))
                 AddRowsOfTasksAssignedToNode(context, timeline, databaseRecord, source, currentNodeTag, query);
+        }
+
+        timeline.CollectMatchingSpans();
+
+        foreach (var (source, task) in tasksReadOnlyForOverlaps)
+        {
+            var runs = ReadRunsBefore(context, table, source.DatabaseName, task, buckets.From)
+                .Concat(ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To));
+
+            foreach (var reader in runs)
+            {
+                if (timeline.MayOverlapMatchingRun(ReadCreatedAt(reader).Ticks, ReadDurationInMs(reader)))
+                    timeline.AddRunIfOverlapsMatchingRun(GetBackupEntry(reader), task.DatabaseName, buckets);
+            }
         }
 
         timeline.AddOverlaps(buckets);
@@ -1233,12 +1253,12 @@ public class BackupHistoryStorage
         return descending ? runsInRange.Concat(seriesStartedBeforeRange) : seriesStartedBeforeRange.Concat(runsInRange);
     }
 
-    private static IEnumerable<BackupHistoryEntry> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
+    private static IEnumerable<TableValueReader> ReadRunsBefore(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, DateTime before)
     {
         if (task.IsOneTimeBackup)
-            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1)).Select(GetBackupEntry);
+            return ReadTaskEntries(context, table, databaseName, task.TaskId, from: null, to: before.AddTicks(-1));
 
-        return TryReadLastEntryBefore(context.Allocator, table, databaseName, task.TaskId, before.Ticks, out var lastRun) ? [GetBackupEntry(lastRun)] : [];
+        return TryReadLastEntryBefore(context.Allocator, table, databaseName, task.TaskId, before.Ticks, out var lastRun) ? [lastRun] : [];
     }
 
     private static IEnumerable<TableValueReader> ReadGroupEntries(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks)
@@ -1336,14 +1356,13 @@ public class BackupHistoryStorage
 
     private static BackupHistoryEntry GetBackupEntry(TableValueReader result)
     {
-        var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
         var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
         var skippedCount = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.SkippedCount);
 
         return new BackupHistoryEntry
         {
             CreatedAt = ReadCreatedAt(result),
-            DurationInMs = durationInMs == BackupHistorySchema.NoValue ? null : durationInMs,
+            DurationInMs = ReadDurationInMs(result),
             Error = ReadString(result, BackupHistorySchema.BackupHistoryColumns.Error),
             BackupType = (BackupType)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType),
             BackupKind = (BackupKind)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind),
@@ -1359,6 +1378,12 @@ public class BackupHistoryStorage
 
     private static DateTime ReadCreatedAt(TableValueReader result) =>
         new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
+
+    private static long? ReadDurationInMs(TableValueReader result)
+    {
+        var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
+        return durationInMs == BackupHistorySchema.NoValue ? null : durationInMs;
+    }
 
     private static DateTime? ReadLastSkippedAt(TableValueReader result)
     {
