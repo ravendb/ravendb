@@ -1209,13 +1209,20 @@ namespace Voron.Data.Tables
 
         private bool TryFindMatchFromCandidateSections(int size, out long id)
         {
-            using (var it = ActiveCandidateSection.Iterate())
+            long start = long.MinValue;
+            bool seekAgain;
+            do
             {
-                if (it.Seek(long.MinValue))
+                seekAgain = false;
+                using (var it = ActiveCandidateSection.Iterate())
                 {
+                    if (it.Seek(start) == false)
+                        break;
+
                     do
                     {
                         var sectionPageNumber = it.CurrentKey;
+                        var tableTreeChanges = _tableTree.Changes;
 
                         _activeDataSmallSection = new ActiveRawDataSmallSection(_tx, sectionPageNumber);
 
@@ -1231,9 +1238,18 @@ namespace Voron.Data.Tables
                             ActiveCandidateSection.Delete(sectionPageNumber);
                             return true;
                         }
+
+                        // a failed allocation can still defrag a page, and the moved rows can change the table tree that holds the candidates
+                        if (tableTreeChanges != _tableTree.Changes)
+                        {
+                            start = sectionPageNumber + 1;
+                            seekAgain = true;
+                            break;
+                        }
                     } while (it.MoveNext());
                 }
-            }
+            } while (seekAgain);
+
             id = 0;
             return false;
         }

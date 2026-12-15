@@ -4,7 +4,9 @@ using Sparrow.Binary;
 using Sparrow.Server;
 using Tests.Infrastructure;
 using Voron;
+using Voron.Data.RawData;
 using Voron.Data.Tables;
+using Voron.Global;
 using Voron.Impl;
 using Xunit;
 
@@ -13,12 +15,14 @@ namespace FastTests.Voron.Tables
     public class RavenDB_27880_WriteUnderSeek : TableStorageTest
     {
         private static readonly Slice ByValue;
+        private static readonly Slice ByEtag;
 
         static RavenDB_27880_WriteUnderSeek()
         {
             using (StorageEnvironment.GetStaticContext(out var ctx))
             {
                 Slice.From(ctx, "ByValue", ByteStringType.Immutable, out ByValue);
+                Slice.From(ctx, "ByEtag", ByteStringType.Immutable, out ByEtag);
             }
         }
 
@@ -109,6 +113,58 @@ namespace FastTests.Voron.Tables
                 DeleteByKey(tx, second, 1);
 
                 Assert.Throws<InvalidOperationException>(() => seek.MoveNext());
+            }
+        }
+
+        // An allocation from a candidate section whose free space is overstated defrags a page and then fails. The defrag moves rows, and their
+        // entries in the local fixed size index are written to the table tree, which also holds the candidate sections.
+        [RavenFact(RavenTestCategory.Voron)]
+        public unsafe void AnAllocationThatDefragsACandidateSectionAndFailsGoesOnToTheNextCandidate()
+        {
+            using Transaction tx = Env.WriteTransaction();
+            TableSchema.FixedSizeKeyIndexDef byEtag = new TableSchema.FixedSizeKeyIndexDef { StartIndex = 1, IsGlobal = false, Name = ByEtag };
+            TableSchema schema = new TableSchema()
+                .DefineKey(new TableSchema.IndexDef { StartIndex = 0, Count = 1 })
+                .DefineFixedSizeIndex(byEtag);
+            schema.Create(tx, "rows", 16);
+            Table table = tx.OpenTable(schema, "rows");
+
+            const int largeSize = 1950;
+            long nextKey = 0;
+            long Put(int size)
+            {
+                long key = nextKey++;
+                using (table.Allocate(out TableValueBuilder builder))
+                {
+                    builder.Add(Bits.SwapBytes(key));
+                    builder.Add(Bits.SwapBytes(key));
+                    byte* payload = stackalloc byte[size];
+                    builder.Add(payload, size);
+                    return table.Insert(builder);
+                }
+            }
+
+            // the first row of the section is small, so a defrag of its page after it is deleted moves the rows that follow it
+            long firstSection = table.ActiveDataSmallSection.PageNumber;
+            long firstRow = Put(10);
+            while (table.ActiveDataSmallSection.PageNumber == firstSection)
+                Put(largeSize);
+
+            table.Delete(firstRow);
+            ActiveRawDataSmallSection section = new ActiveRawDataSmallSection(tx, firstSection);
+            Assert.True(section.AvailableSpace[0] < largeSize, "the page has room for a large row after a defrag");
+            section.AvailableSpace[0] = Constants.Storage.PageSize / 2;
+            table.ActiveCandidateSection.Add(firstSection);
+
+            long secondSection = table.ActiveDataSmallSection.PageNumber;
+            while (table.ActiveDataSmallSection.PageNumber == secondSection)
+                Put(largeSize);
+
+            Assert.NotEqual(firstSection, table.ActiveDataSmallSection.PageNumber);
+            for (long key = 1; key < nextKey; key++)
+            {
+                Assert.True(table.Read(tx.Allocator, byEtag, key, out TableValueReader reader));
+                Assert.Equal(key, Bits.SwapBytes(reader.ReadLong(0)));
             }
         }
 
