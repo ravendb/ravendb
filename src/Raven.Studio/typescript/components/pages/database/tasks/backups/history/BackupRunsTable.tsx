@@ -63,14 +63,14 @@ export function BackupRunsTable({
                     sortBy: sort.sortBy,
                     descending: sort.isDescending,
                     start: skip,
-                    pageSize: take,
+                    pageSize: take + 1,
                 })
             );
 
             return {
                 items: history.Runs.map(getRunReference),
                 totalResultCount: history.TotalResults,
-                continuationToken: history.Runs.length === take ? String(skip + take) : undefined,
+                continuationToken: history.Runs.length > take ? String(skip + take) : undefined,
                 unreachableNodes: history.UnreachableNodes,
             };
         },
