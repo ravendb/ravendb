@@ -77,11 +77,12 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "Status" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
 
-        let pageRange = (await screen.findByText(/^1-\d+$/)).textContent;
+        let pageRange = (await screen.findByText(/^1-\d+ of \d+\+?$/)).textContent;
         while (!getNextPageButton(screen).disabled) {
             pageRange = await goToNextPage(screen, fireClick);
         }
 
+        expect(pageRange).not.toContain("+");
         await fireClick(filterBar.getByRole("button", { name: /^Status/ }));
         expect(filterBar.getByRole("checkbox", { name: `Failed ${getLastItemNumber(pageRange)}` })).toBeInTheDocument();
     });
@@ -330,11 +331,12 @@ describe("BackupActivityPage", () => {
     it("pages the backups that are not grouped past the first loaded batch", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
         await showWithoutGrouping(screen, fireClick);
-        let pageRange = (await screen.findByText(/^1-\d+$/)).textContent;
+        let pageRange = (await screen.findByText(/^1-\d+ of \d+\+$/)).textContent;
         while (getLastItemNumber(pageRange) <= 100) {
             pageRange = await goToNextPage(screen, fireClick);
         }
 
+        expect(pageRange).toMatch(/\+$/);
         expect(getNextPageButton(screen)).toBeEnabled();
     });
 
@@ -705,11 +707,11 @@ async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fire
 }
 
 function getPageRange(screen: Screen) {
-    return screen.getByText(/^\d+-\d+$/).textContent;
+    return screen.getByText(/^\d+-\d+ of \d+\+?$/).textContent;
 }
 
 function getLastItemNumber(pageRange: string) {
-    return Number(pageRange.split("-")[1]);
+    return Number(pageRange.split(" of ")[0].split("-")[1]);
 }
 
 function getNextPageButton(screen: Screen) {
