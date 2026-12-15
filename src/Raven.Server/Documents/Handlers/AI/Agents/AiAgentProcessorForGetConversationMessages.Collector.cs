@@ -32,7 +32,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
         private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
-        private readonly HashSet<long> _pointsAt = new();
+        private long _earliestPoint = long.MaxValue;
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -295,33 +295,35 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return (writtenAt.Ticks, msg.GetHashCode());
         }
 
-        // trimming can leave one copy of a message with the point and the other without, so either
-        // copy counts: what a later question comes back to is the same point regardless
+        // every message is offered one, carrier or not: a point on a message the detail level hides
+        // is still a point the questions after it come back to. Trimming can also leave one copy of
+        // a message with the point and the other without, so either copy counts.
         private void RememberWhetherItCarriesAPoint(BlittableJsonReaderObject msg)
         {
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _) &&
-                msg.TryGet(ConversationDocument.SeqProperty, out long seq))
-                _pointsAt.Add(seq);
+                msg.TryGet(ConversationDocument.SeqProperty, out long seq) &&
+                seq < _earliestPoint)
+                _earliestPoint = seq;
         }
 
         /// <summary>
-        /// A question can be rewound to when a point comes before it. Settled over the page in order,
-        /// seeded by whether one lies before the page at all.
+        /// Seeded by whether a point lies before the page, then settled against the earliest one in it.
         /// </summary>
         private void MarkTheQuestionsThatCanBeRewoundTo()
         {
             if (_results.Count == 0)
                 return;
 
-            var aPointComesBefore = ConversationPoints.APointComesBefore(_context, _storage, _conversation, _results[0].Seq);
+            var aPointComesBeforeThePage = ConversationPoints.APointComesBefore(_context, _storage, _conversation, _results[0].Seq);
 
             foreach (var message in _results)
             {
                 if (message.CanRewindToHere)
-                    message.CanRewindToHere = aPointComesBefore || _conversation.OnlyTheOpeningComesBefore(message.Seq);
-
-                if (_pointsAt.Contains(message.Seq))
-                    aPointComesBefore = true;
+                {
+                    message.CanRewindToHere = aPointComesBeforeThePage ||
+                                              message.Seq > _earliestPoint ||
+                                              _conversation.OnlyTheOpeningComesBefore(message.Seq);
+                }
             }
         }
 

@@ -1382,5 +1382,74 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
 
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B55_AForkToThePointBeforeTheFirstQuestion_CopiesTheSourcesOpening()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+
+            var fork = await store.AI.ForkConversationAsync("chats/1", "copy/1",
+                await SeqOfTheQuestionAsync(store, "chats/1", "turn 1"));
+
+            Assert.Equal("copy/1", fork.ConversationId);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "copy/1"), 0, "the copy holds the opening and nothing else");
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the source is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B56_AForkToThePointBeforeTheFirstQuestion_OverwritesTheTargetRatherThanCuttingIt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false,
+                parameters: new Dictionary<string, object> { ["company"] = "companies/1" });
+
+            // a conversation the caller names only as the target
+            await RunTurnAsync(database, "chats/other", "other turn 1", snapshotEachTurn: false,
+                parameters: new Dictionary<string, object> { ["company"] = "companies/2" });
+
+            await store.AI.ForkConversationAsync("chats/1", "chats/other",
+                await SeqOfTheQuestionAsync(store, "chats/1", "turn 1"));
+
+            // the target carries the source's opening, not its own cut at a number that means nothing to it
+            var target = await GetDetailedMessagesAsync(store, "chats/other");
+            Assert.Equal("companies/1", target.Parameters["company"]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B57_ATranscriptOffersAPointThatLandedOnAMessageItDoesNotShow()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            // the turn ends in a summary, so the point lands on a message no detail level below Full shows
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: false);
+
+            var questionOfTurnThree = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 3") == true);
+
+            Assert.True(questionOfTurnThree.CanRewindToHere);
+
+            // and the rewind agrees
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
+            Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "chats/1")).Messages,
+                m => m.Content?.Contains("turn 3") == true);
+        }
+
     }
 }

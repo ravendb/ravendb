@@ -66,10 +66,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // an empty list comes only from a rewind that found no snapshot before the named message:
-        // the conversation goes back to its opening
+        // an empty list means no snapshot was taken before the named message, and the state before it
+        // is the source's opening - the one state that needs no revision to rebuild
         if (_revisions.Count == 0)
-            return RewindToTheOpening(context, targetId);
+            return TakeTheOpeningFromTheSource(context, targetId);
 
         var revisionDocs = new List<(string OriginalId, BlittableJsonReaderObject Data)>(_revisions.Count);
         foreach (var rev in _revisions)
@@ -235,27 +235,27 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     }
 
     /// <summary>
-    /// The state before the named message was never stored, so it is taken from the live document,
-    /// which has to hold it whole - checked again here, since the caller checked it on the version it
-    /// read and a turn can have committed since.
+    /// The state before the named message was never stored, so it is taken from the source's live
+    /// document, which has to hold it whole - checked again here, since the caller checked it on the
+    /// version it read and a turn can have committed since.
     /// </summary>
-    private long RewindToTheOpening(DocumentsOperationContext context, string targetId)
+    private long TakeTheOpeningFromTheSource(DocumentsOperationContext context, string targetId)
     {
-        using var document = _database.DocumentsStorage.Get(context, targetId);
+        using var document = _database.DocumentsStorage.Get(context, _sourceConversationId);
         if (document == null)
-            throw new BadRequestException($"Cannot rewind conversation '{targetId}': it does not exist.");
+            throw new BadRequestException($"Cannot take conversation '{_sourceConversationId}' back to its opening: it does not exist.");
 
-        var conversation = ConversationDocument.ToDocument(targetId, document.Data, maxModelIterationsPerCall: 0);
+        var conversation = ConversationDocument.ToDocument(_sourceConversationId, document.Data, maxModelIterationsPerCall: 0);
         if (conversation.Messages.Count == 0)
-            throw new BadRequestException($"Cannot rewind conversation '{targetId}': it has no messages.");
+            throw new BadRequestException($"Cannot take conversation '{_sourceConversationId}' back to its opening: it has no messages.");
 
         // the caller checked this against the version it read; a turn can have committed since, and
         // what it wrote decides whether there is still anything to come back to
         if (conversation.OnlyTheOpeningComesBefore(_rewindFromSeq) == false)
         {
             throw new ConcurrencyException(
-                $"Cannot rewind conversation '{targetId}' to message {_rewindFromSeq}: the conversation changed and no " +
-                "longer holds what came before that message. Read it again and decide where to rewind to.");
+                $"Cannot take conversation '{_sourceConversationId}' back to message {_rewindFromSeq}: the conversation changed " +
+                "and no longer holds what came before that message. Read it again and decide where to go back to.");
         }
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
