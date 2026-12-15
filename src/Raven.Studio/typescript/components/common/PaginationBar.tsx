@@ -178,15 +178,23 @@ function PageInput({ page, totalPages, onPageChange }: PageInputProps) {
     );
 }
 
-function formatItemsRange({ firstItemNumber, lastItemNumber, totalCount }: PaginationBarState): string {
+function formatItemsRange({
+    page,
+    totalPages,
+    firstItemNumber,
+    lastItemNumber,
+    totalCount,
+}: PaginationBarState): string {
     if (firstItemNumber === 0) {
         return "No items";
     }
 
     const range = `${firstItemNumber.toLocaleString()}-${lastItemNumber.toLocaleString()}`;
-    const total = totalCount ? ` of ${totalCount.toLocaleString()}` : "";
+    if (totalCount == null) {
+        return `${range} of ${lastItemNumber.toLocaleString()}${page < totalPages ? "+" : ""}`;
+    }
 
-    return range + total;
+    return totalCount ? `${range} of ${totalCount.toLocaleString()}` : range;
 }
 
 function toPageSizeOption(pageSize: number): SelectOption<number> {
