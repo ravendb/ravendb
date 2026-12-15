@@ -16,6 +16,8 @@ namespace Raven.Client.Json
     {
         private static readonly TaskCompletionSource<object> Sentinel = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        internal static readonly string OperationCanceledMessage = new OperationCanceledException().Message;
+
         private TaskCompletionSource<object> _tcs;
 
         private Stream _requestStream;
@@ -40,52 +42,8 @@ namespace Raven.Client.Json
                 ? Task.CompletedTask // SerializeToStreamAsync was never called
                 : _tcs!.Task;
 
-        // Over HTTP/2 a server can respond before reading the whole body and never read the rest
-        internal async Task WaitForRequestBodyAsync(Task requestBodyTask, HttpResponseMessage response, CancellationToken token)
-        {
-            if (response == null)
-            {
-                await requestBodyTask.ConfigureAwait(false);
-                return;
-            }
-
-            Task bufferResponseTask = null;
-            try
-            {
-                if (response.IsSuccessStatusCode == false)
-                {
-                    bufferResponseTask = response.Content.LoadIntoBufferAsync();
-                    await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
-
-                    AbortUpload();
-                }
-
-                await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
-            }
-            catch (Exception e)
-            {
-                AbortUpload();
-                response.Dispose();
-
-                await requestBodyTask.ConfigureAwait(false);
-
-                bufferResponseTask?.IgnoreUnobservedExceptions();
-
-                if (token.IsCancellationRequested && e is OperationCanceledException or HttpRequestException)
-                {
-#if NETSTANDARD2_0 || NETSTANDARD2_1
-                    throw new TaskCanceledException(new OperationCanceledException().Message, e);
-#else
-                    throw new TaskCanceledException(new OperationCanceledException().Message, e, token);
-#endif
-                }
-
-                throw;
-            }
-        }
-
-        // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write
-        private void AbortUpload()
+        // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write.
+        internal void AbortUpload()
         {
             var stream = Volatile.Read(ref _requestStream); // SerializeToStreamAsync clears the field concurrently
             if (stream == null)

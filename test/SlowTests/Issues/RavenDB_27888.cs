@@ -23,6 +23,7 @@ using Raven.Server;
 using Raven.Server.Config;
 using Raven.Server.Documents;
 using Raven.Server.Documents.ETL.Providers.Raven;
+using Raven.Server.NotificationCenter.Notifications.Details;
 using Sparrow.Server;
 using Tests.Infrastructure;
 using Xunit;
@@ -37,6 +38,10 @@ namespace SlowTests.Issues;
 public class RavenDB_27888 : RavenTestBase
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(1);
+
+    private const string DestinationErrorMessage = "Cannot have a '(' in this position";
+
+    private const int LargeOrdersCount = 256;
 
     // the upper bound of every wait, which only a failing test reaches
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(15);
@@ -112,25 +117,43 @@ public class RavenDB_27888 : RavenTestBase
         AssertSameError(expected, actual);
     }
 
-    [RavenFact(RavenTestCategory.Etl)]
-    public async Task Load_rejected_early_by_destination_fails_within_load_request_timeout()
+    [RavenFact(RavenTestCategory.ClientApi)]
+    public async Task Request_accepted_early_while_the_upload_continues_succeeds()
     {
         await using var destination = await FakeDestination.StartAsync();
+
+        destination.Behavior = BatchBehavior.AcceptEarlyAndKeepReading;
+        var exception = await SaveLargeBatchAndGetExceptionAsync(destination, WaitTimeout);
+
+        Assert.True(destination.RespondedEarly, "the destination did not respond before reading the whole request body");
+        Assert.Null(exception);
+    }
+
+    [RavenFact(RavenTestCategory.Etl)]
+    public async Task Load_rejected_early_by_destination_fails_with_the_destination_error()
+    {
+        await using var destination = await FakeDestination.StartAsync();
+        destination.Behavior = BatchBehavior.RejectEarlyAndCompleteResponse;
         using var src = GetHttp2OnlySourceStore();
 
-        var etl = await AddEtlTo(src, destination, loadRequestTimeoutInSec: (int)RequestTimeout.TotalSeconds);
+        // a load request timeout far beyond the wait, so only the destination's error can end the load in time
+        var etl = await AddEtlTo(src, destination, loadRequestTimeoutInSec: 300);
         StoreLargeOrders(src);
 
         Assert.True(await destination.BatchReceived.WaitAsync(WaitTimeout), "the destination never received the batch");
 
-        var loadErrorRecorded = await WaitForValueAsync(() => etl.Statistics.LastLoadErrorTime != null, true, timeout: (int)WaitTimeout.TotalMilliseconds, interval: 100);
-        Assert.True(loadErrorRecorded, $"the ETL load was still running {WaitTimeout} after the destination rejected the batch (load request timeout: {RequestTimeout})");
+        var loadErrorRecorded = await WaitForValueAsync(() => etl.Statistics.LastAlert != null, true, timeout: (int)WaitTimeout.TotalMilliseconds, interval: 100);
+        Assert.True(loadErrorRecorded, $"the ETL load was still running {WaitTimeout} after the destination rejected the batch");
+
+        var details = Assert.IsType<EtlErrorsDetails>(etl.Statistics.LastAlert.Details);
+        Assert.Contains(details.Errors, e => e.Error.Contains(DestinationErrorMessage));
     }
 
     [RavenFact(RavenTestCategory.Etl)]
     public async Task Disabling_etl_releases_read_transaction_of_load_rejected_early_by_destination()
     {
         await using var destination = await FakeDestination.StartAsync();
+        destination.Behavior = BatchBehavior.RejectEarlyAndKeepResponseOpen; // the load hangs until the task is disabled
         using var src = GetHttp2OnlySourceStore();
 
         var etl = await AddEtlTo(src, destination, loadRequestTimeoutInSec: 300);
@@ -151,6 +174,13 @@ public class RavenDB_27888 : RavenTestBase
     }
 
     private static async Task<Exception> SaveLargeBatchAndGetErrorAsync(FakeDestination destination, TimeSpan? requestTimeout, TimeSpan? cancelAfter = null)
+    {
+        var exception = await SaveLargeBatchAndGetExceptionAsync(destination, requestTimeout, cancelAfter);
+        Assert.True(exception != null, $"the request was expected to fail (behavior: {destination.Behavior})");
+        return exception;
+    }
+
+    private static async Task<Exception> SaveLargeBatchAndGetExceptionAsync(FakeDestination destination, TimeSpan? requestTimeout, TimeSpan? cancelAfter = null)
     {
         using var store = new DocumentStore
         {
@@ -181,9 +211,7 @@ public class RavenDB_27888 : RavenTestBase
 
         session.Dispose();
 
-        var exception = await Record.ExceptionAsync(() => saveChanges);
-        Assert.True(exception != null, $"the request was expected to fail (behavior: {destination.Behavior})");
-        return exception;
+        return await Record.ExceptionAsync(() => saveChanges);
     }
 
     private static void AssertRespondedBeforeTheRequestFailed(FakeDestination destination)
@@ -269,7 +297,7 @@ public class RavenDB_27888 : RavenTestBase
         var random = new Random(12345);
         var payload = new byte[16 * 1024];
 
-        for (int i = 0; i < 256; i++)
+        for (int i = 0; i < LargeOrdersCount; i++)
         {
             random.NextBytes(payload);
             yield return ($"orders/{i}", new Order { Payload = Convert.ToBase64String(payload) });
@@ -303,16 +331,19 @@ public class RavenDB_27888 : RavenTestBase
 
     private enum BatchBehavior
     {
-        // the way a 4.2 server rejects a Zstd body: it reads only the start of the request body, fails to parse it, and responds with an error
-        // without consuming the rest or resetting the stream
+        // reads only the start of the request body, responds with an error, and never ends the response or resets the stream
         RejectEarlyAndKeepResponseOpen,
 
-        // like RejectEarlyAndKeepResponseOpen, but the response is complete (END_STREAM), while the request stream stays open and half-read
+        // the way a 4.2 server rejects a Zstd body: it reads only the start of the request body, fails to parse it, and responds with a
+        // complete error response (END_STREAM), without consuming the rest of the request body or resetting the stream
         RejectEarlyAndCompleteResponse,
 
         // like RejectEarlyAndCompleteResponse, but the response is a success with an empty body, so the client has nothing to buffer and
         // disposing the response does not abort the upload
         AcceptEarlyAndCompleteResponse,
+
+        // reads only the start of the request body and sends the headers of a success, then reads the rest and sends the batch result
+        AcceptEarlyAndKeepReading,
 
         // a well-behaved server rejecting the batch
         ReadWholeBodyThenReject,
@@ -326,7 +357,10 @@ public class RavenDB_27888 : RavenTestBase
     {
         public const string DatabaseName = "dest";
 
-        private const string Error = "{\"Type\":\"System.IO.InvalidDataException\",\"Message\":\"Cannot have a '(' in this position\",\"Error\":\"System.IO.InvalidDataException: Cannot have a '(' in this position\"}";
+        private const string Error = "{\"Type\":\"System.IO.InvalidDataException\",\"Message\":\"" + DestinationErrorMessage + "\",\"Error\":\"System.IO.InvalidDataException: " + DestinationErrorMessage + "\"}";
+
+        private static readonly string BatchResult = "{\"Results\":[" + string.Join(",", Enumerable.Range(0, LargeOrdersCount).Select(i =>
+            $"{{\"Type\":\"PUT\",\"@id\":\"orders/{i}\",\"@collection\":\"Orders\",\"@change-vector\":\"A:{i + 1}-AAAAAAAAAAAAAAAAAAAAAA\",\"@last-modified\":\"2026-01-01T00:00:00.0000000Z\"}}")) + "]}";
 
         private readonly WebApplication _app;
         private readonly CancellationTokenSource _shutdown = new();
@@ -371,6 +405,23 @@ public class RavenDB_27888 : RavenTestBase
                 case BatchBehavior.ReadWholeBodyThenReject:
                     await ctx.Request.Body.CopyToAsync(Stream.Null);
                     await WriteErrorAsync(ctx);
+                    BatchReceived.Set();
+                    return;
+
+                case BatchBehavior.AcceptEarlyAndKeepReading:
+                    _ = await ctx.Request.Body.ReadAsync(new byte[16]);
+
+                    ctx.Response.StatusCode = StatusCodes.Status201Created;
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.StartAsync();
+                    await ctx.Response.Body.FlushAsync(); // StartAsync alone doesn't send the headers
+                    RespondedEarly = true;
+
+                    // the rest of the body exceeds the flow-control window, so the client gets the headers while its upload is still running
+                    await Task.Delay(RequestTimeout);
+                    await ctx.Request.Body.CopyToAsync(Stream.Null);
+
+                    await ctx.Response.WriteAsync(BatchResult);
                     BatchReceived.Set();
                     return;
 

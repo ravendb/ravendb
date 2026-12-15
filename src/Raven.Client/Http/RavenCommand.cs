@@ -126,8 +126,52 @@ namespace Raven.Client.Http
                     var requestBodyTask = bjc.EnsureCompletedAsync();
 
                     if (requestBodyTask.IsCompleted == false)
-                        await bjc.WaitForRequestBodyAsync(requestBodyTask, response, token).ConfigureAwait(false);
+                        await WaitForRequestBodyAsync(bjc, requestBodyTask, response, token).ConfigureAwait(false);
                 }
+            }
+        }
+
+        // Over HTTP/2 a server can respond before reading the whole body and never read the rest
+        private static async Task WaitForRequestBodyAsync(BlittableJsonContent content, Task requestBodyTask, HttpResponseMessage response, CancellationToken token)
+        {
+            if (response == null)
+            {
+                await requestBodyTask.ConfigureAwait(false);
+                return;
+            }
+
+            Task bufferResponseTask = null;
+            try
+            {
+                if (response.IsSuccessStatusCode == false)
+                {
+                    bufferResponseTask = response.Content.LoadIntoBufferAsync();
+                    await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
+
+                    content.AbortUpload();
+                }
+
+                await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                content.AbortUpload();
+                response.Dispose();
+
+                await requestBodyTask.ConfigureAwait(false);
+
+                bufferResponseTask?.IgnoreUnobservedExceptions();
+
+                if (token.IsCancellationRequested && e is OperationCanceledException or HttpRequestException)
+                {
+#if NETSTANDARD2_0 || NETSTANDARD2_1
+                    throw new TaskCanceledException(BlittableJsonContent.OperationCanceledMessage, e);
+#else
+                    throw new TaskCanceledException(BlittableJsonContent.OperationCanceledMessage, e, token);
+#endif
+                }
+
+                throw;
             }
         }
 
