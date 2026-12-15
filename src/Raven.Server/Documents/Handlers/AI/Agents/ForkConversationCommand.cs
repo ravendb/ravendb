@@ -13,7 +13,9 @@ using Sparrow.Json.Parsing;
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
-/// Creates a forked conversation from revision data referenced by a snapshot token.
+/// Writes a conversation as one of its points has it: the revisions that point froze, mapped onto
+/// the target, or - when nothing was frozen before the named message - the source's opening, taken
+/// from its live document. The target may be the source itself, which is how a rewind works.
 /// </summary>
 internal sealed class ForkConversationCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
 {
