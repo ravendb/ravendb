@@ -252,7 +252,7 @@ public class ServerBackupRunner : IDisposable
                 var result = _serverStore.DatabasesLandlord.TryGetOrCreateDatabase(backupState.DatabaseName);
                 if (result.DatabaseStatus != DatabasesLandlord.DatabaseSearchResult.Status.Database)
                 {
-                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonTaskDeleted, GetCancelReasonText(CancelReasonTaskDeleted));
+                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonTaskDeleted, GetCancelReasonText(CancelReasonTaskDeleted), LogLevel.Debug);
                     return;
                 }
 
@@ -270,13 +270,13 @@ public class ServerBackupRunner : IDisposable
             {
                 if (ReferenceEquals(GetDatabaseStateByTaskId(backupState.DatabaseName, backupState.Configuration.TaskId), backupState) == false)
                 {
-                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonTaskDeleted, GetCancelReasonText(CancelReasonTaskDeleted));
+                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonTaskDeleted, GetCancelReasonText(CancelReasonTaskDeleted), LogLevel.Debug);
                     return;
                 }
 
-                if (CanStartAfterDatabaseLoad(backupState, out var category, out var detail, out var reason) == false)
+                if (CanStartAfterDatabaseLoad(backupState, out var category, out var failedPolicy, out var reason) == false)
                 {
-                    FinishRunning(backupState, category, detail, reason);
+                    FinishRunning(backupState, category, failedPolicy.Name, reason, failedPolicy.LogLevel);
                     return;
                 }
 
@@ -285,7 +285,7 @@ public class ServerBackupRunner : IDisposable
             catch (Exception e)
             {
                 OnBackupStartFailure(backupState, nextBackup.IsFull, startTimeInUtc, e);
-                FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
+                FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), LogLevel.Debug, reschedule: true);
                 return;
             }
 
@@ -326,13 +326,13 @@ public class ServerBackupRunner : IDisposable
                 backupTask.TaskCancelToken.Dispose();
 
                 var cancelReason = BackupDisabledPolicy.IsDisabled(backupState.Configuration, out _, out _) ? CancelReasonDisabled : CancelReasonTaskDeleted;
-                FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason));
+                FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), LogLevel.Debug);
                 return false;
             }
 
             var tcs = new TaskCompletionSource<IOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            backupState.AddToDecisionLog(BackupDecisionCategory.Started, detail: null, reason: null, DateTime.UtcNow);
+            backupState.AddToDecisionLog(BackupDecisionCategory.Started, detail: null, reason: null, DateTime.UtcNow, LogLevel.Info);
 
             var task = database.Operations.AddLocalOperation(
                 operationId,
@@ -349,7 +349,7 @@ public class ServerBackupRunner : IDisposable
         catch (Exception e)
         {
             OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, e);
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), LogLevel.Debug, reschedule: true);
 
             if (isBackupNow)
                 throw;
@@ -402,9 +402,9 @@ public class ServerBackupRunner : IDisposable
         return string.Join(" -> ", messages);
     }
 
-    private void FinishRunning(DatabaseBackupState backupState, BackupDecisionCategory category, string detail, string reason, bool reschedule = false, TimeSpan? elapsed = null)
+    private void FinishRunning(DatabaseBackupState backupState, BackupDecisionCategory category, string detail, string reason, LogLevel logLevel, bool reschedule = false, TimeSpan? elapsed = null)
     {
-        backupState.AddToDecisionLog(category, detail, reason, DateTime.UtcNow);
+        backupState.AddToDecisionLog(category, detail, reason, DateTime.UtcNow, logLevel);
 
         if (TryGetTestingStuff(backupState.DatabaseName, out var value))
         {
@@ -463,7 +463,7 @@ public class ServerBackupRunner : IDisposable
 
         if (DisableOngoingTasksPolicy.Instance.CanDoBackup(context: null, _serverStore, backupState, now, out var reason, out var category) == false)
         {
-            backupState.AddToDecisionLog(category, DisableOngoingTasksPolicy.Instance.Name, reason, now);
+            backupState.AddToDecisionLog(category, DisableOngoingTasksPolicy.Instance.Name, reason, now, DisableOngoingTasksPolicy.Instance.LogLevel);
             throw new InvalidOperationException($"Backup task is disabled via marker file for database '{database.Name}'.");
         }
 
@@ -472,7 +472,7 @@ public class ServerBackupRunner : IDisposable
             if (BackupRunningPolicy.Instance.CanDoBackup(context: null, _serverStore, backupState, now, out reason, out category) == false || backupState.Running.Raise() == false)
             {
                 var exception = CreateBackupAlreadyRunningException(backupState);
-                backupState.AddToDecisionLog(category, BackupRunningPolicy.Instance.Name, reason ?? exception.Message, now);
+                backupState.AddToDecisionLog(category, BackupRunningPolicy.Instance.Name, reason ?? exception.Message, now, BackupRunningPolicy.Instance.LogLevel);
 
                 if (backupState.Logger.IsWarnEnabled)
                     backupState.Logger.Warn(exception.Message);
@@ -498,7 +498,7 @@ public class ServerBackupRunner : IDisposable
         catch (Exception e)
         {
             if (e is ConcurrentBackupsLimitReachedException)
-                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, e.Message, now);
+                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, e.Message, now, LogLevel.Info);
 
             backupState.Running.Lower();
             throw;
@@ -520,7 +520,7 @@ public class ServerBackupRunner : IDisposable
                 continue;
 
             var message = $"Failed to start Backup Task: '{backupName}'. The task cannot run because {policy.StartFailureReason}.";
-            backupState?.AddToDecisionLog(BackupDecisionCategory.HeldBack, policy.Name, message, DateTime.UtcNow);
+            backupState?.AddToDecisionLog(BackupDecisionCategory.HeldBack, policy.Name, message, DateTime.UtcNow, policy.LogLevel);
             throw new BackupDelayException(message);
         }
     }
@@ -536,7 +536,7 @@ public class ServerBackupRunner : IDisposable
         }
         catch (Exception e)
         {
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e), LogLevel.Debug, reschedule: true);
             tcs.TrySetException(e);
         }
 
@@ -575,7 +575,7 @@ public class ServerBackupRunner : IDisposable
 
                 backupState.BackupStatus = runningBackupStatus;
 
-                FinishRunning(backupState, BackupDecisionCategory.Completed, detail: null, reason: null, reschedule: true, elapsed: backupResult?.Elapsed);
+                FinishRunning(backupState, BackupDecisionCategory.Completed, detail: null, reason: null, LogLevel.Debug, reschedule: true, elapsed: backupResult?.Elapsed);
                 tcs.SetResult(backupResult);
             }
 
@@ -609,7 +609,7 @@ public class ServerBackupRunner : IDisposable
             backupState.BackupStatus = runningBackupStatus;
 
             var cancelReason = backupState.CancelReason ?? (database.DatabaseShutdown.IsCancellationRequested ? CancelReasonUnloaded : CancelReasonUser);
-            FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), LogLevel.Debug, reschedule: true);
             tcs.SetCanceled();
         }
         catch (Exception e)
@@ -619,7 +619,7 @@ public class ServerBackupRunner : IDisposable
 
             backupState.BackupStatus = runningBackupStatus;
 
-            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e.ExtractSingleInnerException()), reschedule: true);
+            FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(e.ExtractSingleInnerException()), LogLevel.Debug, reschedule: true);
             tcs.SetException(e);
         }
     }
@@ -831,27 +831,28 @@ public class ServerBackupRunner : IDisposable
         {
             case TaskStatus.Disabled:
                 BackupDisabledPolicy.IsDisabled(backupState.Configuration, out var reason, out var category);
-                AddDecisionIfChanged(backupState, category, BackupDisabledPolicy.Instance.Name, reason, now);
+                AddDecisionIfChanged(backupState, category, BackupDisabledPolicy.Instance, reason, now);
                 break;
 
             case TaskStatus.ActiveByOtherNode:
             case TaskStatus.MissingResponsibleNode:
                 BackupShouldRunOnThisNodePolicy.CanRunOnThisNode(taskState, responsibleNodeTag, backupState, out reason, out category);
-                AddDecisionIfChanged(backupState, category, BackupShouldRunOnThisNodePolicy.Instance.Name, reason, now);
+                AddDecisionIfChanged(backupState, category, BackupShouldRunOnThisNodePolicy.Instance, reason, now);
                 break;
 
             case TaskStatus.ActiveByCurrentNode when wasStale:
-                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}' again.", now);
+                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}' again.", now,
+                    BackupShouldRunOnThisNodePolicy.Instance.LogLevel);
                 break;
         }
     }
 
-    private static void AddDecisionIfChanged(DatabaseBackupState backupState, BackupDecisionCategory category, string detail, string reason, DateTime now)
+    private static void AddDecisionIfChanged(DatabaseBackupState backupState, BackupDecisionCategory category, IDatabaseBackupPolicy policy, string reason, DateTime now)
     {
-        if (backupState.TryGetLatestDecision(out var latest) && latest.IsSameAs(category, detail, reason))
+        if (backupState.TryGetLatestDecision(out var latest) && latest.IsSameAs(category, policy.Name, reason))
             return;
 
-        backupState.AddToDecisionLog(category, detail, reason, now);
+        backupState.AddToDecisionLog(category, policy.Name, reason, now, policy.LogLevel);
     }
 
     private void UpdatePeriodicBackup(string databaseName, long taskId,
@@ -1089,10 +1090,7 @@ public class ServerBackupRunner : IDisposable
         {
             if (backupPolicy.CanDoBackup(_serverStore, now, backupState.OriginalDatabaseName, out string reason, out var category) == false)
             {
-                if (_logger.IsDebugEnabled)
-                    _logger.Debug(reason);
-
-                Decisions.AddServerDecision(category, backupPolicy.Name, reason, now, backupPolicy.HeldUntil);
+                Decisions.AddServerDecision(category, backupPolicy.Name, reason, now, backupPolicy.HeldUntil, backupPolicy.LogLevel);
 
                 failedPolicy = backupPolicy;
                 return false;
@@ -1112,13 +1110,10 @@ public class ServerBackupRunner : IDisposable
 
         if (afterRefusal == false)
         {
-            if (_logger.IsDebugEnabled)
-                _logger.Debug(reason);
-
-            Decisions.AddServerDecision(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, reason, now, heldUntil: null);
+            Decisions.AddServerDecision(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, reason, now, heldUntil: null, LogLevel.Debug);
         }
 
-        backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, reason, now);
+        backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, ConcurrentBackupDetail, reason, now, LogLevel.Info);
 
         return false;
     }
@@ -1146,7 +1141,7 @@ public class ServerBackupRunner : IDisposable
             testingStuffInternal.SimulateActiveByOtherNodeStatus_Reschedule)
         {
             var reason = $"Cannot start backup {backupState} because SimulateActiveByOtherNodeStatus_Reschedule is set.";
-            backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, reason, now);
+            backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, reason, now, BackupShouldRunOnThisNodePolicy.Instance.LogLevel);
             UpdatePeriodicBackup(backupState.DatabaseName, backupState.Configuration.TaskId, backupState.Configuration, TaskStatus.ActiveByOtherNode);
             return false;
         }
@@ -1158,10 +1153,7 @@ public class ServerBackupRunner : IDisposable
             {
                 if (backupPolicy.CanDoBackup(context, _serverStore, backupState, now, out string reason, out var category) == false)
                 {
-                    if (_logger.IsDebugEnabled)
-                        _logger.Debug($"{backupState}: {reason}");
-
-                    backupState.AddToDecisionLog(category, backupPolicy.Name, reason, now);
+                    backupState.AddToDecisionLog(category, backupPolicy.Name, reason, now, backupPolicy.LogLevel);
 
                     // returned so Run can tell NoChangesPolicy apart: an idle database without changes is not woken, only its status is saved
                     failedPolicy = backupPolicy;
@@ -1420,26 +1412,26 @@ public class ServerBackupRunner : IDisposable
         {
             case DatabaseConcurrentLoadTimeoutException:
                 FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseLoadedPolicy.Instance.Name,
-                    "Too many databases are loading at the same time. The backup will be retried on the next run.");
+                    "Too many databases are loading at the same time. The backup will be retried on the next run.", DatabaseLoadedPolicy.Instance.LogLevel);
                 return;
 
             case DatabaseDisabledException:
-                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.");
+                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.", DatabaseStatePolicy.Instance.LogLevel);
                 return;
 
             case DatabaseRestoringException:
-                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is being restored.");
+                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is being restored.", DatabaseStatePolicy.Instance.LogLevel);
                 return;
 
             case DatabaseNotRelevantException:
-                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database isn't hosted on this node.");
+                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database isn't hosted on this node.", DatabaseStatePolicy.Instance.LogLevel);
                 return;
 
             case ObjectDisposedException:
             case OperationCanceledException:
                 if (_serverStore.ServerShutdown.IsCancellationRequested)
                 {
-                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonUnloaded, GetCancelReasonText(CancelReasonUnloaded));
+                    FinishRunning(backupState, BackupDecisionCategory.Cancelled, CancelReasonUnloaded, GetCancelReasonText(CancelReasonUnloaded), LogLevel.Debug);
                     return;
                 }
 
@@ -1447,7 +1439,7 @@ public class ServerBackupRunner : IDisposable
         }
 
         OnBackupStartFailure(backupState, isFullBackup, startTimeInUtc, exception);
-        FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(exception), reschedule: true);
+        FinishRunning(backupState, BackupDecisionCategory.Failed, detail: null, GetFailureReason(exception), LogLevel.Debug, reschedule: true);
     }
 
     internal void OnIdleDatabaseUnloaded(DocumentDatabase database, IdleDatabaseSnapshot idleSnapshot)
@@ -1714,7 +1706,7 @@ public class ServerBackupRunner : IDisposable
         backupState.NextBackup = backupState.Stale ? null : backupState.GetNextBackupIfActive(backupStatus, out _);
     }
 
-    private bool CanStartAfterDatabaseLoad(DatabaseBackupState backupState, out BackupDecisionCategory category, out string detail, out string reason)
+    private bool CanStartAfterDatabaseLoad(DatabaseBackupState backupState, out BackupDecisionCategory category, out IDatabaseBackupPolicy failedPolicy, out string reason)
     {
         var now = DateTime.UtcNow;
 
@@ -1726,7 +1718,7 @@ public class ServerBackupRunner : IDisposable
                 if (backupPolicy.CanDoBackup(context, _serverStore, backupState, now, out reason, out category))
                     continue;
 
-                detail = backupPolicy.Name;
+                failedPolicy = backupPolicy;
 
                 if (backupPolicy == DisableOngoingTasksPolicy.Instance)
                 {
@@ -1741,7 +1733,7 @@ public class ServerBackupRunner : IDisposable
         }
 
         category = default;
-        detail = null;
+        failedPolicy = null;
         reason = null;
         return true;
     }

@@ -80,7 +80,7 @@ public sealed class BackupDecisionTracker
         };
     }
 
-    internal BackupDecision AddServerDecision(BackupDecisionCategory category, string detail, string reason, DateTime now, DateTime? heldUntil)
+    internal BackupDecision AddServerDecision(BackupDecisionCategory category, string detail, string reason, DateTime now, DateTime? heldUntil, LogLevel logLevel)
     {
         BackupDecision decision;
         bool isNewDecision;
@@ -92,13 +92,16 @@ public sealed class BackupDecisionTracker
             isNewDecision = decision.Count == 1;
         }
 
-        if (isNewDecision && _logger.IsInfoEnabled)
-            _logger.Info($"Server backup decision: {category}, detail: '{detail}', reason: '{reason}'.");
+        if (isNewDecision == false)
+            return decision;
+
+        if (_logger.IsEnabled(logLevel))
+            _logger.Log(logLevel, $"Server backup decision: {category}, detail: '{detail}', reason: '{reason}'.");
 
         return decision;
     }
 
-    internal void AddDecision(DatabaseBackupState backupState, BackupDecisionLog decisionLog, BackupDecisionCategory category, string detail, string reason, DateTime now)
+    internal void AddDecision(DatabaseBackupState backupState, BackupDecisionLog decisionLog, BackupDecisionCategory category, string detail, string reason, DateTime now, LogLevel logLevel)
     {
         bool isNewDecision;
 
@@ -115,8 +118,11 @@ public sealed class BackupDecisionTracker
             }
         }
 
-        if (isNewDecision && backupState.Logger.IsInfoEnabled)
-            backupState.Logger.Info($"Backup decision for {backupState}: {category}, detail: '{detail}', reason: '{reason}'.");
+        if (isNewDecision == false)
+            return;
+
+        if (backupState.Logger.IsEnabled(logLevel))
+            backupState.Logger.Log(logLevel, $"Backup decision for {backupState}: {category}, detail: '{detail}', reason: '{reason}'.");
     }
 
     private long NextDecisionId()

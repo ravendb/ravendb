@@ -1,4 +1,5 @@
 ﻿using System;
+using Sparrow.Logging;
 
 namespace Raven.Server.ServerWide.Backups.Policies.Server;
 
@@ -13,6 +14,8 @@ public class ServerStartupPolicy : IServerBackupPolicy
     }
 
     public string Name => "Startup";
+
+    public LogLevel LogLevel => LogLevel.Debug;
 
     public DateTime? HeldUntil => null;
 
