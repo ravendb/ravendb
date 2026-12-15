@@ -36,15 +36,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         using (context.OpenReadTransaction())
         {
+            var storage = RequestHandler.Database.DocumentsStorage;
+
             Document document;
+            var theOpening = false;
+
             if (seq.HasValue == false)
             {
-                document = RequestHandler.Database.DocumentsStorage.Get(context, conversationId);
+                document = storage.Get(context, conversationId);
             }
             else
             {
-                var storage = RequestHandler.Database.DocumentsStorage;
-
                 using var pointInDocument = storage.Get(context, pointIn);
                 if (pointInDocument?.Data == null)
                 {
@@ -55,9 +57,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 var pointInConversation = ConversationDocument.ToDocument(pointIn, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
                 var point = ConversationPoints.Before(context, storage, pointInConversation, seq.Value);
 
-                document = point.SnapshotToken == null
-                    ? null
-                    : GetSnapshotRevision(context, SnapshotToken.Parse(point.SnapshotToken), conversationId);
+                if (point.SnapshotToken == null)
+                {
+                    // nothing was frozen before that message, so what it comes back to is the opening the
+                    // conversation started from, which only its own live document holds
+                    theOpening = string.Equals(conversationId, pointIn, StringComparison.OrdinalIgnoreCase);
+                    document = theOpening ? storage.Get(context, conversationId) : null;
+                }
+                else
+                {
+                    document = GetSnapshotRevision(context, SnapshotToken.Parse(point.SnapshotToken), pointIn, conversationId);
+                }
             }
 
             if (document == null)
@@ -71,6 +81,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
             // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
             // so we borrow the source array reference instead of paying for a full-array clone.
             var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+            if (theOpening)
+                conversation.TakeBackToTheOpening(seq.Value);
 
             var collector = new Collector(context, RequestHandler.Database.DocumentsStorage, conversation, pageSize, detailLevel, before, after);
             collector.Collect();
@@ -86,9 +99,12 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 HasMoreMessages = collector.HasMoreMessages,
                 SubConversationIds = conversation.SubConversationIds.ToList(),
                 Messages = messages,
+                // coming back to the opening takes the attachments with it, the way the rewind does
                 Attachments = seq.HasValue == false
                     ? ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(RequestHandler.Database, context, conversationId)
-                    : GetAttachmentNames(document)
+                    : theOpening
+                        ? new List<string>()
+                        : GetAttachmentNames(document)
             };
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream(), token.Token))
@@ -99,12 +115,16 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
     }
 
     /// <summary>The revision of <paramref name="conversationId"/> (the root or a sub-conversation) in the snapshot, or null</summary>
-    private Document GetSnapshotRevision(DocumentsOperationContext context, SnapshotToken snapshot, string conversationId)
+    private Document GetSnapshotRevision(DocumentsOperationContext context, SnapshotToken snapshot, string pointIn, string conversationId)
     {
         for (var i = 0; i < snapshot.RevisionCount; i++)
         {
             var revision = RequestHandler.Database.DocumentsStorage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
-            if (revision != null && string.Equals(revision.Id, conversationId, StringComparison.OrdinalIgnoreCase))
+
+            // an inherited point names the revisions of the conversation it was taken from, under its ids
+            if (revision != null &&
+                string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointIn), conversationId,
+                    StringComparison.OrdinalIgnoreCase))
                 return revision;
 
             revision?.Dispose();

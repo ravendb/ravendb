@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
@@ -228,6 +229,84 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F15_GetConversationMessages_AtAnOpeningPoint_ReturnsTheOpening()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+
+            // nothing was ever frozen, and the transcript still offers the first question
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
+            Assert.True(firstQuestion.CanRewindToHere);
+
+            var opening = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                Seq = firstQuestion.Seq,
+                PageSize = 100
+            });
+
+            Assert.NotNull(opening);
+            Assert.Equal("chats/1", opening.ConversationId);
+            Assert.DoesNotContain(opening.Messages, m => m.Content?.Contains("turn 1") == true);
+            Assert.DoesNotContain(opening.Messages, m => m.Content?.Contains("turn 2") == true);
+            Assert.Empty(opening.SubConversationIds);
+            Assert.Empty(opening.Attachments);
+
+            // and the conversation itself is left as it was
+            Assert.Contains((await GetDetailedMessagesAsync(store, "chats/1")).Messages, m => m.Content?.Contains("turn 2") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F16_GetConversationMessages_ReadsACopyAtAPointItInherited()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+
+            var atTheFirstTurn = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "forked/1",
+                Seq = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2"),
+                PageSize = 100
+            });
+
+            Assert.NotNull(atTheFirstTurn);
+            Assert.Equal("forked/1", atTheFirstTurn.ConversationId);
+            Assert.Contains(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 1") == true);
+            Assert.DoesNotContain(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 2") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F17_AConversationWhoseTokensAreAllInHistory_StillHasAPointToCopy()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgentWithTruncation();
+
+            await RunTurnAsync(database, "chats/1", "turn 1 " + new string('a', 900), snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 2 " + new string('b', 900), snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 3 " + new string('c', 900), snapshotEachTurn: false, agent: agent);
+
+            // trimming moved every message that carries a point into history
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+            Assert.DoesNotContain(GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>(),
+                m => m["snapshotToken"] != null);
+
+            var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
+            Assert.Equal("copy/1", copy.ConversationId);
         }
     }
 }

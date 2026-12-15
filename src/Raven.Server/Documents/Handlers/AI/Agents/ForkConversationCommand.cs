@@ -263,18 +263,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-        var opening = 0;
-        while (opening < conversation.Messages.Count &&
-               (conversation.Messages[opening].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false ||
-                messageSeq < _rewindFromSeq))
-        {
-            opening++;
-        }
-
-        conversation.Messages.RemoveRange(opening, conversation.Messages.Count - opening);
-        conversation.OpenActionCalls.Clear();
-        conversation.SubConversationIds.Clear();
-        conversation.CurrentUsage = new AiUsage();
+        conversation.TakeBackToTheOpening(_rewindFromSeq);
 
         var data = conversation.ToBlittable(context);
 

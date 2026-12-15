@@ -210,6 +210,25 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return false;
     }
 
+    /// <summary>
+    /// Drops the named message and everything after it, leaving the conversation at the opening it
+    /// started from - what a rewind comes back to when nothing was frozen before that message.
+    /// </summary>
+    public void TakeBackToTheOpening(long seq)
+    {
+        var opening = 0;
+        while (opening < Messages.Count &&
+               (Messages[opening].TryGet(SeqProperty, out long messageSeq) == false || messageSeq < seq))
+        {
+            opening++;
+        }
+
+        Messages.RemoveRange(opening, Messages.Count - opening);
+        OpenActionCalls.Clear();
+        SubConversationIds.Clear();
+        CurrentUsage = new AiUsage();
+    }
+
     public static bool IsTheUsers(BlittableJsonReaderObject message)
     {
         return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&

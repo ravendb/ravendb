@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http;
 using Raven.Client.Documents.Conventions;
+using Raven.Client.Exceptions.Documents;
 using Raven.Client.Http;
 using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
@@ -113,7 +114,7 @@ public class ForkConversationOperation : IMaintenanceOperation<AiForkConversatio
         public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
         {
             if (response == null)
-                ThrowInvalidResponse();
+                throw new DocumentDoesNotExistException(_sourceConversationId, "There is nothing to fork.");
 
             Result = JsonDeserializationClient.AiForkConversationResult(response);
         }

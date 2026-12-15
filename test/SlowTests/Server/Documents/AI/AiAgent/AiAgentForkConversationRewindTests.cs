@@ -1013,6 +1013,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B60_AForkOfAConversationThatIsNotThere_SaysSo()
+        {
+            using var store = GetDocumentStore();
+
+            var ex = await Assert.ThrowsAsync<DocumentDoesNotExistException>(() =>
+                store.AI.ForkConversationAsync("chats/1", "copy/1"));
+
+            Assert.Contains("chats/1", ex.Message);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B39_ARewindToAQuestionTakenBySummarization_StillFindsItsPoint()
         {
             using var store = GetDocumentStore();

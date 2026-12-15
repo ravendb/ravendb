@@ -58,15 +58,39 @@ internal static class ConversationPoints
     /// </summary>
     internal static Point Latest(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation)
     {
-        for (int i = conversation.Messages.Count - 1; i >= 0; i--)
+        var token = TheLastToken(conversation.Messages);
+
+        // trimming moves the messages that carry the points into history, and can leave the live
+        // document with none - down to nothing but the system prompt
+        for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && token == null; i--)
         {
-            if (conversation.Messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
-                return Resolve(context, storage, token);
+            using var historyDocument = storage.Get(context, conversation.LinkedConversations[i]);
+            if (historyDocument?.Data == null)
+                continue;
+
+            var history = ConversationDocument.ToDocument(conversation.LinkedConversations[i], historyDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+            token = TheLastToken(history.Messages);
         }
 
-        throw new BadRequestException(
-            $"Conversation '{conversation.Id}' has no point to copy: none of its turns took a snapshot. " +
-            "Name the message to copy the conversation as it was before, or run a turn with snapshots on.");
+        if (token == null)
+        {
+            throw new BadRequestException(
+                $"Conversation '{conversation.Id}' has no point to copy: none of its turns took a snapshot. " +
+                "Name the message to copy the conversation as it was before, or run a turn with snapshots on.");
+        }
+
+        return Resolve(context, storage, token);
+    }
+
+    private static string TheLastToken(ConversationDocument.MessagesList messages)
+    {
+        for (int i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
+                return token;
+        }
+
+        return null;
     }
 
     /// <summary>
