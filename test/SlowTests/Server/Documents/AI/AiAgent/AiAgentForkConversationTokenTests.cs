@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
@@ -306,6 +307,39 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task F18_AReadAtAPoint_OutlivesThePurgedRevisionOfAnotherSubConversation()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            var seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+
+            await store.Maintenance.SendAsync(new DeleteRevisionsOperation("chats/1/sub2", removeForceCreatedRevisions: true));
+
+            // the point names sub2 as well, and the reader of sub1 never wanted it
+            var atThePoint = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1/sub1",
+                PointInConversationId = "chats/1",
+                Seq = seq
+            });
+
+            Assert.NotNull(atThePoint);
+            Assert.Equal("chats/1/sub1", atThePoint.ConversationId);
+
+            // a rewind restores the whole set, so for it the missing revision is fatal
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", seq, GetChangeVector(store, "chats/1")));
+            Assert.Contains("no longer exists", ex.Message);
         }
     }
 }

@@ -55,9 +55,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 }
 
                 var pointInConversation = ConversationDocument.ToDocument(pointIn, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
-                var point = ConversationPoints.Before(context, storage, pointInConversation, seq.Value);
+                var pointToken = ConversationPoints.TokenBefore(context, storage, pointInConversation, seq.Value);
 
-                if (point.SnapshotToken == null)
+                if (pointToken == null)
                 {
                     // nothing was frozen before that message, so what it comes back to is the opening the
                     // conversation started from, which only its own live document holds
@@ -66,7 +66,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 }
                 else
                 {
-                    document = GetSnapshotRevision(context, SnapshotToken.Parse(point.SnapshotToken), pointIn, conversationId);
+                    document = GetSnapshotRevision(context, SnapshotToken.Parse(pointToken), pointIn, conversationId);
                 }
             }
 

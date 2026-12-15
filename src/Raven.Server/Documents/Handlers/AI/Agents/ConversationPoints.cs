@@ -25,6 +25,15 @@ internal static class ConversationPoints
     /// </summary>
     internal static Point Before(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
     {
+        return Resolve(context, storage, TokenBefore(context, storage, conversation, seq));
+    }
+
+    /// <summary>
+    /// The same point, left as the token that names it. A reader of one document out of the set does
+    /// not need the rest, and reading them would refuse the whole page over a revision it never wanted.
+    /// </summary>
+    internal static string TokenBefore(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
+    {
         var target = FindTheMessage(context, storage, conversation, seq);
 
         if (target.Found == false)
@@ -45,12 +54,12 @@ internal static class ConversationPoints
         if (target.TokenBefore == null && conversation.OnlyTheOpeningComesBefore(seq) == false)
         {
             throw new BadRequestException(
-                $"Cannot take conversation '{conversation.Id}' back to message {seq}: no snapshot was taken before it, " +
-                "so the state it would come back to was never kept. Only a message the conversation still holds " +
-                "everything before can be taken back to without one, which leaves it at its opening.");
+                $"Conversation '{conversation.Id}' has no point before message {seq}: no snapshot was taken before it, " +
+                "so the state it names was never kept. Without one, only a message the conversation still holds " +
+                "everything before can be named, and the state is then its opening.");
         }
 
-        return Resolve(context, storage, target.TokenBefore);
+        return target.TokenBefore;
     }
 
     /// <summary>

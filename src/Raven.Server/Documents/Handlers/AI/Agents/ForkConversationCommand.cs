@@ -245,19 +245,19 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     {
         using var document = _database.DocumentsStorage.Get(context, _sourceConversationId);
         if (document == null)
-            throw new BadRequestException($"Cannot take conversation '{_sourceConversationId}' back to its opening: it does not exist.");
+            throw new BadRequestException($"Conversation '{_sourceConversationId}' no longer exists, so its opening cannot be restored.");
 
         var conversation = ConversationDocument.ToDocument(_sourceConversationId, document.Data, maxModelIterationsPerCall: 0);
         if (conversation.Messages.Count == 0)
-            throw new BadRequestException($"Cannot take conversation '{_sourceConversationId}' back to its opening: it has no messages.");
+            throw new BadRequestException($"Conversation '{_sourceConversationId}' has no messages, so there is no opening to restore.");
 
         // the caller checked this against the version it read; a turn can have committed since, and
         // what it wrote decides whether there is still anything to come back to
         if (conversation.OnlyTheOpeningComesBefore(_rewindFromSeq) == false)
         {
             throw new ConcurrencyException(
-                $"Cannot take conversation '{_sourceConversationId}' back to message {_rewindFromSeq}: the conversation changed " +
-                "and no longer holds what came before that message. Read it again and decide where to go back to.");
+                $"Conversation '{_sourceConversationId}' changed and no longer holds what came before message {_rewindFromSeq}. " +
+                "Read it again and name a point from the version you have.");
         }
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
