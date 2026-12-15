@@ -137,6 +137,29 @@ describe("LazyVirtualTable", () => {
         expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
     });
 
+    it("offers the next page while the rows of a page crossing the loaded batch are loading when the total is unknown", async () => {
+        const batchSize = PAGE_SIZE + 5;
+        const { screen } = rtlRender(
+            <LazyVirtualTableStory
+                totalCount={TOTAL_COUNT}
+                hasUnknownTotal
+                fetchMode="continuationToken"
+                fetchDelayInMs={100}
+                minFetchCount={batchSize}
+                heightInPx={TABLE_HEIGHT_IN_PX}
+            />
+        );
+
+        expect(await screen.findByText("Item 0")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("checkbox", { name: "Pagination" }));
+        expect(await screen.findByText(`1-${PAGE_SIZE} of ${PAGE_SIZE}+`)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+        expect(screen.getByText(`${PAGE_SIZE + 1}-${batchSize} of ${batchSize}+`)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
+    });
+
     it("can toggle pagination with the switch and fits the page into the table height", async () => {
         const { screen, container } = rtlRender(
             <LazyVirtualTableStory

@@ -399,7 +399,12 @@ describe("BackupActivityPage", () => {
         await act(() => Promise.all([staleHistory.release(), staleTimeline.release()]));
         await fireClick(screen.getByRole("button", { name: "Next page" }));
 
-        expect(await screen.findByText(/^26-\d+ of \d+\+?$/)).toBeInTheDocument();
+        const secondPageGroupCount: number = (await getHistory.mock.results.at(-1).value).Groups.length;
+        const expectedSecondPageRange =
+            secondPageGroupCount > 25
+                ? "26-50 of 50+"
+                : `26-${25 + secondPageGroupCount} of ${25 + secondPageGroupCount}`;
+        expect(await screen.findByText(expectedSecondPageRange)).toBeInTheDocument();
 
         await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
         await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
