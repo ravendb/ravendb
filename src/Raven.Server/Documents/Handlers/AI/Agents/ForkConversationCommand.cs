@@ -71,6 +71,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (_revisions.Count == 0)
             return TakeTheOpeningFromTheSource(context, targetId);
 
+        // the revisions carry the id of the conversation the point was taken from, which is not always
+        // the one being forked: a copy inherits the points of the conversation it was made from
+        var source = _revisions[0].Id;
+
         var revisionDocs = new List<(string OriginalId, BlittableJsonReaderObject Data)>(_revisions.Count);
         foreach (var rev in _revisions)
         {
@@ -86,7 +90,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             // a revision of something else has no id to map onto the target, and copying it untouched
             // would write over a document the fork was never asked about
-            if (IsWithin(revisionId, _sourceConversationId) == false)
+            if (IsWithin(revisionId, source) == false)
                 continue;
 
             // The cleanup below releases the memory a revision read here points at
@@ -96,7 +100,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         var restoredFromTheToken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (originalId, _) in revisionDocs)
         {
-            if (restoredFromTheToken.Add(AdjustId(originalId, _sourceConversationId, targetId)) == false)
+            if (restoredFromTheToken.Add(AdjustId(originalId, source, targetId)) == false)
             {
                 throw new BadRequestException(
                     $"The snapshot token names two revisions for document '{originalId}' of conversation '{targetId}'. " +
@@ -111,13 +115,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         for (int i = 0; i < revisionDocs.Count; i++)
         {
             var (originalId, data) = revisionDocs[i];
-            var adjustedId = AdjustId(originalId, _sourceConversationId, targetId);
-            var adjustedData = AdjustDocumentIds(context, data, _sourceConversationId, targetId);
+            var adjustedId = AdjustId(originalId, source, targetId);
+            var adjustedData = AdjustDocumentIds(context, data, source, targetId);
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
-            if (rewindingInPlace == false)
-                adjustedData = StripThePointsOfTheConversationItWasCopiedFrom(context, adjustedData);
-            else if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase))
                 adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
 
             var adjustedIdLsv = context.GetLazyString(adjustedId);
@@ -136,7 +138,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
                 flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None, nonPersistentFlags: nonPersistentFlags);
 
-            if (string.Equals(originalId, _sourceConversationId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase))
             {
                 // Re-read to get the final change vector (may have changed due to attachment copies)
                 var final = _database.DocumentsStorage.Get(context, adjustedId);
@@ -452,40 +454,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         return context.ReadObject(data, "adjusted-conversation");
-    }
-
-    /// <summary>
-    /// The points on the copied messages name revisions of the conversation they came from, which the
-    /// copy has no id to map them onto.
-    /// </summary>
-    private static BlittableJsonReaderObject StripThePointsOfTheConversationItWasCopiedFrom(DocumentsOperationContext context, BlittableJsonReaderObject data)
-    {
-        if (data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false || messages == null)
-            return data;
-
-        var stripped = new DynamicJsonArray();
-        var modified = false;
-
-        foreach (var item in messages)
-        {
-            if (item is BlittableJsonReaderObject message &&
-                message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _))
-            {
-                message.Modifications ??= new DynamicJsonValue(message);
-                message.Modifications.Remove(ChatCompletionClient.Constants.ResponseFields.SnapshotToken);
-                modified = true;
-            }
-
-            stripped.Add(item);
-        }
-
-        if (modified == false)
-            return data;
-
-        data.Modifications ??= new DynamicJsonValue(data);
-        data.Modifications[nameof(ConversationDocument.Messages)] = stripped;
-
-        return context.ReadObject(data, "copied-conversation");
     }
 
     private static BlittableJsonReaderObject RefreshExpiration(DocumentsOperationContext context, BlittableJsonReaderObject data, DateTime now)
