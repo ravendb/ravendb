@@ -375,6 +375,28 @@ namespace FastTests.Voron.Trees
             }
         }
 
+        // the iterator reads the nested page that MultiRead found, so a write to the parent tree after that invalidates it, before its first seek too
+        [RavenFact(RavenTestCategory.Voron)]
+        public void AnIteratorOverANestedPageIsInvalidAfterAWriteToItsParentBeforeItsSeek()
+        {
+            using (var tx = Env.WriteTransaction())
+            {
+                var tree = tx.CreateTree("test");
+                for (int i = 0; i < 20; i++)
+                    tree.MultiAdd("key", Value(i));
+
+                using (Slice.From(tx.Allocator, "key", out Slice key))
+                using (var it = tree.MultiRead(key))
+                {
+                    Assert.IsType<TreePageIterator>(it);
+
+                    tree.MultiAdd("key", Value(20));
+
+                    Assert.Throws<InvalidOperationException>(() => it.Seek(Slices.BeforeAllKeys));
+                }
+            }
+        }
+
         private static void AddCompressibleValues(Transaction tx, Tree tree, int numberOfKeys)
         {
             var value = new byte[128];

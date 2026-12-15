@@ -17,7 +17,7 @@ namespace Voron.Data.BTrees
         private Slice _currentInternalKey = default(Slice);
 
         private ByteStringContext.ExternalScope _prevScopeDispose = default(ByteStringContext.ExternalScope);
-        private int _changesAtSeek; // the nested page is inside a leaf of the parent tree, which a write can change
+        private readonly int _parentChanges; // the nested page is inside a leaf of the parent tree, which a write can change
 
         private bool _disposed;
 
@@ -27,6 +27,7 @@ namespace Voron.Data.BTrees
             _treeKey = treeKey;
             _parent = parent;
             _page = page;
+            _parentChanges = parent.Changes;
         }
 
         public void Dispose()
@@ -54,7 +55,8 @@ namespace Voron.Data.BTrees
         {
             if (_disposed)
                 throw new ObjectDisposedException("PageIterator");
-            _changesAtSeek = _parent.Changes;
+            if (_parentChanges != _parent.Changes)
+                ThrowTreeModified();
             var current = _page.Search(_tx, key, backward);
             if (current == null)
                 return false;
@@ -76,7 +78,7 @@ namespace Voron.Data.BTrees
 
                 if (_disposed)
                     throw new ObjectDisposedException("PageIterator");
-                if (_changesAtSeek != _parent.Changes)
+                if (_parentChanges != _parent.Changes)
                     ThrowTreeModified();
                 if (_page.LastSearchPosition < 0 || _page.LastSearchPosition >= _page.NumberOfEntries)
                     throw new InvalidOperationException("No current page was set");
@@ -92,7 +94,7 @@ namespace Voron.Data.BTrees
 
                 if (_disposed)
                     throw new ObjectDisposedException("PageIterator");
-                if (_changesAtSeek != _parent.Changes)
+                if (_parentChanges != _parent.Changes)
                     ThrowTreeModified();
                 if (_page.LastSearchPosition < 0 || _page.LastSearchPosition >= _page.NumberOfEntries)
                     throw new InvalidOperationException("No current page was set");
@@ -172,7 +174,7 @@ namespace Voron.Data.BTrees
 
             if (_disposed)
                 throw new ObjectDisposedException("PageIterator");
-            if (_changesAtSeek != _parent.Changes)
+            if (_parentChanges != _parent.Changes)
                 ThrowTreeModified();
             if (_page.LastSearchPosition < 0 || _page.LastSearchPosition >= _page.NumberOfEntries)
                 return false;
@@ -190,7 +192,7 @@ namespace Voron.Data.BTrees
             return true;
         }
 
-        // a write to the parent tree can move or zero the nested page, only Dispose or a new seek are valid after it
+        // a write to the parent tree can move or zero the nested page that the iterator was created over, only Dispose is valid after it
         [DoesNotReturn]
         private void ThrowTreeModified()
         {
