@@ -68,6 +68,7 @@ interface LazyLoadingStoryArgs {
     fetchDelayInMs: number;
     minFetchCount: number;
     heightInPx: number;
+    hasUnknownTotal?: boolean;
 }
 
 export const LazyVirtualTableStory: StoryObj<LazyLoadingStoryArgs> = {
@@ -152,8 +153,12 @@ function LazyVirtualTableExample({
     fetchDelayInMs,
     minFetchCount,
     heightInPx,
+    hasUnknownTotal,
 }: LazyLoadingStoryArgs) {
-    const fetchData = useMemo(() => createLazyLoadingFetcher(totalCount, fetchDelayInMs), [totalCount, fetchDelayInMs]);
+    const fetchData = useMemo(
+        () => createLazyLoadingFetcher(totalCount, fetchDelayInMs, hasUnknownTotal),
+        [totalCount, fetchDelayInMs, hasUnknownTotal]
+    );
 
     const lazyRows = useLazyRows<Item>({ fetchData, fetchMode, minFetchCount, reloadDependencies: [fetchData] });
     const [isPaginated, setIsPaginated] = useState(false);
@@ -169,7 +174,7 @@ function LazyVirtualTableExample({
         <div className="d-flex flex-column" style={{ height: heightInPx }}>
             <div className="d-flex align-items-center gap-3 mb-2">
                 <h2 className="m-0">{totalCount.toLocaleString()} items</h2>
-                {fetchMode === "skipTake" && (
+                {(fetchMode === "skipTake" || hasUnknownTotal) && (
                     <Switch selected={isPaginated} toggleSelection={() => setIsPaginated(!isPaginated)} color="primary">
                         Pagination
                     </Switch>
@@ -198,7 +203,7 @@ function createItems(skip: number, take: number): Item[] {
     }));
 }
 
-function createLazyLoadingFetcher(totalCount: number, delayInMs: number) {
+function createLazyLoadingFetcher(totalCount: number, delayInMs: number, hasUnknownTotal = false) {
     return (skip: number, take: number, continuationToken?: string): Promise<pagedResultWithToken<Item>> => {
         const start = continuationToken ? Number(continuationToken) : skip;
         const count = Math.max(0, Math.min(take, totalCount - start));
@@ -207,7 +212,7 @@ function createLazyLoadingFetcher(totalCount: number, delayInMs: number) {
         return new Promise((resolve) => {
             setTimeout(() => {
                 resolve({
-                    totalResultCount: totalCount,
+                    totalResultCount: hasUnknownTotal ? -1 : totalCount,
                     items: createItems(start, count),
                     continuationToken: next < totalCount ? String(next) : null,
                 });
