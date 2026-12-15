@@ -67,9 +67,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(new[] { "chats/1", "chats/1/sub1" }, revisions.Select(r => r.Id));
         }
 
-
-
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task F10_GetConversationMessages_AsOfAMessage_ReturnsTheStateBeforeIt()
         {
@@ -77,7 +74,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true); // snapshot of what turn 2 left
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true); // snapshot of what turn 2 left
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var current = await store.AI.GetConversationMessagesAsync("chats/1");
@@ -142,7 +139,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(new[] { "result.json" }, inSnapshot.Attachments);
         }
 
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task F8_Fork_WithTokenFromDifferentAgent_Succeeds()
         {
@@ -159,7 +155,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // Create and run the conversation with agentA
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agentA);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agentA);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agentA);
 
             // the copy is of a state, and a state carries its agent with it
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
@@ -199,6 +195,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
             Assert.Single(answers, m => m.Role == AiMessageRole.Assistant);
 
+            // and the point written onto it after the move is still the one turn 4 comes back to
+            Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true).CanRewindToHere);
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
@@ -225,8 +223,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            var answer = Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true);
+            Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true);
 
+            Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true).CanRewindToHere);
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }

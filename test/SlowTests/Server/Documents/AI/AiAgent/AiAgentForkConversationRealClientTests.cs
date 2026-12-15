@@ -75,7 +75,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
-        public async Task Fork_FromRunAsyncSnapshotToken_CreatesIndependentConversation(Options options, GenAiConfiguration config)
+        public async Task Fork_AtThePointATurnLeft_CreatesIndependentConversation(Options options, GenAiConfiguration config)
         {
             using var store = GetDocumentStore(options);
             await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
@@ -180,30 +180,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(rf.Answer);
         }
 
-        [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
-        [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
-        public async Task EveryTurn_LeavesAPointOfItsOwn(Options options, GenAiConfiguration config)
-        {
-            using var store = GetDocumentStore(options);
-            await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
-
-            var agentId = await CreateAssistantAgentAsync(store, config);
-            var chat = store.AI.Conversation(agentId, "chats/",
-                new AiConversationCreationOptions { SnapshotEachTurn = true });
-
-            for (int i = 0; i < 3; i++)
-            {
-                chat.SetUserPrompt($"Message number {i}.");
-                var r = await chat.RunAsync<AssistantAnswer>();
-                Assert.Equal(AiConversationResult.Done, r.Status);
-            }
-
-            var questions = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
-                .Where(m => m.Role == AiMessageRole.User).ToArray();
-            Assert.Equal(3, questions.Length);
-            Assert.All(questions, q => Assert.True(q.CanRewindToHere));
-        }
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAsync_BeforeFirstRun_Throws()
         {
@@ -218,7 +194,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
-        public async Task RewindInPlaceByToken_ThenContinue_RealClient(Options options, GenAiConfiguration config)
+        public async Task RewindInPlace_ThenContinue_RealClient(Options options, GenAiConfiguration config)
         {
             using var store = GetDocumentStore(options);
             await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));

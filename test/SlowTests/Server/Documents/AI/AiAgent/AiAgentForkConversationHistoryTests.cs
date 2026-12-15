@@ -79,7 +79,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task D3_Fork_TwiceFromSameToken_BothShareHistory()
+        public async Task D3_Fork_TwiceFromTheSamePoint_BothShareHistory()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);

@@ -12,34 +12,35 @@ using Sparrow.Json.Parsing;
 namespace Raven.Client.Documents.Operations.AI.Agents;
 
 /// <summary>
-/// Creates a new conversation by forking from a previously captured snapshot token.
-/// The forked conversation contains all messages and state up to the point where the
-/// snapshot was taken, and receives a new document ID.
+/// Copies a conversation into a new one, as it was at one of its points. The point is named by
+/// the message it comes before - <c>seq</c>, one of the user's own - or, with no <c>seq</c>, is
+/// the one the last turn left behind. The copy receives a new document ID.
 ///
 /// <para>
-/// Sub-conversation documents (including nested sub-conversations) are also forked from their
+/// Sub-conversation documents (including nested sub-conversations) are copied from their
 /// revisions and linked to the new parent with adjusted IDs. Existing history documents are
-/// shared (not duplicated) between the original and forked conversations.
+/// shared (not duplicated) between the original and the copy, and so are the points on the
+/// messages the copy inherits: they name the original's revisions, and the copy comes back to
+/// them under its own IDs.
 /// </para>
 ///
 /// <para>
 /// If <c>newConversationId</c> resolves to an ID where a conversation document already exists
 /// (whether the original conversation or a different one), the existing document is overwritten
-/// with the forked state, and <c>expectedChangeVector</c> decides whether that is checked first.
+/// with the copied state, and <c>expectedChangeVector</c> decides whether that is checked first.
 /// Rewinding a conversation in place takes this path. Any sub-conversations tracked by the
-/// overwritten document that do not exist in the fork are deleted.
+/// overwritten document that do not exist in the copy are deleted.
 /// </para>
 ///
 /// <para>
-/// The target may not be one of the source conversation's own sub-conversations: the fork
+/// The target may not be one of the source conversation's own sub-conversations: the copy
 /// would land the root on top of it. The source conversation itself is allowed - that is how
 /// <see cref="RewindConversationOperation"/> rewinds in place.
 /// </para>
 ///
 /// <para>
-/// <strong>Important:</strong> This operation requires that the revisions referenced by the
-/// snapshot token still exist. If they are gone, this operation fails with an error identifying
-/// the missing revision.
+/// <strong>Important:</strong> This operation requires that the revisions the point names still
+/// exist. If they are gone, this operation fails with an error identifying the missing revision.
 /// </para>
 /// </summary>
 public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>

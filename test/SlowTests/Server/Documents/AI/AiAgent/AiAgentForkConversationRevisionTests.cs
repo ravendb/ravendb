@@ -12,7 +12,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
         }
 
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task E3_Fork_AfterEnforceRevisionsConfiguration_Fails()
         {
@@ -20,7 +19,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.Maintenance.SendAsync(new Raven.Client.Documents.Operations.Revisions.ConfigureRevisionsOperation(
                 new Raven.Client.Documents.Operations.Revisions.RevisionsConfiguration
@@ -46,7 +45,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Contains("no longer exists", ex.Message);
         }
-
 
     }
 }

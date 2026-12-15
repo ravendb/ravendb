@@ -30,9 +30,9 @@ public class AiConversationCreationOptions : IDynamicJson
     /// When set to <c>true</c>, the server snapshots the conversation document and all
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
     /// turn left behind. A conversation read back then marks the questions it can be taken back to,
-    /// see <see cref="AiConversationMessage.CanRewindToHere"/>.
-    /// Without these points there is nothing to rewind to: a conversation that never asked for a
-    /// snapshot cannot be taken back.
+    /// see <see cref="Operations.AI.Agents.AiConversationMessage.CanRewindToHere"/>.
+    /// Without these points the only state left to come back to is the conversation's opening,
+    /// which it still holds itself.
     ///
     /// <para>
     /// A turn that asks the user to run a tool spans two calls, and takes its point in the one that

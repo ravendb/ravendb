@@ -195,9 +195,10 @@ public class AiOperations
     ///
     /// <para>
     /// Sub-conversation documents (including nested sub-conversations) are copied from their
-    /// revisions and linked to the new parent. Existing history documents are shared between
-    /// the original and the copy, and the points on the messages the copy inherits are not: they
-    /// name revisions of the conversation it was made from, which the copy has no id to map onto.
+    /// revisions and linked to the new parent. Existing history documents are shared between the
+    /// original and the copy, and so are the points on the messages the copy inherits: they name
+    /// the original's revisions, and the copy comes back to them under its own IDs, for as long
+    /// as those revisions exist.
     /// </para>
     ///
     /// <para>
@@ -210,8 +211,9 @@ public class AiOperations
     ///
     /// <para>
     /// The target may not be one of the source conversation's own sub-conversations: the copy
-    /// would land the root on top of it. The source conversation itself is allowed, and is the
-    /// long way of writing <see cref="RewindConversationAsync"/>.
+    /// would land the root on top of it. The source conversation itself is allowed: with a
+    /// <paramref name="seq"/> that is the long way of writing <see cref="RewindConversationAsync"/>,
+    /// and without one it puts the conversation back to the point its last turn left behind.
     /// </para>
     ///
     /// <para>

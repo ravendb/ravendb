@@ -30,7 +30,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var beforeRewind = await GetDetailedMessagesAsync(store, "chats/1");
@@ -50,7 +50,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
@@ -119,7 +119,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "forked/1/sub1"));
         }
 
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task B9_ATurnWithoutASnapshot_DoesNotUndoARewindThatCommitsDuringIt()
         {
@@ -127,7 +126,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             Assert.Contains("chats/1/sub1", GetSubConversationIds(store, "chats/1"));
@@ -177,7 +176,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // the revision is frozen before the point is written onto the conversation, so the rewind
@@ -210,7 +209,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }));
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
@@ -256,7 +255,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -290,7 +289,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             // B15 says the turn leaves no point on the system prompt, so the conversation has none to offer
             var ex = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.ForkConversationAsync("chats/1", "copy/1"));
@@ -343,7 +342,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }
             }));
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             // a rewind skips versioning its own write, because that could evict the revision its token
             // names - a copy names the source's revisions and has nothing to protect
@@ -439,7 +438,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             {
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
             }
-            var r4 = await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true, agent: agent);
 
             List<string> historyIds = GetLinkedConversations(store, "chats/1");
             Assert.NotEmpty(historyIds);
@@ -676,6 +675,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
 
+            // the point the conversation now stands at is this turn's, not the one turn 1 left
+            Assert.Equal(finished.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
+                .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
+
             var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
         }
@@ -859,7 +862,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var revisions = CountRevisions(store, "chats/1");
 
             // the conversation already holds a call the user has to answer, so this request parks without a turn of its own.
@@ -868,8 +871,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+            // the only point the conversation carries is still the one turn 1 left
+            Assert.Single(GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
+                .Where(m => m["snapshotToken"] != null));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1400,14 +1404,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains(after, m => m.Content?.Contains("turn 2") == true);
         }
 
-
         [RavenFact(RavenTestCategory.Ai)]
         public async Task B54_ARewind_LeavesADocumentOutsideTheConversationAlone()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenSession())
@@ -1432,8 +1435,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "companies/1"));
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
         }
-
-
 
         [RavenFact(RavenTestCategory.Ai)]
         public async Task B55_AForkToThePointBeforeTheFirstQuestion_CopiesTheSourcesOpening()

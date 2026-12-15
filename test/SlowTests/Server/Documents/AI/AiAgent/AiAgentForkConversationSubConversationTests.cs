@@ -27,7 +27,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
-
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
@@ -93,7 +92,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // Create a rogue document not tracked in SubConversationIds
             PutRogueDocument(store, "chats/1/Rogue/xyz");
@@ -122,7 +121,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/A");
 
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);

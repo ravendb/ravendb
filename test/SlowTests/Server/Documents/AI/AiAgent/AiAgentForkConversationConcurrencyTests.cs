@@ -13,13 +13,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task G1_Fork_TheSameTokenTwice_ToDifferentIds()
+        public async Task G1_Fork_TheSamePointTwice_ToDifferentIds()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", "fork-a");
             await store.AI.ForkConversationAsync("chats/1", "fork-b");
@@ -37,7 +37,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", "same-target");
 
@@ -77,22 +77,22 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task G3_Fork_FromOlderToken_ReturnsOlderState()
+        public async Task G3_Fork_FromAnEarlierPoint_ReturnsTheEarlierState()
         {
-            // Forking from an older snapshot token always returns the state at that snapshot,
+            // Forking at an earlier point always returns the state that point holds,
             // regardless of how many turns have been added since. The fork reads from the
             // immutable revision, not the live document.
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // Run more turns after the snapshot
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
+            await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
 
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
             var originalMessages = await GetDetailedMessagesAsync(store, "chats/1");
@@ -126,7 +126,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);

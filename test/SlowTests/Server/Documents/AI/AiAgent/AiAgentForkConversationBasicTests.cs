@@ -55,7 +55,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
@@ -80,7 +80,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked-chats/my-fork");
             Assert.Equal("forked-chats/my-fork", forkResult.ConversationId);
@@ -93,7 +93,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forks|");
 
@@ -118,7 +118,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var parameters = new Dictionary<string, object> { ["company"] = "companies/90-A" };
 
                 await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, parameters: parameters);
-                var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, parameters: parameters);
+                await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, parameters: parameters);
 
                 var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
                 Assert.Equal("forked/1", forkResult.ConversationId);

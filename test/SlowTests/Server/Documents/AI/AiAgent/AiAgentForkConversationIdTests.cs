@@ -20,7 +20,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", null);
 
@@ -38,7 +38,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "conversation 1 turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
 
@@ -84,7 +84,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "conversation 1 turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
 
@@ -101,7 +101,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "conversation 1 turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "conversation 1 turn 2", snapshotEachTurn: true);
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
             var before = await GetDetailedMessagesAsync(store, "chats/existing");
@@ -120,7 +120,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "source/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
 
             var first = await store.AI.ForkConversationAsync("source/1", "chats|");
             Assert.Equal("chats/1", first.ConversationId);
@@ -142,7 +142,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "source/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("source/1", "chats/");
 

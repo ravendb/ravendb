@@ -30,8 +30,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
-            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "from-snapshot");
             Assert.Equal("from-snapshot", forkResult.ConversationId);
@@ -61,7 +60,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }));
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
@@ -122,7 +121,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
-            var live = await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "chats/forked");
             Assert.Equal("chats/forked", forkResult.ConversationId);
@@ -159,7 +158,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
             // a sub-conversation persists itself while the turn is in flight
-            var r2 = await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 2",
+            await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 2",
                 documentToTouch: "chats/1/sub1", agentValue: "changed-during-turn");
 
             await store.AI.ForkConversationAsync("chats/1", "forked/1");
@@ -211,7 +210,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var changeVector = GetChangeVector(store, "companies/1");
 
-            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             // the snapshot neither wrote to it nor gave it a history
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
@@ -236,8 +235,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // a sub-conversation expires on its own while the root is given a new expiration every turn
             DeleteDocument(store, "chats/1/sub1");
 
-            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             var fork = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
@@ -261,7 +259,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 
-
+            // the conversation still stands where turn 1 left it
+            Assert.Equal(r1.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
+                .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
