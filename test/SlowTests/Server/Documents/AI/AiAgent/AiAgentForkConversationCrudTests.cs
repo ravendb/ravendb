@@ -259,7 +259,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 
-            // the conversation still stands where turn 1 left it
             Assert.Equal(r1.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
                 .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
         }

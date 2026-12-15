@@ -524,6 +524,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return linked?.Select(x => x.ToString()).ToList() ?? new List<string>();
         }
 
+        /// <summary>
+        /// Whether a history document of the conversation holds a message with this content. Tests
+        /// about a message trimming has moved need it as a premise, and the transcript cannot show it:
+        /// the whole point there is that the message appears once however many copies exist.
+        /// </summary>
+        protected bool HistoryHoldsAMessageContaining(IDocumentStore store, string conversationId, string content)
+        {
+            foreach (var historyId in GetLinkedConversations(store, conversationId))
+            {
+                var messages = GetDocumentAsJObject(store, historyId)?[nameof(ConversationDocument.Messages)] as JArray;
+                if (messages != null && messages.Children<JObject>().Any(m => m["content"]?.ToString()?.Contains(content) == true))
+                    return true;
+            }
+
+            return false;
+        }
+
         protected HashSet<string> GetSubConversationIds(IDocumentStore store, string conversationId)
         {
             using var session = store.OpenSession();

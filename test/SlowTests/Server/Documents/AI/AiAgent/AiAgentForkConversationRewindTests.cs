@@ -700,7 +700,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
 
-            // the point the conversation now stands at is this turn's, not the one turn 1 left
             Assert.Equal(finished.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
                 .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
 

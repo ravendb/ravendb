@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Raven.Client;
-using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.TransactionMerger.Commands;
@@ -69,8 +68,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (_revisions.Count == 0)
             return TakeTheOpeningFromTheSource(context, targetId);
 
-        // the revisions carry the id of the conversation the point was taken from, which is not always
-        // the one being forked: a copy inherits the points of the conversation it was made from
+        // a copy inherits the points of the conversation it was made from, so this is not always _sourceConversationId
         var source = _revisions[0].Id;
 
         // and it is that conversation, not the one named in the request, whose subtree the target

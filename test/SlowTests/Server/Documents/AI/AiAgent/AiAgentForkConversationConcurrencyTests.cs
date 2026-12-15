@@ -79,9 +79,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         [RavenFact(RavenTestCategory.Ai)]
         public async Task G3_Fork_FromAnEarlierPoint_ReturnsTheEarlierState()
         {
-            // Forking at an earlier point always returns the state that point holds,
-            // regardless of how many turns have been added since. The fork reads from the
-            // immutable revision, not the live document.
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 

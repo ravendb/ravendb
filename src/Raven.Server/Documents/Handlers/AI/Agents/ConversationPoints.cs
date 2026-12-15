@@ -28,10 +28,7 @@ internal static class ConversationPoints
         return Resolve(context, storage, TokenBefore(context, storage, conversation, seq));
     }
 
-    /// <summary>
-    /// The same point, left as the token that names it. A reader of one document out of the set does
-    /// not need the rest, and reading them would refuse the whole page over a revision it never wanted.
-    /// </summary>
+    /// <summary>The token <see cref="Before"/> resolves: resolving reads every revision in the set and throws on a missing one, refusing a reader that wanted one document out of it.</summary>
     internal static string TokenBefore(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
     {
         var target = FindTheMessage(context, storage, conversation, seq);
@@ -63,14 +60,14 @@ internal static class ConversationPoints
     }
 
     /// <summary>
-    /// The point the conversation stands at: the one its last turn left behind.
+    /// The most recent point the conversation still carries, which is the one its last turn left
+    /// unless trimming has since taken that message into history.
     /// </summary>
     internal static Point Latest(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation)
     {
         var token = TheLastToken(conversation.Messages);
 
-        // trimming moves the messages that carry the points into history, and can leave the live
-        // document with none - down to nothing but the system prompt
+        // trimming moves the messages that carry the points into history, leaving the live document with none
         for (int i = conversation.LinkedConversations.Count - 1; i >= 0 && token == null; i--)
         {
             using var historyDocument = storage.Get(context, conversation.LinkedConversations[i]);

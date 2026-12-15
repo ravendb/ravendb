@@ -178,7 +178,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            // the snapshot writes the document itself, and this one has an attachment hanging on it
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())

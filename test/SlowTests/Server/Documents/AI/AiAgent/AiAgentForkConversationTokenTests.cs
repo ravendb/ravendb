@@ -5,8 +5,8 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents.Operations.AI;
-using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Documents.Operations.Revisions;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
@@ -184,7 +184,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             for (int i = 1; i <= 4; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
 
-            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+            // the premise: turn 3 lives in a history document, and the live document still shows it
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
 
             var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
@@ -196,7 +197,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
             Assert.Single(answers, m => m.Role == AiMessageRole.Assistant);
 
-            // and the point written onto it after the move is still the one turn 4 comes back to
             Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true).CanRewindToHere);
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
@@ -213,7 +213,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             for (int i = 1; i <= 4; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i} " + new string((char)(96 + i), 900), snapshotEachTurn: true, agent: agent);
 
-            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+            // the premise: turn 3 lives in a history document, and the live document still shows it
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
 
             // reading forward walks history first, and there the message has no token yet
             var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
@@ -333,13 +334,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2 " + new string('b', 900), snapshotEachTurn: true, agent: agent);
             await RunTurnAsync(database, "chats/1", "turn 3 " + new string('c', 900), snapshotEachTurn: true, agent: agent);
 
-            // trimming moved every message that carries a point into history
-            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+            // the premise: every point the conversation has is in history, none in the live document
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
             Assert.DoesNotContain(GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>(),
                 m => m["snapshotToken"] != null);
 
             var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
+
+            // and it is the newest point that was found, not merely some point
+            var copied = (await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "copy/1",
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            })).Messages;
+
+            Assert.Contains(copied, m => m.Content?.Contains("turn 2 ") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -351,10 +362,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("chats/1/sub1", "result.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"answer\":42}")));
+                session.SaveChanges();
+            }
+
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             var seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+
+            // what tells the frozen sub1 from the live one
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Delete("chats/1/sub1", "result.json");
+                session.SaveChanges();
+            }
 
             await store.Maintenance.SendAsync(new DeleteRevisionsOperation("chats/1/sub2", removeForceCreatedRevisions: true));
 
@@ -368,6 +393,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.NotNull(atThePoint);
             Assert.Equal("chats/1/sub1", atThePoint.ConversationId);
+            Assert.Equal(new[] { "result.json" }, atThePoint.Attachments);
 
             // a rewind restores the whole set, so for it the missing revision is fatal
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>

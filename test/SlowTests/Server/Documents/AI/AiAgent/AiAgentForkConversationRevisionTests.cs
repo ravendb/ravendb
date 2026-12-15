@@ -23,10 +23,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.Maintenance.SendAsync(new Raven.Client.Documents.Operations.Revisions.ConfigureRevisionsOperation(
-                new Raven.Client.Documents.Operations.Revisions.RevisionsConfiguration
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(
+                new RevisionsConfiguration
                 {
-                    Default = new Raven.Client.Documents.Operations.Revisions.RevisionsCollectionConfiguration
+                    Default = new RevisionsCollectionConfiguration
                     {
                         Disabled = false,
                         MinimumRevisionsToKeep = 0
@@ -34,8 +34,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }));
 
             var enforceOp = await store.Operations.SendAsync(
-                new Raven.Client.Documents.Operations.Revisions.EnforceRevisionsConfigurationOperation(
-                    new Raven.Client.Documents.Operations.Revisions.EnforceRevisionsConfigurationOperation.Parameters
+                new EnforceRevisionsConfigurationOperation(
+                    new EnforceRevisionsConfigurationOperation.Parameters
                     {
                         IncludeForceCreated = true
                     }));
@@ -48,8 +48,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("no longer exists", ex.Message);
         }
 
-        // A copy's inherited points name the revisions of the conversation it was made from, so
-        // deleting that conversation matters only as much as the delete matters to its revisions.
         [RavenTheory(RavenTestCategory.Ai)]
         [InlineData(false)]
         [InlineData(true)]
@@ -112,13 +110,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
-            // the original says nothing to the copy and deletes nothing on purpose - it just keeps
-            // talking, and its own policy evicts the revision the copy's inherited point names
+            // two more turns on the original, and MinimumRevisionsToKeep: 2 evicts the revision its point names
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
 
-            // the copy still offers the point, since what it carries is the name of a revision
-            // and not the revision itself
+            // CanRewindToHere only says a point is named, not that its revision is still there
             Assert.True((await GetDetailedMessagesAsync(store, "forked/1")).Messages
                 .Single(m => m.Seq == questionOfTurnTwo).CanRewindToHere);
 

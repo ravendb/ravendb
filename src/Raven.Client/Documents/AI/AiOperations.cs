@@ -223,8 +223,7 @@ public class AiOperations
     /// points name the revisions of the conversation it was made from, and it has no claim on
     /// them: whatever removes one of those - that conversation's own turns under
     /// <c>MinimumRevisionsToKeep</c>, an explicit purge, deleting it under <c>PurgeOnDelete</c> -
-    /// takes the inherited point with it, without the copy being touched or told. The copy keeps
-    /// its content and the points it took itself; what it loses is the way back past the fork.
+    /// takes the inherited point with it, without the copy being touched or told.
     /// </para>
     /// </summary>
     /// <param name="sourceConversationId">The conversation to copy.</param>

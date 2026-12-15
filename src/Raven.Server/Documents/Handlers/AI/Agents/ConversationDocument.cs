@@ -216,8 +216,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
-    /// Drops the named message and everything after it, leaving the conversation at the opening it
-    /// started from - what a rewind comes back to when nothing was frozen before that message.
+    /// Callers must have established that only the opening comes before <paramref name="seq"/>;
+    /// this does not check.
     /// </summary>
     public void TakeBackToTheOpening(long seq)
     {
