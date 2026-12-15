@@ -274,7 +274,13 @@ namespace FastTests
                 {
                     if (_globalServer == null || _globalServer.Disposed)
                     {
-                        var globalServer = GetNewServer(new ServerCreationOptions { RegisterForDisposal = false }, "Global");
+                        // the global server outlives the test that happens to create it, so its data directory must not be
+                        // registered in that test's local paths (deleted when the test is disposed, possibly while other tests
+                        // are still using the server); it is deleted together with the other global paths when the server is unloaded
+                        var globalServerDataDirectory = RavenTestHelper.NewDataPath("GetNewServer-Global", 0, forceCreateDir: true);
+                        GlobalPathsToDelete.Add(globalServerDataDirectory);
+
+                        var globalServer = GetNewServer(new ServerCreationOptions { RegisterForDisposal = false, DataDirectory = globalServerDataDirectory }, "Global");
                         using (var currentProcess = Process.GetCurrentProcess())
                         {
                             Console.WriteLine(
