@@ -88,8 +88,10 @@ namespace SlowTests.Issues
             // all good - no exception was thrown during imports or when adding new counters
         }
 
-        [RavenFact(RavenTestCategory.Counters)]
-        public async Task FixCorruptedCounterData()
+        [RavenTheory(RavenTestCategory.Counters)]
+        [InlineData(false)]
+        [InlineData(true)] // the repair grows the row beyond its allocation, so it moves the row while it seeks over the counter groups
+        public async Task FixCorruptedCounterData(bool corruptIntoANewAllocation)
         {
             var rand = new Random(12345);
             const string id = "users/1";
@@ -128,7 +130,7 @@ namespace SlowTests.Issues
             var db = await GetDatabase(store.Database);
 
             // deliberately corrupt counters group data
-            CorruptCountersData(db);
+            CorruptCountersData(db, newAllocation: corruptIntoANewAllocation);
 
             AddMoreCountersForDoc(store2, rand, id);
 
@@ -879,7 +881,7 @@ namespace SlowTests.Issues
             }
         }
 
-        private unsafe void CorruptCountersData(DocumentDatabase database, string id = null)
+        private unsafe void CorruptCountersData(DocumentDatabase database, string id = null, bool newAllocation = false)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             using (context.OpenReadTransaction())
@@ -944,7 +946,15 @@ namespace SlowTests.Issues
                             tvb.Add(collectionSlice);
                             tvb.Add(writeContext.GetTransactionMarker());
 
-                            writeTable.Set(tvb);
+                            if (newAllocation)
+                            {
+                                writeTable.DeleteByKey(countersGroupKey);
+                                writeTable.Insert(tvb);
+                            }
+                            else
+                            {
+                                writeTable.Set(tvb);
+                            }
                         }
 
                         tx.Commit();
