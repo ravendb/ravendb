@@ -205,6 +205,7 @@ public class BackupHistoryTests : ClusterTestBase
         var fullBackup = singleGroup.FullBackup;
         Assert.Equal(BackupKind.Full, fullBackup.BackupKind);
         Assert.Equal(BackupType.Backup, fullBackup.BackupType);
+        Assert.Equal(BackupRunStatus.Failed, fullBackup.Status);
 
         // Error field assertion
         var expectedError = new Exception(nameof(ServerBackupRunner.TestingStuffInternal.SimulateFailedBackup)).ToString();
@@ -627,6 +628,7 @@ public class BackupHistoryTests : ClusterTestBase
             var group = Assert.Single(backupHistory.Groups);
             Assert.Equal(0, group.IncrementalBackupsCount);
             Assert.Equal(BackupKind.Full, group.FullBackup.BackupKind);
+            Assert.Equal(BackupTrigger.BackupNow, group.FullBackup.Trigger);
             Assert.Equal(Server.ServerStore.NodeTag, group.FullBackup.NodeTag);
             Assert.Contains(nameof(ServerBackupRunner.TestingStuffInternal.SimulateFailedBackupStart), group.FullBackup.Error);
         }
@@ -1679,12 +1681,12 @@ public class BackupHistoryTests : ClusterTestBase
 
             async Task AssertEveryPageCountsAllGroupsAsync(string[] databases, string query, int expectedGroups)
             {
-                foreach (var descending in new[] { true, false })
+                foreach (var (sortBy, descending) in new[] { (BackupHistorySortBy.Date, true), (BackupHistorySortBy.Date, false), (BackupHistorySortBy.Database, true), (BackupHistorySortBy.Database, false) })
                 {
                     var groups = new List<string>();
                     for (var pageStart = 0; ; pageStart++)
                     {
-                        var pageQuery = $"groupBy=FullBackup&descending={descending}{query}&start={pageStart}&pageSize=1";
+                        var pageQuery = $"groupBy=FullBackup&sortBy={sortBy}&descending={descending}{query}&start={pageStart}&pageSize=1";
                         var page = await GetHistoryJsonAsync(context, store, databases, pageQuery);
                         Assert.True(expectedGroups == GetLong(page, "TotalResults"),
                             $"{pageQuery} for [{string.Join(", ", databases)}]: expected a total of {expectedGroups}, got {GetLong(page, "TotalResults")}");

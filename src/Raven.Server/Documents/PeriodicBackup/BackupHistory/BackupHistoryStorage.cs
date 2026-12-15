@@ -443,14 +443,25 @@ public class BackupHistoryStorage
         else if (query.SortBy == BackupHistorySortBy.Database)
         {
             var sourcesByDatabase = sources.GroupBy(source => source.DatabaseRecord.DatabaseName, StringComparer.OrdinalIgnoreCase);
+            var pageIsFull = false;
 
             foreach (var sourcesOfDatabase in BackupHistory.OrderBy(sourcesByDatabase, database => database.Key, StringComparer.OrdinalIgnoreCase, query.Descending))
             {
                 foreach (var source in sourcesOfDatabase)
-                    AddPageOfSource(context, table, source, query, descending: true, limit, fromTicks, toTicks, backupHistory);
+                {
+                    if (pageIsFull)
+                        AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
+                    else
+                        AddPageOfSource(context, table, source, query, descending: true, limit, fromTicks, toTicks, backupHistory);
+                }
 
-                if (backupHistory.Groups.Count + backupHistory.Runs.Count >= limit)
+                if (pageIsFull || backupHistory.Groups.Count + backupHistory.Runs.Count < limit)
+                    continue;
+
+                if (query.ShouldCountTotal == false)
                     break;
+
+                pageIsFull = true;
             }
         }
         else if (allDatabases)
