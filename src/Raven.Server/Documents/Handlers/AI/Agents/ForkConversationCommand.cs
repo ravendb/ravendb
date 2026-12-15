@@ -104,14 +104,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         var restoredFromTheToken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (originalId, _) in revisionDocs)
-        {
-            if (restoredFromTheToken.Add(AdjustId(originalId, source, targetId)) == false)
-            {
-                throw new BadRequestException(
-                    $"The snapshot token names two revisions for document '{originalId}' of conversation '{targetId}'. " +
-                    "A snapshot freezes each document once.");
-            }
-        }
+            restoredFromTheToken.Add(AdjustId(originalId, source, targetId));
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
