@@ -160,6 +160,22 @@ describe("LazyVirtualTable", () => {
         expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled();
     });
 
+    it("offers no next page of an empty table", async () => {
+        const { screen } = rtlRender(
+            <LazyVirtualTableStory
+                totalCount={0}
+                fetchMode="skipTake"
+                fetchDelayInMs={0}
+                heightInPx={TABLE_HEIGHT_IN_PX}
+            />
+        );
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "Pagination" }));
+
+        expect(await screen.findByText("No items")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    });
+
     it("can toggle pagination with the switch and fits the page into the table height", async () => {
         const { screen, container } = rtlRender(
             <LazyVirtualTableStory

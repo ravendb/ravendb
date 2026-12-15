@@ -60,7 +60,7 @@ export function useLazyTableViewport<T>({
     const bodyHeightInPx = (isPaginated ? pageRowCount : scrollableRowCount) * rowHeightInPx;
     const range = isPaginated ? { start: pageStart, end: pageStart + pageSize } : scrollRange;
     const lastPageStart = totalCount ? (Math.ceil(totalCount / pageSize) - 1) * pageSize : 0;
-    const hasNextPage = hasMore || loadedCount > pageStart + pageSize;
+    const hasNextPage = !isSkipTake && loadedCount > 0 && (hasMore || loadedCount > pageStart + pageSize);
     const isDomLimitReached = isSkipTake ? totalCount > MAX_ROWS_IN_DOM : loadedCount >= MAX_ROWS_IN_DOM && hasMore;
 
     if (isPaginated && pageFirstRowIndex !== null && totalCount !== null && pageStart > lastPageStart) {
