@@ -23,7 +23,8 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 ///
 /// <para>
 /// Under the hood this forks the conversation onto itself, so it requires the revisions behind that
-/// snapshot to still exist. Once they are purged the rewind is refused.
+/// snapshot to still exist. Once they are purged the rewind is refused. For a copy going back past
+/// the point it was made at, those are the revisions of the conversation it was made from.
 /// </para>
 /// </summary>
 public class RewindConversationOperation : IMaintenanceOperation<AiForkConversationResult>

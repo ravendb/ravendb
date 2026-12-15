@@ -218,7 +218,11 @@ public class AiOperations
     ///
     /// <para>
     /// <strong>Important:</strong> the revisions the point names have to still exist. If a
-    /// revisions policy has removed them, this fails naming the missing one.
+    /// revisions policy has removed them, this fails naming the missing one. A copy's inherited
+    /// points name the revisions of the conversation it was made from, so deleting that
+    /// conversation matters as much as the delete matters to its revisions: with
+    /// <c>PurgeOnDelete</c> configured for the conversations collection they go with it, and the
+    /// copy loses every point it did not make itself.
     /// </para>
     /// </summary>
     /// <param name="sourceConversationId">The conversation to copy.</param>

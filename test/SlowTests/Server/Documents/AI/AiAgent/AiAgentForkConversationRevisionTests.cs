@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Raven.Client.Documents.Operations.Revisions;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -46,5 +47,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("no longer exists", ex.Message);
         }
 
+        // A copy's inherited points name the revisions of the conversation it was made from, so
+        // deleting that conversation matters only as much as the delete matters to its revisions.
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task E4_ACopyLosesItsInheritedPoints_OnlyWhenTheDeletePurgesTheRevisions(bool purgeOnDelete)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        PurgeOnDelete = purgeOnDelete
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
+
+            DeleteDocument(store, "chats/1");
+
+            if (purgeOnDelete)
+            {
+                var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                    store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1")));
+                Assert.Contains("no longer exists", ex.Message);
+                return;
+            }
+
+            await store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the copy, back at the state turn 1 left");
+        }
     }
 }
