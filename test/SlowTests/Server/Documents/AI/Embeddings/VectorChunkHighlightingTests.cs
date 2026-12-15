@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Indexes.Vector;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.Indexes;
 using Raven.Client.Documents.Queries.Highlighting;
 using Tests.Infrastructure;
@@ -404,6 +406,174 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task IncludeHighlightReturnsOnlyChunksOfHighlightedField(Options options)
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = SecondaryChunkText });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateMultiFieldChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto>()
+                .WaitForNonStaleResults()
+                .VectorSearch(f => f.WithText(d => d.TextualValue).UsingTask(configuration.Identifier), v => v.ByText("fruit"))
+                .Highlight("TextualValue", 2048, 10, out Highlightings highlightings)
+                .ToList();
+
+            Assert.NotEmpty(results);
+
+            var fragments = highlightings.GetFragments(results[0].Id);
+            Assert.Contains(fragments, f => f.Contains("apple"));
+            Assert.DoesNotContain(fragments, f => f.Contains("ocean") || f.Contains("mountain"));
+        }
+    }
+
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task IncludeHighlightReturnsOnlyChunksOfHighlightedFieldOnStaticIndex(Options options)
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "orange pear fruit\nmountain rock stone" });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateMultiFieldChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        await new VectorViaLoadVectorIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            Assert.NotEmpty(results);
+            var fragments = highlightings.GetFragments(results[0].Id);
+            Assert.Contains(fragments, f => f.Contains("apple"));
+            Assert.DoesNotContain(fragments, f => f.Contains("orange"));
+        }
+    }
+
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task IncludeHighlightThrowsWhenLoadVectorPathIsNotConstant(Options options)
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "TextualValue" });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        await new VectorViaLoadVectorWithDynamicPathIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var exception = Assert.ThrowsAny<Exception>(() => session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorWithDynamicPathIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out _)
+                .ToList());
+
+            Assert.Contains("is not a constant", exception.Message);
+        }
+    }
+
+    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.BackupExportImport, RavenArchitecture.AllX64)]
+    public async Task IncludeHighlightReturnsNothingUntilIndexBuiltBeforeLoadVectorPathWasStoredIndexesADocument()
+    {
+        // the snapshot was taken before RavenDB-28215: VectorViaLoadVectorIndex has indexed dtos/1, but no LoadVector path is stored for its field
+        var backupPath = NewDataPath(forceCreateDir: true);
+        using (var file = File.Create(Path.Combine(backupPath, "RavenDB_28215.ravendb-snapshot")))
+        using (var stream = typeof(VectorChunkHighlightingTests).Assembly.GetManifestResourceStream("SlowTests.Data.RavenDB_28215.RavenDB_28215.ravendb-snapshot"))
+        {
+            Assert.NotNull(stream);
+            await stream.CopyToAsync(file);
+        }
+
+        using var store = GetDocumentStore();
+        var databaseName = GetDatabaseName();
+
+        using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = databaseName }))
+        {
+            var (queriesWorkerRegistered, _) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, CreateMultiFieldChunkingConfiguration(storeChunkText: true), databaseName);
+            Assert.True(queriesWorkerRegistered);
+
+            var index = (await GetDatabase(databaseName)).IndexStore.GetIndex(nameof(VectorViaLoadVectorIndex));
+            Assert.False(index.IndexFieldsPersistence.TryReadEmbeddingsGenerationPath("TextualValueVector", out _));
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                    .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                    .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                    .ToList();
+
+                Assert.Contains(results, x => x.Id == "dtos/1");
+                Assert.Empty(highlightings.GetFragments("dtos/1"));
+            }
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                session.Store(new Dto { TextualValue = "table chair furniture" });
+                session.SaveChanges();
+            }
+
+            await Indexes.WaitForIndexingAsync(store, databaseName);
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                    .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                    .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                    .ToList();
+
+                Assert.Contains(results, x => x.Id == "dtos/1");
+
+                var fragments = highlightings.GetFragments("dtos/1");
+                Assert.Contains(fragments, f => f.Contains("apple"));
+                Assert.DoesNotContain(fragments, f => f.Contains("orange"));
+            }
+        }
+    }
+
     // RavenDB reports vector similarity on a [0, 1] scale where 0.5 is orthogonal, i.e. (cosine + 1) / 2.
     private float NormalizedSimilarity(string queryText, string chunkText)
     {
@@ -475,6 +645,15 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         {
             Map = dtos => from dto in dtos
                           select new { TextualValueVector = LoadVector("TextualValue", "localaitask") };
+        }
+    }
+
+    private sealed class VectorViaLoadVectorWithDynamicPathIndex : AbstractIndexCreationTask<Dto>
+    {
+        public VectorViaLoadVectorWithDynamicPathIndex()
+        {
+            Map = dtos => from dto in dtos
+                          select new { TextualValueVector = LoadVector(dto.SecondaryValue, "localaitask") };
         }
     }
 

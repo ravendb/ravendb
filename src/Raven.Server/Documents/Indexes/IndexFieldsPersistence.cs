@@ -107,7 +107,7 @@ namespace Raven.Server.Documents.Indexes
 
         internal bool TryReadEmbeddingsGenerationPath(string fieldName, out string path)
         {
-            return _embeddingsGenerationPaths.TryGetValue(fieldName, out path) && string.IsNullOrEmpty(path) == false;
+            return _embeddingsGenerationPaths.TryGetValue(fieldName, out path);
         }
 
         internal void SetEmbeddingsGenerationTaskIdentifier(string fieldName, string taskIdentifier)

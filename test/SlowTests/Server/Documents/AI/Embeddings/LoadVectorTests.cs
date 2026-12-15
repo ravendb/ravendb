@@ -320,7 +320,10 @@ public class LoadVectorTests(ITestOutputHelper output) : EmbeddingsGenerationTes
             }
 
             foreach (var indexName in new[] { nameof(IndexByDynamicPath), nameof(IndexByDynamicPathJs) })
-                Assert.False(database.IndexStore.GetIndex(indexName).IndexFieldsPersistence.TryReadEmbeddingsGenerationPath("Vector", out _));
+            {
+                Assert.True(database.IndexStore.GetIndex(indexName).IndexFieldsPersistence.TryReadEmbeddingsGenerationPath("Vector", out var path));
+                Assert.Null(path);
+            }
         }
     }
 
