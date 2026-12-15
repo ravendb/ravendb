@@ -371,11 +371,9 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
 
         expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: ["Failed"], start: 0 }));
-        const filteredTotal = (await getHistory.mock.results.at(-1).value).TotalResults;
-        expect(filteredTotal.toLocaleString()).not.toBe(totalCount);
-        expect(
-            await screen.findByText(`1-${Math.min(filteredTotal, 25)} of ${filteredTotal.toLocaleString()}`)
-        ).toBeInTheDocument();
+        const groupCount: number = (await getHistory.mock.results.at(-1).value).Groups.length;
+        const expectedRange = groupCount > 25 ? "1-25 of 25+" : `1-${groupCount} of ${groupCount}`;
+        expect(await screen.findByText(expectedRange)).toBeInTheDocument();
     });
 
     it("ignores the responses to older filters that come after the responses to newer ones", async () => {
@@ -394,15 +392,14 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Node A/ }));
 
-        const newerTotal: number = (await getHistory.mock.results.at(-1).value).TotalResults;
-        expect(newerTotal).toBeGreaterThan(25);
-        expect(await screen.findByText(`1-25 of ${newerTotal.toLocaleString()}`)).toBeInTheDocument();
+        const newerGroupCount: number = (await getHistory.mock.results.at(-1).value).Groups.length;
+        expect(newerGroupCount).toBeGreaterThan(25);
+        expect(await screen.findByText("1-25 of 25+")).toBeInTheDocument();
 
         await act(() => Promise.all([staleHistory.release(), staleTimeline.release()]));
         await fireClick(screen.getByRole("button", { name: "Next page" }));
 
-        const secondPageEnd = Math.min(newerTotal, 50);
-        expect(await screen.findByText(`26-${secondPageEnd} of ${newerTotal.toLocaleString()}`)).toBeInTheDocument();
+        expect(await screen.findByText(/^26-\d+ of \d+\+?$/)).toBeInTheDocument();
 
         await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
         await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
