@@ -43,10 +43,17 @@ describe("PaginationBar", () => {
         }
     });
 
-    it("shows the range without a total when the total is unknown", () => {
+    it("shows the last item with a plus while more items exist and the total is unknown", () => {
         const { screen } = rtlRender(<PaginationBar.UnknownTotal />);
 
-        expect(screen.getByText("1-10")).toBeInTheDocument();
+        expect(screen.getByText("1-10 of 10+")).toBeInTheDocument();
+    });
+
+    it("shows the exact total on the last page when the total is unknown", () => {
+        const { screen } = rtlRender(<PaginationBar.UnknownTotal totalCount={25} initialPage={3} />);
+
+        expect(screen.getByText("21-25 of 25")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
     });
 });
 
