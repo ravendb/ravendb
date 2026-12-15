@@ -135,7 +135,7 @@ function BackupGroupsTable({
             ? {
                   page: loaded.page,
                   totalPages: loaded.page + (hasNextPage ? 1 : 0),
-                  firstItemNumber: pageStart + 1,
+                  firstItemNumber: shownGroups.length > 0 ? pageStart + 1 : 0,
                   lastItemNumber: pageStart + shownGroups.length,
                   totalCount: null,
               }
