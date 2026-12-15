@@ -1,0 +1,222 @@
+using System;
+using System.Linq;
+using FastTests;
+using Raven.Client.Documents;
+using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Operations.Indexes;
+using Tests.Infrastructure;
+using Xunit;
+
+namespace SlowTests.Issues;
+
+public class RavenDB_22989(ITestOutputHelper output) : RavenTestBase(output)
+{
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnAutoIndex(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from Cities where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnFieldWithDefaultIndexing(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnExactField(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Exact } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnFieldWithDefaultSearchAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnFieldWithStandardAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "StandardAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnFieldWithNGramAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "NGramAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnFieldWithKeywordAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "KeywordAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    // Custom analyzer that keeps '*' in the search term.
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksWhenCustomAnalyzerKeepsAsterisk(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "WhitespaceAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnDynamicField(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { _ = CreateField(\"Name\", city.Name, new CreateFieldOptions { Indexing = FieldIndexing.Search }) }" }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    private static void StoreBerlinBernDublin(IDocumentStore store)
+    {
+        using var session = store.OpenSession();
+        session.Store(new City { Name = "berlin" });
+        session.Store(new City { Name = "bern" });
+        session.Store(new City { Name = "dublin" });
+        session.SaveChanges();
+    }
+
+    private static string Search(IDocumentStore store, string rql, string term)
+    {
+        using var session = store.OpenSession();
+        var names = session.Advanced.RawQuery<City>(rql)
+            .AddParameter("term", term)
+            .WaitForNonStaleResults()
+            .ToList()
+            .Select(x => x.Name)
+            .OrderBy(x => x, StringComparer.Ordinal);
+
+        return string.Join(", ", names);
+    }
+
+    private class City
+    {
+        public string Name { get; set; }
+    }
+}
