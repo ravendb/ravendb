@@ -2310,6 +2310,7 @@ namespace Raven.Server.ServerWide
         {
             var certTable = context.Transaction.InnerTransaction.OpenTable(CertificatesSchema, CertificatesSlice);
 
+            var updates = new List<(string Thumbprint, string Hash, BlittableJsonReaderObject Updated)>();
             foreach (var result in certTable.SeekByPrimaryKeyPrefix(Slices.Empty, Slices.Empty, 0))
             {
                 var blittable = GetCertificate(context, result.Value).Cert;
@@ -2323,17 +2324,21 @@ namespace Raven.Server.ServerWide
                 if (blittable.TryGet(nameof(CertificateDefinition.Permissions), out BlittableJsonReaderObject permissions) == false)
                     throw new MissingFieldException($"Couldn't get '{nameof(CertificateDefinition.Permissions)}' from {nameof(CertificateDefinition)}");
 
-                using (Slice.From(context.Allocator, thumbprint.ToLower(), out var thumbprintSlice))
+                int index = permissions.GetPropertyIndex(database);
+                if (index > -1)
+                {
+                    permissions.Modifications ??= new DynamicJsonValue(permissions);
+                    permissions.Modifications.Remove(database);
+                    updates.Add((thumbprint.ToLower(), hash, context.ReadObject(blittable, "cert/updated")));
+                }
+            }
+
+            foreach (var (thumbprint, hash, updated) in updates)
+            {
+                using (Slice.From(context.Allocator, thumbprint, out var thumbprintSlice))
                 using (Slice.From(context.Allocator, hash, out var hashSlice))
                 {
-                    int index = permissions.GetPropertyIndex(database);
-                    if (index > -1)
-                    {
-                        permissions.Modifications ??= new DynamicJsonValue(permissions);
-                        permissions.Modifications.Remove(database);
-                        var updated = context.ReadObject(blittable, "cert/updated");
-                        UpdateCertificate(certTable, thumbprintSlice, hashSlice, updated);
-                    }
+                    UpdateCertificate(certTable, thumbprintSlice, hashSlice, updated);
                 }
             }
         }
