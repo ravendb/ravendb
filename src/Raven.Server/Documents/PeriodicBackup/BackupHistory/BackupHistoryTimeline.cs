@@ -182,7 +182,7 @@ public sealed class BackupHistoryTimeline
         RetentionPeriodInDays = Math.Max(RetentionPeriodInDays, other.RetentionPeriodInDays);
     }
 
-    private static List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)> FindOverlaps(List<TimedRun> runs)
+    private static List<(long StartTicks, long EndTicks, OverlapTaskKey[] Tasks)> FindOverlaps(List<TimedRun> runs)
     {
         var events = runs
             .SelectMany(run => new[] { (Ticks: run.StartTicks, IsStart: true, Run: run), (Ticks: run.EndTicks, IsStart: false, Run: run) })
@@ -190,14 +190,18 @@ public sealed class BackupHistoryTimeline
             .ThenBy(e => e.IsStart)
             .ToList();
 
-        var overlaps = new List<(long StartTicks, long EndTicks, HashSet<OverlapTaskKey> Tasks)>();
+        var overlaps = new List<(long StartTicks, long EndTicks, OverlapTaskKey[] Tasks)>();
         var activeRunsCountByTask = new Dictionary<OverlapTaskKey, int>();
         var activeMatchingRunsCount = 0;
-        long? overlapStartTicks = null;
-        HashSet<OverlapTaskKey> tasks = null;
+        var previousTicks = 0L;
 
         foreach (var (ticks, isStart, run) in events)
         {
+            if (previousTicks < ticks && activeRunsCountByTask.Count >= 2 && activeMatchingRunsCount > 0)
+                overlaps.Add((previousTicks, ticks, activeRunsCountByTask.Keys.ToArray()));
+
+            previousTicks = ticks;
+
             var change = isStart ? 1 : -1;
             if (run.IsMatching)
                 activeMatchingRunsCount += change;
@@ -207,22 +211,6 @@ public sealed class BackupHistoryTimeline
                 activeRunsCountByTask.Remove(run.Task);
             else
                 activeRunsCountByTask[run.Task] = activeRunsCount;
-
-            if (activeRunsCountByTask.Count >= 2 && activeMatchingRunsCount > 0)
-            {
-                if (overlapStartTicks.HasValue == false)
-                {
-                    overlapStartTicks = ticks;
-                    tasks = [];
-                }
-
-                tasks.UnionWith(activeRunsCountByTask.Keys);
-            }
-            else if (overlapStartTicks.HasValue)
-            {
-                overlaps.Add((overlapStartTicks.Value, ticks, tasks));
-                overlapStartTicks = null;
-            }
         }
 
         return overlaps;
