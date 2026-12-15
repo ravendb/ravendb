@@ -3074,6 +3074,50 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(0, CountStoredDetails(server));
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_SkippedRunWrittenAfterTheDatabaseWasDeletedShouldNotShowInARecreatedDatabaseWithTheSameName()
+    {
+        using var server = GetServerThatUnloadsIdleDatabases();
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+        var (taskId, _) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
+
+        using var historyWriteReached = new ManualResetEventSlim();
+        using var releaseHistoryWrite = new ManualResetEventSlim();
+        server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BeforeBackupHistoryUpdate = () =>
+        {
+            historyWriteReached.Set();
+            releaseHistoryWrite.Wait(TimeSpan.FromMinutes(2));
+        };
+
+        DatabaseBackupState backupState;
+        try
+        {
+            Assert.True(historyWriteReached.Wait(TimeSpan.FromSeconds(150)), "precondition: the skipped incremental backup of the idle database is about to write its history row");
+            backupState = BackupTestBase.GetBackupState(server.ServerStore.ServerBackupRunner, store.Database, taskId);
+            Assert.True(backupState.StatusUpdateInProgress, "precondition: the skipped incremental backup is being saved");
+
+            await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true));
+            Assert.False(await WaitForValueAsync(() => Task.FromResult(server.ServerStore.Cluster.DatabaseExists(store.Database)), false),
+                "precondition: the database record is deleted");
+            Assert.Equal(0, CountStoredEntries(server));
+        }
+        finally
+        {
+            releaseHistoryWrite.Set();
+        }
+
+        Assert.False(await WaitForValueAsync(() => Task.FromResult((bool)backupState.StatusUpdateInProgress), false),
+            "precondition: the skipped incremental backup finished saving");
+        Assert.Equal(0, CountStoredEntries(server));
+
+        await store.Maintenance.Server.SendAsync(new CreateDatabaseOperation(new DatabaseRecord(store.Database)));
+        Assert.True(server.ServerStore.Cluster.DatabaseExists(store.Database), "precondition: the database is created again");
+
+        Assert.Equal(0, CountStoredEntries(server));
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+            Assert.Empty(GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database, GroupBy = BackupHistoryGroupBy.None }).Runs);
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
     public async Task BackupHistory_ShouldBeDeletedWithAShardedDatabase()
     {
@@ -3234,7 +3278,15 @@ public class BackupHistoryTests : ClusterTestBase
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
 
         var start = DateTime.UtcNow;
-        await StoreHistoryEntryAsync(server, "RavenDB-19358-no-such-database", taskId: 1, start, lastFullBackup: start);
+        using (server.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+        using (var tx = context.OpenWriteTransaction())
+        {
+            var entry = CreateHistoryEntry(server, taskId: 1, start, lastFullBackup: start, isFull: true, error: null, taskName: "RavenDB-19358", durationInMs: null,
+                skipped: false, BackupTrigger.Scheduled);
+            BackupHistoryStorage.StoreBackupHistoryEntry(context, "RavenDB-19358-no-such-database", taskId: 1, entry);
+            BackupHistoryStorage.StoreBackupResultDetails(context, "RavenDB-19358-no-such-database", taskId: 1, entry, new BackupResult());
+            tx.Commit();
+        }
 
         Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
         Assert.Equal(0, CountStoredEntries(server));
@@ -3302,8 +3354,10 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
 
-        const string firstDatabase = "RavenDB-19358-first";
-        const string secondDatabase = "RavenDB-19358-second";
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        var firstDatabase = firstStore.Database;
+        var secondDatabase = secondStore.Database;
         var start = DateTime.UtcNow;
         var cutoffTime = start.AddDays(1);
         foreach (var databaseName in new[] { firstDatabase, secondDatabase })
@@ -3364,7 +3418,7 @@ public class BackupHistoryTests : ClusterTestBase
         await StoreHistoryEntryAsync(server, secondDatabase, taskId: 1, start.AddMinutes(3), lastFullBackup: start, isFull: false);
         server.ServerStore.BackupHistoryCleaner.ForTestingPurposesOnly().MaxEntriesToDeletePerCommand = 2;
 
-        Assert.Equal(3, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start));
+        Assert.Equal(3, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(32)));
         Assert.Equal(0, CountStoredEntries(server));
         Assert.Equal(0, CountStoredDetails(server));
     }
