@@ -1,6 +1,7 @@
 using System;
 using Raven.Client.ServerWide;
 using Raven.Server.ServerWide.Context;
+using Sparrow.Logging;
 
 namespace Raven.Server.ServerWide.Backups.Policies.Database;
 
@@ -13,6 +14,8 @@ public class DatabaseStatePolicy : IDatabaseBackupPolicy
     }
 
     public string Name => "DatabaseState";
+
+    public LogLevel LogLevel => LogLevel.Debug;
 
     public bool CanDoBackup(ClusterOperationContext context, ServerStore serverStore, DatabaseBackupState backupState, DateTime now, out string reason, out BackupDecisionCategory category)
     {
