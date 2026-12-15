@@ -51,7 +51,8 @@ public sealed class GetConversationMessagesOptions
     /// Read the conversation as it was before this message, instead of its current state. The
     /// message is named by its <see cref="AiConversationMessage.Seq"/> and has to be one of the
     /// user's own, with a snapshot before it - or with nothing before it but the conversation's
-    /// opening, which is then what is read.
+    /// opening, which is then what is read. A conversation that takes no snapshots has no point to
+    /// read at.
     /// </summary>
     public long? Seq { get; set; }
 

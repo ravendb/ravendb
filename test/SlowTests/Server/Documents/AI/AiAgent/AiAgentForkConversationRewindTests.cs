@@ -774,13 +774,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            // and the transcript offers none either - not even the first question, which a
+            // conversation that takes snapshots could be taken back to
+            Assert.All(messages, m => Assert.False(m.CanRewindToHere));
+
             var questionOfTurnTwo = messages[^2];
             Assert.Equal(AiMessageRole.User, questionOfTurnTwo.Role);
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1")));
 
-            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Contains("keeps no points", ex.Message);
+
+            var firstQuestion = messages.First(m => m.Role == AiMessageRole.User);
+            var refusedAtTheOpening = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1")));
+            Assert.Contains("keeps no points", refusedAtTheOpening.Message);
+
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is untouched");
         }
 
@@ -838,7 +849,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B34_AConversationWhoseParametersAreNotSentToTheModel_StillRefusesARewindWithNoPoint()
+        public async Task B34_AConversationWhoseParametersAreNotSentToTheModel_StillComesBackToItsOpening()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -848,19 +859,20 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             agent.Parameters = [new AiAgentParameter("customerId", "the customer", sendToModel: false)];
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.DoesNotContain(messages, m => m.Content?.Contains("customerId") == true);
 
-            var questionOfTurnTwo = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
+            var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1")));
+            var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.Equal(AiMessageRole.System, Assert.Single(after).Role);
 
-            Assert.Contains("no snapshot was taken before it", ex.Message);
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is untouched");
+            // and the parameters are still the conversation's, they were only kept from the model
+            Assert.Equal("42", (await GetDetailedMessagesAsync(store, "chats/1")).Parameters["customerId"]);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -915,7 +927,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", questionOfTheLastTurn.Seq, GetChangeVector(store, "chats/1")));
 
-            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Contains("keeps no points", ex.Message);
             Assert.Equal(messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
 
@@ -1014,7 +1026,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var parameters = new Dictionary<string, object> { ["username"] = "jane" };
 
             // the query runs before the first question, so the opening is longer than a prompt
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
@@ -1037,7 +1049,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the caller hands the conversation a tool call and its answer along with the question,
             // so the first question is not the message right after the system prompt
-            await RunTurnCarryingAnArtificialActionAsync(database, "chats/1", "turn 1", "weather", "sunny");
+            await RunTurnCarryingAnArtificialActionAsync(database, "chats/1", "turn 1", "weather", "sunny", snapshotEachTurn: true);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             var firstQuestion = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
@@ -1055,14 +1067,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User);
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
             // the numbers the conversation hands out carry on past the ones it dropped, so what it holds no longer runs unbroken
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User);
@@ -1119,7 +1131,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the summary leaves the conversation with an opening of its own, numbered above the
             // question it replaced, so the live document holds nothing that came before it
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
 
@@ -1155,7 +1167,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", earliestQuestion.Seq, GetChangeVector(store, "chats/1")));
 
-            Assert.Contains("no snapshot was taken before it", ex.Message);
+            Assert.Contains("keeps no points", ex.Message);
             Assert.Equal(before.Messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
         }
 
@@ -1172,7 +1184,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             // the opening the summary wrote is numbered above everything history holds, and the
             // conversation holds all of it - the question that follows can be taken back to
@@ -1180,7 +1192,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(2, live.Count());
 
             // the next turn runs without trimming, so its question stays in the live document
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false, agent: CreateTestAgent());
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: CreateTestAgent());
 
             var questionOfTurnTwo = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 2") == true);
@@ -1272,7 +1284,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             // a conversation document can be written by hand, and then its first message is whatever
             // was put there - cutting at it would leave nothing at all
@@ -1363,8 +1375,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var fork = await store.AI.ForkConversationAsync("chats/1", "copy/1",
                 await SeqOfTheQuestionAsync(store, "chats/1", "turn 1"));
@@ -1380,11 +1392,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false,
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true,
                 parameters: new Dictionary<string, object> { ["company"] = "companies/1" });
 
             // a conversation the caller names only as the target
-            await RunTurnAsync(database, "chats/other", "other turn 1", snapshotEachTurn: false,
+            await RunTurnAsync(database, "chats/other", "other turn 1", snapshotEachTurn: true,
                 parameters: new Dictionary<string, object> { ["company"] = "companies/2" });
 
             await store.AI.ForkConversationAsync("chats/1", "chats/other",

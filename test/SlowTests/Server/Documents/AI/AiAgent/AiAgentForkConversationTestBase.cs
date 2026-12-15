@@ -186,7 +186,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         protected async Task<AiInternalConversationResult> RunTurnCarryingAnArtificialActionAsync(
-            DocumentDatabase database, string conversationId, string prompt, string toolId, string response)
+            DocumentDatabase database, string conversationId, string prompt, string toolId, string response, bool snapshotEachTurn = false)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
@@ -211,7 +211,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
                 {
                     Parameters = null,
-                    CreationOptions = new AiConversationCreationOptions(),
+                    CreationOptions = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn },
                     UserPrompt = prompt,
                     ArtificialActions = artificialActions
                 }, changeVector: null);

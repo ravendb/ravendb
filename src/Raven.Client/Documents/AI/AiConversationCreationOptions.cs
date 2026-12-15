@@ -31,8 +31,7 @@ public class AiConversationCreationOptions : IDynamicJson
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
     /// turn left behind. A conversation read back then marks the questions it can be taken back to,
     /// see <see cref="Operations.AI.Agents.AiConversationMessage.CanRewindToHere"/>.
-    /// Without these points the only state left to come back to is the conversation's opening,
-    /// which it still holds itself.
+    /// A conversation created without it keeps no points and cannot be rewound at all.
     ///
     /// <para>
     /// It is settled when the conversation is created and belongs to it from then on: a later turn

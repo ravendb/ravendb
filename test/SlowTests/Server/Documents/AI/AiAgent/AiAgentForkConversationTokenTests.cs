@@ -238,8 +238,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // both came after the opening, so both have to be gone from what is read
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");

@@ -106,9 +106,9 @@ public class AiConversationMessage : IDynamicJson
 
     /// <summary>
     /// Whether the conversation can be taken back to the state this message was written into, by
-    /// naming its <see cref="Seq"/>. True only for a question the user asked that has a snapshot
-    /// before it - or that the conversation still holds everything before, which takes it back to
-    /// its opening.
+    /// naming its <see cref="Seq"/>. True only in a conversation that takes snapshots, and only for a
+    /// question that has one before it - or that the conversation still holds everything before,
+    /// which takes it back to its opening.
     /// </summary>
     public bool CanRewindToHere { get; set; }
 

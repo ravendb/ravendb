@@ -314,6 +314,14 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (_results.Count == 0)
                 return;
 
+            if (_conversation.SnapshotEachTurn == false)
+            {
+                foreach (var message in _results)
+                    message.CanRewindToHere = false;
+
+                return;
+            }
+
             var aPointComesBeforeThePage = ConversationPoints.APointComesBefore(_context, _storage, _conversation, _results[0].Seq);
 
             foreach (var message in _results)
