@@ -47,6 +47,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     public bool Debug;
 
+    /// <summary>
+    /// Settled when the conversation is created: a turn cannot start taking points halfway, nor stop.
+    /// </summary>
+    public bool SnapshotEachTurn;
+
     public HashSet<string> SubConversationIds = new (StringComparer.OrdinalIgnoreCase);
 
     public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, bool resetRemainingToolIterations, int maxModelIterationsPerCall)
@@ -308,6 +313,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (Debug)
             json[nameof(Debug)] = true;
 
+        if (SnapshotEachTurn)
+            json[nameof(SnapshotEachTurn)] = true;
+
         return json;
     }
 
@@ -365,6 +373,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             remainingToolIterations = maxModelIterationsPerCall;
 
         document.TryGet(nameof(Debug), out bool debug);
+        document.TryGet(nameof(SnapshotEachTurn), out bool snapshotEachTurn);
 
         var openTools = new Dictionary<string, AiAgentActionRequest>();
         foreach (var callId in openToolCalls.GetPropertyNames())
@@ -385,7 +394,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,
-            Debug = debug
+            Debug = debug,
+            SnapshotEachTurn = snapshotEachTurn
         };
 
         if (document.TryGet(nameof(CurrentUsage), out BlittableJsonReaderObject currentUsageBlittable))

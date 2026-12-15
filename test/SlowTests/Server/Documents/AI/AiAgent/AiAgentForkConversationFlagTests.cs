@@ -24,7 +24,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task I2_Flag_EnabledMidConversation()
+        public async Task I2_TheFlagCannotBeRaisedMidConversation()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -32,12 +32,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
             Assert.Null(r1.SnapshotToken);
 
+            // the conversation was created without it, so a later turn asking for it is not heard
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            Assert.NotNull(r2.SnapshotToken);
+            Assert.Null(r2.SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task I3_Flag_DisabledAfterEnabled_TokenStillValid()
+        public async Task I3_TheFlagCannotBeLoweredMidConversation()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -47,14 +48,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r3 = await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: false);
 
             Assert.NotNull(r2.SnapshotToken);
-            Assert.Null(r3.SnapshotToken);
+            Assert.NotNull(r3.SnapshotToken);
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
             Assert.Equal("forked/1", forkResult.ConversationId);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task I4_Fork_ThenContinueWithoutFlag()
+        public async Task I4_ACopyKeepsTheFlagOfTheConversationItWasMadeFrom()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -67,7 +68,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var result = await RunTurnAsync(database, "forked/1", "new direction", snapshotEachTurn: false);
             Assert.NotNull(result.Response);
-            Assert.Null(result.SnapshotToken);
+            Assert.NotNull(result.SnapshotToken);
         }
     }
 }

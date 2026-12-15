@@ -164,12 +164,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task H2d_AFirstSnapshotOfAConversationThatAlreadyHasAttachments_KeepsThem()
+        public async Task H2d_ASnapshotOfAConversationThatAlreadyHasAttachments_KeepsThem()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())
             {
@@ -178,12 +178,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            using (var session = store.OpenAsyncSession())
-            {
-                Assert.Empty(await session.Advanced.Revisions.GetMetadataForAsync("chats/1"));
-            }
-
-            // the first snapshot has to write the document itself to add the flag, and this one has attachments
+            // the snapshot writes the document itself, and this one has an attachment hanging on it
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenAsyncSession())

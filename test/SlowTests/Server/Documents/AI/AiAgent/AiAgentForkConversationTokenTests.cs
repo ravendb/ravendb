@@ -294,11 +294,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
+            // trimming down to the system prompt leaves the turn no message to write its point onto
             var agent = CreateTestAgentWithTruncation();
+            agent.ChatTrimming.Truncate.MessagesLengthAfterTruncate = 1;
 
             await RunTurnAsync(database, "chats/1", "turn 1 " + new string('a', 900), snapshotEachTurn: true, agent: agent);
             await RunTurnAsync(database, "chats/1", "turn 2 " + new string('b', 900), snapshotEachTurn: true, agent: agent);
-            await RunTurnAsync(database, "chats/1", "turn 3 " + new string('c', 900), snapshotEachTurn: false, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 3 " + new string('c', 900), snapshotEachTurn: true, agent: agent);
 
             // trimming moved every message that carries a point into history
             Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));

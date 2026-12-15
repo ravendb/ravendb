@@ -132,6 +132,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 _document.Expires = TimeSpan.FromSeconds(_request.CreationOptions.ExpirationInSec.Value);
             }
 
+            _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
+
             _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
             if (_document.InitialOperations(context, _configuration) is { } queries)
             {
@@ -1029,7 +1031,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     private bool IsSnapshotRequired()
     {
-        return _request.CreationOptions?.SnapshotEachTurn == true;
+        return _document.SnapshotEachTurn;
     }
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)

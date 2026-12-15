@@ -35,6 +35,12 @@ public class AiConversationCreationOptions : IDynamicJson
     /// which it still holds itself.
     ///
     /// <para>
+    /// It is settled when the conversation is created and belongs to it from then on: a later turn
+    /// cannot start taking points halfway through, nor stop, and what it passes here is not read.
+    /// A copy keeps the setting of the conversation it was made from.
+    /// </para>
+    ///
+    /// <para>
     /// A turn that asks the user to run a tool spans two calls, and takes its point in the one that
     /// finishes it: while it waits for the answer there is nothing to come back to.
     /// </para>
