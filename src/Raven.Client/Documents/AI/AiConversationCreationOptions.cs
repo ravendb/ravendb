@@ -29,9 +29,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// <summary>
     /// When set to <c>true</c>, the server snapshots the conversation document and all
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
-    /// turn left behind. It is returned as <see cref="AiAnswer{TAnswer}.SnapshotToken"/> and kept
-    /// on the last message of that turn, so a conversation read back carries its own rewind points -
-    /// unless chat trimming moved the whole turn into history, which leaves the token in the answer alone.
+    /// turn left behind. A conversation read back then marks the questions it can be taken back to,
+    /// see <see cref="AiConversationMessage.CanRewindToHere"/>.
     /// Without these points there is nothing to rewind to: a conversation that never asked for a
     /// snapshot cannot be taken back.
     ///
@@ -50,8 +49,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
     /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
     /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
-    /// Once revisions are gone, any <see cref="AiAnswer{TAnswer}.SnapshotToken"/> referencing them becomes invalid
-    /// and <see cref="AiOperations.ForkConversationAsync"/> will fail.
+    /// Once revisions are gone, the points that named them are gone with them, and taking the
+    /// conversation back to one of them fails.
     /// </para>
     ///
     /// Default is <c>false</c>.

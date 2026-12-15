@@ -1,7 +1,9 @@
-using System.Collections.Generic;
+using System;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
+using Raven.Client;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Processors;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -20,20 +22,45 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
         {
             var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "fork-conversation");
 
-            body.TryGet(nameof(ForkConversationRequestBody.SnapshotToken), out string snapshotToken);
+            body.TryGet(nameof(ForkConversationRequestBody.SourceConversationId), out string sourceConversationId);
             body.TryGet(nameof(ForkConversationRequestBody.NewConversationId), out string newConversationId);
             body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
 
-            var token = SnapshotToken.Parse(snapshotToken);
-            List<SnapshotRevisionEntry> revisions;
+            body.TryGet(nameof(ForkConversationRequestBody.Seq), out long? seq);
+
+            ConversationPoints.Point point;
+
             using (context.OpenReadTransaction())
-                revisions = token.GetRevisions(context, RequestHandler.Database.DocumentsStorage.RevisionsStorage);
+            {
+                var storage = RequestHandler.Database.DocumentsStorage;
+
+                using var document = storage.Get(context, sourceConversationId);
+                if (document?.Data == null)
+                {
+                    RequestHandler.HttpContext.Response.StatusCode = (int)System.Net.HttpStatusCode.NotFound;
+                    return;
+                }
+
+                if (document.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata) == false ||
+                    metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection) == false ||
+                    string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    throw new BadRequestException($"'{sourceConversationId}' is not a conversation; only a conversation can be forked.");
+                }
+
+                var conversation = ConversationDocument.ToDocument(sourceConversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+                point = seq.HasValue
+                    ? ConversationPoints.Before(context, storage, conversation, seq.Value)
+                    : ConversationPoints.Latest(context, storage, conversation);
+            }
 
             // resolving a cluster identity is a raft command, so it has to happen before the transaction
             newConversationId = await ConversationHandler.GetDocumentIdAsync(
                 RequestHandler.ServerStore, RequestHandler.Database, newConversationId, RequestHandler.GetRaftRequestIdFromQuery());
 
-            var cmd = new ForkConversationCommand(RequestHandler.Database, token.ConversationId, newConversationId, revisions, expectedChangeVector, snapshotToken);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, newConversationId, point.Revisions,
+                expectedChangeVector, point.SnapshotToken, seq ?? 0);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

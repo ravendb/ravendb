@@ -105,22 +105,12 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
-    /// The snapshot the turn that produced this message took, which froze the conversation exactly
-    /// as it stands here - this message included. Only the last message of a turn that asked for a
-    /// snapshot carries one.
-    ///
-    /// <para>
-    /// To rewind, prefer naming a message by its <see cref="Seq"/>: that discards the named message
-    /// and everything after it, which is what pressing a button on a message is taken to mean. This
-    /// token is the other direction - it restores the state this message was left in, so the
-    /// conversation then ends here. Forking it onto a new id copies that state instead.
-    /// </para>
-    ///
-    /// <para>
-    /// The revisions behind it can be purged, after which forking it is refused.
-    /// </para>
+    /// Whether the conversation can be taken back to the state this message was written into, by
+    /// naming its <see cref="Seq"/>. True only for a question the user asked that has a snapshot
+    /// before it - or that the conversation still holds everything before, which takes it back to
+    /// its opening.
     /// </summary>
-    public string SnapshotToken { get; set; }
+    public bool CanRewindToHere { get; set; }
 
     /// <summary>
     /// Serializes this message to a JSON structure.
@@ -137,7 +127,7 @@ public class AiConversationMessage : IDynamicJson
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
             [nameof(SubConversationId)] = SubConversationId,
-            [nameof(SnapshotToken)] = SnapshotToken
+            [nameof(CanRewindToHere)] = CanRewindToHere
         };
     }
 }

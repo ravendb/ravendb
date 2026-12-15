@@ -4,7 +4,8 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 
 internal class ForkConversationRequestBody
 {
-    public string SnapshotToken { get; set; }
+    public string SourceConversationId { get; set; }
+    public long? Seq { get; set; }
     public string NewConversationId { get; set; }
     public string ExpectedChangeVector { get; set; }
 
@@ -12,7 +13,8 @@ internal class ForkConversationRequestBody
     {
         return new DynamicJsonValue
         {
-            [nameof(SnapshotToken)] = SnapshotToken,
+            [nameof(SourceConversationId)] = SourceConversationId,
+            [nameof(Seq)] = Seq,
             [nameof(NewConversationId)] = NewConversationId,
             [nameof(ExpectedChangeVector)] = ExpectedChangeVector
         };

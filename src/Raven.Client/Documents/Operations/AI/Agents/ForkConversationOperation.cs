@@ -43,33 +43,37 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// </summary>
 public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>
 {
-    private readonly string _snapshotToken;
+    private readonly string _sourceConversationId;
+    private readonly long? _seq;
     private readonly string _newConversationId;
     private readonly string _expectedChangeVector;
 
-    public ForkConversationOperation(string snapshotToken, string newConversationId = null, string expectedChangeVector = null)
+    public ForkConversationOperation(string sourceConversationId, string newConversationId = null, long? seq = null, string expectedChangeVector = null)
     {
-        ValidationMethods.AssertNotNullOrEmpty(snapshotToken, nameof(snapshotToken));
-        _snapshotToken = snapshotToken;
+        ValidationMethods.AssertNotNullOrEmpty(sourceConversationId, nameof(sourceConversationId));
+        _sourceConversationId = sourceConversationId;
+        _seq = seq;
         _newConversationId = newConversationId;
         _expectedChangeVector = expectedChangeVector;
     }
 
     public RavenCommand<AiForkConversationResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
     {
-        return new ForkConversationCommand(_snapshotToken, _newConversationId, _expectedChangeVector, conventions);
+        return new ForkConversationCommand(_sourceConversationId, _seq, _newConversationId, _expectedChangeVector, conventions);
     }
 
     private sealed class ForkConversationCommand : RavenCommand<AiForkConversationResult>, IRaftCommand
     {
-        private readonly string _snapshotToken;
+        private readonly string _sourceConversationId;
+        private readonly long? _seq;
         private readonly string _newConversationId;
         private readonly string _expectedChangeVector;
         private readonly DocumentConventions _conventions;
 
-        public ForkConversationCommand(string snapshotToken, string newConversationId, string expectedChangeVector, DocumentConventions conventions)
+        public ForkConversationCommand(string sourceConversationId, long? seq, string newConversationId, string expectedChangeVector, DocumentConventions conventions)
         {
-            _snapshotToken = snapshotToken;
+            _sourceConversationId = sourceConversationId;
+            _seq = seq;
             _newConversationId = newConversationId;
             _expectedChangeVector = expectedChangeVector;
             _conventions = conventions;
@@ -88,7 +92,8 @@ public class ForkConversationOperation : IMaintenanceOperation<AiForkConversatio
 
             var body = new ForkConversationRequestBody
             {
-                SnapshotToken = _snapshotToken,
+                SourceConversationId = _sourceConversationId,
+                Seq = _seq,
                 NewConversationId = _newConversationId,
                 ExpectedChangeVector = _expectedChangeVector
             }.ToJson();

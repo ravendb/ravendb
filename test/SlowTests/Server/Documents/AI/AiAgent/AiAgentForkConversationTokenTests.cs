@@ -55,7 +55,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             // the conversation ID, then 32 characters per revision: the root and its sub-conversation
             Assert.StartsWith("chats/1.", snapshotToken);
@@ -66,60 +66,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(new[] { "chats/1", "chats/1/sub1" }, revisions.Select(r => r.Id));
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F9_Fork_WithAMalformedToken_IsRefusedAsABadRequest()
-        {
-            using var store = GetDocumentStore();
 
-            await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("chats/1.not-a-key", "forked/1"));
 
-            await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("chats/1", "forked/1"));
-
-            // the empty token never reaches the server - the operation refuses it on the client
-            await Assert.ThrowsAsync<ArgumentException>(() => store.AI.ForkConversationAsync("", "forked/1"));
-        }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F6_Fork_WithAnotherConversationsKeySpliced_LeavesItOut()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var mine = await TakeASnapshotAsync(database, "chats/1");
-
-            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
-            var other = await TakeASnapshotAsync(database, "chats/2");
-
-            // every key is real and resolves, but one of them is of a document this conversation does not own
-            var spliced = mine + other[^SnapshotToken.RevisionKeyLength..];
-
-            var strangerBefore = GetChangeVector(store, "chats/2");
-
-            await store.AI.ForkConversationAsync(spliced, "forked/1");
-
-            Assert.True(DocumentExists(store, "forked/1"));
-            Assert.Equal(strangerBefore, GetChangeVector(store, "chats/2"));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F_Fork_WithAnotherConversationsId_Throws()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            // the keys are of chats/1, the ID says chats/2
-            var token = "chats/2" + r2.SnapshotToken["chats/1".Length..];
-
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(token, "forked/1"));
-            Assert.Contains("not of the conversation", ex.Message);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F10_GetConversationMessages_WithSnapshotToken_ReturnsTheSnapshotState()
+        public async Task F10_GetConversationMessages_AsOfAMessage_ReturnsTheStateBeforeIt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -131,19 +82,27 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var current = await store.AI.GetConversationMessagesAsync("chats/1");
             Assert.Contains(current.Messages, m => m.Content?.Contains("turn 3") == true);
 
-            // the conversation ID may be omitted: the token's conversation
-            var snapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions { SnapshotToken = r2.SnapshotToken });
+            var snapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                Seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 3")
+            });
             Assert.Equal("chats/1", snapshot.ConversationId);
             Assert.Contains(snapshot.Messages, m => m.Content?.Contains("turn 2") == true);
             Assert.DoesNotContain(snapshot.Messages, m => m.Content?.Contains("turn 3") == true);
             Assert.True(snapshot.Messages.Count < current.Messages.Count);
 
-            // a conversation that is not in the snapshot is not found
-            Assert.Null(await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions { ConversationId = "chats/2", SnapshotToken = r2.SnapshotToken }));
+            // a conversation the point does not cover is not found
+            Assert.Null(await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/2",
+                PointInConversationId = "chats/1",
+                Seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 3")
+            }));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F11_GetConversationMessages_WithSnapshotToken_ReadsASubConversationAsItWas()
+        public async Task F11_GetConversationMessages_ReadsASubConversationAsItWasAtAPoint()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -157,7 +116,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+
+            // a question asked after the point is what names it
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
             using (var session = store.OpenSession())
             {
@@ -171,29 +133,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var inSnapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
                 ConversationId = "chats/1/sub1",
-                SnapshotToken = snapshotToken
+                PointInConversationId = "chats/1",
+                Seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2")
             });
 
             Assert.Equal("chats/1/sub1", inSnapshot.ConversationId);
             Assert.Equal(new[] { "result.json" }, inSnapshot.Attachments);
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F7_Fork_WithTokenFromDifferentDatabase_Throws()
-        {
-            using var storeA = GetDocumentStore();
-            using var storeB = GetDocumentStore();
-
-            var databaseA = await Databases.GetDocumentDatabaseInstanceFor(storeA);
-
-            await RunTurnAsync(databaseA, "chats/1", "turn 1", snapshotEachTurn: true);
-            var r2 = await RunTurnAsync(databaseA, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
-                await storeB.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1"));
-
-            Assert.Contains("no longer exists", ex.Message);
-        }
 
         [RavenFact(RavenTestCategory.Ai)]
         public async Task F8_Fork_WithTokenFromDifferentAgent_Succeeds()
@@ -213,8 +160,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agentA);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agentA);
 
-            // Fork succeeds because the token references revisions, not agent configurations.
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+            // the copy is of a state, and a state carries its agent with it
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Verify the forked doc preserves the original agent identifier
@@ -250,7 +197,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
             Assert.Single(answers, m => m.Role == AiMessageRole.Assistant);
-            Assert.All(answers.Where(m => m.Role == AiMessageRole.Assistant), m => Assert.NotNull(m.SnapshotToken));
+
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
@@ -278,33 +225,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             });
 
             var answer = Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true);
-            Assert.NotNull(answer.SnapshotToken);
+
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
-        }
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task F15_Fork_OfACopy_WithAStrangersKeySpliced_LeavesItOut()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            await store.AI.ForkConversationAsync(r1.SnapshotToken, "forked/1");
-
-            // the copy is entitled to chats/1 and to nothing else
-            var mine = await TakeASnapshotAsync(database, "forked/1");
-
-            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
-            var stranger = await TakeASnapshotAsync(database, "chats/2");
-
-            var spliced = mine + stranger[^SnapshotToken.RevisionKeyLength..];
-
-            var strangerBefore = GetChangeVector(store, "chats/2");
-
-            await store.AI.ForkConversationAsync(spliced, "forked/2");
-
-            Assert.True(DocumentExists(store, "forked/2"));
-            Assert.Equal(strangerBefore, GetChangeVector(store, "chats/2"));
         }
     }
 }

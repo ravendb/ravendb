@@ -1522,9 +1522,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             [nameof(ConversationResult<object>.ToolsIterations)] = toolsIterations
         };
 
-        if (_snapshotToken != null)
-            result[nameof(ConversationResult<object>.SnapshotToken)] = _snapshotToken;
-
         return result;
     }
 

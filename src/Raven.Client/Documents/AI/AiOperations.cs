@@ -191,57 +191,48 @@ public class AiOperations
     }
 
     /// <summary>
-    /// Creates a new conversation by forking from a previously captured snapshot token.
-    /// The forked conversation contains all messages and state up to the point where the
-    /// snapshot was taken.
+    /// Copies a conversation into a new one, as it was at one of its points.
     ///
     /// <para>
-    /// Sub-conversation documents (including nested sub-conversations) are forked from their
+    /// Sub-conversation documents (including nested sub-conversations) are copied from their
     /// revisions and linked to the new parent. Existing history documents are shared between
-    /// the original and forked conversations.
+    /// the original and the copy, and the points on the messages the copy inherits are not: they
+    /// name revisions of the conversation it was made from, which the copy has no id to map onto.
     /// </para>
     ///
     /// <para>
     /// If <paramref name="newConversationId"/> resolves to an ID that already exists (whether
     /// the original conversation or a different one), the existing document is overwritten with
-    /// the forked state, and <paramref name="expectedChangeVector"/> decides whether that is
-    /// checked first. Rewinding a conversation in place takes this path. Any sub-conversations
-    /// tracked by the overwritten document that do not exist in the fork are deleted.
+    /// the copied state, and <paramref name="expectedChangeVector"/> decides whether that is
+    /// checked first. Any sub-conversations tracked by the overwritten document that the copy
+    /// does not have are deleted.
     /// </para>
     ///
     /// <para>
-    /// The target may not be one of the source conversation's own sub-conversations: the fork
+    /// The target may not be one of the source conversation's own sub-conversations: the copy
     /// would land the root on top of it. The source conversation itself is allowed, and is the
-    /// long way of writing
-    /// <see cref="RewindConversationAsync(string, string, string, CancellationToken)"/>; to rewind
-    /// by naming the message to discard, use
-    /// <see cref="RewindConversationAsync(string, long, string, CancellationToken)"/> instead.
+    /// long way of writing <see cref="RewindConversationAsync"/>.
     /// </para>
     ///
     /// <para>
-    /// The message a rewind or a fork lands on keeps this token, so that point stays on offer. A copy
-    /// also keeps the points of the history it inherited: they name revisions of the conversation it
-    /// was made from, and it records that it came from there.
-    /// </para>
-    ///
-    /// <para>
-    /// <strong>Important:</strong> This operation requires that the revisions referenced by the
-    /// snapshot token still exist. If they are gone, this operation will fail.
+    /// <strong>Important:</strong> the revisions the point names have to still exist. If a
+    /// revisions policy has removed them, this fails naming the missing one.
     /// </para>
     /// </summary>
-    /// <param name="snapshotToken">
-    /// The opaque token obtained from <see cref="AiAnswer{TAnswer}.SnapshotToken"/>, or from the
-    /// message it belongs to - <see cref="AiConversationMessage.SnapshotToken"/>.
-    /// </param>
+    /// <param name="sourceConversationId">The conversation to copy.</param>
     /// <param name="newConversationId">
-    /// The document ID for the forked conversation. Follows the same conventions as
-    /// <see cref="Conversation"/>:
+    /// The document ID for the copy. Follows the same conventions as <see cref="Conversation"/>:
     /// <list type="bullet">
     ///   <item>An explicit ID (e.g. <c>"chats/42"</c>) creates a document with that exact ID.</item>
     ///   <item>A prefix ending with <c>"/"</c> (e.g. <c>"chats/"</c>) auto-generates a numeric suffix.</item>
     ///   <item>A prefix ending with <c>"|"</c> (e.g. <c>"chats|"</c>) uses cluster-wide identity generation.</item>
     ///   <item>When <c>null</c>, the server generates a GUID-based ID.</item>
     /// </list>
+    /// </param>
+    /// <param name="seq">
+    /// The message to copy the conversation as it was before, named by its
+    /// <see cref="AiConversationMessage.Seq"/> and the user's own. When <c>null</c>, the
+    /// conversation is copied as it stands, at the point its last turn left behind.
     /// </param>
     /// <param name="expectedChangeVector">
     /// Concurrency guard for the target conversation document, with the three meanings a change
@@ -251,25 +242,27 @@ public class AiOperations
     /// </param>
     /// <param name="token">A cancellation token.</param>
     /// <returns>
-    /// An <see cref="AiForkConversationResult"/> containing the forked conversation's ID
-    /// and change vector. Use these to open the forked conversation via <see cref="Conversation"/>.
+    /// An <see cref="AiForkConversationResult"/> containing the copy's ID and change vector. Use
+    /// these to open it via <see cref="Conversation"/>.
     /// </returns>
     public Task<AiForkConversationResult> ForkConversationAsync(
-        string snapshotToken,
+        string sourceConversationId,
         string newConversationId = null,
+        long? seq = null,
         string expectedChangeVector = null,
         CancellationToken token = default)
     {
-        return _executor.SendAsync(new ForkConversationOperation(snapshotToken, newConversationId, expectedChangeVector), token);
+        return _executor.SendAsync(new ForkConversationOperation(sourceConversationId, newConversationId, seq, expectedChangeVector), token);
     }
 
     /// <inheritdoc cref="ForkConversationAsync"/>
     public AiForkConversationResult ForkConversation(
-        string snapshotToken,
+        string sourceConversationId,
         string newConversationId = null,
+        long? seq = null,
         string expectedChangeVector = null)
     {
-        return AsyncHelpers.RunSync(() => ForkConversationAsync(snapshotToken, newConversationId, expectedChangeVector));
+        return AsyncHelpers.RunSync(() => ForkConversationAsync(sourceConversationId, newConversationId, seq, expectedChangeVector));
     }
 
     /// <summary>
@@ -297,32 +290,9 @@ public class AiOperations
         return _executor.SendAsync(new RewindConversationOperation(conversationId, seq, expectedChangeVector), token);
     }
 
-    /// <inheritdoc cref="RewindConversationAsync(string, long, string, CancellationToken)"/>
+    /// <inheritdoc cref="RewindConversationAsync"/>
     public AiForkConversationResult RewindConversation(string conversationId, long seq, string expectedChangeVector = null)
     {
         return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, seq, expectedChangeVector));
-    }
-
-    /// <summary>
-    /// Takes the conversation back to the state the token names, discarding everything written after
-    /// it. The same as forking onto the conversation itself.
-    /// </summary>
-    /// <param name="conversationId">The conversation to rewind.</param>
-    /// <param name="snapshotToken">The point to come back to.</param>
-    /// <param name="expectedChangeVector">The version the caller is working from, or null not to check.</param>
-    /// <param name="token">A cancellation token.</param>
-    public Task<AiForkConversationResult> RewindConversationAsync(
-        string conversationId,
-        string snapshotToken,
-        string expectedChangeVector = null,
-        CancellationToken token = default)
-    {
-        return ForkConversationAsync(snapshotToken, conversationId, expectedChangeVector, token);
-    }
-
-    /// <inheritdoc cref="RewindConversationAsync(string, string, string, CancellationToken)"/>
-    public AiForkConversationResult RewindConversation(string conversationId, string snapshotToken, string expectedChangeVector = null)
-    {
-        return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, snapshotToken, expectedChangeVector));
     }
 }

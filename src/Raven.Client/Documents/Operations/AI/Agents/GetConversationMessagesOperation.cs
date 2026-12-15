@@ -48,16 +48,25 @@ public sealed class GetConversationMessagesOptions
     public AiConversationDetailLevel DetailLevel { get; set; } = AiConversationDetailLevel.Simple;
 
     /// <summary>
-    /// Read the conversation as it was in this snapshot (from a turn that took one, or a fork point)
-    /// instead of its current state. <see cref="ConversationId"/> may then be omitted (the snapshot's conversation) or
-    /// be one of its sub-conversations.
+    /// Read the conversation as it was before this message, instead of its current state. The
+    /// message is named by its <see cref="AiConversationMessage.Seq"/> and has to be one of the
+    /// user's own, with a snapshot before it.
     /// </summary>
-    public string SnapshotToken { get; set; }
+    public long? Seq { get; set; }
+
+    /// <summary>
+    /// Whose numbering <see cref="Seq"/> belongs to, when reading a sub-conversation as it was at
+    /// one of the root's points. Defaults to <see cref="ConversationId"/>.
+    /// </summary>
+    public string PointInConversationId { get; set; }
 
     internal void Validate()
     {
-        if (string.IsNullOrEmpty(ConversationId) && string.IsNullOrEmpty(SnapshotToken))
+        if (string.IsNullOrEmpty(ConversationId))
             throw new ArgumentNullException(nameof(ConversationId));
+
+        if (string.IsNullOrEmpty(PointInConversationId) == false && Seq.HasValue == false)
+            throw new ArgumentException($"{nameof(PointInConversationId)} names whose {nameof(Seq)} to use, so {nameof(Seq)} has to be given with it.");
 
         if (Before.HasValue && After.HasValue)
             throw new ArgumentException($"{nameof(Before)} and {nameof(After)} cannot both be specified.");
@@ -108,8 +117,10 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
 
             if (string.IsNullOrEmpty(_params.ConversationId) == false)
                 sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
-            if (string.IsNullOrEmpty(_params.SnapshotToken) == false)
-                sb.Append("&snapshotToken=").Append(Uri.EscapeDataString(_params.SnapshotToken));
+            if (_params.Seq.HasValue)
+                sb.Append("&seq=").Append(_params.Seq.Value);
+            if (string.IsNullOrEmpty(_params.PointInConversationId) == false)
+                sb.Append("&pointIn=").Append(Uri.EscapeDataString(_params.PointInConversationId));
 
             if (_params.Before.HasValue)
                 sb.Append("&before=").Append(Uri.EscapeDataString(_params.Before.Value.EnsureUtc().GetDefaultRavenFormat()));

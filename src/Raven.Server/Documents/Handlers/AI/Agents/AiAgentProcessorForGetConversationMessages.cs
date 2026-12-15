@@ -22,8 +22,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
     {
         using var token = RequestHandler.CreateHttpRequestBoundOperationToken();
 
-        var snapshotToken = RequestHandler.GetStringQueryString("snapshotToken", required: false);
-        var conversationId = RequestHandler.GetStringQueryString("conversationId", required: snapshotToken == null);
+        var conversationId = RequestHandler.GetStringQueryString("conversationId", required: true);
+        var seq = RequestHandler.GetLongQueryString("seq", required: false);
+        var pointIn = RequestHandler.GetStringQueryString("pointIn", required: false) ?? conversationId;
         var pageSize = RequestHandler.GetPageSize();
         var detailLevel = RequestHandler.GetEnumQueryString<AiConversationDetailLevel>("detailLevel", required: false);
         var before = RequestHandler.GetDateTimeQueryString("before", required: false);
@@ -36,15 +37,27 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
         using (context.OpenReadTransaction())
         {
             Document document;
-            if (snapshotToken == null)
+            if (seq.HasValue == false)
             {
                 document = RequestHandler.Database.DocumentsStorage.Get(context, conversationId);
             }
             else
             {
-                var snapshot = SnapshotToken.Parse(snapshotToken);
-                conversationId ??= snapshot.ConversationId;
-                document = GetSnapshotRevision(context, snapshot, conversationId);
+                var storage = RequestHandler.Database.DocumentsStorage;
+
+                using var pointInDocument = storage.Get(context, pointIn);
+                if (pointInDocument?.Data == null)
+                {
+                    RequestHandler.HttpContext.Response.StatusCode = (int)System.Net.HttpStatusCode.NotFound;
+                    return;
+                }
+
+                var pointInConversation = ConversationDocument.ToDocument(pointIn, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+                var point = ConversationPoints.Before(context, storage, pointInConversation, seq.Value);
+
+                document = point.SnapshotToken == null
+                    ? null
+                    : GetSnapshotRevision(context, SnapshotToken.Parse(point.SnapshotToken), conversationId);
             }
 
             if (document == null)
@@ -73,7 +86,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 HasMoreMessages = collector.HasMoreMessages,
                 SubConversationIds = conversation.SubConversationIds.ToList(),
                 Messages = messages,
-                Attachments = snapshotToken == null
+                Attachments = seq.HasValue == false
                     ? ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(RequestHandler.Database, context, conversationId)
                     : GetAttachmentNames(document)
             };

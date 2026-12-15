@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.Documents;
 using Raven.Client.Documents.AI;
@@ -43,7 +44,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
-        public async Task SnapshotToken_IsPopulatedAcrossRunAsyncTurns(Options options, GenAiConfiguration config)
+        public async Task EveryTurn_LeavesAPointTheTranscriptOffers(Options options, GenAiConfiguration config)
         {
             using var store = GetDocumentStore(options);
             await store.Maintenance.SendAsync(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
@@ -57,18 +58,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
             Assert.NotNull(r1.Answer);
-            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
             chat.SetUserPrompt("Say goodbye.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
-            Assert.False(string.IsNullOrEmpty(r2.SnapshotToken));
 
             chat.SetUserPrompt("Say thanks.");
             var r3 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r3.Status);
-            Assert.False(string.IsNullOrEmpty(r3.SnapshotToken));
-            Assert.NotEqual(r2.SnapshotToken, r3.SnapshotToken);
+
+            var questions = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
+                .Where(m => m.Role == AiMessageRole.User).ToArray();
+            Assert.Equal(3, questions.Length);
+            Assert.All(questions, q => Assert.True(q.CanRewindToHere));
         }
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]
@@ -90,10 +92,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             chat.SetUserPrompt("And the capital of Italy?");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
-            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
-            // Fork that point into a brand-new conversation id.
-            var fork = await store.AI.ForkConversationAsync(r1.SnapshotToken, "forked/1");
+            // Fork that point into a brand-new conversation id, naming the question that follows it.
+            var secondQuestion = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
+                .Last(m => m.Role == AiMessageRole.User).Seq;
+            var fork = await store.AI.ForkConversationAsync(chat.Id, "forked/1", secondQuestion);
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
 
@@ -160,9 +163,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             chat.SetUserPrompt("Remember my favorite color is blue.");
             var r = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r.Status);
-            Assert.False(string.IsNullOrEmpty(r.SnapshotToken));
 
-            var fork = await store.AI.ForkConversationAsync(r.SnapshotToken, "forked/2");
+            var fork = await store.AI.ForkConversationAsync(chat.Id, "forked/2");
             Assert.Equal("forked/2", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
 
@@ -189,18 +191,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var chat = store.AI.Conversation(agentId, "chats/",
                 new AiConversationCreationOptions { SnapshotEachTurn = true });
 
-            string previousToken = null;
             for (int i = 0; i < 3; i++)
             {
                 chat.SetUserPrompt($"Message number {i}.");
                 var r = await chat.RunAsync<AssistantAnswer>();
                 Assert.Equal(AiConversationResult.Done, r.Status);
-                Assert.False(string.IsNullOrEmpty(r.SnapshotToken));
-
-                if (previousToken != null)
-                    Assert.NotEqual(previousToken, r.SnapshotToken);
-                previousToken = r.SnapshotToken;
             }
+
+            var questions = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
+                .Where(m => m.Role == AiMessageRole.User).ToArray();
+            Assert.Equal(3, questions.Length);
+            Assert.All(questions, q => Assert.True(q.CanRewindToHere));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -230,7 +231,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             chat.SetUserPrompt("Remember the secret word is 'apple'.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
-            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
             var messagesAtCheckpoint = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages.Count;
 
@@ -243,8 +243,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(messagesAfterTurn2 > messagesAtCheckpoint,
                 $"Expected turn 2 ({messagesAfterTurn2}) to have more messages than the checkpoint ({messagesAtCheckpoint}).");
 
-            // Rewind IN PLACE: fork the snapshot back onto the SAME conversation id.
-            var rewind = await store.AI.RewindConversationAsync(chat.Id, r1.SnapshotToken, chat.ChangeVector);
+            // Rewind IN PLACE by the question of turn 2, which drops it and everything after.
+            var questionOfTurnTwo = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
+                .Last(m => m.Role == AiMessageRole.User).Seq;
+            var rewind = await store.AI.RewindConversationAsync(chat.Id, questionOfTurnTwo, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));
 
@@ -282,15 +284,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             chat.SetUserPrompt("The secret word is 'apple'.");
             var r1 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r1.Status);
-            Assert.False(string.IsNullOrEmpty(r1.SnapshotToken));
 
             var messagesAfterTurn1 = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages.Count;
 
             chat.SetUserPrompt("Change the secret word to 'banana'.");
             var r2 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r2.Status);
-            Assert.False(string.IsNullOrEmpty(r2.SnapshotToken));
-            var rewindPointToken = r1.SnapshotToken;
+            var questionOfTurnTwo = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
+                .Last(m => m.Role == AiMessageRole.User).Seq;
 
             // Turn 3 — advance further, so the rewind has something to discard.
             chat.SetUserPrompt("Change the secret word to 'cherry'.");
@@ -301,7 +302,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(messagesAfterTurn3 > messagesAfterTurn1,
                 $"Expected 3 turns ({messagesAfterTurn3}) to have more messages than 1 turn ({messagesAfterTurn1}).");
 
-            var rewind = await store.AI.ForkConversationAsync(rewindPointToken, chat.Id, chat.ChangeVector);
+            var rewind = await store.AI.RewindConversationAsync(chat.Id, questionOfTurnTwo, chat.ChangeVector);
             Assert.Equal(chat.Id, rewind.ConversationId);
             Assert.False(string.IsNullOrEmpty(rewind.ChangeVector));
 

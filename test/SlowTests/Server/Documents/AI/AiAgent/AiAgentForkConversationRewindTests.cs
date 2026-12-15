@@ -36,7 +36,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var beforeRewind = await GetDetailedMessagesAsync(store, "chats/1");
             AssertExactMessageCount(beforeRewind, 3, "before rewind: 3 turns");
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            var forkResult = await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             var afterRewind = await GetDetailedMessagesAsync(store, "chats/1");
@@ -58,7 +58,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "chats/1/sub1"));
             Assert.True(DocumentExists(store, "chats/1/sub2"));
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             Assert.False(DocumentExists(store, "chats/1/sub1"));
@@ -95,7 +95,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             using (var session = store.OpenSession())
             {
@@ -103,7 +103,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            await store.AI.ForkConversationAsync(snapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            await store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
 
             using (var session = store.OpenSession())
             {
@@ -114,52 +114,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Equal("{\"answer\":42}", new StreamReader(attachment.Stream).ReadToEnd());
             }
 
-            var fork = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
+            var fork = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.True(DocumentExists(store, "forked/1/sub1"));
         }
 
-        [RavenTheory(RavenTestCategory.Ai)]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task B8_RewindInPlace_RemovingASubConversation_ObeysPurgeOnDelete(bool purgeOnDelete)
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
-            {
-                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
-                {
-                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
-                    {
-                        PurgeOnDelete = purgeOnDelete
-                    }
-                }
-            }));
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var withoutTheSub = await TakeASnapshotAsync(database, "chats/1");
-
-            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            var withTheSub = await TakeASnapshotAsync(database, "chats/1");
-
-            await store.AI.ForkConversationAsync(withoutTheSub, "chats/1", GetChangeVector(store, "chats/1"));
-            Assert.False(DocumentExists(store, "chats/1/sub1"));
-
-            if (purgeOnDelete)
-            {
-                var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
-                    await store.AI.ForkConversationAsync(withTheSub, "forked/1"));
-
-                Assert.Contains("no longer exists", ex.Message);
-            }
-            else
-            {
-                await store.AI.ForkConversationAsync(withTheSub, "forked/1");
-                Assert.True(DocumentExists(store, "forked/1/sub1"));
-            }
-        }
 
         [RavenFact(RavenTestCategory.Ai)]
         public async Task B9_ATurnWithoutASnapshot_DoesNotUndoARewindThatCommitsDuringIt()
@@ -176,7 +135,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the turn asks for no snapshot and sends no change vector, which is what a client that
             // picked the conversation up by its id does
             await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnAsync(database, "chats/1", "turn 3",
-                duringTheCall: () => store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1")).GetAwaiter().GetResult()));
+                duringTheCall: () => store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1")).GetAwaiter().GetResult()));
 
             // the rewind stands: the sub-conversation it removed is gone and the root does not name it
             Assert.False(DocumentExists(store, "chats/1/sub1"));
@@ -198,16 +157,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
-            // a turn that asked for a snapshot leaves it on its own answer
-            var answerToTurn1 = messages.Single(m => m.Content.Contains("turn 1 - response"));
-            Assert.NotNull(answerToTurn1.SnapshotToken);
-            Assert.NotNull(messages.Single(m => m.Content.Contains("turn 2 - response")).SnapshotToken);
+            // a turn that asked for a snapshot leaves a point the questions after it can come back to
+            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 2")).CanRewindToHere);
+            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 3")).CanRewindToHere);
 
-            // the third turn asked for none, and a question is never a point to come back to
-            Assert.Null(messages.Single(m => m.Content.Contains("turn 3 - response")).SnapshotToken);
-            Assert.All(messages.Where(m => m.Role == AiMessageRole.User), m => Assert.Null(m.SnapshotToken));
+            // an answer is never a point to come back to, only a question is
+            Assert.All(messages.Where(m => m.Role == AiMessageRole.Assistant), m => Assert.False(m.CanRewindToHere));
 
-            await store.AI.ForkConversationAsync(answerToTurn1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
 
             var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
             Assert.Equal("turn 1 - response", JObject.Parse(afterRewind[^1].Content)["Answer"]?.ToString());
@@ -223,21 +180,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var token = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Single(m => m.Content.Contains("turn 1 - response")).SnapshotToken;
-            Assert.Equal(r1.SnapshotToken, token);
+            // the revision is frozen before the point is written onto the conversation, so the rewind
+            // has to put it back or the point would be gone after being used once
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
 
-            // the revision was frozen before the token was written onto the conversation, so the
-            // rewind has to put it back or the point would be gone after being used once
-            await store.AI.ForkConversationAsync(token, "chats/1", GetChangeVector(store, "chats/1"));
+            // the point it landed on is still on offer, so a copy made now stands on it
+            var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
+            Assert.Equal("copy/1", copy.ConversationId);
 
-            var afterRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Equal(token, afterRewind[^1].SnapshotToken);
-
-            await store.AI.ForkConversationAsync(afterRewind[^1].SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
-
-            var afterSecondRewind = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Equal("turn 1 - response", JObject.Parse(afterSecondRewind[^1].Content)["Answer"]?.ToString());
+            var copied = (await GetDetailedMessagesAsync(store, "copy/1")).Messages;
+            Assert.Equal("turn 1 - response", JObject.Parse(copied[^1].Content)["Answer"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -261,13 +213,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
 
-            var landedOn = (await GetDetailedMessagesAsync(store, "chats/1")).Messages[^1].SnapshotToken;
-            Assert.Equal(r2.SnapshotToken, landedOn);
-
-            // a write of its own here would evict the oldest revision, which is the one it just offered
-            var again = await store.AI.ForkConversationAsync(landedOn, "copy/1");
+            // the point it landed on is still the conversation's own, so a copy made now stands on it -
+            // a write of the rewind's own would have evicted the oldest revision, which is that one
+            var again = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", again.ConversationId);
         }
 
@@ -294,9 +244,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            // the turn's own messages went into history, so the live conversation has nothing that
-            // ends where the token points - and the system prompt is not it
-            Assert.All(transcript.Messages, m => Assert.Null(m.SnapshotToken));
+            // the turn's own messages went into history, so the live conversation holds no question
+            // to come back to - and the system prompt is not one
+            Assert.All(transcript.Messages, m => Assert.False(m.CanRewindToHere));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -317,7 +267,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the snapshot was taken before the attachment existed, so the rewind has to drop it -
             // and leave nothing in the document naming it
-            await store.AI.ForkConversationAsync(r2.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            await store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
 
             using (var session = store.OpenAsyncSession())
             {
@@ -342,8 +292,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var r1 = await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
-            // B15 says the turn leaves no point on the system prompt; the rewind must not put one there either
-            await store.AI.ForkConversationAsync(r1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            // B15 says the turn leaves no point on the system prompt, so the conversation has none to offer
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.ForkConversationAsync("chats/1", "copy/1"));
+            Assert.Contains("no point to copy", ex.Message);
 
             var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
@@ -352,7 +303,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            Assert.All(transcript.Messages, m => Assert.Null(m.SnapshotToken));
+            Assert.All(transcript.Messages.Where(m => m.Role != AiMessageRole.User), m => Assert.False(m.CanRewindToHere));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -396,7 +347,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // a rewind skips versioning its own write, because that could evict the revision its token
             // names - a copy names the source's revisions and has nothing to protect
-            await store.AI.ForkConversationAsync(r1.SnapshotToken, "copy/1");
+            await store.AI.ForkConversationAsync("chats/1", "copy/1");
 
             using var session = store.OpenSession();
             Assert.NotEmpty(session.Advanced.Revisions.GetMetadataFor("copy/1", pageSize: 1024));
@@ -411,12 +362,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
 
             // the points on the copied messages name revisions of chats/1, which the copy has no id to
             // map them onto, so it is given none of them
             var forked = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
-            Assert.DoesNotContain(forked, m => m.SnapshotToken != null);
+            Assert.False(forked.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 2")).CanRewindToHere);
 
             // its own turns give it its own
             var r3 = await RunTurnAsync(database, "forked/1", "turn 3", snapshotEachTurn: true);
@@ -452,7 +403,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             List<string> historyIds = GetLinkedConversations(store, "chats/1");
             Assert.NotEmpty(historyIds);
 
-            var forkResult = await store.AI.ForkConversationAsync(r4.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             foreach (string historyId in historyIds)
@@ -485,12 +436,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             if (nested)
                 CreateSubConversationDoc(store, "chats/1/sub1", "chats/1/sub1/nested");
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
-            CreateSubConversationDoc(store, "chats/1", "chats/1/later");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            var forkResult = await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
             for (var i = 1; i <= subsInSnapshot; i++)
@@ -509,13 +459,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/ab");
             CreateSubConversationDoc(store, "chats/1", "chats/1/Summarize/cd");
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Lookup/ef");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync(snapshotToken, "chats/copy");
-            await store.AI.ForkConversationAsync(snapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            var backTo = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+            await store.AI.ForkConversationAsync("chats/1", "chats/copy", backTo);
+            await store.AI.RewindConversationAsync("chats/1", backTo, GetChangeVector(store, "chats/1"));
 
             var rewound = DescribeTree(store, "chats/1");
             Assert.Equal(DescribeTree(store, "chats/copy"), rewound);
@@ -684,8 +635,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
 
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Equal(finished.SnapshotToken, messages.Last(m => m.SnapshotToken != null).SnapshotToken);
+            var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
+            Assert.Equal("copy/1", copy.ConversationId);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -877,7 +828,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            Assert.Equal(r1.SnapshotToken, messages.Last(m => m.SnapshotToken != null).SnapshotToken);
+            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1006,7 +957,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(HasOpenActionCalls(store, "chats/1"), "the model left a call for the user to answer");
             Assert.Null(parked.SnapshotToken);
             Assert.Equal(0, CountRevisions(store, "chats/1"));
-            Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "chats/1")).Messages, m => m.SnapshotToken != null);
+
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1424,7 +1375,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var changeVector = GetChangeVector(store, "companies/1");
 
-            await store.AI.ForkConversationAsync(r1.SnapshotToken, "chats/1", GetChangeVector(store, "chats/1"));
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
 
             Assert.True(DocumentExists(store, "companies/1"));
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));

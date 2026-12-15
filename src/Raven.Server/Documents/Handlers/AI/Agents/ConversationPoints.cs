@@ -1,0 +1,167 @@
+using System.Collections.Generic;
+using Raven.Client.Exceptions;
+using Raven.Server.Documents.AI;
+using Raven.Server.ServerWide.Context;
+using Sparrow.Json;
+
+namespace Raven.Server.Documents.Handlers.AI.Agents;
+
+/// <summary>
+/// A point is a set of frozen revisions, named by a snapshot token written onto the message that
+/// ends the turn. Callers name a message instead, and this is where that becomes a point.
+/// </summary>
+internal static class ConversationPoints
+{
+    internal readonly struct Point(string snapshotToken, List<SnapshotRevisionEntry> revisions)
+    {
+        public readonly string SnapshotToken = snapshotToken;
+        public readonly List<SnapshotRevisionEntry> Revisions = revisions;
+    }
+
+    /// <summary>
+    /// The point the conversation would come back to if the named message were dropped: the nearest
+    /// one before it. An empty set of revisions means there is none and the conversation still holds
+    /// everything before that message, so what lies before it is its opening.
+    /// </summary>
+    internal static Point Before(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
+    {
+        var target = FindTheMessage(context, storage, conversation, seq);
+
+        if (target.Found == false)
+            throw new BadRequestException($"Conversation '{conversation.Id}' has no message numbered {seq}.");
+
+        if (target.IsAnOpeningMessage)
+        {
+            throw new BadRequestException(
+                $"Message {seq} of conversation '{conversation.Id}' is one the conversation opens with, not a question it was asked.");
+        }
+
+        if (target.IsTheUsers == false)
+        {
+            throw new BadRequestException(
+                $"Message {seq} of conversation '{conversation.Id}' is not one of the user's; a point is named by the question that follows it.");
+        }
+
+        if (target.TokenBefore == null && conversation.OnlyTheOpeningComesBefore(seq) == false)
+        {
+            throw new BadRequestException(
+                $"Cannot take conversation '{conversation.Id}' back to message {seq}: no snapshot was taken before it, " +
+                "so the state it would come back to was never kept. Only a message the conversation still holds " +
+                "everything before can be taken back to without one, which leaves it at its opening.");
+        }
+
+        return Resolve(context, storage, target.TokenBefore);
+    }
+
+    /// <summary>
+    /// The point the conversation stands at: the one its last turn left behind.
+    /// </summary>
+    internal static Point Latest(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation)
+    {
+        for (int i = conversation.Messages.Count - 1; i >= 0; i--)
+        {
+            if (conversation.Messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
+                return Resolve(context, storage, token);
+        }
+
+        throw new BadRequestException(
+            $"Conversation '{conversation.Id}' has no point to copy: none of its turns took a snapshot. " +
+            "Name the message to copy the conversation as it was before, or run a turn with snapshots on.");
+    }
+
+    /// <summary>
+    /// Whether the conversation holds a point before the named message - the one a rewind by it
+    /// would come back to.
+    /// </summary>
+    internal static bool APointComesBefore(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
+    {
+        return FindTheMessage(context, storage, conversation, seq).TokenBefore != null;
+    }
+
+    private static Point Resolve(DocumentsOperationContext context, DocumentsStorage storage, string snapshotToken)
+    {
+        return new Point(snapshotToken, snapshotToken == null
+            ? new List<SnapshotRevisionEntry>()
+            : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage));
+    }
+
+    private static Target FindTheMessage(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
+    {
+        var target = ReadTheMessages(conversation.Messages, seq);
+
+        for (int i = conversation.LinkedConversations.Count - 1; i >= 0; i--)
+        {
+            if (target.HoldsTheMessageAndItsPoint)
+                break;
+
+            using var historyDocument = storage.Get(context, conversation.LinkedConversations[i]);
+            if (historyDocument?.Data == null)
+                continue;
+
+            var history = ConversationDocument.ToDocument(conversation.LinkedConversations[i], historyDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+            // everything this one holds was written after the message we are looking for
+            if (history.Messages.Count > 0 &&
+                history.Messages[0].TryGet(ConversationDocument.SeqProperty, out long firstSeq) &&
+                firstSeq > seq)
+                continue;
+
+            target = target.MergedWith(ReadTheMessages(history.Messages, seq));
+        }
+
+        return target;
+    }
+
+    private static Target ReadTheMessages(ConversationDocument.MessagesList messages, long seq)
+    {
+        var target = new Target();
+
+        for (int i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].TryGet(ConversationDocument.SeqProperty, out long messageSeq) == false || messageSeq > seq)
+                continue;
+
+            if (messageSeq == seq)
+            {
+                target.Found = true;
+                target.IsTheUsers = ConversationDocument.IsTheUsers(messages[i]);
+                target.IsAnOpeningMessage = ConversationDocument.OpensTheConversation(messages[i]);
+                continue;
+            }
+
+            if (messages[i].TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string token))
+            {
+                target.TokenBefore = token;
+                break;
+            }
+        }
+
+        return target;
+    }
+
+    private struct Target
+    {
+        public bool Found;
+        public bool IsTheUsers;
+        public bool IsAnOpeningMessage;
+        public string TokenBefore;
+
+        // Found names the message to drop, TokenBefore the state to come back to; trimming can
+        // leave them in different documents, so finding one does not end the search
+        public bool HoldsTheMessageAndItsPoint => Found && TokenBefore != null;
+
+        public Target MergedWith(Target fromHistory)
+        {
+            if (Found == false)
+            {
+                Found = fromHistory.Found;
+                IsTheUsers = fromHistory.IsTheUsers;
+                IsAnOpeningMessage = fromHistory.IsAnOpeningMessage;
+            }
+
+            TokenBefore ??= fromHistory.TokenBefore;
+
+            return this;
+        }
+    }
+}

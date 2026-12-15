@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Raven.Client.Documents.Operations.AI.Agents;
 using Newtonsoft.Json.Linq;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
@@ -14,13 +16,18 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task A1_SnapshotToken_IsPopulated_OnTheFirstTurn()
+        public async Task A1_TheFirstTurn_LeavesAPointBehind()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var result = await RunTurnAsync(database, "chats/1", "Hello", snapshotEachTurn: true);
             Assert.NotNull(result.SnapshotToken);
+
+            await RunTurnAsync(database, "chats/1", "and again", snapshotEachTurn: true);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("and again") == true).CanRewindToHere);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -51,7 +58,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
 
             Assert.Equal("forked/1", forkResult.ConversationId);
             Assert.NotNull(forkResult.ChangeVector);
@@ -75,7 +82,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked-chats/my-fork");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked-chats/my-fork");
             Assert.Equal("forked-chats/my-fork", forkResult.ConversationId);
         }
 
@@ -88,7 +95,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forks|");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forks|");
 
             Assert.NotNull(forkResult.ConversationId);
             Assert.StartsWith("forks/", forkResult.ConversationId);
@@ -113,7 +120,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, parameters: parameters);
                 var r2 = await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, parameters: parameters);
 
-                var forkResult = await store.AI.ForkConversationAsync(r2.SnapshotToken, "forked/1");
+                var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
                 Assert.Equal("forked/1", forkResult.ConversationId);
 
                 var forkedDoc = GetDocumentAsJObject(store, "forked/1");

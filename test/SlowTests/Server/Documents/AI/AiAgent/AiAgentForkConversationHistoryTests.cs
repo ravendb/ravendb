@@ -26,9 +26,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
 
             // Take a snapshot after history docs have been created
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
-            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             var originalLinked = GetLinkedConversations(store, "chats/1");
@@ -57,8 +57,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
-            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             List<string> forkHistoryIds = GetLinkedConversations(store, "forked/1");
@@ -91,12 +91,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
-            var forkA = await store.AI.ForkConversationAsync(snapshotToken, "fork-a");
+            var forkA = await store.AI.ForkConversationAsync("chats/1", "fork-a");
             Assert.Equal("fork-a", forkA.ConversationId);
 
-            var forkB = await store.AI.ForkConversationAsync(snapshotToken, "fork-b");
+            var forkB = await store.AI.ForkConversationAsync("chats/1", "fork-b");
             Assert.Equal("fork-b", forkB.ConversationId);
 
             var setA = new HashSet<string>(GetLinkedConversations(store, "fork-a"));
@@ -121,7 +121,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            var snapshotToken = await TakeASnapshotAsync(database, "chats/1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             // Verify that truncation actually produced history documents
             var historyIds = GetLinkedConversations(store, "chats/1");
@@ -131,7 +131,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             DeleteDocument(store, historyIds[0]);
 
             // Fork should still work even with a missing history doc
-            var forkResult = await store.AI.ForkConversationAsync(snapshotToken, "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
         }
     }

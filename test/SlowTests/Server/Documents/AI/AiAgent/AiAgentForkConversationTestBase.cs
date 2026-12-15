@@ -479,6 +479,33 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return cmd.SnapshotToken;
         }
 
+        /// <summary>
+        /// The number of the question that opened the named turn - what a caller passes to come back
+        /// to the state before it.
+        /// </summary>
+        protected async Task<long> SeqOfTheQuestionAsync(IDocumentStore store, string conversationId, string turn)
+        {
+            var messages = (await GetDetailedMessagesAsync(store, conversationId)).Messages;
+            return messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains(turn) == true).Seq;
+        }
+
+        /// <summary>
+        /// The same, and then writes the point onto the last message the way a turn does, so the
+        /// conversation offers it to a caller that names a message rather than a token.
+        /// </summary>
+        protected static async Task<string> TakeASnapshotTheConversationOffersAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
+        {
+            var snapshotToken = await TakeASnapshotAsync(database, conversationId);
+
+            using var session = store.OpenSession();
+            var conversation = session.Load<JObject>(conversationId);
+            var messages = (JArray)conversation["Messages"];
+            ((JObject)messages[^1])["snapshotToken"] = snapshotToken;
+            session.SaveChanges();
+
+            return snapshotToken;
+        }
+
         protected static void AssertExactMessageCount(AiConversationMessagesResult result, int expectedTurnCount, string description)
         {
             // System prompt = 1 message, each turn = 2 messages (user + assistant)
