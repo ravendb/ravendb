@@ -120,7 +120,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B9_ATurnWithoutASnapshot_DoesNotUndoARewindThatCommitsDuringIt()
+        public async Task B9_ATurnRefusedByARewindThatCommitsDuringIt_DoesNotUndoIt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -131,8 +131,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             Assert.Contains("chats/1/sub1", GetSubConversationIds(store, "chats/1"));
 
-            // the turn asks for no snapshot and sends no change vector, which is what a client that
-            // picked the conversation up by its id does
+            // the turn sends no change vector, which is what a client that picked the conversation
+            // up by its id does
             await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnAsync(database, "chats/1", "turn 3",
                 duringTheCall: () => store.AI.ForkConversationAsync("chats/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1")).GetAwaiter().GetResult()));
 
@@ -152,7 +152,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
@@ -377,6 +377,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // and the conversation it was copied from is left alone
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the source is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B61_AForkIntoASubConversationOfTheConversationThePointCameFrom_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
+
+            // the copy's point was taken from chats/1, so chats/1's subtree is what the target must avoid
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync("forked/1", "chats/1/Search/abc", questionOfTurnTwo));
+            Assert.Contains("sub-conversations", ex.Message);
+
+            Assert.Equal("sub-agent", GetDocumentAsJObject(store, "chats/1/Search/abc")["Agent"]?.ToString());
+            Assert.False(DocumentExists(store, "chats/1/Search/abc/Search/abc"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the original is left alone");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1490,8 +1515,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the turn ends in a summary, so the point lands on a message no detail level below Full shows
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true, agent: agent);
 
             var questionOfTurnThree = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 3") == true);

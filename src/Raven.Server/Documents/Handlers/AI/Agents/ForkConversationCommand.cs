@@ -55,9 +55,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         // AdjustId maps the source onto the target, so a target inside the source's own subtree
         // lands the root on an existing sub-conversation and nests the rest one level deeper
-        if (targetId.Length > _sourceConversationId.Length &&
-            targetId.StartsWith(_sourceConversationId, StringComparison.OrdinalIgnoreCase) &&
-            targetId[_sourceConversationId.Length] == '/')
+        if (IsNestedUnder(targetId, _sourceConversationId))
         {
             throw new BadRequestException(
                 $"Cannot fork conversation '{_sourceConversationId}' into '{targetId}', which is one of its own " +
@@ -74,6 +72,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         // the revisions carry the id of the conversation the point was taken from, which is not always
         // the one being forked: a copy inherits the points of the conversation it was made from
         var source = _revisions[0].Id;
+
+        // and it is that conversation, not the one named in the request, whose subtree the target
+        // must stay out of - AdjustId maps from here
+        if (IsNestedUnder(targetId, source))
+        {
+            throw new BadRequestException(
+                $"Cannot copy conversation '{_sourceConversationId}' into '{targetId}': the point it stands at was " +
+                $"taken from '{source}', and the target is one of that conversation's sub-conversations.");
+        }
 
         var revisionDocs = new List<(string OriginalId, BlittableJsonReaderObject Data)>(_revisions.Count);
         foreach (var rev in _revisions)
@@ -110,7 +117,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
-        var rewindingInPlace = string.Equals(targetId, _sourceConversationId, StringComparison.OrdinalIgnoreCase);
+        // what matters below is whether the document being written is the one whose revisions the
+        // point names, which is not the same as the request naming its own source
+        var thePointNamesTheTarget = string.Equals(targetId, source, StringComparison.OrdinalIgnoreCase);
 
         for (int i = 0; i < revisionDocs.Count; i++)
         {
@@ -129,9 +138,9 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, adjustedIdLsv);
             _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, adjustedIdLsv, adjustedData, out var hasAttachments);
 
-            // a rewind's own version would evict the oldest revision, which can be the one its token
-            // names; a copy names the source's revisions and has nothing to lose, so it versions as usual
-            var nonPersistentFlags = rewindingInPlace
+            // versioning this write would evict the oldest revision of the document being written,
+            // which can be the one the point names; writing anywhere else has nothing to lose
+            var nonPersistentFlags = thePointNamesTheTarget
                 ? NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation
                 : NonPersistentDocumentFlags.SkipSchemaValidation;
 
@@ -148,6 +157,13 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         return revisionDocs.Count;
+    }
+
+    private static bool IsNestedUnder(string documentId, string conversationId)
+    {
+        return documentId.Length > conversationId.Length &&
+               documentId.StartsWith(conversationId, StringComparison.OrdinalIgnoreCase) &&
+               documentId[conversationId.Length] == '/';
     }
 
     private static bool IsWithin(string documentId, string conversationId)
@@ -351,7 +367,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         return originalId;
     }
 
-    private static BlittableJsonReaderObject AdjustDocumentIds(DocumentsOperationContext context, BlittableJsonReaderObject data,
+    internal static BlittableJsonReaderObject AdjustDocumentIds(DocumentsOperationContext context, BlittableJsonReaderObject data,
         string sourcePrefix, string targetPrefix)
     {
         if (string.Equals(sourcePrefix, targetPrefix, StringComparison.OrdinalIgnoreCase))

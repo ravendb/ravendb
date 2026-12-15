@@ -118,7 +118,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
             // a question asked after the point is what names it
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             using (var session = store.OpenSession())
             {
@@ -240,7 +240,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
-            // nothing was ever frozen, and the transcript still offers the first question
+            // both came after the opening, so both have to be gone from what is read
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "notes.txt",
+                    new MemoryStream(Encoding.UTF8.GetBytes("notes")), "text/plain");
+                session.SaveChanges();
+            }
+
             var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
             Assert.True(firstQuestion.CanRewindToHere);
@@ -255,8 +264,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.NotNull(opening);
             Assert.Equal("chats/1", opening.ConversationId);
-            Assert.DoesNotContain(opening.Messages, m => m.Content?.Contains("turn 1") == true);
-            Assert.DoesNotContain(opening.Messages, m => m.Content?.Contains("turn 2") == true);
+
+            // the system prompt is what the conversation opened with, and it is still there
+            Assert.Single(opening.Messages);
+            Assert.Equal(AiMessageRole.System, opening.Messages[0].Role);
+
             Assert.Empty(opening.SubConversationIds);
             Assert.Empty(opening.Attachments);
 
@@ -271,14 +283,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             var atTheFirstTurn = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {
                 ConversationId = "forked/1",
-                Seq = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2"),
+                Seq = questionOfTurnTwo,
                 PageSize = 100
             });
 
@@ -286,6 +301,22 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("forked/1", atTheFirstTurn.ConversationId);
             Assert.Contains(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 1") == true);
             Assert.DoesNotContain(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 2") == true);
+
+            // the revision names chats/1/sub1; the copy is told its own, not the original's
+            Assert.Contains("forked/1/sub1", atTheFirstTurn.SubConversationIds);
+            Assert.DoesNotContain("chats/1/sub1", atTheFirstTurn.SubConversationIds);
+
+            // and that id reads at the same point
+            var theSubConversation = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "forked/1/sub1",
+                PointInConversationId = "forked/1",
+                Seq = questionOfTurnTwo,
+                PageSize = 100
+            });
+
+            Assert.NotNull(theSubConversation);
+            Assert.Equal("forked/1/sub1", theSubConversation.ConversationId);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -322,7 +353,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
 
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             var seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
 
             await store.Maintenance.SendAsync(new DeleteRevisionsOperation("chats/1/sub2", removeForceCreatedRevisions: true));

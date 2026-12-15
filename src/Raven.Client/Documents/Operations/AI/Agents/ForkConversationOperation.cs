@@ -13,8 +13,8 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 
 /// <summary>
 /// Copies a conversation into a new one, as it was at one of its points. The point is named by
-/// the message it comes before - <c>seq</c>, one of the user's own - or, with no <c>seq</c>, is
-/// the one the last turn left behind. The copy receives a new document ID.
+/// the message it comes before - <c>seq</c>, one of the user's own - or, with no <c>seq</c>, is the
+/// most recent point the conversation still carries. The copy receives a new document ID.
 ///
 /// <para>
 /// Sub-conversation documents (including nested sub-conversations) are copied from their
@@ -33,9 +33,10 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// </para>
 ///
 /// <para>
-/// The target may not be one of the source conversation's own sub-conversations: the copy
-/// would land the root on top of it. The source conversation itself is allowed - that is how
-/// <see cref="RewindConversationOperation"/> rewinds in place.
+/// The target may not be a sub-conversation of the source, nor of the conversation the point was
+/// taken from when the two differ: the copy would land the root on top of it. The source
+/// conversation itself is allowed - that is how <see cref="RewindConversationOperation"/> rewinds
+/// in place.
 /// </para>
 ///
 /// <para>

@@ -210,10 +210,11 @@ public class AiOperations
     /// </para>
     ///
     /// <para>
-    /// The target may not be one of the source conversation's own sub-conversations: the copy
-    /// would land the root on top of it. The source conversation itself is allowed: with a
-    /// <paramref name="seq"/> that is the long way of writing <see cref="RewindConversationAsync"/>,
-    /// and without one it puts the conversation back to the point its last turn left behind.
+    /// The target may not be a sub-conversation of the source, nor of the conversation the point was
+    /// taken from when the two differ: the copy would land the root on top of it. The source
+    /// conversation itself is allowed: with a <paramref name="seq"/> that is the long way of writing
+    /// <see cref="RewindConversationAsync"/>, and without one it puts the conversation back to the
+    /// most recent point it still carries.
     /// </para>
     ///
     /// <para>
@@ -239,7 +240,8 @@ public class AiOperations
     /// <param name="seq">
     /// The message to copy the conversation as it was before, named by its
     /// <see cref="AiConversationMessage.Seq"/> and the user's own. When <c>null</c>, the
-    /// conversation is copied as it stands, at the point its last turn left behind.
+    /// conversation is copied at the most recent point it still carries, which is the one its last
+    /// turn left unless trimming has since taken that message away.
     /// </param>
     /// <param name="expectedChangeVector">
     /// Concurrency guard for the target conversation document, with the three meanings a change

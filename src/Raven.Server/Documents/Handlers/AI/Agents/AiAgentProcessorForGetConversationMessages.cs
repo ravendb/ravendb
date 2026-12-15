@@ -40,6 +40,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
 
             Document document;
             var theOpening = false;
+            string pointTakenFrom = null;
 
             if (seq.HasValue == false)
             {
@@ -47,7 +48,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
             }
             else
             {
-                using var pointInDocument = storage.Get(context, pointIn);
+                // not disposed: the opening path below reads on from it, and disposing one of two
+                // handles on the same document would release the decompressed buffer both share
+                var pointInDocument = storage.Get(context, pointIn);
                 if (pointInDocument?.Data == null)
                 {
                     RequestHandler.HttpContext.Response.StatusCode = (int)System.Net.HttpStatusCode.NotFound;
@@ -59,14 +62,16 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
 
                 if (pointToken == null)
                 {
-                    // nothing was frozen before that message, so what it comes back to is the opening the
-                    // conversation started from, which only its own live document holds
+                    // only the conversation's own live document holds its opening, so a sub-conversation
+                    // read at that point has nothing to show
                     theOpening = string.Equals(conversationId, pointIn, StringComparison.OrdinalIgnoreCase);
-                    document = theOpening ? storage.Get(context, conversationId) : null;
+                    document = theOpening ? pointInDocument : null;
                 }
                 else
                 {
-                    document = GetSnapshotRevision(context, SnapshotToken.Parse(pointToken), pointIn, conversationId);
+                    var point = SnapshotToken.Parse(pointToken);
+                    pointTakenFrom = point.ConversationId;
+                    document = GetSnapshotRevision(context, point, pointIn, conversationId);
                 }
             }
 
@@ -76,11 +81,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 return;
             }
 
+            // the revision of an inherited point names the original's sub-conversations; a reader of
+            // the copy has to be told its own, the way the fork rewrites them when it restores
+            var content = pointTakenFrom == null
+                ? document.Data
+                : ForkConversationCommand.AdjustDocumentIds(context, document.Data, pointTakenFrom, pointIn);
+
             // Intentionally not catching exceptions here — if the document is not a valid conversation
             // (wrong format, missing fields, corrupted), we want to surface a clear error to the caller.
             // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
             // so we borrow the source array reference instead of paying for a full-array clone.
-            var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+            var conversation = ConversationDocument.ToDocument(conversationId, content, maxModelIterationsPerCall: 0, cloneMessages: false);
 
             if (theOpening)
                 conversation.TakeBackToTheOpening(seq.Value);
@@ -114,7 +125,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
         }
     }
 
-    /// <summary>The revision of <paramref name="conversationId"/> (the root or a sub-conversation) in the snapshot, or null</summary>
+    /// <summary>
+    /// The revision in the snapshot that becomes <paramref name="conversationId"/> once the point's own
+    /// conversation is mapped onto <paramref name="pointIn"/>, or null. For an inherited point the two
+    /// differ, and the revision carries the id of the conversation the point was taken from.
+    /// </summary>
     private Document GetSnapshotRevision(DocumentsOperationContext context, SnapshotToken snapshot, string pointIn, string conversationId)
     {
         for (var i = 0; i < snapshot.RevisionCount; i++)
