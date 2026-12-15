@@ -67,15 +67,30 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             session.SaveChanges();
         }
 
-        protected void CreateSubConversationDoc(IDocumentStore store, string parentId, string subConversationId)
+        /// <summary>
+        /// The shape a sub-agent's conversation has: a system prompt and the question it was handed,
+        /// numbered as its own. Pass withMessages: false for a sub-conversation whose content does
+        /// not matter to the test.
+        /// </summary>
+        protected void CreateSubConversationDoc(IDocumentStore store, string parentId, string subConversationId, bool withMessages = false)
         {
+            var messages = withMessages
+                ? new JArray
+                {
+                    new JObject { ["role"] = "system", ["content"] = "You are a sub-agent.", ["seq"] = 1 },
+                    new JObject { ["role"] = "user", ["content"] = "what the parent asked", ["seq"] = 2 },
+                    new JObject { ["role"] = "assistant", ["content"] = "{\"Answer\":\"the sub-agent's answer\"}", ["seq"] = 3 }
+                }
+                : new JArray();
+
             using (var session = store.OpenSession())
             {
                 var subDoc = new JObject
                 {
                     ["Agent"] = "sub-agent",
                     ["Parameters"] = new JObject(),
-                    ["Messages"] = new JArray(),
+                    ["Messages"] = messages,
+                    ["LastMessageSeq"] = withMessages ? 3 : 0,
                     ["LinkedConversations"] = new JArray(),
                     ["TotalUsage"] = new JObject { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
                     ["OpenActionCalls"] = new JObject(),
@@ -186,7 +201,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         protected async Task<AiInternalConversationResult> RunTurnCarryingAnArtificialActionAsync(
-            DocumentDatabase database, string conversationId, string prompt, string toolId, string response, bool snapshotEachTurn = false)
+            DocumentDatabase database, string conversationId, string prompt, string toolId, string response, bool snapshotEachTurn)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {

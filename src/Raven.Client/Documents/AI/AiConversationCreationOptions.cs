@@ -36,7 +36,13 @@ public class AiConversationCreationOptions : IDynamicJson
     /// <para>
     /// It is settled when the conversation is created and belongs to it from then on: a later turn
     /// cannot start taking points halfway through, nor stop, and what it passes here is not read.
-    /// A copy keeps the setting of the conversation it was made from.
+    /// A copy keeps the setting of the conversation it was made from, so writing a copy over an
+    /// existing conversation brings the setting with it.
+    /// </para>
+    ///
+    /// <para>
+    /// It does not descend: a sub-conversation never takes points of its own, and is frozen as part
+    /// of its root's. A sub-conversation comes back when its root is taken back, not on its own.
     /// </para>
     ///
     /// <para>

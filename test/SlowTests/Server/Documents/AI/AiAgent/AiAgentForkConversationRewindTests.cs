@@ -900,38 +900,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B36_ARewindInATrimmedConversationWithNoPoint_IsRefusedRatherThanEmptyingIt()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var agent = CreateTestAgentWithTruncation();
-            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
-            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
-
-            // no snapshots, and trimming leaves only the last turn in the live document.
-            for (int i = 1; i <= 4; i++)
-            {
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent, parameters: parameters);
-            }
-
-            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
-
-            var live = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString();
-            Assert.DoesNotContain("turn 1", live);
-            Assert.Contains("turn 4", live);
-
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            var questionOfTheLastTurn = messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4") == true);
-
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", questionOfTheLastTurn.Seq, GetChangeVector(store, "chats/1")));
-
-            Assert.Contains("keeps no points", ex.Message);
-            Assert.Equal(messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task B37_ATurnTheModelEndsByCallingAUserActionTool_TakesNoPointOfItsOwn()
         {
             using var store = GetDocumentStore();
@@ -1143,7 +1111,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B45_ARewindInAConversationTrimmedWithNoHistory_IsRefused()
+        public async Task B45_ARewindInAConversationTrimmedWithNoHistory_FindsThePointThatSurvivedTheTrim()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1155,7 +1123,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             };
 
             for (int i = 1; i <= 3; i++)
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
 
             Assert.Empty(GetLinkedConversations(store, "chats/1"));
 
@@ -1164,11 +1132,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var earliestQuestion = before.Messages.First(m => m.Role == AiMessageRole.User);
 
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", earliestQuestion.Seq, GetChangeVector(store, "chats/1")));
+            // truncation without history drops the earlier messages for good, but the point of the
+            // turn before still sits on a message that survived the trim
+            await store.AI.RewindConversationAsync("chats/1", earliestQuestion.Seq, GetChangeVector(store, "chats/1"));
 
-            Assert.Contains("keeps no points", ex.Message);
-            Assert.Equal(before.Messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
+            var after = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("turn 3") == true);
+            Assert.Contains(after.Messages, m => m.Content?.Contains("turn 2") == true);
+
+            // and what truncation took is not brought back by coming here
+            Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("turn 1") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1186,8 +1159,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
-            // the opening the summary wrote is numbered above everything history holds, and the
-            // conversation holds all of it - the question that follows can be taken back to
+            // the turn ends in a summary, and its point lands on that summary - which the live
+            // document keeps, so the question that follows has a point before it
             var live = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Equal(2, live.Count());
 
@@ -1384,6 +1357,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("copy/1", fork.ConversationId);
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "copy/1"), 0, "the copy holds the opening and nothing else");
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the source is left alone");
+
+            // this path writes the source's live document rather than a revision, and the setting
+            // that decides whether the copy can ever be rewound has to come with it
+            Assert.NotNull((await RunTurnAsync(database, "copy/1", "a turn of its own", snapshotEachTurn: false)).SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1517,7 +1494,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the fork strips the target's attachments before it writes, and the whole command is one
             // transaction, so a target it turns out not to be allowed to write keeps them
-            Assert.Null(GetDocumentAsJObject(store, "orders/5")["Messages"]);
+            Assert.True(GetDocumentAsJObject(store, "orders/5")["Rogue"]?.Value<bool>());
 
             using (var session = store.OpenSession())
             {

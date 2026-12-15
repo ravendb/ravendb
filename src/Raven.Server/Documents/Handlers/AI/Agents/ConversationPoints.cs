@@ -48,22 +48,20 @@ internal static class ConversationPoints
                 $"Message {seq} of conversation '{conversation.Id}' is not one of the user's; a point is named by the question that follows it.");
         }
 
-        if (target.TokenBefore == null)
+        if (conversation.SnapshotEachTurn == false)
         {
-            if (conversation.SnapshotEachTurn == false)
-            {
-                throw new BadRequestException(
-                    $"Conversation '{conversation.Id}' was created without SnapshotEachTurn, so it keeps no points " +
-                    "and there is nothing to go back to.");
-            }
+            throw new BadRequestException(
+                $"Conversation '{conversation.Id}' keeps no points, so there is nothing to go back to. " +
+                "A conversation keeps them only when created with SnapshotEachTurn; a sub-conversation never does, " +
+                "and comes back when its root is taken back.");
+        }
 
-            if (conversation.OnlyTheOpeningComesBefore(seq) == false)
-            {
-                throw new BadRequestException(
-                    $"Conversation '{conversation.Id}' has no point before message {seq}: no snapshot was taken before it, " +
-                    "so the state it names was never kept. Without one, only a message the conversation still holds " +
-                    "everything before can be named, and the state is then its opening.");
-            }
+        if (target.TokenBefore == null && conversation.OnlyTheOpeningComesBefore(seq) == false)
+        {
+            throw new BadRequestException(
+                $"Conversation '{conversation.Id}' has no point before message {seq}: no snapshot was taken before it, " +
+                "so the state it names was never kept. Without one, only a message the conversation still holds " +
+                "everything before can be named, and the state is then its opening.");
         }
 
         return target.TokenBefore;
