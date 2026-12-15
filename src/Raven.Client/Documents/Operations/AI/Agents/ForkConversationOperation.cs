@@ -41,8 +41,9 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// <para>
 /// <strong>Important:</strong> This operation requires that the revisions the point names still
 /// exist. If they are gone, this operation fails with an error identifying the missing revision.
-/// A copy's inherited points name the revisions of the conversation it was made from, which a
-/// delete takes with it only under <c>PurgeOnDelete</c>.
+/// A copy's inherited points name revisions of the conversation it was made from, and it has no
+/// claim on them: whatever removes one there - that conversation's own turns under a revisions
+/// policy, a purge, a delete under <c>PurgeOnDelete</c> - takes that point with it.
 /// </para>
 /// </summary>
 public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>

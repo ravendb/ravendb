@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations.Revisions;
 using Tests.Infrastructure;
@@ -86,6 +87,44 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the copy, back at the state turn 1 left");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task E5_ACopyLosesAnInheritedPoint_WhenTheOriginalKeepsTalkingUnderAPolicy()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        MinimumRevisionsToKeep = 2
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
+
+            // the original says nothing to the copy and deletes nothing on purpose - it just keeps
+            // talking, and its own policy evicts the revision the copy's inherited point names
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
+
+            // the copy still offers the point, since what it carries is the name of a revision
+            // and not the revision itself
+            Assert.True((await GetDetailedMessagesAsync(store, "forked/1")).Messages
+                .Single(m => m.Seq == questionOfTurnTwo).CanRewindToHere);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1")));
+            Assert.Contains("no longer exists", ex.Message);
         }
     }
 }
