@@ -54,6 +54,7 @@ export function BackupRunsTable({
     const [unreachableNodes, setUnreachableNodes] = useState<BackupHistoryUnreachableNode[]>([]);
 
     const lazyRows = useLazyRows<BackupRunReference, BackupRunsResult>({
+        fetchMode: "continuationToken",
         fetchData: async (skip, take) => {
             const history = await trackLoading(
                 tasksService.getBackupHistory({
@@ -63,13 +64,13 @@ export function BackupRunsTable({
                     descending: sort.isDescending,
                     start: skip,
                     pageSize: take,
-                    countTotal: skip === 0,
                 })
             );
 
             return {
                 items: history.Runs.map(getRunReference),
                 totalResultCount: history.TotalResults,
+                continuationToken: history.Runs.length === take ? String(skip + take) : undefined,
                 unreachableNodes: history.UnreachableNodes,
             };
         },

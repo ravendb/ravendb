@@ -366,12 +366,13 @@ export class BackupHistoryStubs {
         const sortedRuns = orderBy(runs, getSortKey(query), query.descending === false ? "asc" : "desc");
         const start = query.start ?? 0;
         const pageSize = query.pageSize ?? 50;
+        const isTotalCounted = shouldCountTotal(query);
 
         if (query.groupBy === "None") {
             return {
                 ...history,
                 Runs: sortedRuns.slice(start, start + pageSize),
-                TotalResults: query.countTotal === false ? -1 : sortedRuns.length,
+                TotalResults: isTotalCounted ? sortedRuns.length : -1,
             };
         }
 
@@ -386,7 +387,7 @@ export class BackupHistoryStubs {
             ...history,
             Runs: [],
             Groups: groups.slice(start, start + pageSize),
-            TotalResults: query.countTotal === false ? -1 : groups.length,
+            TotalResults: isTotalCounted ? groups.length : -1,
         };
     }
 
@@ -600,6 +601,22 @@ function matchesValues(run: BackupHistoryRun, query: BackupHistoryFilterQuery, i
         (ignoredFilter === "runType" || isSelected(query.runTypes, getRunType(run))) &&
         (ignoredFilter === "node" || isSelected(query.nodeTags, run.NodeTag)) &&
         (ignoredFilter === "status" || isSelected(query.statuses, run.Status))
+    );
+}
+
+function shouldCountTotal(query: BackupHistoryQuery) {
+    const hasFilters =
+        !!query.taskName ||
+        !!query.triggers?.length ||
+        !!query.runTypes?.length ||
+        !!query.nodeTags?.length ||
+        !!query.statuses?.length;
+    const isSortedByFullBackups = ["TaskName", "Node", "Duration"].includes(query.sortBy);
+    const isGrouped = query.groupBy !== "None";
+
+    return (
+        query.countTotal !== false &&
+        (query.fullBackupCreatedAt != null || (isGrouped && !hasFilters && !isSortedByFullBackups))
     );
 }
 
