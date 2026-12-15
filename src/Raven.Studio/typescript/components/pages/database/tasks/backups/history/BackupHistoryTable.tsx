@@ -90,7 +90,7 @@ function BackupGroupsTable({
                     sortBy: sort.sortBy,
                     descending: sort.isDescending,
                     start: (page - 1) * pageSize,
-                    pageSize,
+                    pageSize: pageSize + 1,
                     countTotal: page === 1 || countedTotal == null,
                 })
             );
@@ -119,7 +119,10 @@ function BackupGroupsTable({
     }
 
     const { history, totalCount } = loaded;
-    const isEmpty = totalCount === 0 || (loaded.page === 1 && history.Groups.length === 0);
+    const shownGroups = history.Groups.slice(0, loaded.pageSize);
+    const hasNextPage = history.Groups.length > loaded.pageSize;
+    const isEmpty = totalCount === 0 || (loaded.page === 1 && shownGroups.length === 0);
+    const pageStart = (loaded.page - 1) * loaded.pageSize;
 
     const scrollRowsToTop = () => {
         if (rowsRef.current) {
@@ -128,7 +131,15 @@ function BackupGroupsTable({
     };
 
     const pagination: PaginationBarState = {
-        ...getPageRange(loaded.page, loaded.pageSize, totalCount),
+        ...(totalCount == null
+            ? {
+                  page: loaded.page,
+                  totalPages: loaded.page + (hasNextPage ? 1 : 0),
+                  firstItemNumber: pageStart + 1,
+                  lastItemNumber: pageStart + shownGroups.length,
+                  totalCount: null,
+              }
+            : getPageRange(loaded.page, loaded.pageSize, totalCount)),
         onPageChange: (nextPage) => {
             setFirstItemIndex((nextPage - 1) * loaded.pageSize);
             scrollRowsToTop();
@@ -171,7 +182,7 @@ function BackupGroupsTable({
                     </div>
                 </div>
                 {isEmpty && <EmptySet>{emptyText}</EmptySet>}
-                {history.Groups.map((group) => (
+                {shownGroups.map((group) => (
                     <BackupGroupPanel
                         key={getGroupKey(group)}
                         group={group}
@@ -181,7 +192,7 @@ function BackupGroupsTable({
                     />
                 ))}
             </div>
-            {totalCount > 0 && (
+            {!isEmpty && (
                 <PaginationBar
                     pagination={pagination}
                     className={classNames({ "is-reloading": asyncHistory.loading })}
