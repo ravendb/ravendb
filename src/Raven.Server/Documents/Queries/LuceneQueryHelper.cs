@@ -179,7 +179,7 @@ namespace Raven.Server.Documents.Queries
                 boost = 1;
 
             bool analyzerOverriden = TryGetSearchAnalyzerForImplicitField(out analyzer);
-            if (type is LuceneTermType.Prefix or LuceneTermType.WildCard && analyzerOverriden is false)
+            if (type is LuceneTermType.Prefix or LuceneTermType.WildCard)
             {
                 var analyzerToUse = analyzer switch
                 {

@@ -193,6 +193,73 @@ public class RavenDB_22989(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(expected, found);
     }
 
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsWorksOnDynamicFieldWhenSearchAnalyzerIsUsedForDynamicFields(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { _ = CreateField(\"Name\", city.Name, new CreateFieldOptions { Indexing = FieldIndexing.Search }) }" },
+            Configuration = { { "Indexing.Querying.UseSearchAnalyzerForDynamicFieldsIfNotSetExplicitlyInSearchQuery", "true" } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("noord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("Noord-Holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("holland noord", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("the", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("noord*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("NOORD*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("noord-hol*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("the*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*land", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*ord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*olla*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*ord-hol*", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*the*", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchOnDynamicFieldReturnsTheSameResultsAsOnStaticSearchFieldWhenSearchAnalyzerIsUsedForDynamicFields(Options options, string term)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(
+            new IndexDefinition
+            {
+                Name = "StaticField",
+                Maps = { "from city in docs.Cities select new { city.Name }" },
+                Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search } } }
+            },
+            new IndexDefinition
+            {
+                Name = "DynamicField",
+                Maps = { "from city in docs.Cities select new { _ = CreateField(\"Name\", city.Name, new CreateFieldOptions { Indexing = FieldIndexing.Search }) }" },
+                Configuration = { { "Indexing.Querying.UseSearchAnalyzerForDynamicFieldsIfNotSetExplicitlyInSearchQuery", "true" } }
+            }));
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new City { Name = "noord-holland" });
+            session.Store(new City { Name = "noord-brabant" });
+            session.Store(new City { Name = "theodore" });
+            session.SaveChanges();
+        }
+
+        var onStaticField = Search(store, "from index 'StaticField' where search(Name, $term)", term);
+        var onDynamicField = Search(store, "from index 'DynamicField' where search(Name, $term)", term);
+
+        Assert.Equal(onStaticField, onDynamicField);
+    }
+
     private static void StoreBerlinBernDublin(IDocumentStore store)
     {
         using var session = store.OpenSession();
