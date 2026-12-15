@@ -2660,6 +2660,36 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryTimeline_ShouldListInEachBucketOnlyTheTasksThatOverlapInIt()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var start = DateTime.UtcNow.AddHours(-1);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 20 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+            durationInMs: 30 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(17), lastFullBackup: start.AddMinutes(17), taskName: "Weekly backup",
+            durationInMs: 25 * 60_000);
+
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var query = $"from={Uri.EscapeDataString(start.ToString("O"))}&to={Uri.EscapeDataString(start.AddMinutes(45).ToString("O"))}" +
+                        $"&bucketSizeInMs={15 * 60_000}";
+            var overlaps = GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps")
+                .OrderBy(overlap => GetDateTime(overlap, "Start"))
+                .ToList();
+
+            Assert.Equal(new[] { start, start.AddMinutes(15), start.AddMinutes(30) }, overlaps.Select(overlap => GetDateTime(overlap, "Start")).ToList());
+            Assert.Equal(new[] { 10 * 60_000L, 15 * 60_000L, 5 * 60_000L }, overlaps.Select(overlap => GetLong(overlap, "DurationInMs")).ToList());
+
+            Assert.Equal(new[] { "Daily backup", "Hourly backup" }, GetOverlapTaskNames(overlaps[0]));
+            Assert.Equal(new[] { "Daily backup", "Hourly backup", "Weekly backup" }, GetOverlapTaskNames(overlaps[1]));
+            Assert.Equal(new[] { "Hourly backup", "Weekly backup" }, GetOverlapTaskNames(overlaps[2]));
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldShowTheOverlapsOfMatchingBackupsWithAnyOtherBackup()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
