@@ -492,9 +492,15 @@ function findOverlaps(runs: TimedRun[]): TimedOverlap[] {
     const overlaps: TimedOverlap[] = [];
     const activeTasks = new Map<string, { task: BackupTimelineOverlapTask; runsCount: number }>();
     let activeMatchingRunsCount = 0;
-    let openOverlap: TimedOverlap | null = null;
+    let previousTime = 0;
 
     for (const { time, isStart, run } of events) {
+        if (previousTime < time && activeTasks.size >= 2 && activeMatchingRunsCount > 0) {
+            overlaps.push({ start: previousTime, end: time, tasks: [...activeTasks.values()].map((x) => x.task) });
+        }
+
+        previousTime = time;
+
         const change = isStart ? 1 : -1;
         if (run.isMatching) {
             activeMatchingRunsCount += change;
@@ -506,14 +512,6 @@ function findOverlaps(runs: TimedRun[]): TimedOverlap[] {
             activeTasks.delete(taskKey);
         } else {
             activeTasks.set(taskKey, { task: run.task, runsCount });
-        }
-
-        if (activeTasks.size >= 2 && activeMatchingRunsCount > 0) {
-            openOverlap ??= { start: time, end: time, tasks: [] };
-            openOverlap.tasks.push(...[...activeTasks.values()].map((x) => x.task));
-        } else if (openOverlap) {
-            overlaps.push({ ...openOverlap, end: time });
-            openOverlap = null;
         }
     }
 
