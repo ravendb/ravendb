@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Sparrow;
 using Sparrow.Server;
 using Sparrow.Utils;
@@ -91,6 +92,7 @@ namespace Voron.Data.Fixed
             private FixedSizeTreeHeader.Embedded* _header;
             private byte* _dataStart;
             private int _changesAtStart;
+            private int _parentChangesAtStart;
             private bool _disposed;
 
             public EmbeddedIterator(FixedSizeTree<TVal> fst)
@@ -104,6 +106,7 @@ namespace Voron.Data.Fixed
             {
                 _disposed = false;
                 _changesAtStart = _fst._changes;
+                _parentChangesAtStart = _fst._parent.Changes;
                 _pos = 0;
                 _header = (FixedSizeTreeHeader.Embedded*)header;
                 _dataStart = header + sizeof(FixedSizeTreeHeader.Embedded);
@@ -114,6 +117,7 @@ namespace Voron.Data.Fixed
                 System.Diagnostics.Debug.Assert(_disposed == false, "The iterator was disposed");
                 if (_header == null)
                     return false;
+                AssertParentNotModified();
                 _pos = _header->NumberOfEntries - 1;
                 return true;
             }
@@ -123,6 +127,7 @@ namespace Voron.Data.Fixed
                 System.Diagnostics.Debug.Assert(_disposed == false, "The iterator was disposed");
                 if (_header == null)
                     return false;
+                AssertParentNotModified();
                 _pos = _fst.BinarySearch(_dataStart, _header->NumberOfEntries, key, _fst._entrySize);
                 if (_fst._lastMatch > 0)
                     _pos++; // We didn't find the key.
@@ -133,6 +138,7 @@ namespace Voron.Data.Fixed
             {
                 if (_header == null)
                     return false;
+                AssertParentNotModified();
                 _pos = _fst.BinarySearch(_dataStart, _header->NumberOfEntries, key, _fst._entrySize);
                 if (_fst._lastMatch < 0)
                     _pos--; // We didn't find the key.
@@ -144,6 +150,7 @@ namespace Voron.Data.Fixed
             {
                 get
                 {
+                    AssertParentNotModified();
                     if (_pos >= _header->NumberOfEntries)
                         throw new InvalidOperationException("Invalid position, cannot read past end of tree");
                     return FixedSizeTreePage<TVal>.GetEntry(_dataStart, (int)_pos, _fst._entrySize)->GetKey<TVal>();
@@ -154,6 +161,7 @@ namespace Voron.Data.Fixed
             {
                 get
                 {
+                    AssertParentNotModified();
                     if (_fst._lastMatch == 0)
                         return _header->NumberOfEntries - _pos - 1;
 
@@ -163,6 +171,7 @@ namespace Voron.Data.Fixed
 
             public ByteStringContext.Scope Value(out Slice slice)
             {
+                AssertParentNotModified();
                 if (_pos == _header->NumberOfEntries)
                     throw new InvalidOperationException("Invalid position, cannot read past end of tree");
 
@@ -171,6 +180,7 @@ namespace Voron.Data.Fixed
 
             public byte* ValuePtr(out int valueSize)
             {
+                AssertParentNotModified();
                 if (_pos == _header->NumberOfEntries)
                     throw new InvalidOperationException("Invalid position, cannot read past end of tree");
 
@@ -188,6 +198,20 @@ namespace Voron.Data.Fixed
             {
                 if (_changesAtStart != _fst._changes)
                     throw new InvalidOperationException("You cannot perform modifications to tree when iterator is opened.");
+                AssertParentNotModified();
+            }
+
+            // the entries are inside a page of the parent tree, which any write to it can move or zero, only Dispose is valid after it
+            private void AssertParentNotModified()
+            {
+                if (_parentChangesAtStart != _fst._parent.Changes)
+                    ThrowParentModified();
+            }
+
+            [DoesNotReturn]
+            private void ThrowParentModified()
+            {
+                throw new InvalidOperationException($"The tree '{_fst._parent.Name}' that holds '{_fst.Name}' was modified while an iterator over it was open.");
             }
 
             public bool MoveNext()
@@ -199,11 +223,13 @@ namespace Voron.Data.Fixed
 
             public ValueReader CreateReaderForCurrent()
             {
+                AssertParentNotModified();
                 return new ValueReader(_dataStart + (_pos * _fst._entrySize) + sizeof(long), _fst._valSize);
             }
 
             public bool Skip(long count)
             {
+                AssertParentNotModified();
                 if (count != 0)
                     _pos += count;
 
