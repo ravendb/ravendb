@@ -149,16 +149,19 @@ namespace Raven.Client.Http
                     await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
 
                     content.AbortUpload();
+                    await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, token).ConfigureAwait(false);
                 }
-
-                await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
+                else
+                {
+                    await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
+                }
             }
             catch (Exception e)
             {
                 content.AbortUpload();
                 response.Dispose();
 
-                await requestBodyTask.ConfigureAwait(false);
+                await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, CancellationToken.None).ConfigureAwait(false);
 
                 bufferResponseTask?.IgnoreUnobservedExceptions();
 

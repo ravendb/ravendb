@@ -3,11 +3,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Conventions;
 using Raven.Client.Extensions;
 using Raven.Client.Http;
+using Sparrow.Logging;
 using Sparrow.Utils;
 
 namespace Raven.Client.Json
@@ -17,6 +19,10 @@ namespace Raven.Client.Json
         private static readonly TaskCompletionSource<object> Sentinel = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal static readonly string OperationCanceledMessage = new OperationCanceledException().Message;
+
+        private static readonly Logger Logger = LoggingSource.Instance.GetLogger<BlittableJsonContent>("Client");
+
+        private static readonly TimeSpan AbortedUploadWarningTimeout = TimeSpan.FromSeconds(5);
 
         private TaskCompletionSource<object> _tcs;
 
@@ -67,6 +73,17 @@ namespace Raven.Client.Json
 
             if (abort.IsFaulted)
                 _ = abort.Exception;
+        }
+
+        internal static async Task WaitForAbortedUploadAsync(Task requestBodyTask, Uri url, CancellationToken token)
+        {
+            var upload = requestBodyTask.WithCancellation(token);
+
+            if (Logger.IsOperationsEnabled && await Task.WhenAny(upload, Task.Delay(AbortedUploadWarningTimeout)).ConfigureAwait(false) != upload)
+                Logger.Operations($"The request body upload to '{url}' is still running {AbortedUploadWarningTimeout} after it was aborted, so the request keeps waiting for it. " +
+                                  $"The HTTP handler on this runtime ({RuntimeInformation.FrameworkDescription}) doesn't support aborting a request body that the server stopped reading.");
+
+            await upload.ConfigureAwait(false); // The writer may still use the caller's context
         }
 
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context)
