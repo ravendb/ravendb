@@ -152,9 +152,9 @@ namespace Raven.Server.ServerWide.Backups
             return $"'{Configuration.Name} ({Configuration.TaskId})' for database '{DatabaseName}'";
         }
 
-        public void AddToDecisionLog(BackupDecisionCategory category, string detail, string reason, DateTime now)
+        public void AddToDecisionLog(BackupDecisionCategory category, string detail, string reason, DateTime now, LogLevel logLevel)
         {
-            _serverStore.ServerBackupRunner.Decisions.AddDecision(this, _decisionLog, category, detail, reason, now);
+            _serverStore.ServerBackupRunner.Decisions.AddDecision(this, _decisionLog, category, detail, reason, now, logLevel);
         }
 
         internal void CancelRunningBackup(string reason)

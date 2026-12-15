@@ -507,10 +507,10 @@ public class ServerBackupRunnerTests : ClusterTestBase
         runner.ForTestingPurposesOnly().BeforeReadingDecisionLogs = () =>
         {
             if (Interlocked.Exchange(ref added, 1) == 0)
-                state.AddToDecisionLog(BackupDecisionCategory.Waiting, "AddedWhileReading", reason: null, DateTime.UtcNow);
+                state.AddToDecisionLog(BackupDecisionCategory.Waiting, "AddedWhileReading", reason: null, DateTime.UtcNow, LogLevel.Debug);
         };
 
-        state.AddToDecisionLog(BackupDecisionCategory.Waiting, "Trigger", reason: null, DateTime.UtcNow);
+        state.AddToDecisionLog(BackupDecisionCategory.Waiting, "Trigger", reason: null, DateTime.UtcNow, LogLevel.Debug);
 
         var timesSent = 0;
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
