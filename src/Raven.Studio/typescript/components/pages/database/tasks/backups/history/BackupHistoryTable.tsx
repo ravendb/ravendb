@@ -119,6 +119,7 @@ function BackupGroupsTable({
     }
 
     const { history, totalCount } = loaded;
+    const isEmpty = totalCount === 0 || (loaded.page === 1 && history.Groups.length === 0);
 
     const scrollRowsToTop = () => {
         if (rowsRef.current) {
@@ -169,7 +170,7 @@ function BackupGroupsTable({
                         <div>{COLUMN_LABELS.status}</div>
                     </div>
                 </div>
-                {totalCount === 0 && <EmptySet>{emptyText}</EmptySet>}
+                {isEmpty && <EmptySet>{emptyText}</EmptySet>}
                 {history.Groups.map((group) => (
                     <BackupGroupPanel
                         key={getGroupKey(group)}

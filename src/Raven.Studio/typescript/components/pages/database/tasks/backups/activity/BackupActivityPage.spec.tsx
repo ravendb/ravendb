@@ -77,9 +77,13 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "Status" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Failed/ }));
 
-        const pageRange = await screen.findByText(/^1-\d+ of \d+$/);
-        const totalCount = pageRange.textContent.match(/\d+$/)[0];
-        expect(filterBar.getByRole("checkbox", { name: `Failed ${totalCount}` })).toBeInTheDocument();
+        let pageRange = (await screen.findByText(/^1-\d+$/)).textContent;
+        while (!getNextPageButton(screen).disabled) {
+            pageRange = await goToNextPage(screen, fireClick);
+        }
+
+        await fireClick(filterBar.getByRole("button", { name: /^Status/ }));
+        expect(filterBar.getByRole("checkbox", { name: `Failed ${getLastItemNumber(pageRange)}` })).toBeInTheDocument();
     });
 
     it("groups backups that run every minute into time slots", async () => {
@@ -323,17 +327,15 @@ describe("BackupActivityPage", () => {
         expect(await within(incrementals).findByText(/^11-20 of [\d,]+$/)).toBeInTheDocument();
     });
 
-    it("keeps the total of the first page on the next pages", async () => {
+    it("pages the backups that are not grouped past the first loaded batch", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<BackupsEveryMinute databaseType="singleNode" />);
         await showWithoutGrouping(screen, fireClick);
+        let pageRange = (await screen.findByText(/^1-\d+$/)).textContent;
+        while (getLastItemNumber(pageRange) <= 100) {
+            pageRange = await goToNextPage(screen, fireClick);
+        }
 
-        const firstPageRange = await screen.findByText(/^1-\d+ of [\d,]+$/);
-        const [, pageSize, totalCount] = firstPageRange.textContent.match(/^1-(\d+) of ([\d,]+)$/);
-
-        await fireClick(screen.getByRole("button", { name: "Next page" }));
-
-        const secondPageRange = `${Number(pageSize) + 1}-${Number(pageSize) * 2} of ${totalCount}`;
-        expect(await screen.findByText(secondPageRange)).toBeInTheDocument();
+        expect(getNextPageButton(screen)).toBeEnabled();
     });
 
     it("starts again from the first page with its own total after the grouping changes back", async () => {
@@ -540,10 +542,14 @@ describe("BackupActivityPage", () => {
         expect(await screen.findByText("No backups found in the last 7 days")).toBeInTheDocument();
     });
 
-    it("says that no backups match the filters", async () => {
-        const { screen, fillInput } = await rtlRender_WithWaitForLoad(<Default />);
+    it("says that no backups match the filters in the timeline and in the list", async () => {
+        const { screen, fillInput, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
 
         await fillInput(getFilterBar(screen).getByRole("searchbox", { name: "Search by name" }), "No such task");
+
+        expect(await screen.findByText("No backups match the filters in the last 7 days")).toBeInTheDocument();
+
+        await showList(screen, fireClick);
 
         expect(await screen.findByText("No backups match the filters in the last 7 days")).toBeInTheDocument();
     });
@@ -696,6 +702,26 @@ async function showList(screen: Screen, fireClick: RenderResult["fireClick"]) {
 async function showWithoutGrouping(screen: Screen, fireClick: RenderResult["fireClick"]) {
     await showList(screen, fireClick);
     await selectGroupBy(screen, fireClick, "None");
+}
+
+function getPageRange(screen: Screen) {
+    return screen.getByText(/^\d+-\d+$/).textContent;
+}
+
+function getLastItemNumber(pageRange: string) {
+    return Number(pageRange.split("-")[1]);
+}
+
+function getNextPageButton(screen: Screen) {
+    return screen.getByRole<HTMLButtonElement>("button", { name: "Next page" });
+}
+
+async function goToNextPage(screen: Screen, fireClick: RenderResult["fireClick"]) {
+    const previousPageRange = getPageRange(screen);
+    await fireClick(getNextPageButton(screen));
+    await waitFor(() => expect(getPageRange(screen)).not.toBe(previousPageRange));
+
+    return getPageRange(screen);
 }
 
 async function showGroupedByFullBackup(screen: Screen, fireClick: RenderResult["fireClick"]) {
