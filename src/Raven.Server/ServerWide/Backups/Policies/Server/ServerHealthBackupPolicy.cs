@@ -1,4 +1,5 @@
 using System;
+using Sparrow.Logging;
 
 namespace Raven.Server.ServerWide.Backups.Policies.Server;
 
@@ -7,6 +8,8 @@ public abstract class ServerHealthBackupPolicy : IServerBackupPolicy
     private DateTime _heldUntil;
 
     public abstract string Name { get; }
+
+    public LogLevel LogLevel => LogLevel.Info;
 
     public DateTime? HeldUntil
     {

@@ -1,6 +1,7 @@
 using System;
 using JetBrains.Annotations;
 using Raven.Server.ServerWide.Context;
+using Sparrow.Logging;
 
 namespace Raven.Server.ServerWide.Backups.Policies.Database;
 
@@ -14,6 +15,8 @@ public class NoChangesPolicy : IDatabaseBackupPolicy
     }
 
     public string Name => "NoChanges";
+
+    public LogLevel LogLevel => LogLevel.Info;
 
     public bool CanDoBackup(ClusterOperationContext context, ServerStore serverStore, DatabaseBackupState backupState, DateTime now, out string reason, out BackupDecisionCategory category)
     {
