@@ -370,6 +370,12 @@ namespace Voron.Data.BTrees
             return _tree.GetValueReaderFromHeader(Current);
         }
 
+        internal void ThrowIfModified()
+        {
+            if (_changesAtSeek != _tree.Changes)
+                ThrowTreeModified();
+        }
+
         // a write can move, zero or release the pages of the path of the iterator, only Dispose or a new seek are valid after it
         [DoesNotReturn]
         private void ThrowTreeModified()

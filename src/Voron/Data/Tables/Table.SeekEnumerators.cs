@@ -307,6 +307,7 @@ namespace Voron.Data.Tables
                             break;
 
                         case SeekState.Running:
+                            _it.ThrowIfModified();
                             break;
 
                         default:

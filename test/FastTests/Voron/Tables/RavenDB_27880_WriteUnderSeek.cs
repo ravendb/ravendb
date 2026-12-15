@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Sparrow.Binary;
 using Sparrow.Server;
 using Tests.Infrastructure;
@@ -77,6 +78,40 @@ namespace FastTests.Voron.Tables
             Assert.IsType<InvalidOperationException>(e);
         }
 
+        // The ids of a value come from the fixed size tree instance of the table that seeks. A write through another table that shares the
+        // global index changes the ids through its own instance, on a copy of the page that the seek reads. Without a check of the index tree,
+        // the seek reads the id of the deleted row from the old page, and that fails the environment.
+        [RavenFact(RavenTestCategory.Voron)]
+        public void WritingThroughAnotherTableUnderASeekOfAGlobalIndexThrowsBeforeTheNextId()
+        {
+            TableSchema.IndexDef byValue = new TableSchema.IndexDef { StartIndex = 1, Count = 1, Name = ByValue, IsGlobal = true };
+            TableSchema schema = new TableSchema().DefineKey(new TableSchema.IndexDef { StartIndex = 0, Count = 1 });
+            schema.DefineIndex(byValue);
+
+            using (Transaction tx = Env.WriteTransaction())
+            {
+                schema.Create(tx, "first", 16);
+                schema.Create(tx, "second", 16);
+                Insert(tx.OpenTable(schema, "first"), 0, 0);
+                Insert(tx.OpenTable(schema, "second"), 1, 0);
+                tx.Commit();
+            }
+
+            using (Transaction tx = Env.WriteTransaction())
+            {
+                Table first = tx.OpenTable(schema, "first");
+                Table second = tx.OpenTable(schema, "second");
+
+                using IEnumerator<Table.SeekResult> seek = ((IEnumerable<Table.SeekResult>)first.SeekForwardFrom(byValue, Slices.BeforeAllKeys, skip: 0)).GetEnumerator();
+                Assert.True(seek.MoveNext());
+                Assert.Equal(0, Bits.SwapBytes(seek.Current.Result.Reader.ReadLong(0)));
+
+                DeleteByKey(tx, second, 1);
+
+                Assert.Throws<InvalidOperationException>(() => seek.MoveNext());
+            }
+        }
+
         private static (Table Table, TableSchema.IndexDef ByValue) CreateTable(Transaction tx, int rows, int idsPerValue)
         {
             TableSchema.IndexDef byValue = new TableSchema.IndexDef { StartIndex = 1, Count = 1, Name = ByValue };
@@ -89,6 +124,13 @@ namespace FastTests.Voron.Tables
                 Insert(table, id, id / idsPerValue);
 
             return (table, byValue);
+        }
+
+        private static unsafe void DeleteByKey(Transaction tx, Table table, long id)
+        {
+            long key = Bits.SwapBytes(id);
+            using (Slice.External(tx.Allocator, (byte*)&key, sizeof(long), out Slice slice))
+                table.DeleteByKey(slice);
         }
 
         private static void Insert(Table table, long id, long value)
