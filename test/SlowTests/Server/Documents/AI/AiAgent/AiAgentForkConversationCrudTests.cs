@@ -257,10 +257,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
+            // the conversation already held a call the user has to answer, so the request parked
+            // without a turn of its own: no revision, and still the one point turn 1 left
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
-
-            Assert.Equal(r1.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
-                .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
+            Assert.Equal(r1.SnapshotToken, Assert.Single(PointsOf(store, "chats/1")));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

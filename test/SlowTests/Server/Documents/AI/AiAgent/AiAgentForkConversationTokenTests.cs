@@ -336,8 +336,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the premise: every point the conversation has is in history, none in the live document
             Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
-            Assert.DoesNotContain(GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>(),
-                m => m["snapshotToken"] != null);
+            Assert.Empty(PointsOf(store, "chats/1"));
 
             var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);

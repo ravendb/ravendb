@@ -380,77 +380,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B61_AForkIntoASubConversationOfTheConversationThePointCameFrom_IsRefused()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
-
-            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
-
-            // the copy's point was taken from chats/1, so chats/1's subtree is what the target must avoid
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
-                store.AI.ForkConversationAsync("forked/1", "chats/1/Search/abc", questionOfTurnTwo));
-            Assert.Contains("sub-conversations", ex.Message);
-
-            Assert.Equal("sub-agent", GetDocumentAsJObject(store, "chats/1/Search/abc")["Agent"]?.ToString());
-            Assert.False(DocumentExists(store, "chats/1/Search/abc/Search/abc"));
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the original is left alone");
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B59_ACopyStandsAtThePointItWasMadeFrom()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
-            await RunTurnAsync(database, "forked/1", "turn 3", snapshotEachTurn: true);
-
-            await store.AI.RewindConversationAsync("forked/1", await SeqOfTheQuestionAsync(store, "forked/1", "turn 3"),
-                GetChangeVector(store, "forked/1"));
-
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 2, "the copy, back at the point it was made from");
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B58_ACopyRestoresAPreForkPointUnderItsOwnIds()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
-            Assert.True(DocumentExists(store, "forked/1/sub1"));
-
-            await store.AI.RewindConversationAsync("forked/1", await SeqOfTheQuestionAsync(store, "forked/1", "turn 2"),
-                GetChangeVector(store, "forked/1"));
-
-            // the point names chats/1 and chats/1/sub1; both come back under the copy's own ids
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the copy, back at the state turn 1 left");
-            Assert.Contains("forked/1/sub1", GetSubConversationIds(store, "forked/1"));
-            Assert.DoesNotContain("chats/1/sub1", GetSubConversationIds(store, "forked/1"));
-            Assert.True(DocumentExists(store, "forked/1/sub1"));
-
-            Assert.True(DocumentExists(store, "chats/1/sub1"));
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the source is left alone");
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task B4_RewindInPlace_PreservesHistoryDocuments()
         {
             using var store = GetDocumentStore();
@@ -700,8 +629,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.False(string.IsNullOrEmpty(finished.SnapshotToken), "the turn ended here, so this is where its point belongs");
 
-            Assert.Equal(finished.SnapshotToken, GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
-                .Last(m => m["snapshotToken"] != null)["snapshotToken"]?.ToString());
+            Assert.Equal(finished.SnapshotToken, PointsOf(store, "chats/1").Last());
 
             var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
@@ -881,26 +809,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B32_ATurnWaitingForTheUser_TakesNoPointOfItsOwn()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var revisions = CountRevisions(store, "chats/1");
-
-            // the conversation already holds a call the user has to answer, so this request parks without a turn of its own.
-            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{}");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
-
-            // the only point the conversation carries is still the one turn 1 left
-            Assert.Single(GetDocumentAsJObject(store, "chats/1")["Messages"].Children<JObject>()
-                .Where(m => m["snapshotToken"] != null));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task B33_ARewindToTheFirstQuestionOfATrimmedConversation_IsRefused()
         {
             using var store = GetDocumentStore();
@@ -1036,17 +944,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var ex = await Assert.ThrowsAsync<DocumentDoesNotExistException>(() =>
                 store.AI.RewindConversationAsync("chats/1", 1));
-
-            Assert.Contains("chats/1", ex.Message);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B60_AForkOfAConversationThatIsNotThere_SaysSo()
-        {
-            using var store = GetDocumentStore();
-
-            var ex = await Assert.ThrowsAsync<DocumentDoesNotExistException>(() =>
-                store.AI.ForkConversationAsync("chats/1", "copy/1"));
 
             Assert.Contains("chats/1", ex.Message);
         }
@@ -1526,6 +1423,88 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
             Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "chats/1")).Messages,
                 m => m.Content?.Contains("turn 3") == true);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B58_ACopyRestoresAPreForkPointUnderItsOwnIds()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+
+            await store.AI.RewindConversationAsync("forked/1", await SeqOfTheQuestionAsync(store, "forked/1", "turn 2"),
+                GetChangeVector(store, "forked/1"));
+
+            // the point names chats/1 and chats/1/sub1; both come back under the copy's own ids
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the copy, back at the state turn 1 left");
+            Assert.Contains("forked/1/sub1", GetSubConversationIds(store, "forked/1"));
+            Assert.DoesNotContain("chats/1/sub1", GetSubConversationIds(store, "forked/1"));
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+
+            Assert.True(DocumentExists(store, "chats/1/sub1"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the source is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B59_ACopyStandsAtThePointItWasMadeFrom()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            await RunTurnAsync(database, "forked/1", "turn 3", snapshotEachTurn: true);
+
+            await store.AI.RewindConversationAsync("forked/1", await SeqOfTheQuestionAsync(store, "forked/1", "turn 3"),
+                GetChangeVector(store, "forked/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 2, "the copy, back at the point it was made from");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B60_AForkOfAConversationThatIsNotThere_SaysSo()
+        {
+            using var store = GetDocumentStore();
+
+            var ex = await Assert.ThrowsAsync<DocumentDoesNotExistException>(() =>
+                store.AI.ForkConversationAsync("chats/1", "copy/1"));
+
+            Assert.Contains("chats/1", ex.Message);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B61_AForkIntoASubConversationOfTheConversationThePointCameFrom_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
+            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
+
+            // the copy's point was taken from chats/1, so chats/1's subtree is what the target must avoid
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.ForkConversationAsync("forked/1", "chats/1/Search/abc", questionOfTurnTwo));
+            Assert.Contains("sub-conversations", ex.Message);
+
+            Assert.Equal("sub-agent", GetDocumentAsJObject(store, "chats/1/Search/abc")["Agent"]?.ToString());
+            Assert.False(DocumentExists(store, "chats/1/Search/abc/Search/abc"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the original is left alone");
         }
 
     }

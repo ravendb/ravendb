@@ -167,7 +167,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             _document.ChangeVector = conversation.ChangeVector;
         }
 
-        _requireSnapshot = IsSnapshotRequired();
+        _requireSnapshot = _document.SnapshotEachTurn;
 
         if (_debugOverride.HasValue)
             _document.Debug = _debugOverride.Value;
@@ -1026,12 +1026,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
             return configuration;
         }
-    }
-
-
-    private bool IsSnapshotRequired()
-    {
-        return _document.SnapshotEachTurn;
     }
 
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)

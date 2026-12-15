@@ -525,6 +525,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
+        /// The points the stored document carries, in the order its messages do. The transcript marks
+        /// which questions can be gone back to, not which message each point was written onto.
+        /// </summary>
+        protected List<string> PointsOf(IDocumentStore store, string conversationId)
+        {
+            var messages = GetDocumentAsJObject(store, conversationId)?[nameof(ConversationDocument.Messages)] as JArray;
+            return messages?.Children<JObject>()
+                .Select(m => m["snapshotToken"]?.ToString())
+                .Where(token => token != null)
+                .ToList() ?? new List<string>();
+        }
+
+        /// <summary>
         /// Whether a history document of the conversation holds a message with this content. Tests
         /// about a message trimming has moved need it as a premise, and the transcript cannot show it:
         /// the whole point there is that the message appears once however many copies exist.
