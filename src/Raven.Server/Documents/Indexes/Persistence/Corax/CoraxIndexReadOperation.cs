@@ -96,7 +96,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
 
         private Dictionary<string, VectorChunkHighlightingCapture> _vectorChunkHighlightings;
 
-        internal void CaptureVectorChunkHighlighting(string fieldName, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
+        internal void CaptureVectorChunkHighlighting(string fieldName, string path, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
         {
             _vectorChunkHighlightings ??= new Dictionary<string, VectorChunkHighlightingCapture>(StringComparer.OrdinalIgnoreCase);
 
@@ -112,7 +112,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                 return;
             }
 
-            _vectorChunkHighlightings[fieldName] = new VectorChunkHighlightingCapture(fieldName, taskId, minimumSimilarity, queryVectors);
+            _vectorChunkHighlightings[fieldName] = new VectorChunkHighlightingCapture(fieldName, path, taskId, minimumSimilarity, queryVectors);
         }
         private readonly ByteStringContext _allocator;
 

@@ -54,7 +54,25 @@ public static partial class CoraxQueryBuilder
             return;
 
         string highlightFieldName = builderParameters.Metadata.GetVectorSourceFieldName(fieldName, me, builderParameters.QueryParameters);
-        readOperation.CaptureVectorChunkHighlighting(highlightFieldName, embeddingsGenerationTaskIdentifier, minimumMatch, queryVectors);
+
+        string path;
+        if (builderParameters.Index.Definition.IndexFields.TryGetValue(fieldName, out IndexField indexField) && indexField.Vector is AutoVectorOptions autoVectorOptions)
+            path = autoVectorOptions.SourceFieldName;
+        else if (builderParameters.Index.IndexFieldsPersistence.TryReadEmbeddingsGenerationPath(fieldName, out path) == false)
+            return;
+
+        if (path == null)
+        {
+            foreach (var highlighting in builderParameters.Metadata.Highlightings)
+            {
+                if (string.Equals(highlighting.Field.Value, highlightFieldName, StringComparison.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"Highlighting of the vector field '{fieldName}' is not supported, because the path passed to LoadVector in the index '{builderParameters.Index.Name}' is not a constant.");
+            }
+
+            return;
+        }
+
+        readOperation.CaptureVectorChunkHighlighting(highlightFieldName, path, embeddingsGenerationTaskIdentifier, minimumMatch, queryVectors);
     }
 
     private static CoraxVectorItem HandleVector(Parameters builderParameters, MethodExpression me, bool exact)
