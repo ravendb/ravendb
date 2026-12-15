@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FastTests;
@@ -75,6 +74,16 @@ exit 3");
 param([string]$outputPath)
 Add-Content $outputPath $PID
 Start-Sleep -Seconds 30");
+
+        /// <summary>
+        /// Starts a background child that inherits the redirected stdout and keeps writing to it, records the
+        /// child's process id and exits successfully at once. The child stops on the first failed write.
+        /// </summary>
+        private static string BackgroundWriterScript =>
+            "#!/bin/bash\n" +
+            "( for i in $(seq 1 600); do echo x || exit 0; sleep 0.1; done ) &\n" +
+            "echo $! >> \"$1\"\n" +
+            "exit 0\n";
 
         private static IDictionary<string, string> ConfigureHook(string scriptFile, string outputFile, string script)
         {
@@ -203,11 +212,10 @@ Start-Sleep -Seconds 30");
 
                 string[] arguments = ReadHookArguments(outputFile);
 
-                Assert.Equal(4, arguments.Length);
-                Assert.True(long.TryParse(arguments[3], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the fourth argument, got '{arguments[3]}'.");
+                Assert.Equal(3, arguments.Length);
+                Assert.True(long.TryParse(arguments[2], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the third argument, got '{arguments[2]}'.");
                 Assert.Equal(databaseName, arguments[0]);
-                Assert.Equal(Convert.ToBase64String(Encoding.UTF8.GetBytes(databaseName)), arguments[1]);
-                Assert.Equal("soft", arguments[2]);
+                Assert.Equal("soft", arguments[1]);
                 Assert.Equal(1, tracker.Completions);
             }
             finally
@@ -243,11 +251,10 @@ Start-Sleep -Seconds 30");
                 string[] arguments = ReadLines(outputFile);
 
                 Assert.DoesNotContain(arguments, x => x.StartsWith("option:", StringComparison.Ordinal));
-                Assert.Equal(4, arguments.Length);
-                Assert.True(long.TryParse(arguments[3], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the fourth argument, got '{arguments[3]}'.");
+                Assert.Equal(3, arguments.Length);
+                Assert.True(long.TryParse(arguments[2], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the third argument, got '{arguments[2]}'.");
                 Assert.Equal(dashedName, arguments[0]);
-                Assert.Equal(Convert.ToBase64String(Encoding.UTF8.GetBytes(dashedName)), arguments[1]);
-                Assert.Equal("hard", arguments[2]);
+                Assert.Equal("hard", arguments[1]);
                 Assert.Equal(1, tracker.Completions);
             }
             finally
@@ -282,11 +289,11 @@ Start-Sleep -Seconds 30");
 
                 string[] arguments = ReadHookArguments(outputFile);
 
-                Assert.Equal(4, arguments.Length);
-                Assert.True(long.TryParse(arguments[3], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the fourth argument, got '{arguments[3]}'.");
+                Assert.Equal(3, arguments.Length);
+                Assert.True(long.TryParse(arguments[2], out long raftIndex) && raftIndex > 0, $"Expected a positive raft index as the third argument, got '{arguments[2]}'.");
                 Assert.Equal(databaseName, arguments[0]);
                 Assert.DoesNotContain("$", arguments[0]);
-                Assert.Equal("hard", arguments[2]);
+                Assert.Equal("hard", arguments[1]);
                 Assert.Equal(1, tracker.Completions);
             }
             finally
@@ -440,6 +447,94 @@ Start-Sleep -Seconds 30");
             }
             finally
             {
+                TryDelete(scriptFile, outputFile);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Configuration)]
+        public async Task OnDatabaseDelete_WhenTimeoutExceedsTheTimerLimit_ScriptIsNotStarted_AndRaisesAnAlert()
+        {
+            string scriptFile = NewScriptPath();
+            string outputFile = NewOutputPath();
+
+            try
+            {
+                // ~58 days: accepted by the configuration, but beyond what a CancellationTokenSource timer supports.
+                // Were the timer created after Process.Start, the script would be left running with no timeout.
+                IDictionary<string, string> customSettings = ConfigureHook(scriptFile, outputFile, EchoArgsScript);
+                customSettings[RavenConfiguration.GetKey(x => x.Databases.OnDatabaseDeleteExecTimeout)] = "5000000";
+
+                UseNewLocalServer(customSettings: customSettings);
+
+                HookTracker tracker = TrackHook();
+
+                string databaseName;
+                using (var store = GetDocumentStore())
+                {
+                    databaseName = store.Database;
+                    await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(databaseName, hardDelete: true));
+
+                    await AssertDatabaseDeletedAsync(store, databaseName);
+
+                    Assert.True(await WaitForHookAsync(tracker.FirstCompletion), "The deletion hook did not complete in time.");
+                }
+
+                Exception error = await tracker.FirstCompletion;
+                Assert.IsType<ArgumentOutOfRangeException>(error);
+                Assert.False(File.Exists(outputFile), "The script was started even though its timeout could not be enforced.");
+                AssertFailureAlert(databaseName);
+            }
+            finally
+            {
+                TryDelete(scriptFile, outputFile);
+            }
+        }
+
+        [RavenMultiplatformFact(RavenTestCategory.Configuration, RavenPlatform.Linux)]
+        public async Task OnDatabaseDelete_WhenABackgroundChildHoldsTheOutput_ReadersAreClosed()
+        {
+            string scriptFile = NewScriptPath();
+            string outputFile = NewOutputPath();
+            int childPid = 0;
+
+            try
+            {
+                UseNewLocalServer(customSettings: ConfigureHook(scriptFile, outputFile, BackgroundWriterScript));
+
+                HookTracker tracker = TrackHook();
+
+                using (var store = GetDocumentStore())
+                {
+                    await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(store.Database, hardDelete: true));
+
+                    Assert.True(await WaitForHookAsync(tracker.FirstCompletion), "The deletion hook did not complete in time.");
+                }
+
+                // the script itself exited 0; only reading its output gave up
+                Assert.Null(await tracker.FirstCompletion);
+
+                childPid = int.Parse(ReadLines(outputFile).Single());
+
+                // once the readers are closed the child's next write fails and it stops; left open, the readers
+                // would keep draining (and buffering) its output for the whole minute it runs
+                bool childStopped = await WaitForValueAsync(() => IsAlive(childPid) == false, true, timeout: 10_000);
+                Assert.True(childStopped, $"The background child (pid {childPid}) is still writing - the hook's output readers were not closed.");
+            }
+            finally
+            {
+                if (childPid > 0 && IsAlive(childPid))
+                {
+                    try
+                    {
+                        using System.Diagnostics.Process child = System.Diagnostics.Process.GetProcessById(childPid);
+                        child.Kill();
+                    }
+                    catch
+                    {
+                        // already gone
+                    }
+                }
+
                 TryDelete(scriptFile, outputFile);
             }
         }

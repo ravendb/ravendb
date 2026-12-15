@@ -152,7 +152,13 @@ namespace Raven.Server.Documents
                             return;
                         }
 
-                        if (_serverStore.IsLeader() && changeState is DeleteDatabaseCommand deleteDatabaseCommand && rawRecord.EntireDatabasePendingDeletion())
+                        // Only a whole-database delete (no FromNodes) starts the hook. The record stays pending deletion until every
+                        // node has confirmed, and a per-node or per-shard-replica delete arriving meanwhile (e.g. the observer removing
+                        // a redundant replica) notifies here too - whether the state machine applies it or rejects it - so it would
+                        // otherwise fire the hook again, with its own deletion kind and raft index.
+                        if (_serverStore.IsLeader() &&
+                            changeState is DeleteDatabaseCommand { FromNodes: not { Length: > 0 } } deleteDatabaseCommand &&
+                            rawRecord.EntireDatabasePendingDeletion())
                             StartOnDatabaseDeleteExec(databaseName, deleteDatabaseCommand.HardDelete, index);
 
                         if (rawRecord.IsSharded)

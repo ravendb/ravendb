@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics;
-using System.Text;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Extensions;
@@ -23,7 +23,6 @@ namespace Raven.Server.Utils
             string databaseName, bool hardDelete, long raftIndex, Logger logger)
         {
             string deletionKind = hardDelete ? "hard" : "soft";
-            string databaseNameBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(databaseName));
 
             // '--' terminates the user supplied options. A database name may legally begin with '-'
             // ('--force' is a valid name), and without the sentinel a script using getopt / argparse /
@@ -31,7 +30,7 @@ namespace Raven.Server.Utils
             //
             // The raft index identifies the deletion itself, which the name cannot: a database deleted
             // and re-created under the same name produces two events with identical names.
-            string hookArgs = $"-- {CommandLineArgumentEscaper.EscapeSingleArg(databaseName)} {databaseNameBase64} {deletionKind} {raftIndex}";
+            string hookArgs = $"-- {CommandLineArgumentEscaper.EscapeSingleArg(databaseName)} {deletionKind} {raftIndex}";
             string args = string.IsNullOrEmpty(userArguments) ? hookArgs : $"{userArguments} {hookArgs}";
 
             // Never put 'args' in a log line or an exception message. The user supplied part comes from
@@ -48,6 +47,10 @@ namespace Raven.Server.Utils
                 CreateNoWindow = true
             };
 
+            // created before the process is started: it throws for a timeout beyond what a timer supports
+            // (~49 days), and by then a running script would be left behind with no timeout to stop it
+            using CancellationTokenSource timeoutCts = new CancellationTokenSource(timeout);
+
             Stopwatch sw = Stopwatch.StartNew();
 
             Process process;
@@ -61,7 +64,6 @@ namespace Raven.Server.Utils
             }
 
             using (process)
-            using (CancellationTokenSource timeoutCts = new CancellationTokenSource(timeout))
             {
                 Task<string> readStdOut = process.StandardOutput.ReadToEndAsync();
                 Task<string> readStdErr = process.StandardError.ReadToEndAsync();
@@ -77,10 +79,10 @@ namespace Raven.Server.Utils
 
                     throw new InvalidOperationException(
                         $"Unable to execute {description}, waited for {(int)timeout.TotalMilliseconds} ms but the process didn't exit. " +
-                        await ReadOutputAsync(readStdOut, readStdErr).ConfigureAwait(false));
+                        await ReadOutputAsync(process, readStdOut, readStdErr).ConfigureAwait(false));
                 }
 
-                string output = await ReadOutputAsync(readStdOut, readStdErr).ConfigureAwait(false);
+                string output = await ReadOutputAsync(process, readStdOut, readStdErr).ConfigureAwait(false);
 
                 // Can have exit code 0 (success) but still get errors. We log the errors anyway.
                 if (logger.IsInfoEnabled)
@@ -91,13 +93,20 @@ namespace Raven.Server.Utils
             }
         }
 
-        private static async Task<string> ReadOutputAsync(Task<string> readStdOut, Task<string> readStdErr)
+        private static async Task<string> ReadOutputAsync(Process process, Task<string> readStdOut, Task<string> readStdErr)
         {
             Task<string[]> read = Task.WhenAll(readStdOut, readStdErr);
 
             if (await read.WaitWithTimeout(ReadOutputTimeout).ConfigureAwait(false) == false)
             {
                 _ = read.IgnoreUnobservedExceptions();
+
+                // Something outside the process - typically a background child that inherited the pipes - still
+                // holds them open. Disposing the process does not close readers we accessed directly, so close them
+                // here, or the pending reads would keep buffering whatever that child writes for as long as it lives.
+                CloseReader(process.StandardOutput);
+                CloseReader(process.StandardError);
+
                 return "Output: <not available: output was not read in time>";
             }
 
@@ -109,6 +118,18 @@ namespace Raven.Server.Utils
             catch (Exception e)
             {
                 return $"Output: <not available: {e.Message}>";
+            }
+        }
+
+        private static void CloseReader(StreamReader reader)
+        {
+            try
+            {
+                reader.Dispose();
+            }
+            catch
+            {
+                // the pending read observes the failure, nothing left to do here
             }
         }
 

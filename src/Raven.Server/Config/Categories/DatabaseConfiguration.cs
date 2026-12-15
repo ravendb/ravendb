@@ -168,7 +168,7 @@ namespace Raven.Server.Config.Categories
         /// Fires when the deletion starts, not when it completes, and cannot delay or prevent it. Delivery is best-effort.
         /// </summary>
         [Description("EXPERT: A command or executable to run on the leader node when an entire database is deleted from the cluster. " +
-                     "RavenDB will execute: command [user-arg-1] ... [user-arg-n] -- <database-name> <database-name-base64> <hard|soft> <raft-index>. " +
+                     "RavenDB will execute: command [user-arg-1] ... [user-arg-n] -- <database-name> <hard|soft> <raft-index>. " +
                      "The raft index identifies the deletion: a later deletion of a database re-created under the same name carries a higher " +
                      "index, so deduplicate on the index rather than on the name. " +
                      "The hook fires when the deletion starts, not when it completes, and it can neither delay nor prevent the deletion. " +
@@ -176,7 +176,8 @@ namespace Raven.Server.Config.Categories
                      "script still running when the server shuts down is left running. " +
                      "Delivery is best-effort: the event may be delivered more than once (a repeated delete request) and may be " +
                      "lost if cluster leadership changes while it is being dispatched, so the script must be idempotent. " +
-                     "Some removal paths raise no event at all - a replication factor reduction, and a database whose topology references " +
+                     "Some removal paths raise no event at all - a replication factor reduction (including removing the last node with a " +
+                     "per-node delete), and a database whose topology references " +
                      "nodes that are no longer cluster members, whose record is removed in the same cluster transaction. " +
                      "The script inherits the environment of the RavenDB server process, including any RAVEN_ prefixed secrets, and its " +
                      "standard output and standard error are written to the server log and, when the hook fails, into the alert raised in " +
