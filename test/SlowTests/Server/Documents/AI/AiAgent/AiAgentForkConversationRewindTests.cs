@@ -1483,6 +1483,38 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B62_AForkOverADocumentOfAnotherCollection_IsRefusedAndLeavesItWhole()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            PutRogueDocument(store, "orders/5");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("orders/5", "invoice.pdf", new MemoryStream(Encoding.UTF8.GetBytes("invoice")));
+                session.SaveChanges();
+            }
+
+            var ex = await Assert.ThrowsAsync<DocumentCollectionMismatchException>(() =>
+                store.AI.ForkConversationAsync("chats/1", "orders/5"));
+            Assert.Contains("orders/5", ex.Message);
+
+            // the fork strips the target's attachments before it writes, and the whole command is one
+            // transaction, so a target it turns out not to be allowed to write keeps them
+            Assert.Null(GetDocumentAsJObject(store, "orders/5")["Messages"]);
+
+            using (var session = store.OpenSession())
+            {
+                var names = session.Advanced.Attachments.GetNames(session.Load<JObject>("orders/5"));
+                Assert.Equal("invoice.pdf", Assert.Single(names).Name);
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B61_AForkIntoASubConversationOfTheConversationThePointCameFrom_IsRefused()
         {
             using var store = GetDocumentStore();
