@@ -26,11 +26,6 @@ public sealed class AttachmentUploader : DirectFileUploader
         return _backupDescription;
     }
 
-    protected override Exception GetUploadCanceledOrTimeoutException(Exception e, BackupSettings settings, string targetName)
-    {
-        return null;
-    }
-
     public Task<IDictionary<string, string>> GetObjectMetadataAsync(string folderName, string objKeyName)
     {
         switch (_destination)

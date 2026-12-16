@@ -393,26 +393,13 @@ public class ServerBackupRunner : IDisposable
     private static string GetFailureReason(Exception e)
     {
         var messages = new List<string>();
-        AddFailureMessages(e, messages);
-
-        return string.Join(" -> ", messages);
-    }
-
-    private static void AddFailureMessages(Exception e, List<string> messages)
-    {
         for (var current = e; current != null; current = current.InnerException)
         {
-            if (current is AggregateException { InnerExceptions.Count: > 1 } aggregateException)
-            {
-                foreach (var innerException in aggregateException.InnerExceptions)
-                    AddFailureMessages(innerException, messages);
-
-                return;
-            }
-
             if (messages.Contains(current.Message) == false)
                 messages.Add(current.Message);
         }
+
+        return string.Join(" -> ", messages);
     }
 
     private void FinishRunning(DatabaseBackupState backupState, BackupDecisionCategory category, string detail, string reason, bool reschedule = false, TimeSpan? elapsed = null)

@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.Backups;
-using Raven.Client.Extensions;
-using Raven.Server.Config;
-using Raven.Server.Config.Settings;
 using Raven.Server.Documents.PeriodicBackup.Aws;
 using Raven.Server.Documents.PeriodicBackup.Azure;
 using Raven.Server.Documents.PeriodicBackup.GoogleCloud;
@@ -153,46 +149,5 @@ public abstract class FileUploaderBase : FileUploaderDownloaderBase
                 Skipped = true
             }
         };
-    }
-
-    protected static string GetUploadError(string targetName)
-    {
-        return $"Failed to upload the backup file to {targetName}.";
-    }
-
-    protected Exception GetCanceledOrTimeoutException(Exception e, string error, BackupSettings settings)
-    {
-        var extracted = e.ExtractSingleInnerException();
-        // shutting down or HttpClient timeout
-        if (IsCanceledOrTimeout(extracted) == false)
-            return null;
-
-        if (TaskCancelToken.Token.IsCancellationRequested)
-            return extracted as OperationCanceledException ?? new OperationCanceledException("Backup was canceled.", e);
-
-        var usesCloudStorageOperationTimeout = settings switch
-        {
-            S3Settings or GlacierSettings or GoogleCloudSettings => true,
-            AzureSettings => _settings.Configuration.AzureLegacy == false,
-            _ => false
-        };
-
-        var timeout = _settings.Configuration.CloudStorageOperationTimeout;
-        if (usesCloudStorageOperationTimeout == false || timeout.AsTimeSpan == TimeSpan.MaxValue)
-            return new TimeoutException(error, e);
-
-        return new TimeoutException($"{error} A request timed out after {timeout.GetValue(TimeUnit.Minutes)} min ('{RavenConfiguration.GetKey(x => x.Backup.CloudStorageOperationTimeout)}').", e);
-    }
-
-    private static bool IsCanceledOrTimeout(Exception e)
-    {
-        if (e is AggregateException aggregateException)
-        {
-            var innerExceptions = aggregateException.Flatten().InnerExceptions;
-
-            return innerExceptions.Count > 0 && innerExceptions.All(x => x is OperationCanceledException or TimeoutException);
-        }
-
-        return e is OperationCanceledException or TimeoutException;
     }
 }

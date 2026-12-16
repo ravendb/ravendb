@@ -21,10 +21,8 @@ using Raven.Client.ServerWide.Operations.Configuration;
 using Raven.Client.Util;
 using Raven.Server;
 using Raven.Server.Config;
-using Raven.Server.Config.Settings;
 using Raven.Server.Documents;
 using Raven.Server.Documents.PeriodicBackup;
-using Raven.Server.Documents.PeriodicBackup.DirectUpload;
 using Raven.Server.Logging;
 using Raven.Server.NotificationCenter;
 using Raven.Server.NotificationCenter.Notifications;
@@ -488,10 +486,8 @@ public class ServerBackupRunnerTests : ClusterTestBase
         }
     }
 
-    [RavenTheory(RavenTestCategory.BackupExportImport)]
-    [InlineData(BackupUploadMode.Default)]
-    [InlineData(BackupUploadMode.DirectUpload)]
-    public async Task DecisionLogReasonMustSayThatACloudUploadTimedOut(BackupUploadMode backupUploadMode)
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task DecisionLogReasonMustSayThatACloudUploadTimedOut()
     {
         await using var s3Server = new UnansweringServer();
 
@@ -506,11 +502,11 @@ public class ServerBackupRunnerTests : ClusterTestBase
         using var store = GetDocumentStore(new Options { Server = server });
         await StoreDocument(store);
 
-        var config = Backup.CreateBackupConfiguration(s3Settings: s3Server.GetS3Settings(), backupUploadMode: backupUploadMode);
+        var config = Backup.CreateBackupConfiguration(s3Settings: s3Server.GetS3Settings());
         var taskId = await Backup.UpdateConfigAndRunBackupAsync(server, config, store,
             opStatus: OperationStatus.Faulted, timeout: (int)TimeSpan.FromMinutes(5).TotalMilliseconds);
 
-        var expectedTimeout = $"Failed to upload the backup file to S3. A request timed out after 1 min ('{RavenConfiguration.GetKey(x => x.Backup.CloudStorageOperationTimeout)}').";
+        const string expectedTimeout = "Failed to upload the backup file to S3. The request timed out.";
 
         var status = (await store.Maintenance.SendAsync(new GetPeriodicBackupStatusOperation(taskId))).Status;
         Assert.StartsWith($"{typeof(TimeoutException).FullName}: {expectedTimeout}", status.Error.Exception);
@@ -526,94 +522,6 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         var messages = reason.Split(" -> ");
         Assert.Equal(messages.Distinct(), messages);
-    }
-
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public void UploadMustSayThatItTimedOutWhenAllAzureRetriesTimedOut()
-    {
-        var configuration = RavenConfiguration.CreateForTesting("foo", ResourceType.Database);
-        configuration.Initialize();
-
-        using var cancelToken = new OperationCancelToken(CancellationToken.None);
-        var uploader = new UploadErrorReader(new UploaderSettings(configuration.Backup), cancelToken);
-        var azureRetries = new AggregateException("Retry failed after 4 tries.",
-            new TaskCanceledException("The operation was cancelled because it exceeded the configured timeout."),
-            new TaskCanceledException("The operation was cancelled because it exceeded the configured timeout."));
-
-        var exception = Assert.IsType<TimeoutException>(uploader.ReadUploadException(azureRetries, new AzureSettings(), "Azure"));
-        var timeoutInMin = configuration.Backup.CloudStorageOperationTimeout.GetValue(TimeUnit.Minutes);
-        Assert.Equal($"Failed to upload the backup file to Azure. A request timed out after {timeoutInMin} min ('{RavenConfiguration.GetKey(x => x.Backup.CloudStorageOperationTimeout)}').", exception.Message);
-    }
-
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task DecisionLogReasonMustNameEveryDestinationThatFailed()
-    {
-        var closedPort = GetClosedPort();
-
-        using var server = GetNewServer(new ServerCreationOptions
-        {
-            CustomSettings = new Dictionary<string, string>
-            {
-                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "3600"
-            }
-        });
-        using var store = GetDocumentStore(new Options { Server = server });
-        await StoreDocument(store);
-
-        var config = Backup.CreateBackupConfiguration(s3Settings: GetS3Settings(closedPort),
-            ftpSettings: new FtpSettings { Url = $"ftp://127.0.0.1:{closedPort}", UserName = "test", Password = "test" });
-        var taskId = await Backup.UpdateConfigAndRunBackupAsync(server, config, store, opStatus: OperationStatus.Faulted);
-
-        var details = server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter
-        {
-            TaskIds = new HashSet<long> { taskId },
-            Categories = new HashSet<BackupDecisionCategory> { BackupDecisionCategory.Failed },
-            Take = 10
-        }, afterEtag: null);
-        var messages = Assert.Single(details.Entries).Reason.Split(" -> ");
-
-        Assert.Contains("Failed to upload the backup file to S3.", messages);
-        Assert.Contains("Failed to upload the backup file to FTP.", messages);
-    }
-
-    [RavenTheory(RavenTestCategory.BackupExportImport)]
-    [InlineData(BackupUploadMode.Default, BackupType.Backup)]
-    [InlineData(BackupUploadMode.DirectUpload, BackupType.Snapshot)]
-    public async Task DecisionLogMustSayCancelledWhenACloudUploadIsCancelled(BackupUploadMode backupUploadMode, BackupType backupType)
-    {
-        await using var s3Server = new UnansweringServer();
-
-        using var server = GetNewServer(new ServerCreationOptions
-        {
-            CustomSettings = new Dictionary<string, string>
-            {
-                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "3600"
-            }
-        });
-        using var store = GetDocumentStore(new Options { Server = server });
-        await StoreDocument(store);
-
-        var config = Backup.CreateBackupConfiguration(backupType: backupType, s3Settings: s3Server.GetS3Settings(), backupUploadMode: backupUploadMode);
-        var taskId = await Backup.UpdateConfigAsync(server, config, store);
-        await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId));
-        Assert.True(WaitForValue(() => s3Server.HasConnections, true, timeout: 60_000, interval: 100), "precondition: the backup is uploading to S3");
-
-        config.TaskId = taskId;
-        config.Disabled = true;
-        await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
-
-        var filter = new BackupDecisionLogFilter
-        {
-            TaskIds = new HashSet<long> { taskId },
-            Categories = new HashSet<BackupDecisionCategory> { BackupDecisionCategory.Failed, BackupDecisionCategory.Cancelled },
-            Take = 10
-        };
-        Assert.True(WaitForValue(() => server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(filter, afterEtag: null).Entries.Count > 0, true, timeout: 60_000, interval: 100),
-            "The backup didn't finish after the task was disabled.");
-
-        var decision = Assert.Single(server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(filter, afterEtag: null).Entries);
-        Assert.Equal(BackupDecisionCategory.Cancelled, decision.Category);
-        Assert.Equal(BackupDecisionTracker.CancelReasonDisabled, decision.Detail);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
@@ -1344,42 +1252,6 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.False(WaitForValue(() => state.Running.IsRaised(), false, timeout: 60_000, interval: 100), "precondition: no backup is running");
     }
 
-    private static S3Settings GetS3Settings(int port)
-    {
-        return new S3Settings
-        {
-            CustomServerUrl = $"http://127.0.0.1:{port}",
-            ForcePathStyle = true,
-            BucketName = "backups",
-            AwsRegionName = "us-east-1",
-            AwsAccessKey = "test",
-            AwsSecretKey = "test"
-        };
-    }
-
-    private static int GetClosedPort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-
-        return port;
-    }
-
-    private sealed class UploadErrorReader : DirectFileUploader
-    {
-        public UploadErrorReader(UploaderSettings settings, OperationCancelToken taskCancelToken)
-            : base(settings, retentionPolicyParameters: null, logger: null, backupResult: null, onProgress: null, taskCancelToken)
-        {
-        }
-
-        public Exception ReadUploadException(Exception e, BackupSettings settings, string targetName)
-        {
-            return GetUploadCanceledOrTimeoutException(e, settings, targetName);
-        }
-    }
-
     private sealed class UnansweringServer : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -1392,11 +1264,17 @@ public class ServerBackupRunnerTests : ClusterTestBase
             _acceptConnections = AcceptConnectionsAsync();
         }
 
-        public bool HasConnections => _connections.IsEmpty == false;
-
         public S3Settings GetS3Settings()
         {
-            return ServerBackupRunnerTests.GetS3Settings(((IPEndPoint)_listener.LocalEndpoint).Port);
+            return new S3Settings
+            {
+                CustomServerUrl = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}",
+                ForcePathStyle = true,
+                BucketName = "backups",
+                AwsRegionName = "us-east-1",
+                AwsAccessKey = "test",
+                AwsSecretKey = "test"
+            };
         }
 
         private async Task AcceptConnectionsAsync()
