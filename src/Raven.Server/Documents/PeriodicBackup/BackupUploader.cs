@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.Backups;
+using Raven.Client.Extensions;
 using Raven.Client.Util;
 using Raven.Server.Documents.PeriodicBackup.Aws;
 using Raven.Server.Documents.PeriodicBackup.Azure;
@@ -228,8 +229,17 @@ namespace Raven.Server.Documents.PeriodicBackup
                 }
                 catch (Exception e)
                 {
-                    var error = GetUploadError(targetName);
-                    var exception = GetCanceledOrTimeoutException(e, error, settings);
+                    var extracted = e.ExtractSingleInnerException();
+                    var error = $"Failed to upload the backup file to {targetName}.";
+                    Exception exception = null;
+                    if (extracted is OperationCanceledException or TimeoutException ||
+                        extracted is AggregateException { InnerExceptions: var innerExceptions } && innerExceptions.All(x => x is OperationCanceledException or TimeoutException))
+                    {
+                        // shutting down or HttpClient timeout
+                        exception = TaskCancelToken.Token.IsCancellationRequested
+                            ? extracted as OperationCanceledException ?? new OperationCanceledException("Backup was canceled.", e)
+                            : new TimeoutException($"{error} The request timed out.", e);
+                    }
 
                     localUploadStatus.Exception = (exception ?? e).ToString();
                     _exceptions.Add(exception ?? new InvalidOperationException(error, e));
@@ -257,8 +267,14 @@ namespace Raven.Server.Documents.PeriodicBackup
                 }
                 catch (Exception e)
                 {
+                    var extracted = e.ExtractSingleInnerException();
                     var error = $"Failed to delete the backup file from {targetName}.";
-                    var exception = GetCanceledOrTimeoutException(e, error, settings);
+                    Exception exception = null;
+                    if (extracted is OperationCanceledException)
+                    {
+                        // shutting down or HttpClient timeout
+                        exception = TaskCancelToken.Token.IsCancellationRequested ? extracted : new TimeoutException(error, e);
+                    }
 
                     _exceptions.Add(exception ?? new InvalidOperationException(error, e));
                 }

@@ -30,19 +30,19 @@ public class DirectFileUploader : FileUploaderBase
             case BackupConfiguration.BackupDestination.AmazonS3:
                 return new AwsS3DirectUploadStream(GetDirectUploadParameters(
                     progress => new RavenAwsS3Client(_settings.S3Settings, database.Configuration.Backup, progress, TaskCancelToken.Token),
-                    _settings.S3Settings, S3Name, _settings.S3Settings.RemoteFolderName, folderName, fileName, _backupResult.S3Backup));
+                    _settings.S3Settings.RemoteFolderName, folderName, fileName, _backupResult.S3Backup));
 
             case BackupConfiguration.BackupDestination.Azure:
                 return new AzureDirectUploadStream(GetDirectUploadParameters(
                     progress => RavenAzureClient.Create(_settings.AzureSettings, database.Configuration.Backup, progress, TaskCancelToken.Token),
-                    _settings.AzureSettings, AzureName, _settings.AzureSettings.RemoteFolderName, folderName, fileName, _backupResult.AzureBackup));
+                    _settings.AzureSettings.RemoteFolderName, folderName, fileName, _backupResult.AzureBackup));
 
             default:
                 throw new ArgumentOutOfRangeException($"Missing implementation for direct upload destination '{_destination}'");
         }
     }
 
-    private DirectUploadStream<T>.Parameters GetDirectUploadParameters<T>(Func<Progress, T> clientFactory, BackupSettings settings, string targetName, string remoteFolderName, string folderName, string fileName,
+    private DirectUploadStream<T>.Parameters GetDirectUploadParameters<T>(Func<Progress, T> clientFactory, string remoteFolderName, string folderName, string fileName,
         CloudUploadStatus cloudUploadStatus) where T : IDirectUploader
     {
         return new DirectUploadStream<T>.Parameters
@@ -57,18 +57,12 @@ public class DirectFileUploader : FileUploaderBase
             RetentionPolicyParameters = _retentionPolicyParameters,
             CloudUploadStatus = cloudUploadStatus,
             RegisterOnBackupException = _settings.RegisterOnBackupException,
-            OnProgress = AddInfo,
-            GetCanceledOrTimeoutException = e => GetUploadCanceledOrTimeoutException(e, settings, targetName)
+            OnProgress = AddInfo
         };
     }
 
     public virtual string GetBackupDescription()
     {
         return _backupDescription;
-    }
-
-    protected virtual Exception GetUploadCanceledOrTimeoutException(Exception e, BackupSettings settings, string targetName)
-    {
-        return GetCanceledOrTimeoutException(e, GetUploadError(targetName), settings);
     }
 }
