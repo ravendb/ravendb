@@ -37,8 +37,8 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
 
     protected override string[] RequestedDatabaseNames => _request.Databases;
 
-    protected override Func<DynamicJsonValue> GetRequestBodyForNode() =>
-        () => new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToArray() ?? [] }.ToJson();
+    protected override DynamicJsonValue CreateRequestBodyForNode() =>
+        new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToArray() ?? [] }.ToJson();
 
     protected override async Task<bool> TryResolveDatabaseNamesAsync()
     {
@@ -47,8 +47,9 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
 
         if (_request.OverlapDatabases.Length == 0)
         {
-            (_, _overlapDatabaseNames) = await GetAllowedDatabaseNamesAsync();
-            return true;
+            var (hasAccess, allowedDatabaseNames) = await GetAllowedDatabaseNamesAsync();
+            _overlapDatabaseNames = allowedDatabaseNames;
+            return hasAccess;
         }
 
         _overlapDatabaseNames = new HashSet<string>(_request.OverlapDatabases, StringComparer.OrdinalIgnoreCase);

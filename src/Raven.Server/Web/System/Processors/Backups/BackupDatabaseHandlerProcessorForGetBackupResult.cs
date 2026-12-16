@@ -65,9 +65,9 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupResult : Abstrac
             var backupResult = BackupHistoryStorage.GetBackupResult(context, databaseName, _request.TaskId, entry.CreatedAt.Ticks);
             if (backupResult == null && entry.Status == BackupRunStatus.Skipped)
             {
-                var idleSkipResult = new BackupResult();
-                idleSkipResult.AddInfo(BackupTask.GetSkippedIncrementalBackupMessage(entry.LastFullBackup));
-                backupResult = context.ReadObject(idleSkipResult.ToJson(), "backup-history/idle-skip-result");
+                var skippedBackupResult = new BackupResult();
+                skippedBackupResult.AddInfo(BackupTask.GetSkippedIncrementalBackupMessage(entry.LastFullBackup));
+                backupResult = context.ReadObject(skippedBackupResult.ToJson(), "backup-history/skipped-backup-result");
             }
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

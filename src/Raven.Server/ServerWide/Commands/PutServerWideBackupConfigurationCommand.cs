@@ -13,6 +13,8 @@ namespace Raven.Server.ServerWide.Commands
 {
     public sealed class PutServerWideBackupConfigurationCommand : UpdateValueCommand<ServerWideBackupConfiguration>
     {
+        private static readonly string BackupConfigurationNamePrefix = GetTaskName(string.Empty);
+
         public PutServerWideBackupConfigurationCommand()
         {
             // for deserialization
@@ -125,11 +127,8 @@ namespace Raven.Server.ServerWide.Commands
             return $"{ServerWideBackupConfiguration.NamePrefix}, {backupConfigurationName}";
         }
 
-        public static string GetBackupConfigurationName(string taskName)
-        {
-            var taskNamePrefix = GetTaskName(string.Empty);
-            return taskName != null && taskName.StartsWith(taskNamePrefix, StringComparison.OrdinalIgnoreCase) ? taskName[taskNamePrefix.Length..] : null;
-        }
+        public static string GetBackupConfigurationName(string taskName) =>
+            taskName != null && taskName.StartsWith(BackupConfigurationNamePrefix, StringComparison.OrdinalIgnoreCase) ? taskName[BackupConfigurationNamePrefix.Length..] : null;
 
         public static void UpdateTemplateForDatabase(PeriodicBackupConfiguration configuration, string databaseName, bool isDatabaseEncrypted)
         {

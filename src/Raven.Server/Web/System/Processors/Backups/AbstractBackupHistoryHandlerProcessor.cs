@@ -41,7 +41,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected abstract string[] RequestedDatabaseNames { get; }
 
-    protected abstract Func<DynamicJsonValue> GetRequestBodyForNode();
+    protected abstract DynamicJsonValue CreateRequestBodyForNode();
 
     protected HashSet<string> DatabaseNames => _databaseNames;
 
@@ -123,10 +123,10 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         IsAllDatabases || _databaseNames.Contains(databaseName);
 
     protected override ValueTask<RavenCommand<BlittableJsonReaderObject>> CreateCommandForNodeAsync(string nodeTag, JsonOperationContext context) =>
-        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(RequestHandler, HttpContext.Request.Path), GetRequestBodyForNode(), context));
+        ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(RequestHandler, HttpContext.Request.Path), context));
 
-    private static GetBackupHistoryFromNodeCommand CreateNodeCommand(string nodeTag, string pathAndQuery, Func<DynamicJsonValue> createBody, JsonOperationContext context) =>
-        new(nodeTag, pathAndQuery, context.ReadObject(createBody(), "backup-history/node-request"));
+    private GetBackupHistoryFromNodeCommand CreateNodeCommand(string nodeTag, string pathAndQuery, JsonOperationContext context) =>
+        new(nodeTag, pathAndQuery, context.ReadObject(CreateRequestBodyForNode(), "backup-history/node-request"));
 
     protected override Task HandleRemoteNodeAsync(ProxyCommand<BlittableJsonReaderObject> command, JsonOperationContext context, OperationCancelToken token) =>
         ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token.Token);
@@ -204,21 +204,21 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
                 .Where(nodeTag => string.Equals(nodeTag, ServerStore.NodeTag, StringComparison.OrdinalIgnoreCase) == false)
                 .ToList();
 
-    protected async Task<(string NodeTag, T Result, string Error)[]> GetFromNodesAsync<T>(IEnumerable<string> nodeTags, string pathAndQuery, Func<DynamicJsonValue> createBody,
+    protected async Task<(string NodeTag, T Result, string Error)[]> GetFromNodesAsync<T>(IEnumerable<string> nodeTags, string pathAndQuery,
         string resultName, Func<BlittableJsonReaderObject, T> deserialize) where T : class
     {
         using (var token = RequestHandler.CreateHttpRequestBoundTimeLimitedOperationToken(ServerStore.Configuration.Cluster.OperationTimeout.AsTimeSpan))
-            return await Task.WhenAll(nodeTags.Select(nodeTag => TryGetFromNodeAsync(nodeTag, pathAndQuery, createBody, resultName, deserialize, token.Token)));
+            return await Task.WhenAll(nodeTags.Select(nodeTag => TryGetFromNodeAsync(nodeTag, pathAndQuery, resultName, deserialize, token.Token)));
     }
 
-    private async Task<(string NodeTag, T Result, string Error)> TryGetFromNodeAsync<T>(string nodeTag, string pathAndQuery, Func<DynamicJsonValue> createBody,
+    private async Task<(string NodeTag, T Result, string Error)> TryGetFromNodeAsync<T>(string nodeTag, string pathAndQuery,
         string resultName, Func<BlittableJsonReaderObject, T> deserialize, CancellationToken token) where T : class
     {
         try
         {
             using (ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
             {
-                var command = CreateNodeCommand(nodeTag, pathAndQuery, createBody, context);
+                var command = CreateNodeCommand(nodeTag, pathAndQuery, context);
                 await ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token);
 
                 return (nodeTag, deserialize(GetResultJson(command.Result, resultName)), null);
