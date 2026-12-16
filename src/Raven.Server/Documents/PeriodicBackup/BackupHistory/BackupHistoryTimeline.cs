@@ -21,6 +21,7 @@ public sealed class BackupHistoryTimeline
     private readonly Dictionary<string, List<TimedRun>> _runsByNode = [];
     private readonly Dictionary<string, List<MatchingSpan>> _matchingSpansByNode = [];
     private readonly List<MatchingSpan> _matchingSpans = [];
+    private readonly Dictionary<OverlapTaskKey, string> _oneTimeBackupNames = [];
 
     internal void AddCell(BackupHistoryEntry entry, BackupHistoryTask task, BackupType? backupType, BackupTimelineBuckets buckets)
     {
@@ -61,7 +62,7 @@ public sealed class BackupHistoryTimeline
     private static string GetRowTaskName(BackupHistoryTask task, string taskName) =>
         task.IsOneTimeBackup ? BackupTimelineRow.OneTimeBackupsTaskName : taskName;
 
-    internal void AddRun(BackupHistoryEntry entry, string databaseName, bool isMatching, BackupTimelineBuckets buckets)
+    internal void AddRun(BackupHistoryEntry entry, BackupHistoryTask task, bool isMatching, BackupTimelineBuckets buckets)
     {
         var status = entry.Status.Value;
         if (status == BackupRunStatus.Skipped || (status == BackupRunStatus.Failed && entry.DurationInMs == 0))
@@ -75,7 +76,20 @@ public sealed class BackupHistoryTimeline
         if (_runsByNode.TryGetValue(entry.NodeTag, out var runs) == false)
             _runsByNode.Add(entry.NodeTag, runs = []);
 
-        runs.Add(new TimedRun(startTicks, endTicks, new OverlapTaskKey(databaseName, entry.TaskName ?? string.Empty), isMatching));
+        runs.Add(new TimedRun(startTicks, endTicks, GetOverlapTaskKey(entry, task), isMatching));
+    }
+
+    private OverlapTaskKey GetOverlapTaskKey(BackupHistoryEntry entry, BackupHistoryTask task)
+    {
+        var taskName = entry.TaskName ?? string.Empty;
+        if (task.IsOneTimeBackup == false)
+            return new OverlapTaskKey(task.DatabaseName, taskName, OneTimeBackupStartTicks: null);
+
+        var key = new OverlapTaskKey(task.DatabaseName, TaskName: null, entry.CreatedAt.Ticks);
+        if (_oneTimeBackupNames.TryGetValue(key, out var name) == false || StringComparer.OrdinalIgnoreCase.Compare(taskName, name) < 0)
+            _oneTimeBackupNames[key] = taskName;
+
+        return key;
     }
 
     internal void CollectMatchingSpans()
@@ -89,12 +103,12 @@ public sealed class BackupHistoryTimeline
     internal bool MayOverlapMatchingRun(long startTicks, long durationInMs) =>
         Intersects(_matchingSpans, startTicks, GetEndTicks(startTicks, durationInMs));
 
-    internal void AddRunIfOverlapsMatchingRun(BackupHistoryEntry entry, string databaseName, BackupTimelineBuckets buckets)
+    internal void AddRunIfOverlapsMatchingRun(BackupHistoryEntry entry, BackupHistoryTask task, BackupTimelineBuckets buckets)
     {
         var startTicks = entry.CreatedAt.Ticks;
         if (_matchingSpansByNode.TryGetValue(entry.NodeTag, out var spans) &&
             Intersects(spans, startTicks, GetEndTicks(startTicks, entry.DurationInMs.Value)))
-            AddRun(entry, databaseName, isMatching: false, buckets);
+            AddRun(entry, task, isMatching: false, buckets);
     }
 
     private static long GetEndTicks(long startTicks, long durationInMs) =>
@@ -165,9 +179,9 @@ public sealed class BackupHistoryTimeline
                 Start = buckets.GetStart(index),
                 DurationInMs = durationInTicks / TimeSpan.TicksPerMillisecond,
                 Tasks = tasks
+                    .Select(task => new BackupTimelineOverlapTask { DatabaseName = task.DatabaseName, TaskName = task.TaskName ?? _oneTimeBackupNames[task] })
                     .OrderBy(task => task.DatabaseName, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(task => task.TaskName, StringComparer.OrdinalIgnoreCase)
-                    .Select(task => new BackupTimelineOverlapTask { DatabaseName = task.DatabaseName, TaskName = task.TaskName })
                     .ToList()
             });
         }
@@ -226,7 +240,7 @@ public sealed class BackupHistoryTimeline
             [nameof(NonExistingDatabases)] = new DynamicJsonArray(NonExistingDatabases)
         };
 
-    private readonly record struct OverlapTaskKey(string DatabaseName, string TaskName);
+    private readonly record struct OverlapTaskKey(string DatabaseName, string TaskName, long? OneTimeBackupStartTicks);
 
     private readonly record struct TimedRun(long StartTicks, long EndTicks, OverlapTaskKey Task, bool IsMatching);
 

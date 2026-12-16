@@ -1037,7 +1037,7 @@ public class BackupHistoryStorage
                         continue;
                     }
 
-                    timeline.AddRun(runBeforeRange, task.DatabaseName, query.Matches(runBeforeRange), buckets);
+                    timeline.AddRun(runBeforeRange, task, query.Matches(runBeforeRange), buckets);
                 }
 
                 foreach (var entry in entriesOverlappingRange)
@@ -1049,7 +1049,7 @@ public class BackupHistoryStorage
                     if (isMatching)
                         timeline.AddCell(entry, task, backupType, buckets);
 
-                    timeline.AddRun(entry, task.DatabaseName, isMatching, buckets);
+                    timeline.AddRun(entry, task, isMatching, buckets);
                 }
 
                 AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, backupType);
@@ -1069,7 +1069,7 @@ public class BackupHistoryStorage
             foreach (var reader in runs)
             {
                 if (timeline.MayOverlapMatchingRun(ReadCreatedAt(reader).Ticks, ReadDurationInMs(reader)))
-                    timeline.AddRunIfOverlapsMatchingRun(GetBackupEntry(reader), task.DatabaseName, buckets);
+                    timeline.AddRunIfOverlapsMatchingRun(GetBackupEntry(reader), task, buckets);
             }
         }
 
