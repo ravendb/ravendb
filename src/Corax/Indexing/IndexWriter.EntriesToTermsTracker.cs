@@ -1,165 +1,132 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Sparrow.Server.Utils.VxSort;
 using Voron;
-using Voron.Data.Containers;
 using Voron.Data.Lookups;
-using Voron.Util;
 
 namespace Corax.Indexing;
 
 public partial class IndexWriter
 {
     /// <summary>
-    /// The purpose of this class is to encapsulate entries-to-terms structures and processing. This is used to create mapping from Field -> EntryId -> TermId (used by sorting primitives)
+    /// The purpose of this class is to encapsulate entries-to-terms structures and processing. This is used to create mapping from Field -> EntryId -> TermId (used by sorting primitives).
+    /// An entry's row holds its smallest value (or its null / non-existing marker when it has no value), and the max tree holds its largest value when it has two or more (RavenDB-28293).
     /// </summary>
-    private class EntriesToTermsTracker : IDisposable
+    private class EntriesToTermsTracker
     {
         private readonly IndexWriter _writer;
-        private ContextBoundNativeList<DocumentEntryId> _entriesForTermsRemovalsBuffer;
-        private NativeList<DocumentEntryId> _entriesForTermsAdditionsBufferEntryId;
-        private NativeList<ContainerEntryId> _entriesForTermsAdditionsBufferTermId;
-        private readonly List<DocumentEntryId> _additionsForTerm, _removalsForTerm;
-        private readonly HashSet<DocumentEntryId> _entriesAlreadyAdded;
-        private ContainerEntryId _termContainerId;
-        
+        private readonly Dictionary<DocumentEntryId, Row> _rows = new();
+
+        private struct Row
+        {
+            public long Min, Max;
+            public bool HasMin, HasValue, Changed;
+        }
+
         public EntriesToTermsTracker(IndexWriter writer)
         {
-            _termContainerId = ContainerEntryId.Invalid;
             _writer = writer;
-            _entriesForTermsRemovalsBuffer = new(writer._entriesAllocator);
-            _entriesForTermsAdditionsBufferEntryId.Initialize(_writer._entriesAllocator);
-            _entriesForTermsAdditionsBufferTermId.Initialize(_writer._entriesAllocator);
-            _additionsForTerm = new();
-            _removalsForTerm = new();
-            _entriesAlreadyAdded = new();
         }
 
         /// <summary>
-        /// Gathers all entry IDs to be processed with the term.
+        /// Records the entries of a term. Terms come in ascending order, so an entry's first value is its smallest and its last value is its largest.
         /// </summary>
-        public void InsertEntries(in EntriesModifications entries, ContainerEntryId termContainerId)
+        public void InsertEntries(in EntriesModifications entries, long value)
         {
-            Debug.Assert(_termContainerId == ContainerEntryId.Invalid);
-            _termContainerId = termContainerId;
+            foreach (var addition in entries.Additions.ToSpan())
+                AddValue(addition.EntryId, value).Changed = true;
+            foreach (var update in entries.Updates.ToSpan())
+                AddValue(update.EntryId, value);
+            foreach (var removal in entries.Removals.ToSpan())
+                RowFor(removal.EntryId).Changed = true;
+        }
 
-            SetRange(_additionsForTerm, entries.Additions);
-            SetRange(_removalsForTerm, entries.Removals);
-            ProcessCurrentEntries();
-            
-            void SetRange(List<DocumentEntryId> list, in NativeList<TermInEntryModification> span)
+        /// <summary>
+        /// Records the entries of the null or non-existing term, which come before every value.
+        /// </summary>
+        public void InsertMarker(in EntriesModifications entries, long markerId)
+        {
+            foreach (var addition in entries.Additions.ToSpan())
             {
-                list.Clear();
-                list.EnsureCapacity(span.Count);
-                
-                for (int i = 0; i < span.Count; i++)
-                    list.Add(span[i].EntryId);
+                ref var row = ref RowFor(addition.EntryId);
+                if (row.HasMin == false)
+                    row.Min = markerId;
+                row.HasMin = row.Changed = true;
             }
+            foreach (var removal in entries.Removals.ToSpan())
+                RowFor(removal.EntryId).Changed = true;
+        }
+
+        private ref Row AddValue(DocumentEntryId entryId, long value)
+        {
+            ref var row = ref RowFor(entryId);
+            if (row.HasValue == false)
+                row.Min = value;
+            row.Max = value;
+            row.HasMin = row.HasValue = true;
+            return ref row;
         }
         
+        private ref Row RowFor(DocumentEntryId entryId) => ref CollectionsMarshal.GetValueRefOrAddDefault(_rows, entryId, out _);
+
         /// <summary>
         /// Clear all data structures used for preparing data for _entriesToTerms tree. 
         /// </summary>
         public void ClearEntriesForTerm()
         {
-            _entriesAlreadyAdded.Clear();
-            _entriesForTermsRemovalsBuffer.Clear();
-            _entriesForTermsAdditionsBufferEntryId.Clear();
-            _entriesForTermsAdditionsBufferTermId.Clear();
+            _rows.Clear();
         }
 
         /// <summary>
-        /// Prepares unique dataset for entriesToTerms tree.
+        /// Writes the rows of the entries whose terms changed; an entry whose terms are all unchanged keeps its rows.
         /// </summary>
-        /// <param name="term">The term associated with entry IDs currently stored in _additionsForTerm and _removalsForTerm</param>
-        private void ProcessCurrentEntries()
+        public void CommitCurrentDataFor(Slice rowName)
         {
-            _entriesForTermsRemovalsBuffer.EnsureCapacityFor(_removalsForTerm.Count + _entriesForTermsRemovalsBuffer.Count);
-            foreach (DocumentEntryId removal in CollectionsMarshal.AsSpan(_removalsForTerm))
+            var minLookup = _writer._entriesToTermsTree.LookupFor<Int64LookupKey>(rowName);
+
+            if (_rows.Count == 0)
+                return;
+
+            using var idsScope = _writer._entriesAllocator.Allocate(_rows.Count, out Span<long> ids);
+            using var rowsScope = _writer._entriesAllocator.Allocate(_rows.Count, out Span<Row> rows);
+            int count = 0;
+            bool needsMax = false;
+            foreach (var (entryId, row) in _rows)
             {
-                // if already added, we don't need to remove it in this batch
-                if (_entriesAlreadyAdded.Contains(removal))
+                if (row.Changed == false)
                     continue;
-                _entriesForTermsRemovalsBuffer.AddUnsafe(removal);
+                ids[count] = (long)entryId;
+                rows[count++] = row;
+                needsMax |= row.HasValue && row.Max != row.Min;
             }
 
-            if (_entriesForTermsAdditionsBufferTermId.HasCapacityFor(_additionsForTerm.Count) == false)
-                _entriesForTermsAdditionsBufferTermId.Grow(_writer._entriesAllocator, _additionsForTerm.Count);
-            
-            if (_entriesForTermsAdditionsBufferEntryId.HasCapacityFor(_additionsForTerm.Count) == false)
-                _entriesForTermsAdditionsBufferEntryId.Grow(_writer._entriesAllocator, _additionsForTerm.Count);
-            
-            foreach (DocumentEntryId addition in CollectionsMarshal.AsSpan(_additionsForTerm))
-            {
-                if (_entriesAlreadyAdded.Add(addition) == false)
-                    continue;
-                
-                _entriesForTermsAdditionsBufferEntryId.AddUnsafe(addition);
-                _entriesForTermsAdditionsBufferTermId.AddUnsafe(_termContainerId);
-            }
+            if (count == 0)
+                return;
 
-            _termContainerId = ContainerEntryId.Invalid;
-        }
-        
-        /// <summary>
-        /// Perform insertion of data required to create mapping Field -> EntryId -> TermId;
-        /// </summary>
-        /// <param name="fieldName">Field name</param>
-        public void CommitCurrentDataFor(Slice fieldName)
-        {
-            var entriesToTermsTree = _writer._entriesToTermsTree.LookupFor<Int64LookupKey>(fieldName);
-            if (_entriesForTermsRemovalsBuffer.Count > 0)
-            {
-                // Sort using long representation since VxSort only supports primitive types
-                var longSpan = DocumentEntryId.AsLongSpan(_entriesForTermsRemovalsBuffer.ToSpan());
-                Sort.Run(longSpan);
+            ids[..count].Sort(rows[..count]);
 
-                entriesToTermsTree.InitializeCursorState();
+            minLookup.InitializeCursorState();
+            for (int i = 0; i < count; i++)
+                WriteRow(minLookup, ids[i], rows[i].HasMin, rows[i].Min);
 
-                foreach (var entryId in _entriesForTermsRemovalsBuffer)
-                {
-                    Int64LookupKey key = (long)entryId;
-                    if (entriesToTermsTree.TryGetNextValue(ref key, out _))
-                        entriesToTermsTree.TryRemoveExistingValue(ref key, out _);
-                }
-            }
+            // without a max row to write, only an existing lookup can hold rows to remove, and opening a missing one creates it
+            if (needsMax == false && _writer._transaction.ReadTree(Constants.IndexWriter.EntriesToTermsMaxSlice)?.Read(rowName) == null)
+                return;
 
-            if (_entriesForTermsAdditionsBufferEntryId.Count > 0)
-            {
-                var entriesIds = _entriesForTermsAdditionsBufferEntryId.ToSpan();
-                var entriesTerms = _entriesForTermsAdditionsBufferTermId.ToSpan();
-                entriesIds.Sort(entriesTerms);
-                entriesToTermsTree.InitializeCursorState();
-                for (int idX = 0; idX < _entriesForTermsAdditionsBufferEntryId.Count; ++idX)
-                {
-                    Int64LookupKey key = (long)entriesIds[idX];
-                    entriesToTermsTree.TryGetNextValue(ref key, out _);
-                    entriesToTermsTree.AddOrSetAfterGetNext(ref key, (long)entriesTerms[idX]);
-                }
-            }
-        }
-        
-
-        public void Dispose()
-        {
-            _entriesForTermsRemovalsBuffer.Dispose();
-            _entriesForTermsAdditionsBufferTermId.Dispose(_writer._entriesAllocator);
-            _entriesForTermsAdditionsBufferEntryId.Dispose(_writer._entriesAllocator);
-            _entriesForTermsAdditionsBufferEntryId = default;
-            _entriesForTermsAdditionsBufferTermId = default;
-            _entriesForTermsRemovalsBuffer = default;
+            var maxLookup = _writer._transaction.CreateTree(Constants.IndexWriter.EntriesToTermsMaxSlice).LookupFor<Int64LookupKey>(rowName);
+            maxLookup.InitializeCursorState();
+            for (int i = 0; i < count; i++)
+                WriteRow(maxLookup, ids[i], rows[i].HasValue && rows[i].Max != rows[i].Min, rows[i].Max);
         }
 
-        public void Reset()
+        private static void WriteRow(Lookup<Int64LookupKey> lookup, long entryId, bool has, long value)
         {
-            _entriesForTermsRemovalsBuffer = new(_writer._entriesAllocator);
-            _entriesForTermsAdditionsBufferEntryId = new();
-            _entriesForTermsAdditionsBufferTermId = new();
-            _removalsForTerm.Clear();
-            _additionsForTerm.Clear();
-            _entriesAlreadyAdded.Clear();
+            Int64LookupKey key = entryId;
+            bool found = lookup.TryGetNextValue(ref key, out long old);
+            if (has && (found == false || old != value))
+                lookup.AddOrSetAfterGetNext(ref key, value);
+            else if (has == false && found)
+                lookup.TryRemoveExistingValue(ref key, out _);
         }
     }
 }

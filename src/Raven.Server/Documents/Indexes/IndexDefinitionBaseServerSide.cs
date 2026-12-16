@@ -234,6 +234,10 @@ namespace Raven.Server.Documents.Indexes
             // or higher are validated.
             public const long CoraxCompoundFieldFirstFieldValidation = Base80Version; // RavenDB-25281
 
+            // RavenDB-28293: Corax writes the smallest and the largest value of a document as its sort rows. Rows written
+            // earlier hold the first value fed while indexing, so older indexes sort a multi-valued field in memory only.
+            public const long CoraxCanonicalSortRows = Base80Version; // RavenDB-28293
+
             /// <summary>
             /// Remember to bump this
             /// </summary>

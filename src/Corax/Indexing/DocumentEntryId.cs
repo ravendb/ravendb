@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Runtime.CompilerServices;
 
 namespace Corax.Indexing
 {
@@ -41,24 +40,5 @@ namespace Corax.Indexing
         public static bool operator >(DocumentEntryId left, DocumentEntryId right) => left._id > right._id;
         public static bool operator <=(DocumentEntryId left, DocumentEntryId right) => left._id <= right._id;
         public static bool operator >=(DocumentEntryId left, DocumentEntryId right) => left._id >= right._id;
-
-        /// <summary>
-        /// Reinterprets a Span of DocumentEntryId as a Span of long for performance-critical operations like sorting.
-        /// Safe because DocumentEntryId is explicitly laid out with Size = sizeof(long) and a single long field at offset 0.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Span<long> AsLongSpan(Span<DocumentEntryId> span)
-        {
-            return MemoryMarshal.Cast<DocumentEntryId, long>(span);
-        }
-
-        /// <summary>
-        /// Reinterprets a ReadOnlySpan of DocumentEntryId as a ReadOnlySpan of long.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ReadOnlySpan<long> AsLongSpan(ReadOnlySpan<DocumentEntryId> span)
-        {
-            return MemoryMarshal.Cast<DocumentEntryId, long>(span);
-        }
     }
 }

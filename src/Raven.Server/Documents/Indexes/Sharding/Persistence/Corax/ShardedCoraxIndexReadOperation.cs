@@ -1,6 +1,9 @@
-﻿using System.Text;
+﻿using System;
+using System.Text;
 using Corax;
 using Corax.Mappings;
+using Corax.Querying;
+using Corax.Querying.Matches.SortingMatches;
 using Corax.Querying.Matches.SortingMatches.Meta;
 using Corax.Utils;
 using Corax.Utils.Spatial;
@@ -19,6 +22,8 @@ using Sparrow.Server.Logging;
 using Sparrow.Threading;
 using Sparrow.Utils;
 using Voron;
+using Voron.Data.CompactTrees;
+using Voron.Data.Containers;
 using Voron.Impl;
 
 namespace Raven.Server.Documents.Indexes.Sharding.Persistence.Corax;
@@ -27,6 +32,8 @@ public sealed class ShardedCoraxIndexReadOperation : CoraxIndexReadOperation
 {
     public override bool IsSharded => true;
 
+    private SortKeyReader?[] _orderByKeys;
+
     public ShardedCoraxIndexReadOperation(Index index, RavenLogger logger, Transaction readTransaction, QueryBuilderFactories queryBuilderFactories,
         IndexFieldsMapping fieldsMapping, IndexQueryServerSide query) : base(index, logger, readTransaction, queryBuilderFactories, fieldsMapping, query)
     {
@@ -34,19 +41,19 @@ public sealed class ShardedCoraxIndexReadOperation : CoraxIndexReadOperation
 
     protected override QueryResult CreateQueryResult<TDistinct, THasProjection, THighlighting>(ref IdentityTracker<TDistinct> tracker, Document document,
         IndexQueryServerSide query,
-        DocumentsOperationContext documentsContext, ref EntryTermsReader entryReader, FieldsToFetch highlightingFields, OrderMetadata[] orderByFields, 
+        DocumentsOperationContext documentsContext, ref EntryTermsReader entryReader, long indexEntryId, FieldsToFetch highlightingFields, OrderMetadata[] orderByFields, 
         ref THighlighting highlightings, Reference<long> skippedResults,
         ref THasProjection hasProjections,
         ref bool markedAsSkipped)
     {
-        var result = base.CreateQueryResult(ref tracker, document, query, documentsContext, ref entryReader, highlightingFields, orderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
+        var result = base.CreateQueryResult(ref tracker, document, query, documentsContext, ref entryReader, indexEntryId, highlightingFields, orderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
         if (result.Result == null || query.ReturnOptions == null) 
             return result;
 
         if (query.ReturnOptions.AddOrderByFieldsMetadata && _index.Type.IsMapReduce() == false)
         {
             // for a map-reduce index the returned results already have fields that are used for sorting
-            result.Result = AddOrderByFields(result.Result, query, ref entryReader, orderByFields);
+            result.Result = AddOrderByFields(result.Result, query, ref entryReader, indexEntryId, orderByFields);
         }
 
         if (query.ReturnOptions.AddDataHashMetadata) 
@@ -55,7 +62,7 @@ public sealed class ShardedCoraxIndexReadOperation : CoraxIndexReadOperation
         return result;
     }
 
-    private ShardedQueryResultDocument AddOrderByFields(Document queryResult, IndexQueryServerSide query, ref EntryTermsReader reader, OrderMetadata[] orderByFields)
+    private ShardedQueryResultDocument AddOrderByFields(Document queryResult, IndexQueryServerSide query, ref EntryTermsReader reader, long indexEntryId, OrderMetadata[] orderByFields)
     {
         var result = ShardedQueryResultDocument.From(queryResult);
 
@@ -103,35 +110,19 @@ public sealed class ShardedCoraxIndexReadOperation : CoraxIndexReadOperation
 
             currentCoraxOrderIndex++;
             
-            reader.Reset();
-            long fieldRootPage = IndexSearcher.FieldCache.GetLookupRootPage(orderByFieldMetadata.Field.FieldName);
-            // Note that in here we have to check for the *lowest* value of the field, if there are multiple terms
-            // for the field, so we always order by the smallest value (regardless of the ascending / descending structure)
+            // the shard sorted by the same keys, so the merge of the shards keeps each shard's order
             switch (orderByField.OrderingType)
             {
                 case OrderByFieldType.Long:
-                    long? l = null;
-                    while (reader.FindNext(fieldRootPage))
-                    {
-                        if (reader.IsNull || reader.IsNonExisting)
-                            continue;
-                        l = l.HasValue ? long.Min(l.Value, reader.CurrentLong) : reader.CurrentLong;
-                    }
-                    
-                    result.AddLongOrderByField(l);
+                    result.AddLongOrderByField(TryReadSortKey(orderByFields, currentCoraxOrderIndex - 1, MatchCompareFieldType.Integer, indexEntryId, out long l) ? l : null);
                     break;
                 case OrderByFieldType.Double:
-                    double? d = null;
-                    while (reader.FindNext(fieldRootPage))
-                    {
-                        if (reader.IsNull || reader.IsNonExisting)
-                            continue;
-                        d = d.HasValue ? double.Min(d.Value, reader.CurrentDouble) : reader.CurrentDouble;
-                    }
-                    result.AddDoubleOrderByField(d);
+                    result.AddDoubleOrderByField(TryReadSortKey(orderByFields, currentCoraxOrderIndex - 1, MatchCompareFieldType.Floating, indexEntryId, out long d) ? BitConverter.Int64BitsToDouble(d) : null);
                     break;
                 case OrderByFieldType.Distance:
                 {
+                    reader.Reset();
+                    long fieldRootPage = IndexSearcher.FieldCache.GetLookupRootPage(orderByFieldMetadata.Field.FieldName);
                     double? m = null;
                     while (reader.FindNextSpatial(fieldRootPage))
                     {
@@ -147,32 +138,44 @@ public sealed class ShardedCoraxIndexReadOperation : CoraxIndexReadOperation
                 }
                 default:
                 {
-                    string m = null;
-                    while (reader.FindNext(fieldRootPage))
-                    {
-                        if (reader.IsNull || reader.IsNonExisting)
-                        {
-                            m = null;
-                            continue;
-                        }
-                        // we are allocating managed string to make things easier, if this show up in profiling
-                        // we can do the comparisons using CompactKeys
-                        var stringValue = Encoding.UTF8.GetString(reader.Current.Decoded());
-                        m ??= stringValue;
-                        if (string.CompareOrdinal(m, stringValue) < 0)
-                            m = stringValue;
-                    }
-                    result.AddStringOrderByField(m switch
-                    {
-                         Constants.EmptyString => string.Empty,
-                         _ => m
-                    });
+                    result.AddStringOrderByField(TryReadSortKey(orderByFields, currentCoraxOrderIndex - 1, MatchCompareFieldType.Sequence, indexEntryId, out long termId) ? GetTerm(termId) : null);
                     break;
                 }
             }
         }
 
         return result;
+    }
+
+    private bool TryReadSortKey(OrderMetadata[] orderByFields, int orderIndex, MatchCompareFieldType fieldType, long entryId, out long key)
+    {
+        var order = orderByFields[orderIndex];
+        _orderByKeys ??= new SortKeyReader?[orderByFields.Length];
+        SortKeyReader keys = _orderByKeys[orderIndex] ??= new SortKeyReader(IndexSearcher, order.Field, fieldType, order.Ascending,
+            (order.NullsSortMode ?? _index.Configuration.NullsSortMode) == NullsSortMode.NullsSmallest);
+
+        key = long.MinValue;
+        if (keys.IsValid == false)
+            return false;
+
+        keys.Read(new ReadOnlySpan<long>(in entryId), new Span<long>(ref key), long.MinValue);
+        // a term id is never long.MinValue, but a number can be (and -0.0 has its bits), so a number is missing only under both stand-ins
+        if (key != long.MinValue || fieldType == MatchCompareFieldType.Sequence)
+            return key != long.MinValue;
+
+        keys.Read(new ReadOnlySpan<long>(in entryId), new Span<long>(ref key), long.MaxValue);
+        return key != long.MaxValue;
+    }
+
+    private string GetTerm(long termId)
+    {
+        Container.Get(_lowLevelTransaction, new ContainerEntryId(termId), out var item);
+        using var scope = new CompactKeyCacheScope(_lowLevelTransaction);
+        TermsReader.Set(scope.Key, item, IndexSearcher.DictionaryId);
+        // we are allocating managed string to make things easier, if this show up in profiling
+        // we can do the comparisons using CompactKeys
+        var term = Encoding.UTF8.GetString(scope.Key.Decoded());
+        return term == Constants.EmptyString ? string.Empty : term;
     }
 
     private static bool IsSameOrderType(MatchCompareFieldType coraxOrderField, OrderByFieldType queryOrderField)

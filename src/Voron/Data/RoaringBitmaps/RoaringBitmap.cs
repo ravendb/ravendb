@@ -935,7 +935,7 @@ public unsafe partial struct RoaringBitmap(ByteStringContext ctx) : IDisposable
     }
 
     /// <summary>Dedup + add in a single pass: for each entry in <paramref name="buffer"/>, if it is NOT already in the bitmap, keep it in the buffer and add it to the bitmap.
-    /// Returns the count of new (non-duplicate) entries. The kept entries are restored to their original (input) order.</summary>
+    /// Returns the count of new (non-duplicate) entries. Each kept entry is its first occurrence, and the kept entries are restored to their original (input) order.</summary>
     [SkipLocalsInit]
     public int DedupAddNew(Span<long> buffer, int count)
     {
@@ -977,7 +977,11 @@ public unsafe partial struct RoaringBitmap(ByteStringContext ctx) : IDisposable
         for (int d = 1; d < count; d++)
         {
             if (buffer[d] == buffer[d - 1]) 
+            {
+                // the sort is unstable, so keep the first input position of a duplicate
+                indices[unique - 1] = Math.Min(indices[unique - 1], indices[d]);
                 continue;
+            }
             
             buffer[unique] = buffer[d];
             indices[unique] = indices[d];
