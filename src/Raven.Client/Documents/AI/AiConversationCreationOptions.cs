@@ -46,8 +46,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// A turn that asks the user to run a tool spans two calls, and takes its point in the one that
-    /// finishes it: while it waits for the answer there is nothing to come back to.
+    /// A turn that cannot finish on its own - it is waiting on a tool the caller runs, or on a
+    /// sub-agent that is itself waiting - takes its point in the call that finishes it.
     /// </para>
     ///
     /// <para>

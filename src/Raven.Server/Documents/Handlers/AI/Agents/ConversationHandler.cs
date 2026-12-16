@@ -908,7 +908,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             });
         }
 
-        return TheTurnIsWaitingForTheUser();
+        return TheTurnIsWaitingOnAnOpenCall();
     }
 
     public static BlittableJsonReaderObject CreateParameters(JsonOperationContext context, AiToolCall call, BlittableJsonReaderObject parameters)
@@ -1032,7 +1032,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database,
-            _requireSnapshot && TheTurnIsWaitingForTheUser() == false)
+            _requireSnapshot && TheTurnIsWaitingOnAnOpenCall() == false)
         {
             Attachments = _request.AttachmentCommands
         };
@@ -1044,7 +1044,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         return cmd.PutResult.Id;
     }
 
-    private bool TheTurnIsWaitingForTheUser()
+    private bool TheTurnIsWaitingOnAnOpenCall()
     {
         foreach (var openCall in _document.OpenActionCalls.Values)
         {
@@ -1175,7 +1175,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             Debug.Assert(_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) == _childUserCalls.Count > 0,
                 "_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) != _childUserCalls.Count > 0");
            
-            if (TheTurnIsWaitingForTheUser())
+            if (TheTurnIsWaitingOnAnOpenCall())
             {
                 // skip reduction - persist the document now without history,
                 // ensuring we can recover if TalkAsync fails.
