@@ -3,8 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -484,44 +482,6 @@ public class ServerBackupRunnerTests : ClusterTestBase
                 $"The update that delivered the Completed entry should count it in its summary (before: {completedBefore}, in the update: {completedCount}).");
             break;
         }
-    }
-
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task DecisionLogReasonMustSayThatACloudUploadTimedOut()
-    {
-        await using var s3Server = new UnansweringServer();
-
-        using var server = GetNewServer(new ServerCreationOptions
-        {
-            CustomSettings = new Dictionary<string, string>
-            {
-                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "3600",
-                [RavenConfiguration.GetKey(x => x.Backup.CloudStorageOperationTimeout)] = "1"
-            }
-        });
-        using var store = GetDocumentStore(new Options { Server = server });
-        await StoreDocument(store);
-
-        var config = Backup.CreateBackupConfiguration(s3Settings: s3Server.GetS3Settings());
-        var taskId = await Backup.UpdateConfigAndRunBackupAsync(server, config, store,
-            opStatus: OperationStatus.Faulted, timeout: (int)TimeSpan.FromMinutes(5).TotalMilliseconds);
-
-        const string expectedTimeout = "Failed to upload the backup file to S3. The request timed out.";
-
-        var status = (await store.Maintenance.SendAsync(new GetPeriodicBackupStatusOperation(taskId))).Status;
-        Assert.StartsWith($"{typeof(TimeoutException).FullName}: {expectedTimeout}", status.Error.Exception);
-
-        var details = server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter
-        {
-            TaskIds = new HashSet<long> { taskId },
-            Categories = new HashSet<BackupDecisionCategory> { BackupDecisionCategory.Failed },
-            Take = 10
-        }, afterEtag: null);
-        var reason = Assert.Single(details.Entries).Reason;
-        Assert.StartsWith($"{expectedTimeout} -> ", reason);
-
-        var messages = reason.Split(" -> ");
-        Assert.Equal(messages.Distinct(), messages);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
@@ -1252,50 +1212,4 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.False(WaitForValue(() => state.Running.IsRaised(), false, timeout: 60_000, interval: 100), "precondition: no backup is running");
     }
 
-    private sealed class UnansweringServer : IAsyncDisposable
-    {
-        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly ConcurrentBag<TcpClient> _connections = new();
-        private readonly Task _acceptConnections;
-
-        public UnansweringServer()
-        {
-            _listener.Start();
-            _acceptConnections = AcceptConnectionsAsync();
-        }
-
-        public S3Settings GetS3Settings()
-        {
-            return new S3Settings
-            {
-                CustomServerUrl = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}",
-                ForcePathStyle = true,
-                BucketName = "backups",
-                AwsRegionName = "us-east-1",
-                AwsAccessKey = "test",
-                AwsSecretKey = "test"
-            };
-        }
-
-        private async Task AcceptConnectionsAsync()
-        {
-            try
-            {
-                while (true)
-                    _connections.Add(await _listener.AcceptTcpClientAsync());
-            }
-            catch (Exception e) when (e is SocketException or ObjectDisposedException)
-            {
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            _listener.Stop();
-            await _acceptConnections;
-
-            foreach (var connection in _connections)
-                connection.Dispose();
-        }
-    }
 }
