@@ -4,11 +4,8 @@ import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-sto
 import type { AppFormData } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import { isTableSupported } from "@/pages/setup/add-app-wizard/discover-utils";
 import { scaffoldRootTable } from "@/pages/setup/add-app-wizard/steps/map-tables/map-tables-utils";
-import type {
-    PlannerAnswersTurn,
-    PlannerPromptTurn,
-    SelectedTables,
-} from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import type { PlannerPromptTurn, SelectedTables } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import type { PlannerAnswersTurn } from "@/pages/setup/planner/session/planner-turns";
 
 // Valid values for every step, so any step renders with realistic data and Next/Back keep
 // working against the default MSW mocks. The verify step's initial selection follows the

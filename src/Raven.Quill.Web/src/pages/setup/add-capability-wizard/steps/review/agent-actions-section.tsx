@@ -22,7 +22,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
     const fieldArray = useFieldArray({ control, name: "review.actions" });
 
     return (
-        <div className={cn("grid gap-3 rounded-lg border bg-background p-4", className)}>
+        <div className={cn("flex flex-col gap-3 rounded-lg border bg-background p-4", className)}>
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     <Webhook className="size-4 text-muted-foreground" />
@@ -39,7 +39,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
             {fieldArray.fields.length === 0 ? (
                 <ConfigListEmpty label="No actions have been defined yet" />
             ) : (
-                <div className="grid gap-2">
+                <div className="flex flex-col gap-2">
                     {fieldArray.fields.map((field, index) => (
                         <ActionItem key={field.id} index={index} remove={() => fieldArray.remove(index)} />
                     ))}

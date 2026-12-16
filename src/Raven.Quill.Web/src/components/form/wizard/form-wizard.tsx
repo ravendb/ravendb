@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
     useFormContext,
     useFormState,
@@ -11,7 +11,7 @@ import {
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
-import { ConfirmDialog } from "@/components/shadcn/ui/confirm-dialog";
+import { ConfirmDialog, type ConfirmVariant } from "@/components/shadcn/ui/confirm-dialog";
 import { Progress } from "@/components/shadcn/ui/progress";
 import { Spinner } from "@/components/shadcn/ui/spinner";
 import { useUnsavedChanges } from "@/components/form/unsaved-changes/use-unsaved-changes";
@@ -19,6 +19,9 @@ import { Heading, Text } from "@/components/typography";
 import { WizardErrorAlert } from "@/components/form/wizard/wizard-error-alert";
 import { toError, WizardHandledError } from "@/components/form/wizard/wizard-step-error";
 import { cn } from "@/lib/utils";
+
+/** About the double-click time of the operating systems. */
+const BACK_OVERRIDE_REPEAT_MS = 500;
 
 export type WizardProgress = {
     /**
@@ -41,10 +44,16 @@ export type WizardConfirmNext = {
     isRequired: boolean;
     title: ReactNode;
     description?: ReactNode;
+    /** Shown under the description, for a confirmation that lists what Next acts on. */
+    content?: ReactNode;
+    /** Warning by default: most confirmations hold back a step that loses work. */
+    variant?: ConfirmVariant;
     confirmLabel?: ReactNode;
     /** Runs only once Next passed its checks and `beforeNext`, right before the wizard moves on or completes. */
     onConfirm?: () => void;
 };
+
+export type WizardBack = { label: ReactNode; onClick: () => void };
 
 export type WizardStepNavigation<StepId extends string = string> = {
     goToPreviousStep: () => void;
@@ -102,6 +111,8 @@ export type WizardStep<StepId extends string, Values extends FieldValues = Field
     nextLabel?: ReactNode;
     canCancel?: boolean;
     canGoBack?: boolean;
+    /** Takes the Back button's place, for a step with pages of its own to return from. */
+    back?: WizardBack;
     footerComponent?: (props: WizardFooterComponentProps) => ReactNode;
     /** Rendered beside the step title, for actions that act on the whole configuration. */
     headerAction?: (props: WizardHeaderComponentProps) => ReactNode;
@@ -359,19 +370,22 @@ export function FormWizard<StepId extends string, Values extends FieldValues>({
                         nextLabel={currentStep.nextLabel}
                         canCancel={currentStep.canCancel !== false}
                         canGoBack={currentStep.canGoBack !== false}
+                        back={currentStep.back}
                         completion={completion}
                         footerComponent={currentStep.footerComponent}
                     />
                     {currentStep.confirmNext && (
                         <ConfirmDialog
-                            variant="warning"
+                            variant={currentStep.confirmNext.variant ?? "warning"}
                             open={isConfirmingNext}
                             onOpenChange={setIsConfirmingNext}
                             title={currentStep.confirmNext.title}
                             description={currentStep.confirmNext.description}
                             confirmLabel={currentStep.confirmNext.confirmLabel}
                             onConfirm={confirmNext}
-                        />
+                        >
+                            {currentStep.confirmNext.content}
+                        </ConfirmDialog>
                     )}
                 </div>
 
@@ -515,6 +529,7 @@ type WizardFooterProps<StepId extends string> = {
     nextLabel?: ReactNode;
     canCancel: boolean;
     canGoBack: boolean;
+    back?: WizardBack;
     completion: WizardCompletion;
     footerComponent?: (props: WizardFooterComponentProps) => ReactNode;
 };
@@ -533,6 +548,7 @@ function WizardFooter<StepId extends string>({
     nextLabel,
     canCancel,
     canGoBack,
+    back,
     completion,
     footerComponent: FooterComponent,
 }: WizardFooterProps<StepId>) {
@@ -544,6 +560,27 @@ function WizardFooter<StepId extends string>({
     const resolveLabel = (idleLabel: ReactNode, busyLabel?: ReactNode) =>
         progressLabel ?? (isBusy ? busyLabel : null) ?? idleLabel;
 
+    const backOverrideClickedAt = useRef(Number.NEGATIVE_INFINITY);
+
+    const clickBackOverride = (event: MouseEvent<HTMLButtonElement>) => {
+        backOverrideClickedAt.current = event.timeStamp;
+        back?.onClick();
+    };
+
+    // The step's own Back turns into this button under the pointer and the focus, so the rest of a double click
+    // or a second Enter on it must not leave the step. A new single click still goes back.
+    const goPrevUnlessRepeatOfBackOverride = (event: MouseEvent<HTMLButtonElement>) => {
+        const isRepeat =
+            event.detail !== 1 && event.timeStamp - backOverrideClickedAt.current < BACK_OVERRIDE_REPEAT_MS;
+
+        if (isRepeat) {
+            backOverrideClickedAt.current = event.timeStamp;
+            return;
+        }
+
+        goPrev();
+    };
+
     return (
         <div className="border-t px-6 py-3 2xl:px-12">
             <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
@@ -553,11 +590,24 @@ function WizardFooter<StepId extends string>({
                             Cancel
                         </Button>
                     )}
-                    {stepPosition !== "first" && canGoBack && (
-                        <Button onClick={goPrev} variant="secondary" size="lg" disabled={isBusy}>
+                    {back ? (
+                        <Button onClick={clickBackOverride} variant="secondary" size="lg" disabled={isBusy}>
                             <ArrowLeft aria-hidden="true" />
-                            Back
+                            {back.label}
                         </Button>
+                    ) : (
+                        stepPosition !== "first" &&
+                        canGoBack && (
+                            <Button
+                                onClick={goPrevUnlessRepeatOfBackOverride}
+                                variant="secondary"
+                                size="lg"
+                                disabled={isBusy}
+                            >
+                                <ArrowLeft aria-hidden="true" />
+                                Back
+                            </Button>
+                        )
                     )}
                 </div>
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2" aria-live="polite">

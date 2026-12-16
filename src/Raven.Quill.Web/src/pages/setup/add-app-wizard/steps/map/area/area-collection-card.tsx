@@ -9,13 +9,13 @@ import { cn } from "@/lib/utils";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import {
     PlanCollectionSources,
-    PlanProblems,
     PlanStatusBadge,
 } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
 import { useCanAsk, useCanEditPlan } from "@/pages/setup/add-app-wizard/steps/map/planner-workspace-context";
 import { isMapped, type PlanCollection } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
 import { usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
 import { useToggleRemoval } from "@/pages/setup/add-app-wizard/steps/map/use-toggle-removal";
+import { PlannerProblems } from "@/pages/setup/planner/planner-problems";
 
 export function AreaCollectionCard({ collection }: { collection: PlanCollection }) {
     const actions = usePlannerActions();
@@ -94,7 +94,7 @@ export function AreaCollectionCard({ collection }: { collection: PlanCollection 
                     </CardAction>
                 </div>
             )}
-            {problems.length > 0 && <PlanProblems problems={problems} />}
+            {problems.length > 0 && <PlannerProblems problems={problems} />}
         </article>
     );
 }

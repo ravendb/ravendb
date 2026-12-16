@@ -3,9 +3,7 @@ import type { CdcSinkTableConfig, MigrationFrame, MigrationPlanGetResponse } fro
 import {
     applyPlannerFrame,
     applyStoredPlan,
-    createReplyTurn,
     endPlannerTurn,
-    endReplyTurn,
     isAreaAlreadyStartedError,
     isAreaNotStartedError,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
@@ -16,10 +14,12 @@ import {
     type PlannerState,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type {
+    PlannerActivity,
     PlannerChatId,
     PlannerEntry,
     PlannerReplyTurn,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { createReplyTurn, endReplyTurn } from "@/pages/setup/planner/session/planner-turns";
 
 const ORDERS = { sourceTableSchema: "dbo", sourceTableName: "Orders" };
 
@@ -42,7 +42,11 @@ const ordersEntry = (overrides: Partial<PlannerEntry> = {}): PlannerEntry => ({
     ...overrides,
 });
 
-const workingChat = () => ({ ...EMPTY_CHAT, turns: [createReplyTurn(false)], abortController: new AbortController() });
+const workingChat = () => ({
+    ...EMPTY_CHAT,
+    turns: [createReplyTurn<PlannerActivity>(false)],
+    abortController: new AbortController(),
+});
 
 /** A session whose proposal chat and Sales chat each have a turn running. */
 function session(overrides: Partial<PlannerState> = {}): PlannerState {

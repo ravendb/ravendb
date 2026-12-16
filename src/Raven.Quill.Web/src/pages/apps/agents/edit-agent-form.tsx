@@ -1,28 +1,26 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormProvider, useForm, type FieldPath } from "react-hook-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { toast } from "sonner";
 import { api } from "@/api/api";
 import type { AiAgentConfiguration, AiConnectionString, WebhookBinding } from "@/api/generated/server-api";
 import { AddAiConnectionString } from "@/components/ai-connection-string/add-ai-connection-string";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import {
     getConnectionStringLabel,
     getServerConnectionStringName,
 } from "@/components/ai-connection-string/ai-connection-string-utils";
 import { Alert } from "@/components/shadcn/ui/alert";
 import { Button } from "@/components/shadcn/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/shadcn/ui/collapsible";
 import { Spinner } from "@/components/shadcn/ui/spinner";
 import { FormCombobox } from "@/components/form/form-combobox";
 import { FormErrorIcon } from "@/components/form/form-error-icon";
 import { FormInput } from "@/components/form/form-input";
 import { FormTextarea } from "@/components/form/form-textarea";
 import { useFormUnsavedChanges } from "@/components/form/unsaved-changes/use-unsaved-changes";
-import { Heading, Text } from "@/components/typography";
 import { appRoutes } from "@/lib/app-routes";
 import { invalidateAgentQueries } from "@/lib/query-invalidation";
 import {
@@ -130,7 +128,7 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                         isOpen={openSections.basic}
                         onOpenChange={setSectionOpen("basic")}
                     >
-                        <div className="grid gap-5 rounded-lg border bg-card p-4">
+                        <div className="flex flex-col gap-5 rounded-lg border bg-card p-4">
                             <FormInput
                                 control={form.control}
                                 name="review.name"
@@ -230,42 +228,5 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                 </div>
             </form>
         </FormProvider>
-    );
-}
-
-function CollapsibleSection({
-    title,
-    description,
-    errorIcon,
-    isOpen,
-    onOpenChange,
-    children,
-}: {
-    title: string;
-    description: string;
-    errorIcon?: ReactNode;
-    isOpen: boolean;
-    onOpenChange: (isOpen: boolean) => void;
-    children: ReactNode;
-}) {
-    return (
-        <Collapsible open={isOpen} onOpenChange={onOpenChange} className="grid gap-3">
-            <CollapsibleTrigger className="group flex w-full items-start justify-between gap-3 text-left">
-                <div>
-                    <Heading as="h2" variant="section" className="flex items-center gap-1.5">
-                        {title}
-                        {errorIcon}
-                    </Heading>
-                    <Text variant="caption" className="mt-1">
-                        {description}
-                    </Text>
-                </div>
-                <ChevronDown
-                    className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
-                    aria-hidden="true"
-                />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="grid gap-3">{children}</CollapsibleContent>
-        </Collapsible>
     );
 }

@@ -11,7 +11,6 @@ import {
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-document";
 import {
     isAreaStarted,
-    isChatWorking,
     selectChat,
     type PlannerState,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
@@ -21,6 +20,7 @@ import type {
     PlannerEntry,
     ProposedCollection,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { isChatWorking } from "@/pages/setup/planner/session/planner-turns";
 
 export type PlanCollectionState = "suggested" | "building" | "built" | "updated" | "failed" | "removed";
 

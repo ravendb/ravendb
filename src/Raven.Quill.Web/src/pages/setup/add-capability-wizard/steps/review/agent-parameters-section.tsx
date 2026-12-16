@@ -35,7 +35,7 @@ export function AgentParametersSection({ className }: { className?: string }) {
     const fieldArray = useFieldArray({ control, name: "review.parameters" });
 
     return (
-        <div className={cn("grid gap-3 rounded-lg border bg-background p-4", className)}>
+        <div className={cn("flex flex-col gap-3 rounded-lg border bg-background p-4", className)}>
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     <Settings2 className="size-4 text-muted-foreground" />
@@ -52,7 +52,7 @@ export function AgentParametersSection({ className }: { className?: string }) {
             {fieldArray.fields.length === 0 ? (
                 <ConfigListEmpty label="No parameters have been defined yet" />
             ) : (
-                <div className="grid gap-2">
+                <div className="flex flex-col gap-2">
                     {fieldArray.fields.map((field, index) => (
                         <ParameterItem key={field.id} index={index} remove={() => fieldArray.remove(index)} />
                     ))}

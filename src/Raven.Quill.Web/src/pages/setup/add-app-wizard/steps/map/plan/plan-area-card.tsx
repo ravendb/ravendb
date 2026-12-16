@@ -5,10 +5,9 @@ import { Spinner } from "@/components/shadcn/ui/spinner";
 import { Heading, Text } from "@/components/typography";
 import { cn } from "@/lib/utils";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
-import { BuildButton } from "@/pages/setup/add-app-wizard/steps/map/plan/build-button";
+import { PlannerBuildButton } from "@/pages/setup/planner/planner-build-button";
 import {
     PlanCollectionSources,
-    PlanProblems,
     PlanStatusBadge,
 } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
 import {
@@ -20,6 +19,7 @@ import {
     type PlanCollection,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
 import { useBuildBlockReason, usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
+import { PlannerProblems } from "@/pages/setup/planner/planner-problems";
 
 type SquareKind = "built" | "warning" | "failed" | "building" | "pending" | "removed";
 
@@ -93,7 +93,7 @@ export function PlanAreaCard({ area, isFiltering }: { area: PlanArea; isFilterin
                     </Button>
                 )}
                 {canBuild && (
-                    <BuildButton
+                    <PlannerBuildButton
                         label={getBuildLabel(area)}
                         blockReason={buildBlockReason}
                         onBuild={() => actions.buildAndOpenArea(area)}
@@ -197,7 +197,7 @@ function PlanAreaRow({ collection }: { collection: PlanCollection }) {
             ) : (
                 <div className="flex flex-col gap-1.5">{content}</div>
             )}
-            {collection.state === "failed" && <PlanProblems problems={collection.problems} />}
+            {collection.state === "failed" && <PlannerProblems problems={collection.problems} />}
         </li>
     );
 }

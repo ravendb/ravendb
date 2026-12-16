@@ -64,6 +64,34 @@ export async function* streamNdjsonLines(
     }
 }
 
+/**
+ * The NDJSON stream parsed into frames. Like the server relay, an unreadable frame is skipped so the rest of
+ * the stream still arrives; a stream cut off mid-line then ends as a turn the agent did not finish.
+ */
+export async function* streamNdjsonFrames<Frame>(
+    client: ApiClient,
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+): AsyncGenerator<Frame> {
+    for await (const line of streamNdjsonLines(client, path, body, signal)) {
+        const frame = parseFrame<Frame>(line);
+
+        if (frame) {
+            yield frame;
+        }
+    }
+}
+
+function parseFrame<Frame>(line: string): Frame | null {
+    try {
+        return JSON.parse(line) as Frame;
+    } catch (error) {
+        console.error("Skipped an unreadable frame:", line, error);
+        return null;
+    }
+}
+
 /** The same stream framed as Server-Sent Events: the payload of every `data:` field. Comments, other
  * field names and the blank lines between events are skipped. So is an unterminated trailing line —
  * SSE frames always end in a newline, so that tail is a frame the connection cut off, and parsing it

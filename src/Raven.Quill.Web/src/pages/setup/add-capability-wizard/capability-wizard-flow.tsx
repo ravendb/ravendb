@@ -1,26 +1,35 @@
 import type { WizardBadgeContext, WizardSteps } from "@/components/form/wizard/form-wizard";
+import { Badge } from "@/components/shadcn/ui/badge";
+import { formatCount } from "@/lib/format";
+import { getOptionLabel } from "@/lib/form-utils";
+import { useCapabilityWizardStore, type AgentMode } from "@/pages/setup/add-capability-wizard/capability-wizard-store";
 import type { AgentFormData, AgentStepId } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
+import { CAPABILITY_OPTIONS } from "@/pages/setup/add-capability-wizard/steps/capability/capability-options";
 import { ChooseCapabilityStep } from "@/pages/setup/add-capability-wizard/steps/capability/choose-capability-step";
+import { ChannelsStep } from "@/pages/setup/add-capability-wizard/steps/channels/channels-step";
 import { ConnectProviderStep } from "@/pages/setup/add-capability-wizard/steps/connect/connect-provider-step";
-import { CreateAgentStep } from "@/pages/setup/add-capability-wizard/steps/create/create-agent-step";
-import { useCreateAgentStep } from "@/pages/setup/add-capability-wizard/steps/create/use-create-agent-step";
-import { useCreateAgentNextBlock } from "@/pages/setup/add-capability-wizard/steps/create/use-suggested-agents";
-import { useAiConsent } from "@/components/ai-consent/use-ai-consent";
-import { ReviewAgentStep } from "@/pages/setup/add-capability-wizard/steps/review/review-agent-step";
+import { PlanHeaderActions, PlanStep } from "@/pages/setup/add-capability-wizard/steps/plan/plan-step";
+import { usePlanStep } from "@/pages/setup/add-capability-wizard/steps/plan/use-plan-step";
+import {
+    BackToPlannerAction,
+    ReviewAgentStep,
+} from "@/pages/setup/add-capability-wizard/steps/review/review-agent-step";
 import { ReviewTestAgentButton } from "@/pages/setup/add-capability-wizard/steps/review/test-agent-sheet";
 import { useProvisionAgentStep } from "@/pages/setup/add-capability-wizard/steps/review/use-provision-agent-step";
-import { ChannelsStep } from "@/pages/setup/add-capability-wizard/steps/channels/channels-step";
-import { CAPABILITY_OPTIONS } from "@/pages/setup/add-capability-wizard/steps/capability/capability-options";
-import { Badge } from "@/components/shadcn/ui/badge";
-import { getOptionLabel } from "@/lib/form-utils";
 
-export const CAPABILITY_FLOW: AgentStepId[] = ["capability", "connection", "create", "review", "channels"];
+const CAPABILITY_FLOWS: Record<AgentMode, AgentStepId[]> = {
+    planner: ["capability", "connection", "plan", "channels"],
+    manual: ["capability", "connection", "review", "channels"],
+};
+
+export function getCapabilityFlow(mode: AgentMode): AgentStepId[] {
+    return CAPABILITY_FLOWS[mode];
+}
 
 export const useCapabilitySteps = (): WizardSteps<AgentStepId, AgentFormData> => {
-    const createAgentBeforeNext = useCreateAgentStep();
     const provisionAgentBeforeNext = useProvisionAgentStep();
-    const createAgentNextBlock = useCreateAgentNextBlock();
-    const { isBlocked: isAiBlocked } = useAiConsent();
+    const planStep = usePlanStep();
+    const createdCount = useCapabilityWizardStore((state) => state.createdAgents.length);
 
     return {
         capability: {
@@ -50,20 +59,28 @@ export const useCapabilitySteps = (): WizardSteps<AgentStepId, AgentFormData> =>
                 return <Badge variant="success">Successfully connected</Badge>;
             },
         },
-        create: {
-            title: "Create your Agent with AI",
-            description: isAiBlocked
-                ? "Enable AI to have your collections analyzed and your agent drafted for you, or set one up manually."
-                : "We analyzed your collections and propose a few agents. Pick one, describe your own for AI to generate, or set up manually.",
-            bodyComponent: CreateAgentStep,
-            validate: "create",
-            beforeNext: createAgentBeforeNext,
-            isNextDisabled: createAgentNextBlock.isNextDisabled,
-            nextNote: createAgentNextBlock.note,
+        plan: {
+            title: "Plan your AI agents",
+            bodyComponent: PlanStep,
+            headerAction: PlanHeaderActions,
+            isFullHeight: true,
+            // The agents live in the planner's plan, not in form fields. Saving them is what finishing the step does.
+            validate: false,
+            beforeNext: planStep.beforeNext,
+            confirmNext: planStep.confirmNext,
+            isNextDisabled: planStep.isNextDisabled,
+            nextNote: planStep.nextNote,
+            nextLabel: planStep.nextLabel,
+            back: planStep.back,
+            badge: ({ isComplete }: WizardBadgeContext<AgentFormData>) =>
+                isComplete && createdCount > 0 ? (
+                    <Badge variant="success">{formatCount(createdCount, "agent")} saved</Badge>
+                ) : null,
         },
         review: {
-            title: "Review & edit your agent",
+            title: "Configure your agent",
             bodyComponent: ReviewAgentStep,
+            headerAction: BackToPlannerAction,
             validate: "review",
             // Provisions the agent on the way out, then the wizard advances to the optional
             // channels step.
@@ -80,12 +97,12 @@ export const useCapabilitySteps = (): WizardSteps<AgentStepId, AgentFormData> =>
         channels: {
             title: "Add a channel",
             description:
-                "Your agent is ready. This step is optional — connect a channel so people can reach it, or skip for now and add channels later.",
+                "Your agents are ready. This step is optional: connect a channel so people can reach them, or skip for now and add channels later.",
             bodyComponent: ChannelsStep,
             // Channels are created through their own API, not via the wizard form.
             validate: false,
-            // The agent was already committed on the review step. Do not offer navigation that
-            // could provision it a second time or imply that cancelling would undo it.
+            // The agents were already saved on the previous step. Do not offer navigation that
+            // could save them a second time or imply that cancelling would undo it.
             canCancel: false,
             canGoBack: false,
         },

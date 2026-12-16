@@ -51,9 +51,11 @@ export function ConfigItemCard({
     }
 
     return (
-        <div className="grid gap-3 rounded-md border bg-background p-3">
+        <div className="flex flex-col gap-3 rounded-md border bg-background p-3">
             <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold">{editTitle}</span>
+                <Text as="span" variant="label">
+                    {editTitle}
+                </Text>
                 {actions}
             </div>
             <Separator />

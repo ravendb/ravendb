@@ -1,5 +1,6 @@
 import "@/index.css";
 import type { Preview } from "@storybook/react-vite";
+import { resetAgentPlannerMock } from "@/mocks/ai-agent-planner-mocks";
 import { defaultApiMocks, mockHandlers } from "@/mocks/default-mocks";
 import { withProviders } from "./decorators";
 import { mswLoader } from "./mock-service-worker";
@@ -8,7 +9,10 @@ import { resetAllStores } from "./zustand";
 const preview: Preview = {
     decorators: [withProviders],
     loaders: [mswLoader],
-    beforeEach: resetAllStores,
+    beforeEach: () => {
+        resetAllStores();
+        resetAgentPlannerMock();
+    },
     initialGlobals: {
         theme: "light",
     },

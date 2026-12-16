@@ -12,6 +12,7 @@ import { buildAppSchemaForFlow, getAppFlow, useAppSteps } from "@/pages/setup/ad
 import { useNavigate } from "react-router";
 import { appRoutes } from "@/lib/app-routes";
 import { api } from "@/api/api";
+import { stopAgentPlannerTurns } from "@/pages/setup/planner/session/stop-agent-planner-turns";
 import { isApiError } from "@/api/http-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
@@ -114,6 +115,11 @@ export function AppWizard({ defaultValues, editedApp, resumedDraft }: AppWizardP
 
     const provisionMutation = useMutation({
         mutationFn: async (formValues: AppFormData) => {
+            if (isEditing) {
+                // Saving an edited app clears its AI Agent plan, and a turn still ending there would write it back.
+                await stopAgentPlannerTurns(formValues.externalConnection.slug);
+            }
+
             return await api.services.setup.provision({
                 appName: formValues.externalConnection.appName,
                 slug: formValues.externalConnection.slug,

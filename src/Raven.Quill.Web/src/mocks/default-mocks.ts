@@ -1,6 +1,7 @@
 import type { AnyHandler } from "msw";
 import type { AiHelperStatus, DiscoverResponse } from "@/api/generated/server-api";
 import { agentsMocks } from "./agents-mocks";
+import { defaultAiAgentPlannerMocks } from "./ai-agent-planner-mocks";
 import { aiConnectionStringsMocks } from "./ai-connection-strings-mocks";
 import { aiModelsMocks } from "./ai-models-mocks";
 import { appsMocks } from "./apps-mocks";
@@ -36,6 +37,7 @@ export const defaultApiMocks = {
         aiConnectionStringsMocks.test(),
         aiConnectionStringsMocks.delete(),
     ],
+    aiAgentPlanner: defaultAiAgentPlannerMocks,
     aiModels: [aiModelsMocks.list()],
     apps: [
         appsMocks.list(),
@@ -47,7 +49,6 @@ export const defaultApiMocks = {
         appsMocks.cdcRestart(),
         appsMocks.provisionAgent(),
         appsMocks.setupTry(),
-        appsMocks.suggestAgent(),
         appsMocks.aiConnectionStringsList(),
     ],
     assistant: [assistantMocks.chat(), assistantMocks.consent(), assistantMocks.giveConsent()],

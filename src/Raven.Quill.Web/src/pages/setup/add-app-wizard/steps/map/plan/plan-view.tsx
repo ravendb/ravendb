@@ -11,7 +11,7 @@ import { PlanConventionsMenu } from "@/pages/setup/add-app-wizard/steps/map/plan
 import { PlanLeftOut } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-left-out";
 import { PlanStatusLine } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-status-line";
 import { createNameMatcher, type Plan } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
-import { isChatWorking } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
+import { isChatWorking } from "@/pages/setup/planner/session/planner-turns";
 
 export function PlanView({ plan }: { plan: Plan }) {
     const filter = useSetupWizardStore((state) => state.plannerFilter);

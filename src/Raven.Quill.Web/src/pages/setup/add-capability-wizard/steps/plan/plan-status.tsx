@@ -1,0 +1,162 @@
+import { ArrowRight, RotateCcw } from "lucide-react";
+import { Button } from "@/components/shadcn/ui/button";
+import { formatCount } from "@/lib/format";
+import {
+    isAgentBuilt,
+    selectOpenScenarios,
+    selectRegisteredEntries,
+    selectWorkingChats,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
+import { startProposal } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
+import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
+import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
+import { getChatPhase, getLatestReply, getPendingQuestions } from "@/pages/setup/planner/session/planner-turns";
+
+export function PlanStatus() {
+    const state = useAgentPlannerStore();
+    const openScenarios = selectOpenScenarios(state);
+    const nextScenario = openScenarios.at(0);
+    const agents = selectRegisteredEntries(state);
+    const workingAgents = selectWorkingChats(state).filter((chatId) => chatId !== null);
+    const proposalPhase = getChatPhase(state.proposalChat);
+    const proposalReply = getLatestReply(state.proposalChat.turns);
+    const openScenario = (labelStart: string, isPrimary: boolean) =>
+        nextScenario && (
+            <Button
+                variant={isPrimary ? "default" : "outline"}
+                size="sm"
+                onClick={() => state.showView({ type: "scenario", key: nextScenario.title ?? "" })}
+            >
+                {labelStart}
+                {nextScenario.title}
+                <ArrowRight data-icon="inline-end" />
+            </Button>
+        );
+
+    if (proposalPhase === "working" && state.scenarios === null) {
+        return null;
+    }
+
+    if (workingAgents.length > 0) {
+        return (
+            <PlannerStatusLine
+                tone="working"
+                title={`Building ${workingAgents[0]}`}
+                text="It builds in its own chat. You can open another scenario meanwhile."
+            />
+        );
+    }
+
+    if (proposalPhase === "working") {
+        return (
+            <PlannerStatusLine
+                tone="working"
+                title="Updating the proposal"
+                text="The planner is working on the scenarios."
+            />
+        );
+    }
+
+    if (proposalPhase === "awaitingAnswers") {
+        const questionCount = getPendingQuestions(state.proposalChat).length;
+
+        return (
+            <PlannerStatusLine
+                tone="ask"
+                title={
+                    questionCount === 1 ? "The planner has a question" : `The planner has ${questionCount} questions`
+                }
+                text="Answer them in the chat."
+                action={
+                    <Button size="sm" onClick={() => state.setChatOpen(true)}>
+                        Answer in the chat
+                        <ArrowRight data-icon="inline-end" />
+                    </Button>
+                }
+            />
+        );
+    }
+
+    if (agents.length > 0) {
+        const builtCount = agents.filter(isAgentBuilt).length;
+        const stoppedCount = agents.length - builtCount;
+
+        return (
+            <PlannerStatusLine
+                tone="done"
+                title={describeAgentCounts(builtCount, stoppedCount)}
+                text={describeNextMove(builtCount > 0, nextScenario !== undefined)}
+                action={openScenario("Open ", false)}
+            />
+        );
+    }
+
+    if (!state.hasPlan) {
+        return (
+            <PlannerStatusLine
+                tone="idle"
+                title="The proposal stopped"
+                text="It stopped before it proposed any scenario. Start it again to get a proposal."
+                action={
+                    <Button variant="outline" size="sm" onClick={() => void startProposal()}>
+                        <RotateCcw data-icon="inline-start" />
+                        Start again
+                    </Button>
+                }
+            />
+        );
+    }
+
+    if (proposalReply?.status === "stopped" || proposalReply?.status === "failed") {
+        return (
+            <PlannerStatusLine
+                tone="idle"
+                title="The proposal stopped"
+                text={
+                    openScenarios.length > 0
+                        ? "Open a scenario to answer its questions and build an agent, or start over for a full proposal."
+                        : "Start over to run the proposal again, or describe an agent in your own words."
+                }
+            />
+        );
+    }
+
+    if (!nextScenario) {
+        return (
+            <PlannerStatusLine
+                tone="idle"
+                title="The proposal has no scenarios"
+                text="Start over to run the proposal again, or describe an agent in your own words."
+            />
+        );
+    }
+
+    return (
+        <PlannerStatusLine
+            tone="next"
+            title="The proposal is ready"
+            text="Each scenario comes with its answers filled in. Check them, then build its agent in its own chat."
+            action={openScenario("Start with ", true)}
+        />
+    );
+}
+
+function describeAgentCounts(builtCount: number, stoppedCount: number): string {
+    if (builtCount === 0) {
+        return `${formatCount(stoppedCount, "agent")} stopped`;
+    }
+
+    const built = `${formatCount(builtCount, "agent")} built`;
+
+    return stoppedCount > 0 ? `${built}, ${stoppedCount} stopped` : built;
+}
+
+function describeNextMove(hasBuiltAgents: boolean, hasNextScenario: boolean): string {
+    if (!hasBuiltAgents) {
+        return `Open a stopped agent to continue its build, or ${hasNextScenario ? "build another scenario." : "describe your own agent."}`;
+    }
+
+    return hasNextScenario
+        ? "Build another scenario, or save the agents."
+        : "Save the agents, or describe your own agent.";
+}

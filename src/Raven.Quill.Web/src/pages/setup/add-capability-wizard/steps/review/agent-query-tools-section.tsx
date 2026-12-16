@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { Text } from "@/components/typography";
 import { Plus, SearchCode } from "lucide-react";
@@ -28,12 +29,18 @@ const DESCRIPTION_PLACEHOLDER =
     "Explain to the LLM when it should trigger this query. " +
     "E.g.: Use this query to retrieve Order documents filtered by destination country.";
 
-export function AgentQueryToolsSection({ className }: { className?: string }) {
+export function AgentQueryToolsSection({
+    className,
+    renderToolBadges,
+}: {
+    className?: string;
+    renderToolBadges?: (tool: AgentQueryToolFormData) => ReactNode;
+}) {
     const { control } = useFormContext<AgentFormData>();
     const fieldArray = useFieldArray({ control, name: "review.queries" });
 
     return (
-        <div className={cn("grid gap-3 rounded-lg border bg-background p-4", className)}>
+        <div className={cn("flex flex-col gap-3 rounded-lg border bg-background p-4", className)}>
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     <SearchCode className="size-4 text-muted-foreground" />
@@ -50,9 +57,14 @@ export function AgentQueryToolsSection({ className }: { className?: string }) {
             {fieldArray.fields.length === 0 ? (
                 <ConfigListEmpty label="No query tools have been defined yet" />
             ) : (
-                <div className="grid gap-2">
+                <div className="flex flex-col gap-2">
                     {fieldArray.fields.map((field, index) => (
-                        <QueryToolItem key={field.id} index={index} remove={() => fieldArray.remove(index)} />
+                        <QueryToolItem
+                            key={field.id}
+                            index={index}
+                            remove={() => fieldArray.remove(index)}
+                            renderBadges={renderToolBadges}
+                        />
                     ))}
                 </div>
             )}
@@ -60,7 +72,15 @@ export function AgentQueryToolsSection({ className }: { className?: string }) {
     );
 }
 
-function QueryToolItem({ index, remove }: { index: number; remove: () => void }) {
+function QueryToolItem({
+    index,
+    remove,
+    renderBadges,
+}: {
+    index: number;
+    remove: () => void;
+    renderBadges?: (tool: AgentQueryToolFormData) => ReactNode;
+}) {
     const { control, setValue } = useFormContext<AgentFormData>();
     const tool = useWatch({ control, name: `review.queries.${index}` });
 
@@ -74,9 +94,12 @@ function QueryToolItem({ index, remove }: { index: number; remove: () => void })
             editTitle="Configure query tool"
             summary={
                 <>
-                    <Text variant="label" className="truncate">
-                        {tool.name || "(unnamed)"}
-                    </Text>
+                    <span className="flex min-w-0 items-center gap-2">
+                        <Text variant="label" className="truncate">
+                            {tool.name || "(unnamed)"}
+                        </Text>
+                        {renderBadges?.(tool)}
+                    </span>
                     {tool.description && (
                         <Text variant="caption" className="mt-0.5 truncate">
                             {tool.description}

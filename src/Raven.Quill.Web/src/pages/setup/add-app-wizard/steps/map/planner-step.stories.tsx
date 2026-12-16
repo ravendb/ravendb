@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse, type HttpHandler } from "msw";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import type { MigrationPlanSaveRequest } from "@/api/generated/server-api";
 import { assistantMocks } from "@/mocks/assistant-mocks";
 import { consentHandlers, defaultApiMocks, discoverHandlers, mockHandlers } from "@/mocks/default-mocks";
@@ -239,6 +239,35 @@ export const OtherAreasWaitWhileAreaBuilds: Story = {
         expect(plannerComposer).toHaveAttribute("placeholder", waitForCustomers);
         const sales = within(canvas.getByRole("region", { name: SALES }));
         expect(sales.getByRole("button", { name: "Build the rest" })).toHaveAttribute("aria-disabled", "true");
+    },
+};
+
+// A second Enter or the second click of a double click on Back to plan stays in the step, and keeps the focus.
+export const BackToPlanStaysInStep: Story = {
+    tags: ["test-only"],
+    render: () => <PlannerAtStep turns={SALES_BUILT} view={{ area: SALES, collection: null }} />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const openSales = () =>
+            userEvent.click(within(canvas.getByRole("region", { name: SALES })).getByRole("button", { name: "Open" }));
+
+        canvas.getByRole("button", { name: "Back to plan" }).focus();
+        await userEvent.keyboard("{Enter}{Enter}");
+
+        expect(await canvas.findByRole("region", { name: SALES })).toBeInTheDocument();
+        expect(canvas.getByRole("heading", { name: "Plan your document model" })).toBeInTheDocument();
+        expect(canvas.getByRole("button", { name: "Back" })).toHaveFocus();
+
+        await openSales();
+        await userEvent.click(canvas.getByRole("button", { name: "Back to plan" }));
+        fireEvent.click(canvas.getByRole("button", { name: "Back" }), { detail: 2 });
+
+        expect(canvas.getByRole("region", { name: SALES })).toBeInTheDocument();
+        expect(canvas.getByRole("heading", { name: "Plan your document model" })).toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Back" }));
+
+        expect(await canvas.findByRole("heading", { name: "Verify your schema" })).toBeInTheDocument();
     },
 };
 

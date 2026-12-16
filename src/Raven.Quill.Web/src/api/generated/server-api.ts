@@ -607,6 +607,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{slug}/ai-agent-planner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whether the app has an AI Agent plan. An app has one plan: the planner reopens it until it is discarded or the app's mapping is saved again. */
+        get: operations["aiAgentPlanner.state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The collections the planner works on: each enabled collection of the app's CDC task with its document count at this moment and whether its initial load is complete. */
+        get: operations["aiAgentPlanner.collections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/proposal/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Begins the AI Agent planner of an app: the proposal agent suggests scenarios from the app's CDC configuration and the document count of each collection. Streams NDJSON frames; the done frame, or the error frame of a start that failed after the api created the plan, carries the plan id. 409 while a proposal turn or a save of the plan runs. */
+        post: operations["aiAgentPlanner.proposalStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/proposal/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One more turn with the proposal agent: a question or a re-proposal. 409 while a proposal turn or a save of the plan runs. */
+        post: operations["aiAgentPlanner.proposalAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/agent/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds an agent to the plan under the given name and lets the agent creator build it from the scenario. A name the plan already has, or a scenario with a missing answer, ends the stream with an error frame. The turn finishes even if the browser leaves. 409 while the agent's turn or a save of the plan runs. */
+        post: operations["aiAgentPlanner.agentStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/agent/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One more turn with the creator of an agent. 409 while the agent's turn or a save of the plan runs. */
+        post: operations["aiAgentPlanner.agentAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the running turn of the proposal (agent Proposal), or of one agent (agent Agent, the agent's name in name), in the api too; its stream ends with an error frame. Leaving the page does not stop a turn. 204 also when none runs. */
+        post: operations["aiAgentPlanner.stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The AI Agent plan as the api stores it and the scenarios it proposed. 400 when the app has no plan yet. */
+        get: operations["aiAgentPlanner.planGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/plan/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Saves the edited and removed agents together, or none of them. 409 while a turn of the AI Agent planner or another save of the app runs; 422 with the issues the api found, each located in the changes. */
+        post: operations["aiAgentPlanner.planSave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/plan/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Forgets the AI Agent plan of an app, so the planner starts over instead of reopening it. Agents the app already has stay. 204 also when the app has no plan. */
+        post: operations["aiAgentPlanner.planDiscard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{slug}/ai-agent-planner/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Saves the agents of the plan into the app: every agent that is built and not removed is registered, or updated when this plan saved it before. The answer has one item per agent: Saved with its id, Failed with the message (the app already has another agent of that name, or the configuration was refused), or Skipped when nothing was built. The connection string of an agent is the one in its plan configuration, else the request's. */
+        post: operations["aiAgentPlanner.apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{slug}/overview": {
         parameters: {
             query?: never;
@@ -1007,7 +1194,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stops the running turn of the proposal or of one area, in the api too; its stream ends with an error frame and the area is free again. Leaving the page does not stop a turn. 204 also when none runs. */
+        /** @description Stops the running turn of the proposal (agent Proposal), or of one area (agent Area, the area in name), in the api too; its stream ends with an error frame and the area is free again. Leaving the page does not stop a turn. 204 also when none runs. */
         post: operations["setup.migrationStop"];
         delete?: never;
         options?: never;
@@ -1058,7 +1245,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Forgets the plan of an app, so a reloaded wizard starts the planner over instead of reopening it. The mapping the app runs on stays. 204 also when the app has no plan. */
+        /** @description Forgets the plan of an app and its AI Agent plan, so a reloaded wizard starts the planner over instead of reopening it. The mapping the app runs on stays. 204 also when the app has no plan. */
         post: operations["setup.migrationPlanDiscard"];
         delete?: never;
         options?: never;
@@ -1108,7 +1295,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates the app. Updating one that already exists under the same slug requires updateExisting, so a new app cannot silently take over a live one. The slug (also the app's database name, used in public embed URLs) derives from appName unless an explicit slug is supplied; either is normalized to lowercase ASCII alphanumerics with hyphens. A slug already taken, or whose database exists without an app behind it => 409. */
+        /** @description Creates the app. Updating one that already exists under the same slug requires updateExisting, so a new app cannot silently take over a live one. An update forgets the app's AI Agent plan, which was made from the previous mapping. The slug (also the app's database name, used in public embed URLs) derives from appName unless an explicit slug is supplied; either is normalized to lowercase ASCII alphanumerics with hyphens. A slug already taken, or whose database exists without an app behind it => 409. */
         post: operations["setup.provision"];
         delete?: never;
         options?: never;
@@ -1175,6 +1362,8 @@ export interface components {
             /** Format: int64 */
             tokens: number;
         };
+        /** @enum {unknown} */
+        AiAgentApplyStatus: "Saved" | "Failed" | "Skipped";
         AiAgentChatTrimmingConfiguration: {
             tokens?: components["schemas"]["AiAgentSummarizationByTokens"];
             history?: components["schemas"]["AiAgentHistoryConfiguration"];
@@ -1210,6 +1399,151 @@ export interface components {
         AiAgentParameterPolicy: "Default" | "ForbidModelGeneration";
         /** @enum {unknown} */
         AiAgentParameterValueType: "Default" | "String" | "Number" | "Boolean" | "ArrayOfString" | "ArrayOfNumber" | "ArrayOfBoolean" | "Null";
+        AiAgentPlanChange: {
+            kind: components["schemas"]["AiAgentPlanChangeKind"];
+            agent: string;
+            config?: null | components["schemas"]["AiAgentConfiguration"];
+        };
+        /** @enum {unknown} */
+        AiAgentPlanChangeKind: "Edit" | "Delete";
+        AiAgentPlanDocument: {
+            id?: string;
+            slug?: null | string;
+            entries?: {
+                [key: string]: components["schemas"]["AiAgentPlanEntry"];
+            };
+        };
+        AiAgentPlanEntry: {
+            scenario?: null | components["schemas"]["ProposedScenario"];
+            config?: null | components["schemas"]["AiAgentConfiguration"];
+            errors?: components["schemas"]["AiAgentToolError"][];
+            /** Format: int32 */
+            version?: number;
+            status?: components["schemas"]["AiAgentPlanEntryStatus"];
+        };
+        /** @enum {unknown} */
+        AiAgentPlanEntryStatus: "Registered" | "Removed";
+        AiAgentPlanGetResponse: {
+            plan: components["schemas"]["AiAgentPlanDocument"];
+            proposal: null | components["schemas"]["AiAgentProposal"];
+        };
+        AiAgentPlanIssue: {
+            message: string;
+            path?: null | string;
+        };
+        AiAgentPlannerAgentAskRequest: {
+            agent: string;
+            prompt: string;
+        };
+        AiAgentPlannerAgentStartRequest: {
+            agent: string;
+            scenario: components["schemas"]["ProposedScenario"];
+        };
+        AiAgentPlannerAppliedAgent: {
+            agent: string;
+            status: components["schemas"]["AiAgentApplyStatus"];
+            agentId?: null | string;
+            error?: null | string;
+            errors?: null | string[];
+        };
+        AiAgentPlannerApplyRequest: {
+            connectionStringName?: null | string;
+            actionBindings?: null | {
+                [key: string]: {
+                    [key: string]: components["schemas"]["WebhookBinding"];
+                };
+            };
+        };
+        AiAgentPlannerApplyResponse: {
+            agents: components["schemas"]["AiAgentPlannerAppliedAgent"][];
+        };
+        AiAgentPlannerCollection: {
+            name: string;
+            /** Format: int64 */
+            documents: number;
+            initialLoadCompleted: boolean;
+        };
+        AiAgentPlannerFrame: components["schemas"]["AiAgentPlannerFrameScenariosFrame"] | components["schemas"]["AiAgentPlannerFrameAgentFrame"] | components["schemas"]["AiAgentPlannerFrameTransientToolErrorFrame"] | components["schemas"]["AiAgentPlannerFrameRejectedToolFrame"] | components["schemas"]["AiAgentPlannerFrameNoteFrame"] | components["schemas"]["AiAgentPlannerFrameReplyFrame"] | components["schemas"]["AiAgentPlannerFrameDoneFrame"] | components["schemas"]["AiAgentPlannerFrameErrorFrame"];
+        AiAgentPlannerFrameAgentFrame: {
+            /** @enum {string} */
+            type: "agent";
+            agent: string;
+            /** Format: int32 */
+            version: number;
+            config: components["schemas"]["AiAgentConfiguration"];
+        };
+        AiAgentPlannerFrameDoneFrame: {
+            /** @enum {string} */
+            type: "done";
+            conversationId: string;
+            planId: string;
+            /** Format: double */
+            usagePercentage?: null | number;
+        };
+        AiAgentPlannerFrameErrorFrame: {
+            /** @enum {string} */
+            type: "error";
+            message: string;
+            planId?: null | string;
+            code?: null | string;
+        };
+        AiAgentPlannerFrameNoteFrame: {
+            /** @enum {string} */
+            type: "note";
+            text: string;
+        };
+        AiAgentPlannerFrameRejectedToolFrame: {
+            /** @enum {string} */
+            type: "rejectedTool";
+            agent: string;
+            tool?: null | string;
+            error: string;
+            query?: null | components["schemas"]["AiAgentToolQuery"];
+        };
+        AiAgentPlannerFrameReplyFrame: {
+            /** @enum {string} */
+            type: "reply";
+            reply?: null | string;
+            gaps?: null | string[];
+            openQuestions?: null | components["schemas"]["OpenQuestion"][];
+        };
+        AiAgentPlannerFrameScenariosFrame: {
+            /** @enum {string} */
+            type: "scenarios";
+            proposal: components["schemas"]["AiAgentProposal"];
+        };
+        AiAgentPlannerFrameTransientToolErrorFrame: {
+            /** @enum {string} */
+            type: "transientToolError";
+            agent: string;
+            tool: string;
+            error: string;
+        };
+        AiAgentPlannerPlanSaveRequest: {
+            changes: components["schemas"]["AiAgentPlanChange"][];
+        };
+        AiAgentPlannerProposalAskRequest: {
+            prompt: string;
+        };
+        AiAgentPlannerProposalStartRequest: {
+            prompt?: null | string;
+        };
+        AiAgentPlannerState: {
+            hasPlan: boolean;
+            appliedVersions: null | {
+                [key: string]: number;
+            };
+        };
+        AiAgentPlannerStopRequest: {
+            agent: components["schemas"]["PlannerAgent"];
+            name?: null | string;
+        };
+        AiAgentPlanSaveOutcome: {
+            issues: components["schemas"]["AiAgentPlanIssue"][];
+        };
+        AiAgentProposal: {
+            scenarios: components["schemas"]["ProposedScenario"][];
+        };
         AiAgentSummarizationByTokens: {
             summarizationTaskBeginningPrompt?: null | string;
             summarizationTaskEndPrompt?: null | string;
@@ -1225,6 +1559,11 @@ export interface components {
             parametersSampleObject?: null | string;
             parametersSchema?: null | string;
             strict?: boolean;
+        };
+        AiAgentToolError: {
+            tool?: null | string;
+            error?: null | string;
+            query?: null | components["schemas"]["AiAgentToolQuery"];
         };
         AiAgentToolQuery: {
             name?: null | string;
@@ -1972,7 +2311,7 @@ export interface components {
         MigrationStopRequest: {
             slug: string;
             agent: components["schemas"]["PlannerAgent"];
-            area?: null | string;
+            name?: null | string;
         };
         MintEmbedLinkRequest: {
             channelId: string;
@@ -2058,7 +2397,7 @@ export interface components {
         /** @enum {unknown} */
         PlanEntryStatus: "Registered" | "Rejected" | "Removed";
         /** @enum {unknown} */
-        PlannerAgent: "Proposal" | "Area";
+        PlannerAgent: "Proposal" | "Area" | "Agent";
         ProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -2085,6 +2424,15 @@ export interface components {
             table: string;
             column: string;
             property: string;
+        };
+        ProposedScenario: {
+            title?: null | string;
+            description?: null | string;
+            usedBy?: null | string;
+            exampleQuestions: string[];
+            collections: string[];
+            actsAs?: null | string;
+            dataReach?: null | string;
         };
         ProvisionAgentResponse: {
             agentId: string;
@@ -4035,6 +4383,434 @@ export interface operations {
             };
         };
     };
+    "aiAgentPlanner.state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlannerState"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlannerCollection"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.proposalStart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerProposalStartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["AiAgentPlannerFrame"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.proposalAsk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerProposalAskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["AiAgentPlannerFrame"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.agentStart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerAgentStartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["AiAgentPlannerFrame"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.agentAsk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerAgentAskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["AiAgentPlannerFrame"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerStopRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.planGet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlanGetResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.planSave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerPlanSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlanSaveOutcome"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlanSaveOutcome"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    "aiAgentPlanner.planDiscard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "aiAgentPlanner.apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAgentPlannerApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAgentPlannerApplyResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     "stats.overview": {
         parameters: {
             query?: never;
@@ -5152,14 +5928,45 @@ export type ActivityEventDto = components["schemas"]["ActivityEventDto"];
 export type AgentDetailsResponse = components["schemas"]["AgentDetailsResponse"];
 export type AgentParameterSummary = components["schemas"]["AgentParameterSummary"];
 export type AgentSummaryResponse = components["schemas"]["AgentSummaryResponse"];
+export type AiAgentApplyStatus = components["schemas"]["AiAgentApplyStatus"];
 export type AiAgentChatTrimmingConfiguration = components["schemas"]["AiAgentChatTrimmingConfiguration"];
 export type AiAgentConfiguration = components["schemas"]["AiAgentConfiguration"];
 export type AiAgentHistoryConfiguration = components["schemas"]["AiAgentHistoryConfiguration"];
 export type AiAgentParameter = components["schemas"]["AiAgentParameter"];
 export type AiAgentParameterPolicy = components["schemas"]["AiAgentParameterPolicy"];
 export type AiAgentParameterValueType = components["schemas"]["AiAgentParameterValueType"];
+export type AiAgentPlanChange = components["schemas"]["AiAgentPlanChange"];
+export type AiAgentPlanChangeKind = components["schemas"]["AiAgentPlanChangeKind"];
+export type AiAgentPlanDocument = components["schemas"]["AiAgentPlanDocument"];
+export type AiAgentPlanEntry = components["schemas"]["AiAgentPlanEntry"];
+export type AiAgentPlanEntryStatus = components["schemas"]["AiAgentPlanEntryStatus"];
+export type AiAgentPlanGetResponse = components["schemas"]["AiAgentPlanGetResponse"];
+export type AiAgentPlanIssue = components["schemas"]["AiAgentPlanIssue"];
+export type AiAgentPlannerAgentAskRequest = components["schemas"]["AiAgentPlannerAgentAskRequest"];
+export type AiAgentPlannerAgentStartRequest = components["schemas"]["AiAgentPlannerAgentStartRequest"];
+export type AiAgentPlannerAppliedAgent = components["schemas"]["AiAgentPlannerAppliedAgent"];
+export type AiAgentPlannerApplyRequest = components["schemas"]["AiAgentPlannerApplyRequest"];
+export type AiAgentPlannerApplyResponse = components["schemas"]["AiAgentPlannerApplyResponse"];
+export type AiAgentPlannerCollection = components["schemas"]["AiAgentPlannerCollection"];
+export type AiAgentPlannerFrame = components["schemas"]["AiAgentPlannerFrame"];
+export type AiAgentPlannerFrameAgentFrame = components["schemas"]["AiAgentPlannerFrameAgentFrame"];
+export type AiAgentPlannerFrameDoneFrame = components["schemas"]["AiAgentPlannerFrameDoneFrame"];
+export type AiAgentPlannerFrameErrorFrame = components["schemas"]["AiAgentPlannerFrameErrorFrame"];
+export type AiAgentPlannerFrameNoteFrame = components["schemas"]["AiAgentPlannerFrameNoteFrame"];
+export type AiAgentPlannerFrameRejectedToolFrame = components["schemas"]["AiAgentPlannerFrameRejectedToolFrame"];
+export type AiAgentPlannerFrameReplyFrame = components["schemas"]["AiAgentPlannerFrameReplyFrame"];
+export type AiAgentPlannerFrameScenariosFrame = components["schemas"]["AiAgentPlannerFrameScenariosFrame"];
+export type AiAgentPlannerFrameTransientToolErrorFrame = components["schemas"]["AiAgentPlannerFrameTransientToolErrorFrame"];
+export type AiAgentPlannerPlanSaveRequest = components["schemas"]["AiAgentPlannerPlanSaveRequest"];
+export type AiAgentPlannerProposalAskRequest = components["schemas"]["AiAgentPlannerProposalAskRequest"];
+export type AiAgentPlannerProposalStartRequest = components["schemas"]["AiAgentPlannerProposalStartRequest"];
+export type AiAgentPlannerState = components["schemas"]["AiAgentPlannerState"];
+export type AiAgentPlannerStopRequest = components["schemas"]["AiAgentPlannerStopRequest"];
+export type AiAgentPlanSaveOutcome = components["schemas"]["AiAgentPlanSaveOutcome"];
+export type AiAgentProposal = components["schemas"]["AiAgentProposal"];
 export type AiAgentSummarizationByTokens = components["schemas"]["AiAgentSummarizationByTokens"];
 export type AiAgentToolAction = components["schemas"]["AiAgentToolAction"];
+export type AiAgentToolError = components["schemas"]["AiAgentToolError"];
 export type AiAgentToolQuery = components["schemas"]["AiAgentToolQuery"];
 export type AiAgentToolQueryOptions = components["schemas"]["AiAgentToolQueryOptions"];
 export type AiAgentToolSubAgent = components["schemas"]["AiAgentToolSubAgent"];
@@ -5291,6 +6098,7 @@ export type PropertyCase = components["schemas"]["PropertyCase"];
 export type ProposedArea = components["schemas"]["ProposedArea"];
 export type ProposedCollection = components["schemas"]["ProposedCollection"];
 export type ProposedField = components["schemas"]["ProposedField"];
+export type ProposedScenario = components["schemas"]["ProposedScenario"];
 export type ProvisionAgentResponse = components["schemas"]["ProvisionAgentResponse"];
 export type ProvisionChannelRequest = components["schemas"]["ProvisionChannelRequest"];
 export type ProvisionChannelResponse = components["schemas"]["ProvisionChannelResponse"];
@@ -5353,6 +6161,19 @@ export const API_ENDPOINTS = {
         edit: (slug: string) => `/apps/${encodeURIComponent(slug)}/agent`,
         get: (slug: string, agentId: string) => `/apps/${encodeURIComponent(slug)}/agent/${encodeURIComponent(agentId)}`,
         list: (slug: string) => `/apps/${encodeURIComponent(slug)}/agents`,
+    },
+    aiAgentPlanner: {
+        agentAsk: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/agent/ask`,
+        agentStart: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/agent/start`,
+        apply: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/apply`,
+        collections: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/collections`,
+        planDiscard: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/plan/discard`,
+        planGet: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/plan`,
+        planSave: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/plan/save`,
+        proposalAsk: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/proposal/ask`,
+        proposalStart: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/proposal/start`,
+        state: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner`,
+        stop: (slug: string) => `/apps/${encodeURIComponent(slug)}/ai-agent-planner/stop`,
     },
     aiConnectionStrings: {
         create: "/ai/connection-strings",
@@ -5469,6 +6290,19 @@ export function createServerApi(client: ApiClient) {
             edit: (slug: string, request: EditAgentRequest) => client.post<ProvisionAgentResponse, ApiErrorResponse>(API_ENDPOINTS.agents.edit(slug), request),
             get: (slug: string, agentId: string) => client.get<AgentDetailsResponse, ApiErrorResponse>(API_ENDPOINTS.agents.get(slug, agentId)),
             list: (slug: string) => client.get<AgentSummaryResponse[], ApiErrorResponse>(API_ENDPOINTS.agents.list(slug)),
+        },
+        aiAgentPlanner: {
+            agentAsk: (slug: string, request: AiAgentPlannerAgentAskRequest) => client.post<Response>(API_ENDPOINTS.aiAgentPlanner.agentAsk(slug), request, { responseType: "response" }),
+            agentStart: (slug: string, request: AiAgentPlannerAgentStartRequest) => client.post<Response>(API_ENDPOINTS.aiAgentPlanner.agentStart(slug), request, { responseType: "response" }),
+            apply: (slug: string, request: AiAgentPlannerApplyRequest) => client.post<AiAgentPlannerApplyResponse, ApiErrorResponse>(API_ENDPOINTS.aiAgentPlanner.apply(slug), request),
+            collections: (slug: string) => client.get<AiAgentPlannerCollection[], ApiErrorResponse>(API_ENDPOINTS.aiAgentPlanner.collections(slug)),
+            planDiscard: (slug: string) => client.post<void>(API_ENDPOINTS.aiAgentPlanner.planDiscard(slug)),
+            planGet: (slug: string) => client.get<AiAgentPlanGetResponse, ApiErrorResponse>(API_ENDPOINTS.aiAgentPlanner.planGet(slug)),
+            planSave: (slug: string, request: AiAgentPlannerPlanSaveRequest) => client.post<AiAgentPlanSaveOutcome, ApiErrorResponse | AiAgentPlanSaveOutcome>(API_ENDPOINTS.aiAgentPlanner.planSave(slug), request),
+            proposalAsk: (slug: string, request: AiAgentPlannerProposalAskRequest) => client.post<Response>(API_ENDPOINTS.aiAgentPlanner.proposalAsk(slug), request, { responseType: "response" }),
+            proposalStart: (slug: string, request: AiAgentPlannerProposalStartRequest) => client.post<Response>(API_ENDPOINTS.aiAgentPlanner.proposalStart(slug), request, { responseType: "response" }),
+            state: (slug: string) => client.get<AiAgentPlannerState, ApiErrorResponse>(API_ENDPOINTS.aiAgentPlanner.state(slug)),
+            stop: (slug: string, request: AiAgentPlannerStopRequest) => client.post<void, ApiErrorResponse>(API_ENDPOINTS.aiAgentPlanner.stop(slug), request),
         },
         aiConnectionStrings: {
             create: (request: AiConnectionString) => client.post<AiConnectionStringCreatedResponse, ApiErrorResponse>(API_ENDPOINTS.aiConnectionStrings.create, request),
