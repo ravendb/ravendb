@@ -71,8 +71,6 @@ export type AgentPlannerState = {
     /** Null until the planner proposed scenarios. */
     scenarios: ProposedScenario[] | null;
     entries: Record<string, AgentPlanEntry>;
-    /** The version of each agent the app runs, as the last Save agents left it. */
-    appliedVersions: Record<string, number>;
     /** Per agent, the tools the agent creator is retrying, with the error of the failed attempt. */
     retrying: Record<string, Record<string, string>>;
     /** What an agent was asked to be built from, until the plan has the agent. */

@@ -37,7 +37,6 @@ import type {
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import { toProposedScenario } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { composeAnswersPrompt, composeContinuePrompt } from "@/pages/setup/planner/session/planner-prompts";
-import { stopAgentPlannerTurns } from "@/pages/setup/planner/session/stop-agent-planner-turns";
 import {
     createTurnId,
     getChatPhase,
@@ -99,8 +98,8 @@ export async function openAgentPlanner(slug: string) {
         return true;
     }
 
-    await stopAgentPlannerTurns(slug);
-    await api.services.aiAgentPlanner.planDiscard(slug);
+    const plan = await api.services.aiAgentPlanner.planGet(slug).catch(() => null);
+    await stopTurnsAndDiscardPlan(slug, Object.keys(plan?.plan.entries ?? {}));
 
     return true;
 }
@@ -307,18 +306,24 @@ export async function stopTurn(chatId: AgentChatId) {
     }
 }
 
-/**
- * After a reload nothing says which turns still run, so every chat of the plan is asked to stop: a turn left running
- * would refuse the next build of the same agent until it ends.
- */
-function selectChatsToStop(state: AgentPlannerState): AgentChatId[] {
+/** A turn whose stream broke can still run on the server, so every agent of the plan is asked to stop. */
+function selectAgentsToStop(state: AgentPlannerState): string[] {
     const agents = new Set([
         ...Object.keys(state.entries),
         ...Object.keys(state.pendingScenarios),
         ...selectWorkingChats(state).filter((chatId) => chatId !== null),
     ]);
 
-    return [null, ...agents];
+    return [...agents];
+}
+
+/**
+ * A turn left running would refuse the next proposal or build of the same agent, and a proposal turn still ending
+ * would write its plan id back.
+ */
+async function stopTurnsAndDiscardPlan(slug: string, agents: string[]) {
+    await Promise.all([null, ...agents].map((chatId) => stopOnServer(slug, chatId)));
+    await api.services.aiAgentPlanner.planDiscard(slug);
 }
 
 /** Stops whatever runs, then forgets the plan. Agents already saved to the app stay there. */
@@ -333,8 +338,7 @@ export async function startOver() {
     store.setStartingOver(true);
 
     try {
-        await Promise.all(selectChatsToStop(store).map((chatId) => stopOnServer(slug, chatId)));
-        await api.services.aiAgentPlanner.planDiscard(slug);
+        await stopTurnsAndDiscardPlan(slug, selectAgentsToStop(store));
 
         const current = getStore();
         const controllers = [current.proposalChat, ...Object.values(current.agentChats)].map(
@@ -480,14 +484,7 @@ export async function applyPlan(connectionStringName: string): Promise<AiAgentPl
     store.setApplying(true);
 
     try {
-        const response = await api.services.aiAgentPlanner.apply(slug, { connectionStringName, actionBindings });
-        const state = await api.services.aiAgentPlanner.state(slug).catch(() => null);
-
-        if (state) {
-            getStore().setAppliedVersions(state.appliedVersions ?? {});
-        }
-
-        return response;
+        return await api.services.aiAgentPlanner.apply(slug, { connectionStringName, actionBindings });
     } finally {
         getStore().setApplying(false);
     }

@@ -8,7 +8,6 @@ import {
     getToolSource,
     isToolScoped,
     readsRelatedDocuments,
-    toPersonNoun,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 
@@ -65,7 +64,7 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                 <ul className="flex flex-col gap-1">
                     {reads.map((read) => (
                         <DataRow key={read.label} label={read.label}>
-                            {read.isScoped && actsAs ? `Only the ${toPersonNoun(actsAs)}'s own` : "All documents"}
+                            {read.isScoped && actsAs ? "Filtered by the person it acts as" : "All documents"}
                         </DataRow>
                     ))}
                     {isReadingRelatedDocuments && (

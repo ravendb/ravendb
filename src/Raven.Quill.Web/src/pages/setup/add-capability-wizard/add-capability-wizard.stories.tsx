@@ -257,7 +257,7 @@ export const PlannerFlow: Story = {
         await userEvent.click(canvas.getByRole("button", { name: "Save agents" }));
 
         const dialog = await screen.findByRole("alertdialog", { name: "Save 1 agent to your app?" });
-        expect(within(dialog).getByText("Only the customer's own")).toBeInTheDocument();
+        expect(within(dialog).getByText("Filtered by the person it acts as")).toBeInTheDocument();
         await userEvent.click(within(dialog).getByRole("button", { name: "Save 1 agent" }));
 
         await canvas.findByRole("heading", { name: "1 agent saved" }, { timeout: 5000 });
@@ -294,8 +294,7 @@ export const FixRefusedTool: Story = {
 // A system prompt edit waits in the unsaved bar until Save plan; meanwhile no conversation can start.
 export const EditAgent: Story = {
     tags: ["test-only"],
-    beforeEach: () =>
-        seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);

@@ -11,13 +11,16 @@ const ANSWER_FIRST = "Answer the question first.";
 
 /** The checks the server makes before it starts a build, so a refusal is rare. */
 export function createScenarioAnswersSchema({
-    takenNames,
+    planAgentNames,
+    appAgentNames,
     isOwnScenario,
 }: {
-    takenNames: string[];
+    planAgentNames: string[];
+    appAgentNames: string[];
     isOwnScenario: boolean;
 }) {
-    const taken = new Set(takenNames.map((name) => name.trim().toLowerCase()));
+    const takenInPlan = toNameSet(planAgentNames);
+    const takenInApp = toNameSet(appAgentNames);
 
     return z.object({
         name: z
@@ -25,7 +28,8 @@ export function createScenarioAnswersSchema({
             .trim()
             .min(1, "Give the agent a name.")
             .refine((name) => !/[/|]/.test(name), "The name of an agent cannot contain '/' or '|'.")
-            .refine((name) => !taken.has(name.toLowerCase()), "Another agent in this plan already has this name."),
+            .refine((name) => !takenInPlan.has(name.toLowerCase()), "Another agent in this plan already has this name.")
+            .refine((name) => !takenInApp.has(name.toLowerCase()), "The app already has an agent with this name."),
         description: isOwnScenario ? z.string().trim().min(1, "Describe the agent.") : z.string(),
         usedBy: z.string().trim().min(1, ANSWER_FIRST),
         actsAs: z
@@ -36,6 +40,10 @@ export function createScenarioAnswersSchema({
             ),
         dataReach: z.string().trim().min(1, ANSWER_FIRST),
     });
+}
+
+function toNameSet(names: string[]): Set<string> {
+    return new Set(names.map((name) => name.trim().toLowerCase()));
 }
 
 /** The fields of each question, in their order. */

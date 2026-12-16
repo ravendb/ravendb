@@ -14,7 +14,6 @@ import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/sc
 import {
     countTools,
     isAgentBuilt,
-    selectIsAgentSaved,
     selectIsBuilding,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
@@ -73,7 +72,6 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
 
 export function AgentBadges({ entry }: { entry: AgentPlanEntry }) {
     const isBuilding = useAgentPlannerStore((state) => selectIsBuilding(state, entry.name));
-    const isSaved = useAgentPlannerStore((state) => selectIsAgentSaved(state, entry));
     const isBuilt = isAgentBuilt(entry);
 
     return (
@@ -89,7 +87,6 @@ export function AgentBadges({ entry }: { entry: AgentPlanEntry }) {
             {entry.errors.length > 0 && (
                 <Badge variant="destructive">{formatCount(entry.errors.length, "error")}</Badge>
             )}
-            {isSaved && <Badge variant="outline">Saved to the app</Badge>}
         </>
     );
 }

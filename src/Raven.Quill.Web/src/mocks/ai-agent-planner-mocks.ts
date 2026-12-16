@@ -21,7 +21,6 @@ export type AgentPlannerMockOptions = {
     collections?: AiAgentPlannerCollection[];
     scenarios?: ProposedScenario[] | null;
     entries?: Record<string, AiAgentPlanEntry>;
-    appliedVersions?: Record<string, number>;
     /** Save agents fails these agents, as when RavenDB refuses them. */
     failingAgents?: string[];
     frameDelayMs?: number;
@@ -32,6 +31,7 @@ export type AgentPlannerMockOptions = {
 type MockState = Required<Omit<AgentPlannerMockOptions, "scenarios">> & {
     scenarios: ProposedScenario[] | null;
     hasPlan: boolean;
+    appliedVersions: Record<string, number>;
     stopped: Set<string>;
 };
 
@@ -101,11 +101,11 @@ function createState(options: AgentPlannerMockOptions = {}): MockState {
         collections: options.collections ?? sampleAgentPlannerCollections,
         scenarios: options.scenarios ?? null,
         entries,
-        appliedVersions: options.appliedVersions ?? {},
         failingAgents: options.failingAgents ?? [],
         frameDelayMs: options.frameDelayMs ?? 250,
         isEndless: options.isEndless ?? false,
         hasPlan: options.scenarios != null || Object.keys(entries).length > 0,
+        appliedVersions: {},
         stopped: new Set(),
     };
 }
@@ -169,7 +169,6 @@ export const aiAgentPlannerMocks = {
         apiHttp.post("/api/apps/{slug}/ai-agent-planner/plan/discard", ({ response }) => {
             resetAgentPlannerMock({
                 collections: state.collections,
-                appliedVersions: state.appliedVersions,
                 failingAgents: state.failingAgents,
                 frameDelayMs: state.frameDelayMs,
                 isEndless: state.isEndless,

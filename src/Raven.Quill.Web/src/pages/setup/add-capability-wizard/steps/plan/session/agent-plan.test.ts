@@ -7,7 +7,6 @@ import {
     isToolScoped,
     readsRelatedDocuments,
     selectAgentsWithoutWebhooks,
-    toPersonNoun,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 
@@ -26,21 +25,17 @@ describe("isToolScoped", () => {
         expect(isToolScoped(["id"], "from Orders where Company = $id and Total > $min")).toBe(true);
     });
 
+    it("finds the scope parameter in a where clause that a select follows", () => {
+        expect(isToolScoped(["id"], "from Orders where Company = $id select Total")).toBe(true);
+    });
+
+    it("is public when the scope parameter does not filter", () => {
+        expect(isToolScoped(["id"], "from Orders as o select { Total: o.Total, Customer: $id }")).toBe(false);
+        expect(isToolScoped(["id"], "from Orders where Total > 10 select { Customer: $id }")).toBe(false);
+    });
+
     it("is public when the agent acts as nobody", () => {
         expect(isToolScoped([], "from Products")).toBe(false);
-    });
-});
-
-describe("toPersonNoun", () => {
-    it.each([
-        ["Customers", "customer"],
-        ["Companies", "company"],
-        ["People", "person"],
-        ["Addresses", "address"],
-        ["SalesReps", "sales rep"],
-        ["Staff", "staff"],
-    ])("reads %s as %s", (collection, noun) => {
-        expect(toPersonNoun(collection)).toBe(noun);
     });
 });
 

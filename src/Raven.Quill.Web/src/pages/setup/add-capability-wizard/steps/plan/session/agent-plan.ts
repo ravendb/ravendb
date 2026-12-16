@@ -32,9 +32,16 @@ export function getScopeParameters(config: Pick<AiAgentConfiguration, "parameter
     return names.length > 0 ? names : NO_SCOPE;
 }
 
-/** A scoped tool returns only the data of the person the agent acts as; any other tool is public. */
+const WHERE_CLAUSE = /\bwhere\b([\s\S]*?)(?:\b(?:order\s+by|load|select|include|limit|offset|update)\b|$)/i;
+
+/**
+ * A scoped tool filters by the person the agent acts as in its `where` clause; any other tool is public. A guess that
+ * goes wrong, such as a field named `Limit` ending the clause early, reads as public: the safe side to be wrong on.
+ */
 export function isToolScoped(scopeParameters: string[], query: string): boolean {
-    return scopeParameters.some((name) => usesQueryParameter(query, name));
+    const whereClause = WHERE_CLAUSE.exec(query)?.[1] ?? "";
+
+    return scopeParameters.some((name) => usesQueryParameter(whereClause, name));
 }
 
 function usesQueryParameter(query: string, name: string): boolean {
@@ -61,48 +68,12 @@ export function readsRelatedDocuments(query: AiAgentToolQuery): boolean {
     return /\b(load|include)[\s(]/i.test(query.query ?? "");
 }
 
-const IRREGULAR_SINGULARS = new Map([
-    ["people", "person"],
-    ["children", "child"],
-    ["men", "man"],
-    ["women", "woman"],
-]);
-
-/** "Customers" reads as "customer" and "SalesReps" as "sales rep", the person whose document the agent acts for. */
-export function toPersonNoun(collection: string): string {
-    const words = collection
-        .replace(/([a-z])([A-Z])/g, "$1 $2")
-        .toLowerCase()
-        .split(/[\s_-]+/);
-    const lastWord = words.pop() ?? "";
-
-    return [...words, toSingular(lastWord)].join(" ");
-}
-
-function toSingular(word: string): string {
-    const irregular = IRREGULAR_SINGULARS.get(word);
-
-    if (irregular) {
-        return irregular;
-    }
-
-    if (word.endsWith("ies")) {
-        return `${word.slice(0, -3)}y`;
-    }
-
-    if (/(ss|x|z|ch|sh)es$/.test(word)) {
-        return word.slice(0, -2);
-    }
-
-    return word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
-}
-
 export function describeActsAs(actsAs: string | null | undefined): string {
     if (!actsAs) {
         return "Nobody. The agent only reads data everyone may see.";
     }
 
-    return `${actsAs}. Your backend passes the id of that ${toPersonNoun(actsAs)}'s document, for example ${actsAs}/5.`;
+    return `${actsAs}. Your backend passes the id of that person's document, for example ${actsAs}/5.`;
 }
 
 export function selectRegisteredEntries(state: Pick<AgentPlannerState, "entries">): AgentPlanEntry[] {
@@ -187,10 +158,6 @@ export function selectShownChatId(state: AgentPlannerState): AgentChatId {
     }
 
     return view.name in state.entries || view.name in state.agentChats ? view.name : null;
-}
-
-export function selectIsAgentSaved(state: Pick<AgentPlannerState, "appliedVersions">, entry: AgentPlanEntry): boolean {
-    return state.appliedVersions[entry.name] === entry.version;
 }
 
 /** The reasons the server gave for an agent that Save agents did not save. */

@@ -1,13 +1,8 @@
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-    AiAgentConfiguration,
-    AiAgentPlanGetResponse,
-    AiAgentPlannerFrame,
-} from "@/api/generated/server-api";
+import type { AiAgentConfiguration, AiAgentPlanGetResponse, AiAgentPlannerFrame } from "@/api/generated/server-api";
 import { suggestionToAgentConfiguration } from "@/pages/setup/add-capability-wizard/agent-config-form";
 import {
-    applyPlan,
     askPlanner,
     openAgentPlanner,
     retryTurn,
@@ -20,12 +15,10 @@ import { composeAnswersPrompt } from "@/pages/setup/planner/session/planner-prom
 import { createReplyTurn, type PlannerAnswersTurn } from "@/pages/setup/planner/session/planner-turns";
 
 const aiAgentPlanner = vi.hoisted(() => ({
-    state: vi.fn(),
     planGet: vi.fn(),
     planSave: vi.fn(),
     planDiscard: vi.fn(),
     stop: vi.fn(),
-    apply: vi.fn(),
 }));
 
 const agentPlanner = vi.hoisted(() => ({
@@ -172,22 +165,5 @@ describe("savePlan", () => {
 
         expect(toast.warning).toHaveBeenCalled();
         expect(toast.success).not.toHaveBeenCalled();
-    });
-});
-
-describe("applyPlan", () => {
-    it("keeps the saved versions when they cannot be read after the save", async () => {
-        useAgentPlannerStore.setState({
-            slug: "shop",
-            hasPlan: true,
-            entries: { Orders: builtAgent("Orders") },
-            appliedVersions: { Orders: 1 },
-        });
-        aiAgentPlanner.apply.mockResolvedValue({ agents: [] });
-        aiAgentPlanner.state.mockRejectedValue(new Error("The server is not reachable."));
-
-        await applyPlan("OpenAI");
-
-        expect(useAgentPlannerStore.getState().appliedVersions).toEqual({ Orders: 1 });
     });
 });

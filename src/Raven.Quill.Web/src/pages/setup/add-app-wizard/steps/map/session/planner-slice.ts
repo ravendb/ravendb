@@ -3,7 +3,6 @@ import { api } from "@/api/api";
 import type { MigrationFrame, MigrationPlanGetResponse } from "@/api/generated/server-api";
 import type { SetupWizardState } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import { isEditorMapping, type MapOrigin } from "@/pages/setup/add-app-wizard/steps/map/map-source-options";
-import { stopAgentPlannerTurns } from "@/pages/setup/planner/session/stop-agent-planner-turns";
 import {
     applyPlannerFrame,
     applyStoredPlan,
@@ -236,8 +235,6 @@ async function discardPlanOnServer(slug: string | null): Promise<void> {
     }
 
     try {
-        // The discard clears the app's AI Agent plan too, and a turn still ending there would write it back.
-        await stopAgentPlannerTurns(slug);
         await api.services.setup.migrationPlanDiscard({ slug });
     } catch (error) {
         console.error("Could not discard the plan:", error);

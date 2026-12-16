@@ -57,7 +57,6 @@ type AgentPlannerActions = {
     }) => void;
     setApplying: (isApplying: boolean) => void;
     setStartingOver: (isStartingOver: boolean) => void;
-    setAppliedVersions: (appliedVersions: Record<string, number>) => void;
     showView: (view: AgentPlannerView) => void;
     setChatOpen: (isOpen: boolean) => void;
     /** Leaves the planner as it is before its first turn; a running stream must be stopped first. */
@@ -70,7 +69,6 @@ export const initialAgentPlannerState: AgentPlannerState = {
     hasPlan: false,
     scenarios: null,
     entries: {},
-    appliedVersions: {},
     retrying: {},
     pendingScenarios: {},
     proposalChat: EMPTY_AGENT_CHAT,
@@ -161,8 +159,6 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
     setApplying: (isApplying) => set({ isApplying }),
 
     setStartingOver: (isStartingOver) => set({ isStartingOver }),
-
-    setAppliedVersions: (appliedVersions) => set({ appliedVersions }),
 
     showView: (view) => set({ view }),
 

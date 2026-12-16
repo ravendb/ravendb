@@ -24,7 +24,6 @@ import { Heading, Text } from "@/components/typography";
 import { cn } from "@/lib/utils";
 import { useBuildBlockReason } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-context";
 import { AgentPlannerUnsavedBar } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-unsaved-bar";
-import { toPersonNoun } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { startAgent } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
 import {
     PLAN_VIEW,
@@ -90,6 +89,8 @@ function ScenarioQuestions({
     scenarioKey: ScenarioKey;
     suggested: ProposedScenario | null;
 }) {
+    const { slug = "" } = useParams();
+    const appAgentsQuery = useQuery(api.queries.agents.list(slug));
     const savedDraft = useAgentPlannerStore((state) => state.drafts[toDraftKey(scenarioKey)]);
     const saveScenarioDraft = useAgentPlannerStore((state) => state.saveScenarioDraft);
     const buildBlockReason = useBuildBlockReason();
@@ -103,7 +104,8 @@ function ScenarioQuestions({
         resolver: (values, context, options) => {
             const { entries, pendingScenarios } = useAgentPlannerStore.getState();
             const schema = createScenarioAnswersSchema({
-                takenNames: [...Object.keys(entries), ...Object.keys(pendingScenarios)],
+                planAgentNames: [...Object.keys(entries), ...Object.keys(pendingScenarios)],
+                appAgentNames: appAgentsQuery.data?.map((agent) => agent.name) ?? [],
                 isOwnScenario: suggested === null,
             });
 
@@ -406,7 +408,7 @@ function ActsAsField() {
                                     </Combobox>
                                 </div>
                                 <FieldDescription id="acts-as-collection-hint" className="pl-6">
-                                    {`Your backend passes the id of that ${toPersonNoun(example)}'s document when a conversation starts: the collection name and the primary key, for example ${example}/5.`}
+                                    {`Your backend passes the id of that person's document when a conversation starts: the collection name and the primary key, for example ${example}/5.`}
                                 </FieldDescription>
                                 <div className="flex items-center gap-2">
                                     <RadioGroupItem id="acts-as-nobody" value="nobody" />

@@ -22,12 +22,7 @@ const setup = vi.hoisted(() => ({
     migrationStop: vi.fn(),
 }));
 
-const aiAgentPlanner = vi.hoisted(() => ({
-    planGet: vi.fn(),
-    stop: vi.fn(),
-}));
-
-vi.mock("@/api/api", () => ({ api: { services: { migration, setup, aiAgentPlanner } } }));
+vi.mock("@/api/api", () => ({ api: { services: { migration, setup } } }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
@@ -87,8 +82,6 @@ beforeEach(() => {
     setup.migrationPlanGet.mockResolvedValue(EMPTY_PLAN);
     setup.migrationStop.mockResolvedValue(undefined);
     setup.migrationPlanDiscard.mockResolvedValue(undefined);
-    aiAgentPlanner.planGet.mockRejectedValue(new Error("No plan yet."));
-    aiAgentPlanner.stop.mockResolvedValue(undefined);
 });
 
 describe("createPlannerSession", () => {
@@ -519,7 +512,7 @@ describe("createPlannerSession", () => {
         expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Proposal" });
     });
 
-    it("discards the plan on the server when starting over, once the running turns of both planners are stopped", async () => {
+    it("discards the plan on the server when starting over, once the running turn is stopped", async () => {
         const sales = stoppableStream();
         const serverCalls: string[] = [];
         migration.areaStart.mockImplementation(sales.stream);
@@ -528,10 +521,6 @@ describe("createPlannerSession", () => {
         });
         setup.migrationPlanDiscard.mockImplementation(async () => {
             serverCalls.push("discard");
-        });
-        aiAgentPlanner.planGet.mockResolvedValue({ plan: { entries: { "Order status": {} } }, proposal: null });
-        aiAgentPlanner.stop.mockImplementation(async () => {
-            serverCalls.push("stop agent planner");
         });
         const store = useSetupWizardStore.getState();
         store.openPlannerSession({ slug: "shop", connectKey: "shop", selectedTables: [], defaultSchema: "dbo" });
@@ -542,9 +531,7 @@ describe("createPlannerSession", () => {
         store.startPlannerOver();
 
         await vi.waitFor(() => expect(setup.migrationPlanDiscard).toHaveBeenCalledWith({ slug: "shop" }));
-        expect(serverCalls).toEqual(["stop", "stop agent planner", "stop agent planner", "discard"]);
-        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Proposal" });
-        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Agent", name: "Order status" });
+        expect(serverCalls).toEqual(["stop", "discard"]);
         sales.stop();
     });
 
