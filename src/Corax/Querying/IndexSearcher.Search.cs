@@ -379,7 +379,6 @@ public partial class IndexSearcher
         foreach (var word in values)
         {
             terms.Clear();
-            var termType = GetTermType(word);
             EncodeAndApplyAnalyzerForMultipleTerms(field, word, ref terms);
             var tokensInWord = terms.Count;
             
@@ -387,18 +386,14 @@ public partial class IndexSearcher
                 continue;
 
             //single word
-            if (tokensInWord is 1 || termType is Constants.Search.SearchMatchOptions.StartsWith)
+            if (tokensInWord is 1)
             {
                 var value = terms[0];
                 var valueAsSpan = value.AsSpan();
-
-                //Adjustment to Lucene builder.
-                if (termType is not Constants.Search.SearchMatchOptions.StartsWith)
-                    termType = GetTermType(valueAsSpan);
+                var termType = GetTermType(valueAsSpan);
                     
                 (int startIncrement, int lengthIncrement) = termType switch
                 {
-                    Constants.Search.SearchMatchOptions.StartsWith when valueAsSpan[^1] != '*' => (0, 0),
                     Constants.Search.SearchMatchOptions.StartsWith => (0, -1),
                     Constants.Search.SearchMatchOptions.EndsWith => (1, 0),
                     Constants.Search.SearchMatchOptions.Contains => (1, -1),

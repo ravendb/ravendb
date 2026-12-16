@@ -179,7 +179,7 @@ namespace Raven.Server.Documents.Queries
                 boost = 1;
 
             bool analyzerOverriden = TryGetSearchAnalyzerForImplicitField(out analyzer);
-            if (type is LuceneTermType.Prefix or LuceneTermType.WildCard && analyzerOverriden is false)
+            if (type is LuceneTermType.Prefix or LuceneTermType.WildCard)
             {
                 var analyzerToUse = analyzer switch
                 {
@@ -226,6 +226,8 @@ namespace Raven.Server.Documents.Queries
                 return false;
             }
             
+            type = terms.Count == 1 ? GetTermType(terms[0]) : LuceneTermType.String;
+
             switch (type)
             {
                 case LuceneTermType.Prefix:
@@ -279,6 +281,23 @@ namespace Raven.Server.Documents.Queries
                 newAnalyzer = analyzer;
                 return false;
             }
+        }
+
+        public static LuceneTermType GetTermType(string termValue)
+        {
+            if (string.IsNullOrEmpty(termValue))
+                return LuceneTermType.String;
+
+            if (termValue[0] == AsteriskChar)
+                return LuceneTermType.WildCard;
+
+            if (termValue[termValue.Length - 1] == AsteriskChar)
+            {
+                if (termValue[termValue.Length - 2] != '\\')
+                    return LuceneTermType.Prefix;
+            }
+
+            return LuceneTermType.String;
         }
 
         public static unsafe string GetTermValue(string value, LuceneTermType type, bool exact)

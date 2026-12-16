@@ -242,7 +242,7 @@ namespace SlowTests.Issues
                     results = session.Query<Customer, MyIndex>()
                         .Customize(x => x.NoCaching())
                         .Search(x => x.Name, "Theo*");
-                    Assert.Equal(results.Count(), 1);
+                    Assert.Equal(results.Count(), 0);
                 }
             }
         }
