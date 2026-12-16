@@ -85,37 +85,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task H2b_Fork_PreservesAttachments()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-
-            using (var session = store.OpenAsyncSession())
-            {
-                session.Advanced.Attachments.Store("chats/1", "file.txt",
-                    new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("content")), "text/plain");
-                await session.SaveChangesAsync();
-            }
-
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
-            Assert.Equal("forked/1", forkResult.ConversationId);
-
-            // Verify attachment exists on forked doc via client API
-            using (var session = store.OpenAsyncSession())
-            {
-                var entity = await session.LoadAsync<object>("forked/1");
-                Assert.NotNull(entity);
-                var attachmentNames = session.Advanced.Attachments.GetNames(entity);
-                Assert.NotNull(attachmentNames);
-                Assert.NotEmpty(attachmentNames);
-            }
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task H2c_Rewind_RemovesAttachmentsAddedAfterSnapshot()
         {
             using var store = GetDocumentStore();
@@ -164,7 +133,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task H2d_ASnapshotOfAConversationThatAlreadyHasAttachments_KeepsThem()
+        public async Task H2d_AForkOfAConversationWithAttachments_CarriesThemWholeAndLeavesTheSourceIntact()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
