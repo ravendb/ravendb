@@ -3363,6 +3363,22 @@ public class PullReplicationFailoverTests : ReplicationTestBase
                 }
             }, true, 30_000));
 
+            // The hub confirms the sink's last batch (the hub docs that the sink sends back to it) only after its siblings moved past it,
+            // which can take a few heartbeats. Wait for it, otherwise the sink sends that batch again to the new hub node.
+            var sinkDatabase = await GetDocumentDatabaseInstanceFor(sinkStore);
+            long lastEtagSentBySink = 0;
+            using (sinkDatabase.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext sinkContext))
+            using (var session = sinkStore.OpenSession())
+            {
+                foreach (var id in new[] { "sink-docs/511", "hub-docs/511" })
+                {
+                    var changeVector = session.Advanced.GetChangeVectorFor(session.Load<User>(id));
+                    var order = sinkContext.GetChangeVector(changeVector).Order.AsString(); // the sink sends its own order part
+                    lastEtagSentBySink = Math.Max(lastEtagSentBySink, ChangeVectorUtils.GetEtagById(order, sinkDatabase.DbBase64Id));
+                }
+            }
+            Assert.True(WaitForValue(() => SinkCursorCovers(sinkNodeServer.ServerStore, sinkStore.Database, result.TaskId, sinkDatabase.DbBase64Id, lastEtagSentBySink), true, 60_000));
+
             await hubBStore.Maintenance.ForDatabase(hubBStore.Database).SendAsync(
                 new PutPullReplicationAsHubOperation(new PullReplicationDefinition(name)
                 {
@@ -3424,6 +3440,21 @@ public class PullReplicationFailoverTests : ReplicationTestBase
         using (context.OpenReadTransaction())
         {
             return (database.DbBase64Id, database.DocumentsStorage.ReadLastEtag(context.Transaction.InnerTransaction));
+        }
+    }
+
+    private static bool SinkCursorCovers(Raven.Server.ServerWide.ServerStore serverStore, string databaseName, long taskId, string sinkDatabaseId, long sinkEtag)
+    {
+        using (serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            var key = ExternalReplicationState.GenerateItemName(databaseName, taskId, ExternalReplicationState.ReplicationStateType.SinkCursor);
+            var blittable = serverStore.Cluster.Read(context, key);
+            if (blittable == null)
+                return false;
+
+            var state = JsonDeserializationCluster.ExternalReplicationState(blittable);
+            return ChangeVectorUtils.GetEtagById(state.SourceChangeVector, sinkDatabaseId) >= sinkEtag;
         }
     }
 

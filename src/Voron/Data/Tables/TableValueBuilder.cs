@@ -162,6 +162,7 @@ namespace Voron.Data.Tables
             _size += ptr.Size - _values[index].Size;
             _values[index] = ptr;
             _isDirty = true;
+            Compression.Reset(); // a compression tried before holds the old value
         }
 
         [DoesNotReturn]

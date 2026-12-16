@@ -1977,6 +1977,9 @@ namespace Raven.Server.Documents.Revisions
            int? maxOpsPerSecond,
            OperationCancelToken token)
         {
+            if (_storageHashed == false)
+                throw new InvalidOperationException($"Cannot enforce the revisions configuration of database '{_database.Name}' while the revisions key cleanup is in progress. Run it again after the cleanup is done.");
+
             var result = new EnforceConfigurationResult();
 
             using (var rateGate = maxOpsPerSecond.HasValue

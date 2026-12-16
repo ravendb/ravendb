@@ -1460,5 +1460,111 @@ namespace InterversionTests.Revisions
 
             return (rows, listed);
         }
+
+        private const string ForceCreatedAgainId = "users/force-created-again";
+
+        private const string ForceCreatedId = "users/force-created";
+
+        private async Task<string> ForceCreateDeleteAndForceCreateAgainAsync(IDocumentStore store, string label)
+        {
+            await WriteVersionsAsync(store, ForceCreatedAgainId, clusterWide: false, from: 0, count: 1);
+            await ForceCreateAsync(store, ForceCreatedAgainId);
+            var listed = await RevisionCvsAsync(store, ForceCreatedAgainId);
+            Assert.True(listed.Count == 1, $"precondition {label}: one force-created revision, lists {listed.Count}");
+            await store.Maintenance.SendAsync(new DeleteRevisionsOperation(ForceCreatedAgainId, removeForceCreatedRevisions: true));
+            Assert.True((await RevisionCvsAsync(store, ForceCreatedAgainId)).Count == 0, $"precondition {label}: the revision was deleted");
+            await ForceCreateAsync(store, ForceCreatedAgainId);
+            var again = await RevisionCvsAsync(store, ForceCreatedAgainId);
+            Assert.True(again.Count == 1 && RevisionsOfSameIdentity(again, listed[0]).Count == 1, $"precondition {label}: force-created again under the same change vector, lists '{string.Join("', '", again)}'");
+            return listed[0];
+        }
+
+        private async Task AssertForceCreatedAgainStaysAsync(string url, string db, string cv, string id = ForceCreatedAgainId)
+        {
+            await WaitForRevisionsKeyCleanupAsync(url, db);
+            var database = await DatabaseAtAsync(url, db);
+            using (var store = CreateStore(url, db))
+            {
+                var listed = RevisionsOfSameIdentity(await RevisionCvsAsync(store, id), cv);
+                var found = await RevisionFoundAsync(store, cv);
+                Assert.True(listed.Count == 1 && found, $"the revision force-created again after its delete is gone after the cleanup: listed {listed.Count}, found by '{cv}'={found}");
+            }
+        }
+
+        private static async Task ForceCreateAsync(IDocumentStore store, string id)
+        {
+            using (var s = store.OpenAsyncSession())
+            {
+                s.Advanced.Revisions.ForceRevisionCreationFor(id);
+                await s.SaveChangesAsync();
+            }
+        }
+
+        private async Task<HubClusterAndSink> SetupForceCreatedTwinsOnSink726Async()
+        {
+            var chain = await SetupHubClusterAndSinkOn62Async();
+            using (var hubStore = CreateStore(chain.HubA.Url, chain.HubDb))
+            using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
+            {
+                await WriteVersionsAsync(hubStore, ForceCreatedId, clusterWide: true, from: 0, count: 1);
+                await hubStore.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+                {
+                    Collections = new Dictionary<string, RevisionsCollectionConfiguration> { ["Users"] = new() { Disabled = true } }
+                }));
+                await WriteVersionsAsync(hubStore, ForceCreatedId, clusterWide: true, from: 1, count: 1);
+                using (var s = hubStore.OpenAsyncSession())
+                {
+                    s.Advanced.Revisions.ForceRevisionCreationFor(ForceCreatedId);
+                    await s.SaveChangesAsync();
+                }
+                await WriteMarkerAndWaitAsync(hubStore, sinkStore, "force-created");
+
+                var on62 = await RevisionFlagsAsync(sinkStore, ForceCreatedId);
+                var forceCreated = 0;
+                foreach (var kv in on62)
+                {
+                    if (kv.Value.Contains("ForceCreated"))
+                        forceCreated++;
+                }
+                Assert.True(forceCreated == 1, $"precondition: the 6.2 sink holds one force-created revision, holds {forceCreated}");
+            }
+
+            await MoveHubTaskToNewNodeWhileSinkIsDownAsync(chain, hubVersion: Released72Version, sinkVersion: Released72Version);
+
+            using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
+            {
+                var on726 = await RevisionFlagsAsync(sinkStore, ForceCreatedId);
+                var forceCreatedCvs = new List<string>();
+                foreach (var kv in on726)
+                {
+                    if (kv.Value.Contains("ForceCreated"))
+                        forceCreatedCvs.Add(kv.Key);
+                }
+                Assert.True(forceCreatedCvs.Count == 2 && RevisionsOfSameIdentity(forceCreatedCvs, forceCreatedCvs[0]).Count == 2,
+                    $"precondition: the 7.2.6 sink lists the force-created revision twice (a twin), lists '{string.Join("', '", forceCreatedCvs)}'");
+            }
+
+            return chain;
+        }
+
+        private static async Task<bool> RevisionFoundAsync(IDocumentStore store, string changeVector)
+        {
+            using (var s = store.OpenAsyncSession())
+                return await s.Advanced.Revisions.GetAsync<User>(changeVector) != null;
+        }
+
+        private static async Task<List<string>> AllRevisionCvsAsync(IDocumentStore store, string id)
+        {
+            var result = new List<string>();
+            using var session = store.OpenAsyncSession();
+            while (true)
+            {
+                var page = await session.Advanced.Revisions.GetMetadataForAsync(id, start: result.Count, pageSize: 100);
+                foreach (var metadata in page)
+                    result.Add(metadata.GetString("@change-vector"));
+                if (page.Count < 100)
+                    return result;
+            }
+        }
     }
 }

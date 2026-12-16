@@ -45,6 +45,8 @@ namespace InterversionTests.Revisions
 {
     // RavenDB-27675: real-flow reproduction of twin revision rows (a legacy raw-PK row and a hashed row for the same
     // revision) on databases upgraded in place from 6.2, using only client operations against real servers.
+    // Not run in parallel: CleanupBatch.MaxTime is static, so a held or shortened cleanup reaches every database in the process.
+    [Collection(nameof(RavenDB_27675))]
     public partial class RavenDB_27675 : MixedClusterTestBase
     {
         public RavenDB_27675(ITestOutputHelper output) : base(output)
@@ -928,6 +930,7 @@ namespace InterversionTests.Revisions
                 Assert.True(failures.Count == 0, string.Join("; ", failures));
 
                 // ---- the hub keeps only its newest revision; its revision tombstones delete every copy of the others ----
+                await WaitForRevisionsKeyCleanupAsync(affected.HubC.Url, affected.HubDb); // Enforce is refused while the cleanup runs
                 await PruneUsersRevisionsAsync(hubStoreC, minToKeep: 1);
                 await WriteMarkerAndWaitAsync(hubStoreC, sinkStore, "after-prune");
                 await AssertPrunedRevisionsGoneAsync(hubStoreC, sinkStore, affected.Ids, hubBefore);
@@ -1299,6 +1302,7 @@ namespace InterversionTests.Revisions
             using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
             {
                 var hubBefore = await RevisionCvsAsync(hubStore, id);
+                await WaitForRevisionsKeyCleanupAsync(chain.HubA.Url, chain.HubDb); // Enforce is refused while the cleanup runs
                 await PruneUsersRevisionsAsync(hubStore, minToKeep: 2);
                 await WriteMarkerAndWaitAsync(hubStore, sinkStore, "after-prune-on-6.2");
 
@@ -1382,5 +1386,162 @@ namespace InterversionTests.Revisions
                 AssertRowsMatchCount(sinkServer.WebUrl, sinkDb, new[] { id });
             }
         }
+
+        // On a 6.2 database upgraded in place: Enforce Configuration fails while the cleanup runs and removes nothing; after the cleanup it works
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task EnforceConfiguration_FailsWhileCleanupRuns_WorksAfterIt()
+        {
+            const string id = "users/1";
+            var db = GetDatabaseName();
+            var node = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
+            using (var store = await CreatePersistentStoreAsync(node.Url, db))
+            {
+                await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
+                await WriteVersionsAsync(store, id, clusterWide: false, from: 0, count: 5);
+            }
+
+            using (var hold = HoldRevisionsKeyCleanup())
+            {
+                await UpgradeServerAsync("current", node);
+                using (var store = CreateStore(node.Url, db))
+                {
+                    var database = await DatabaseAtAsync(node.Url, db);
+                    Assert.False(database.DocumentsStorage.RevisionsStorage.HashedRevisionPk, "precondition: the cleanup has not finished");
+                    await ConfigureUsersRevisionsAsync(store, minToKeep: 2);
+
+                    Exception error = null;
+                    var enforce = await store.Operations.SendAsync(new EnforceRevisionsConfigurationOperation());
+                    try
+                    {
+                        await enforce.WaitForCompletionAsync(TimeSpan.FromMinutes(2));
+                    }
+                    catch (Exception e)
+                    {
+                        error = e;
+                    }
+
+                    Assert.True(error != null && error.Message.Contains("cleanup"), $"Enforce must fail while the cleanup runs; error: {error?.Message}");
+                    Assert.Equal(5, (await RevisionCvsAsync(store, id)).Count);
+
+                    hold.Release();
+                    await WaitForRevisionsKeyCleanupAsync(node.Url, db);
+
+                    var again = await store.Operations.SendAsync(new EnforceRevisionsConfigurationOperation());
+                    await again.WaitForCompletionAsync(TimeSpan.FromMinutes(2));
+                    Assert.Equal(2, (await RevisionCvsAsync(store, id)).Count);
+                }
+            }
+        }
+
+        // On 6.2.9: force-create a revision, delete it, force-create it again (same change vector); after the upgrade and the cleanup it is still there.
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task ForceCreatedAgainOn62AfterDelete_StaysAfterCleanup()
+        {
+            var db = GetDatabaseName();
+            var node = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
+            string cv;
+            using (var store = await CreatePersistentStoreAsync(node.Url, db))
+            {
+                cv = await ForceCreateDeleteAndForceCreateAgainAsync(store, "on 6.2");
+            }
+
+            await UpgradeServerAsync("current", node);
+            await AssertForceCreatedAgainStaysAsync(node.Url, db, cv);
+        }
+
+        // Hub C deletes the force-created revision by change vector and force-creates it again; the sink receives both
+        // while its cleanup is held; after the cleanup the sink still has it.
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task HubDeletesForceCreatedRevisionAndForceCreatesAgain_SinkKeepsItAfterCleanup()
+        {
+            var chain = await SetupForceCreatedTwinsOnSink726Async();
+            string cv;
+            using (var hold = HoldRevisionsKeyCleanup())
+            {
+                await UpgradeServerAsync("current", chain.Sink);
+                var database = await DatabaseAtAsync(chain.Sink.Url, chain.SinkDb);
+                ReadKeyCleanerState(database, out bool cleanupDone, out _);
+                Assert.False(cleanupDone, "precondition: the cleanup has not finished");
+
+                using (var hubStoreC = CreateStore(chain.HubC, chain.HubDb))
+                using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
+                {
+                    var onHub = await RevisionFlagsAsync(hubStoreC, ForceCreatedId);
+                    cv = null;
+                    foreach (var kv in onHub)
+                    {
+                        if (kv.Value.Contains("ForceCreated"))
+                            cv = kv.Key;
+                    }
+                    Assert.NotNull(cv);
+                    await hubStoreC.Maintenance.SendAsync(new DeleteRevisionsOperation(ForceCreatedId, new List<string> { cv }, removeForceCreatedRevisions: true));
+                    await ForceCreateAsync(hubStoreC, ForceCreatedId);
+                    await WriteMarkerAndWaitAsync(hubStoreC, sinkStore, "after-hub-force-create-again", timeoutMs: 120_000);
+                }
+                hold.Release();
+            }
+
+            await AssertForceCreatedAgainStaysAsync(chain.Sink.Url, chain.SinkDb, cv, ForceCreatedId);
+        }
+
+        // A 6.2 sink receives revisions with attachments from a 6.2 hub one item per batch and is upgraded in the middle of it;
+        // the cleanup runs while the rest arrives. No revision may lose its attachment.
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task SinkUpgradedWhileRevisionAttachmentsArrive_EveryRevisionKeepsItsAttachment()
+        {
+            const string id = "users/with-attachment";
+            const int versions = 300;
+            var hubDb = GetDatabaseName() + "-hub";
+            var sinkDb = GetDatabaseName() + "-sink";
+            var hubSettings = new Dictionary<string, string>(PersistentSettings) { ["Replication.MaxItemsCount"] = "1" };
+            var hub = await GetServerAsync(Server62Version, customSettings: hubSettings);
+            var sinkNode = await GetServerAsync(Server62Version, customSettings: PersistentSettings);
+
+            long revisionsOnSinkAtUpgrade;
+            DatabaseStatistics onHub;
+            var withoutAttachmentOnHub = new List<string>();
+            using (var hubStore = await CreatePersistentStoreAsync(hub.Url, hubDb))
+            using (var sinkStore = await CreatePersistentStoreAsync(sinkNode.Url, sinkDb))
+            {
+                await ConfigureUsersRevisionsAsync(hubStore, minToKeep: 1000);
+                await ConfigureUsersRevisionsAsync(sinkStore, minToKeep: 1000);
+                await AddAttachmentAsync(hubStore, id, createAs: "att");
+                await WriteVersionsAsync(hubStore, id, clusterWide: false, from: 1, count: versions);
+                onHub = await hubStore.Maintenance.SendAsync(new GetStatisticsOperation());
+                foreach (var cv in await AllRevisionCvsAsync(hubStore, id))
+                {
+                    if (await HasRevisionAttachmentAsync(hubStore, id, cv) == false)
+                        withoutAttachmentOnHub.Add(cv);
+                }
+
+                await SetupHubToSinkAsync(hubStore, sinkStore);
+                var sw = Stopwatch.StartNew();
+                while ((revisionsOnSinkAtUpgrade = (await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation())).CountOfRevisionDocuments) < 5 && sw.Elapsed < TimeSpan.FromMinutes(1))
+                    await Task.Delay(10);
+            }
+
+            await UpgradeServerAsync("current", sinkNode);
+            using (var sinkStore = CreateStore(sinkNode.Url, sinkDb))
+            {
+                await WaitForDocumentNameAsync(sinkStore, id, "v" + versions, timeoutMs: 180_000);
+                await WaitForRevisionsKeyCleanupAsync(sinkNode.Url, sinkDb);
+                var onSink = await sinkStore.Maintenance.SendAsync(new GetStatisticsOperation());
+                var listed = await AllRevisionCvsAsync(sinkStore, id);
+                var failures = new List<string>();
+                foreach (var cv in listed)
+                {
+                    if (await HasRevisionAttachmentAsync(sinkStore, id, cv) == false && withoutAttachmentOnHub.Contains(cv) == false)
+                        failures.Add(cv);
+                }
+                Assert.True(revisionsOnSinkAtUpgrade < onHub.CountOfRevisionDocuments, $"precondition: the sink went down before it had every revision ({revisionsOnSinkAtUpgrade})");
+                Assert.True(failures.Count == 0 && listed.Count == onHub.CountOfRevisionDocuments && onSink.CountOfAttachments == onHub.CountOfAttachments,
+                    $"{failures.Count} revision(s) lost their attachment: '{string.Join("', '", failures)}'; sink attachments={onSink.CountOfAttachments}, hub attachments={onHub.CountOfAttachments}");
+            }
+        }
+    }
+
+    [CollectionDefinition(nameof(RavenDB_27675), DisableParallelization = true)]
+    public class RavenDB_27675Collection
+    {
     }
 }

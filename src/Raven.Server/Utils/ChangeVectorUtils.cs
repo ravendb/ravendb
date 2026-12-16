@@ -440,6 +440,7 @@ namespace Raven.Server.Utils
 
             var newIncoming = new List<ChangeVectorEntry>();
             var unused = context.DocumentDatabase.DocumentsStorage.UnusedDatabaseIds;
+            var retagged = false;
 
             foreach (var entry in incoming)
             {
@@ -451,6 +452,9 @@ namespace Raven.Server.Utils
                 else if (entry.DbId == context.DocumentDatabase.ClusterTransactionId)
                 {
                     // TRXN
+                    if (entry.NodeTag != ChangeVectorParser.TrxnInt)
+                        retagged = true;
+
                     newIncoming.Add(new ChangeVectorEntry
                     {
                         DbId = entry.DbId,
@@ -462,6 +466,7 @@ namespace Raven.Server.Utils
                 }
                 else
                 {
+                    retagged = true;
                     newIncoming.Add(new ChangeVectorEntry
                     {
                         DbId = entry.DbId,
@@ -477,14 +482,8 @@ namespace Raven.Server.Utils
                 }
             }
 
-            // a sink rebuilds a change vector that carries SINK itself; any other one it stores as received, so send it as stored
-            foreach (var entry in newIncoming)
-            {
-                if (entry.NodeTag == ChangeVectorParser.SinkInt)
-                    return newIncoming.SerializeVector();
-            }
-
-            return incomingVersion;
+            // the change vector as stored, unless an entry was tagged SINK or restored to TRXN here
+            return retagged ? newIncoming.SerializeVector() : incomingVersion;
         }
 
         private static bool ContainsDbId(List<ChangeVectorEntry> changeVector, string dbId)

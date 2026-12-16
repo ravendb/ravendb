@@ -328,9 +328,9 @@ namespace Raven.Server.Documents.Revisions
                         throw new InvalidOperationException($"Revision '{changeVector}' of '{row.Id}' has the hash of revision '{twin.ChangeVector}' of another document");
 
                     flags |= twin.Flags;
-                    if (twin.Flags.Contain(DocumentFlags.Conflicted))
+                    if (twin.Flags.Contain(DocumentFlags.Conflicted) || twin.Flags.Contain(DocumentFlags.ForceCreated))
                     {
-                        // the twin brought the Conflicted flag: keep its etag, so whoever had not received it still will
+                        // keep the twin's etag: whoever had not received it still will, and an older revision tombstone does not delete it
                         etag = twin.Etag;
                         transactionMarker = twin.TransactionMarker;
                     }
@@ -444,7 +444,18 @@ namespace Raven.Server.Documents.Revisions
                     _document = key.Clone(context.Allocator);
                     _rows++;
                     using (Slice.External(context.Allocator, key.Content, changeVectorStart, changeVectorSize, out var changeVector))
-                        MoveRevisionAttachmentToHashedKey(context, table, holder.Reader, key, changeVector);
+                    {
+                        if (RevisionIsGone(context, table, changeVector))
+                        {
+                            // its revision tombstone may be purged already, so the tombstone pass would not reach it
+                            using (Slice.External(context.Allocator, key, changeVectorStart + changeVectorSize + 1, out var revisionPrefix))
+                                DeleteRevisionAttachments(context, revisionPrefix);
+                        }
+                        else
+                        {
+                            MoveRevisionAttachmentToHashedKey(context, table, holder.Reader, key, changeVector);
+                        }
+                    }
 
                     // checked after a move, not before: every call moves at least one row, so a resumed document always moves on
                     if (CanContinueBatch(context) == false)
@@ -457,6 +468,18 @@ namespace Raven.Server.Documents.Revisions
 
             _document = documentPrefix;
             return Scan.Completed;
+        }
+
+        // An attachment row under a 6.2 key whose revision has no row under either key (the document's revisions were moved before
+        // its attachments): left by a delete on 6.2
+        private static bool RevisionIsGone(DocumentsOperationContext context, Table table, Slice changeVector)
+        {
+            if (SliceComparer.Equals(table.Name, AttachmentsMetadataSlice) == false)
+                return false;
+
+            var revisions = new Table(context.DocumentDatabase.DocumentsStorage.RevisionsStorage.RevisionsSchema, context.Transaction.InnerTransaction);
+            using (RevisionsStorage.GetRevisionKeyHashSlice(context.Allocator, changeVector, out var hash))
+                return revisions.VerifyKeyExists(hash) == false && revisions.VerifyKeyExists(changeVector) == false;
         }
 
         private static void MoveRevisionAttachmentToHashedKey(DocumentsOperationContext context, Table table, TableValueReader row, Slice key,
@@ -555,8 +578,10 @@ namespace Raven.Server.Documents.Revisions
                     {
                         using var revision = RevisionsStorage.TableValueToRevision(context, ref revisionRow, DocumentFields.LowerId | DocumentFields.Data);
                         if (revision.LowerId.AsReadOnlySpan().SequenceEqual(lowerId.AsReadOnlySpan()) == false ||
-                            tombstone.Flags.Contain(DocumentFlags.Artificial | DocumentFlags.FromResharding) ||
-                            revision.Flags.Contain(DocumentFlags.ForceCreated))
+                            tombstone.Flags.Contain(DocumentFlags.Artificial | DocumentFlags.FromResharding))
+                            return;
+
+                        if (revision.Flags.Contain(DocumentFlags.ForceCreated) && revision.Etag > tombstone.Etag)
                             return;
 
                         var owner = storage.RevisionsStorage.EnsureRevisionTableCreated(tx, storage.ExtractCollectionName(context, revision.Data));
@@ -718,7 +743,7 @@ namespace Raven.Server.Documents.Revisions
 
         private void MarkStorageHashed(Transaction tx)
         {
-            if (_documentsStorage.Environment.IsNew)
+            if (tx.LowLevelTransaction.Environment.IsNew)
                 WriteAllRevisionRowsHashed(tx);
 
             _storageHashed = AllRevisionRowsHashed(tx);

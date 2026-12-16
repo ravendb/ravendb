@@ -2232,12 +2232,13 @@ namespace Raven.Server.Documents
         // Called once per merged write transaction, under the write lock, right before commit.
         public void EnsureLastEtagIsPersisted(DocumentsOperationContext context)
         {
-            var etagTree = context.Transaction.InnerTransaction.ReadTree(EtagsSlice);
+            var tx = context.Transaction.InnerTransaction;
             var etag = _lastEtag;
-            if (etagTree.ReadInt64OrDefault(LastEtagSlice, 0) == etag)
+            // a reload starts from ReadLastEtag, so write only when no row it reads holds the last etag (that row was deleted, or the etag left none)
+            if (ReadLastEtag(tx) == etag)
                 return;
             using (Slice.External(context.Allocator, (byte*)&etag, sizeof(long), out Slice etagSlice))
-                etagTree.Add(LastEtagSlice, etagSlice);
+                tx.ReadTree(EtagsSlice).Add(LastEtagSlice, etagSlice);
         }
 
         public (long Etag, string ChangeVector) CreateTombstone(DocumentsOperationContext context,

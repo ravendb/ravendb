@@ -64,6 +64,10 @@ namespace InterversionTests.Revisions
             Raven.Server.Documents.DocumentDatabase restoredDatabase =
                 await Server.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(restoreDb);
 
+            // The record's token: the cleanup sets the storage marker, never this, so it is false whenever the cleanup runs.
+            Assert.False(restoredDatabase.SupportedFeatures.SupportedFeatureTypes.HashedRevisionPk,
+                "v6.2.8 snapshot must NOT carry the HashedRevisionPk token on its record.");
+
             // The revisions key cleanup starts at load and, on 2 documents, may already be done (and set the flag) by now.
             // Read the flag first: the cleanup stores its state before it sets the flag.
             var hashedRevisionPk = restoredDatabase.DocumentsStorage.RevisionsStorage.HashedRevisionPk;
