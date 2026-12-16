@@ -61,6 +61,8 @@ namespace Raven.Server.Documents.Revisions
                     {
                         if (_logger.IsInfoEnabled)
                             _logger.Info("Revisions key cleanup is done");
+
+                        _database.NotificationCenter.Dismiss(AlertRaised.GetKey(AlertReason.BackgroundTask_Error, TombstoneCleanerIdentifier));
                         return;
                     }
 
@@ -447,8 +449,7 @@ namespace Raven.Server.Documents.Revisions
                     {
                         if (RevisionIsGone(context, table, changeVector))
                         {
-                            // its revision tombstone may be purged already, so the tombstone pass would not reach it
-                            using (Slice.External(context.Allocator, key, changeVectorStart + changeVectorSize + 1, out var revisionPrefix))
+                            using (Slice.External(context.Allocator, _document, changeVectorStart + changeVectorSize + 1, out var revisionPrefix))
                                 DeleteRevisionAttachments(context, revisionPrefix);
                         }
                         else
@@ -588,7 +589,7 @@ namespace Raven.Server.Documents.Revisions
                         owner.Delete(revision.StorageId);
 
                         using (RevisionsStorage.GetKeyPrefix(context.Allocator, lowerId, out var lowerIdPrefix))
-                            storage.RevisionsStorage.UpdateRevisionCountsByOne(context, revision.Flags, lowerIdPrefix, owner, revision.Etag, increment: false);
+                            storage.RevisionsStorage.UpdateRevisionCountsByOne(context, revision.Flags, lowerIdPrefix, revision.Etag, increment: false);
                     }
 
                     using (AttachmentsStorage.BuildRevisionAttachmentPrefix(context, new RevisionKey(hash, changeVector), lowerId, out var prefixes))
@@ -739,7 +740,7 @@ namespace Raven.Server.Documents.Revisions
     {
         private bool _storageHashed;
 
-        internal bool HashedRevisionPk => _database.SupportedFeatures.SupportedFeatureTypes.HashedRevisionPk || _storageHashed;
+        internal bool HashedRevisionPk => _storageHashed;
 
         private void MarkStorageHashed(Transaction tx)
         {

@@ -1484,6 +1484,60 @@ namespace InterversionTests.Revisions
             await AssertForceCreatedAgainStaysAsync(chain.Sink.Url, chain.SinkDb, cv, ForceCreatedId);
         }
 
+        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
+        public async Task DeleteTwinByChangeVectorBeforeCleanup_IsRefused_AfterCleanup_DeletesTheRevision()
+        {
+            var chain = await SetupForceCreatedTwinsOnSink726Async();
+            using (var hold = HoldRevisionsKeyCleanup())
+            {
+                await UpgradeServerAsync("current", chain.Sink);
+                var under62Keys = RevisionRowsUnder62Keys(chain.Sink.Url, chain.SinkDb, ForceCreatedId);
+
+                using (var sinkStore = CreateStore(chain.Sink.Url, chain.SinkDb))
+                {
+                    var forceCreated = new List<string>();
+                    foreach (var kv in await RevisionFlagsAsync(sinkStore, ForceCreatedId))
+                    {
+                        if (kv.Value.Contains("ForceCreated"))
+                            forceCreated.Add(kv.Key);
+                    }
+
+                    string cvOf62Row = null;
+                    foreach (var listed in forceCreated)
+                    {
+                        if (under62Keys.Contains(listed))
+                            cvOf62Row = listed;
+                    }
+                    Assert.True(forceCreated.Count == 2 && cvOf62Row != null,
+                        $"precondition: the force-created revision is a 6.2 row and a hashed twin; force-created '{string.Join("', '", forceCreated)}', under 6.2 keys '{string.Join("', '", under62Keys)}'");
+
+                    Exception refused = null;
+                    try
+                    {
+                        await sinkStore.Maintenance.SendAsync(new DeleteRevisionsOperation(ForceCreatedId, new List<string> { cvOf62Row }, removeForceCreatedRevisions: true));
+                    }
+                    catch (Exception e)
+                    {
+                        refused = e;
+                    }
+                    Assert.True(refused != null && refused.Message.Contains("revisions key cleanup"),
+                        $"a delete by '{cvOf62Row}' before the cleanup has passed '{ForceCreatedId}' is refused; got: {refused?.Message ?? "no error"}");
+
+                    var left = RevisionsOfSameIdentity((await RevisionFlagsAsync(sinkStore, ForceCreatedId)).Keys, cvOf62Row);
+                    Assert.True(left.Count == 2, $"the refused delete left both rows, lists '{string.Join("', '", left)}'");
+
+                    hold.Release();
+                    await WaitForRevisionsKeyCleanupAsync(chain.Sink.Url, chain.SinkDb);
+
+                    await sinkStore.Maintenance.SendAsync(new DeleteRevisionsOperation(ForceCreatedId, new List<string> { cvOf62Row }, removeForceCreatedRevisions: true));
+                    left = RevisionsOfSameIdentity((await RevisionFlagsAsync(sinkStore, ForceCreatedId)).Keys, cvOf62Row);
+                    var found = await RevisionFoundAsync(sinkStore, cvOf62Row);
+                    Assert.True(left.Count == 0 && found == false,
+                        $"after the cleanup, a delete by '{cvOf62Row}' deletes the revision; lists '{string.Join("', '", left)}', found by it: {found}");
+                }
+            }
+        }
+
         // A 6.2 sink receives revisions with attachments from a 6.2 hub one item per batch and is upgraded in the middle of it;
         // the cleanup runs while the rest arrives. No revision may lose its attachment.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Attachments | RavenTestCategory.Interversion, RavenPlatform.Windows)]

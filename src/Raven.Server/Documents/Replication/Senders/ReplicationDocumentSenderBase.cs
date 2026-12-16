@@ -226,7 +226,7 @@ namespace Raven.Server.Documents.Replication.Senders
                         var hasModification = _lastEtag != _parent._lastSentDocumentEtag;
 
                         if (wasInterrupted == false)
-                            _lastEtag = _parent._database.DocumentsStorage.ReadLastEtag(documentsContext.Transaction.InnerTransaction);
+                            _lastEtag = Math.Max(_lastEtag, _parent._database.DocumentsStorage.ReadLastEtag(documentsContext.Transaction.InnerTransaction));
 
                         // ensure that the other server is aware that we skipped 
                         // on (potentially a lot of) documents to send, and we update

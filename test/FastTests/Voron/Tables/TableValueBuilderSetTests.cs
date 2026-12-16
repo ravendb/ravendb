@@ -537,6 +537,55 @@ namespace FastTests.Voron.Tables
             }
         }
 
+        [RavenFact(RavenTestCategory.Voron)]
+        public void SetAtCountAfterCompressedInsertAppendsColumn()
+        {
+            var first = new string('a', 4096);
+            var appended = new string('c', 4096);
+            TableSchema schema;
+
+            using (var tx = Env.WriteTransaction())
+            {
+                var etagIndex = new TableSchema.FixedSizeKeyIndexDef { Name = CompressionSlice, IsGlobal = true, StartIndex = 1 };
+                schema = new TableSchema()
+                    .CompressValues(etagIndex, true)
+                    .DefineFixedSizeIndex(etagIndex)
+                    .DefineKey(new TableSchema.IndexDef { StartIndex = 0, Count = 1 });
+                schema.Create(tx, "Items", 16);
+                var items = tx.OpenTable(schema, "Items");
+
+                using (Slice.From(tx.Allocator, "items/1", out Slice key))
+                using (Slice.From(tx.Allocator, first, out Slice firstValue))
+                using (Slice.From(tx.Allocator, appended, out Slice appendedValue))
+                using (items.Allocate(out TableValueBuilder builder))
+                {
+                    builder.Add(key);
+                    builder.Add(Bits.SwapBytes(1L));
+                    builder.Add(firstValue);
+                    long id = items.Insert(builder);
+                    Assert.True(items.GetInfoFor(id).IsCompressed);
+
+                    // the builder now holds the compressed bytes of the insert; appending with Set must drop them too
+                    builder.Set(builder.Count, appendedValue);
+                    items.Update(id, builder);
+                }
+
+                tx.Commit();
+            }
+
+            using (var tx = Env.ReadTransaction())
+            {
+                var items = tx.OpenTable(schema, "Items");
+                using (Slice.From(tx.Allocator, "items/1", out Slice key))
+                {
+                    Assert.True(items.ReadByKey(key, out TableValueReader reader));
+                    Assert.Equal(4, reader.Count);
+                    Assert.Equal(first, reader.ReadString(2));
+                    Assert.Equal(appended, reader.ReadString(3));
+                }
+            }
+        }
+
         private void CreateDocsTableWith(string key, string collection, long etag, string data)
         {
             using (var tx = Env.WriteTransaction())

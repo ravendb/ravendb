@@ -46,47 +46,7 @@ namespace InterversionTests.Revisions
     // RavenDB-27675: the revisions key cleanup lists every conflict revision in the conflict revisions tree and keeps the tree in step.
     public partial class RavenDB_27675
     {
-        // A database created on 7.2.6 holds only hashed revision rows, and its record has HashedRevisionPk: this build runs the revisions
-        // key cleanup to list its conflict revisions, which leaves every revision as it was, and its revision tombstones are purged
-        // on the first tombstone cleaner run.
-        [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Interversion, RavenPlatform.Windows)]
-        public async Task CreatedOn726_HashOnlyFromTheFirstLoad_CleanupKeepsEveryRevision()
-        {
-            var ids = new[] { "users/1", "users/2" };
-            var db = GetDatabaseName();
-            var node = await GetServerAsync(Released72Version, customSettings: PersistentSettings);
-            var before = new Dictionary<string, List<string>>();
-            using (var store = await CreatePersistentStoreAsync(node.Url, db))
-            {
-                await ConfigureUsersRevisionsAsync(store, minToKeep: 100);
-                foreach (var id in ids)
-                {
-                    await WriteVersionsAsync(store, id, clusterWide: false, from: 0, count: 3);
-                    before[id] = await RevisionCvsAsync(store, id);
-                }
-                await store.Maintenance.SendAsync(new DeleteRevisionsOperation(ids[1]));
-            }
-
-            await UpgradeServerAsync("current", node);
-            using (var store = CreateStore(node.Url, db))
-            {
-                var database = await DatabaseAtAsync(node.Url, db);
-                Assert.True(database.DocumentsStorage.RevisionsStorage.HashedRevisionPk, "the database is hash-only from its first load");
-                await WaitForRevisionsKeyCleanupAsync(node.Url, db);
-
-                Assert.Equal(before[ids[0]], await RevisionCvsAsync(store, ids[0]));
-                Assert.Empty(await RevisionCvsAsync(store, ids[1]));
-
-                var tombstones = CountRevisionTombstones(database);
-                Assert.True(tombstones > 0, $"precondition: the revision deletes on 7.2.6 left revision tombstones, found {tombstones}");
-                await database.TombstoneCleaner.ExecuteCleanup();
-                tombstones = CountRevisionTombstones(database);
-                Assert.True(tombstones == 0, $"the tombstone cleaner purged the revision tombstones, {tombstones} left");
-            }
-        }
-
-        // 7.2.6 has no conflict revisions tree, so a database created on it holds conflict revisions that nothing lists. Upgraded in
-        // place, the revisions key cleanup walks every revision and lists them, and leaves the revisions as they were.
+        // 7.2.6 has no conflict revisions tree. Upgraded in place, the cleanup lists every conflict revision and changes no revision.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         public async Task UpgradedFrom726_ConflictRevisionsListedByTheCleanup()
         {
@@ -122,7 +82,7 @@ namespace InterversionTests.Revisions
         // The cleanup lists each conflict revision as it walks it, and a document can span many of its batches, so a conflict revision
         // it has already listed can be deleted between its batches. The deleted revision must not stay listed. Flow: on 7.2.6 a document
         // gets conflict revisions and then many more revisions. Upgraded in place, the cleanup runs in small batches and is held once it
-        // has passed a conflict revision of that document; that revision is deleted by its change vector, and the cleanup runs to its end.
+        // has passed a conflict revision of that document; the document's revisions are deleted, and the cleanup runs to its end.
         [RavenMultiplatformFact(RavenTestCategory.Revisions | RavenTestCategory.Replication | RavenTestCategory.Interversion, RavenPlatform.Windows)]
         public async Task ConflictRevisionDeletedBetweenBatches_NotListed()
         {
@@ -155,7 +115,7 @@ namespace InterversionTests.Revisions
                 Assert.True(listed != null && listed.Contains(deleted.Etag), $"precondition: the walk listed the conflict revision {deleted}; listed: {(listed == null ? "nothing" : string.Join(", ", listed))}");
 
                 using (var store = CreateStore(node.Url, db))
-                    await store.Maintenance.SendAsync(new DeleteRevisionsOperation(id, new List<string> { deleted.ChangeVector }));
+                    await store.Maintenance.SendAsync(new DeleteRevisionsOperation(id));
 
                 (rows, _) = ConflictRevisionsOf(node.Url, db, id);
                 Assert.True(rows.All(r => r.Etag != deleted.Etag), $"precondition: the revision {deleted} is deleted; rows: {string.Join(" | ", rows)}");

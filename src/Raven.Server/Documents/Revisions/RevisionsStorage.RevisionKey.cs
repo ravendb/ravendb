@@ -7,7 +7,7 @@
 // Dual-form PK. Revision rows are addressed by two PK shapes: the canonical
 // hash form (`Blake2b-128(cv.Version)`, 22 bytes) and the legacy raw `cv.Version`
 // bytes. Lookups probe hash first; the raw probe is skipped once every revision
-// row of this storage is hashed (`DualForm`: the record's HashedRevisionPk, or the storage's). The full canonical CV travels into the
+// row of this storage is hashed (`DualForm`: the storage's HashedRevisionPk). The full canonical CV travels into the
 // writer via `RevisionsTableRow.FullChangeVector` and is written to
 // `RevisionsTable.FullChangeVector` (field 12) on Hashed-form rows. Legacy
 // 12-field rows have no field 12; readers dispatch on `tvr.Count` and fall

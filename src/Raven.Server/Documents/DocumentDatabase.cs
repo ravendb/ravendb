@@ -2398,8 +2398,6 @@ namespace Raven.Server.Documents
     public class SupportedFeatureTypes
     {
         public bool ThrowRevisionKeyTooBigFix;
-        // Gate matching the HashedRevisionPk wire token; suppresses the raw-form probe in DualFormProbe
-        // on born-clean databases.
         public bool HashedRevisionPk;
         public bool PullReplicationCompositeChangeVectors;
         public bool ThrowControlCharactersInIdentifier;

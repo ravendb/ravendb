@@ -407,7 +407,7 @@ namespace Raven.Server.Documents.Revisions
 
                 using (GetKeyPrefix(context, keys.Slices.LowerId, out Slice lowerIdPrefix))
                 {
-                    UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, table, etag);
+                    UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, etag);
                     DeleteOldRevisions(context, table, lowerIdPrefix, collectionName, configuration, nonPersistentFlags, changeVector, lastModifiedTicks, documentDeleted: false, skipForceCreated: false);
                 }
             }
@@ -712,7 +712,7 @@ namespace Raven.Server.Documents.Revisions
                 {
                     var deletedFlags = TableValueToFlags((int)RevisionsTable.Flags, ref deleted.Reader);
                     var deletedRevisionEtag = TableValueToEtag((int)RevisionsTable.Etag, ref deleted.Reader);
-                    UpdateRevisionCountsByOne(context, deletedFlags, prefixSlice, table, deletedRevisionEtag, increment: false);
+                    UpdateRevisionCountsByOne(context, deletedFlags, prefixSlice, deletedRevisionEtag, increment: false);
                 }
 
                 return true;
@@ -858,7 +858,7 @@ namespace Raven.Server.Documents.Revisions
                 DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
 
                 deleted++;
-                UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, table, lastRevisionToDelete.Etag, increment: false);
+                UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, lastRevisionToDelete.Etag, increment: false);
                 lastRevisionToDelete = revision;
             }
 
@@ -875,7 +875,7 @@ namespace Raven.Server.Documents.Revisions
                 {
                     DeleteRevisionFromTable(context, table, writeTables, lastRevisionToDelete, collectionName, changeVector, lastModifiedTicks, tombstoneFlags);
                     deleted++;
-                    UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, table, lastRevisionToDelete.Etag, increment: false);
+                    UpdateRevisionCountsByOne(context, lastRevisionToDelete.Flags, lowerIdPrefix, lastRevisionToDelete.Etag, increment: false);
                 }
             }
 
@@ -1501,7 +1501,7 @@ namespace Raven.Server.Documents.Revisions
                     {
                         var deletedFlags = TableValueToFlags((int)RevisionsTable.Flags, ref tvr);
                         var deletedRevisionEtag = TableValueToEtag((int)RevisionsTable.Etag, ref tvr);
-                        UpdateRevisionCountsByOne(context, deletedFlags, prefixSlice, table, deletedRevisionEtag, increment: false);
+                        UpdateRevisionCountsByOne(context, deletedFlags, prefixSlice, deletedRevisionEtag, increment: false);
                     }
 
                     revisionEtag = TableValueToEtag((int)RevisionsTable.Etag, ref tvr);
@@ -1557,7 +1557,7 @@ namespace Raven.Server.Documents.Revisions
             return numbers.Increment(prefixedLowerId, delta);
         }
 
-        internal void UpdateRevisionCountsByOne(DocumentsOperationContext context, DocumentFlags flags, Slice lowerIdPrefix, Table table, long etag, bool increment = true)
+        internal void UpdateRevisionCountsByOne(DocumentsOperationContext context, DocumentFlags flags, Slice lowerIdPrefix, long etag, bool increment = true)
         {
             var count = IncrementCountOfRevisions(context, lowerIdPrefix, increment ? 1 : -1);
 
@@ -1681,7 +1681,7 @@ namespace Raven.Server.Documents.Revisions
                     FullChangeVector = changeVector
                 });
 
-                UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, table, newEtag);
+                UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, newEtag);
                 DeleteOldRevisions(context, table, lowerIdPrefix, collectionName, configuration, nonPersistentFlags, changeVector, lastModifiedTicks,
                     documentDeleted: true, skipForceCreated: false);
             }
@@ -2386,7 +2386,7 @@ namespace Raven.Server.Documents.Revisions
                     FullChangeVector = changeVector
                 });
 
-                UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, table, newEtag);
+                UpdateRevisionCountsByOne(context, flags, lowerIdPrefix, newEtag);
             }
         }
 

@@ -54,7 +54,7 @@ namespace SlowTests.Server.Replication
                 await source.Maintenance.SendAsync(new DeleteOngoingTaskOperation(replication[0].TaskId, OngoingTaskType.Replication));
 
                 // Purging the tombstone leaves the mentor's last etag without a row.
-                await mentor.TombstoneCleaner.ExecuteCleanup();
+                Assert.Equal(1, await mentor.TombstoneCleaner.ExecuteCleanup());
 
                 var added = await store.Maintenance.Server.SendAsync(new AddDatabaseNodeOperation(store.Database, newTag));
                 await Cluster.WaitForRaftIndexToBeAppliedInClusterAsync(added.RaftCommandIndex, nodes: nodes);

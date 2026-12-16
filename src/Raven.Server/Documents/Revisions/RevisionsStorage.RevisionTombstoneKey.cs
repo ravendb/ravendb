@@ -408,7 +408,7 @@ namespace Raven.Server.Documents.Revisions
                     var revisionFlags = TableValueToFlags((int)RevisionsTable.Flags, ref revTvr);
                     owner.Delete(revTvr.Id);
                     using (GetKeyPrefix(context.Allocator, tombstoneKey.DocIdSlice, out Slice prefixSlice))
-                        UpdateRevisionCountsByOne(context, revisionFlags, prefixSlice, revisionsTable, revisionEtag, increment: false);
+                        UpdateRevisionCountsByOne(context, revisionFlags, prefixSlice, revisionEtag, increment: false);
                 }
                 else
                 {

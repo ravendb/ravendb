@@ -150,6 +150,8 @@ namespace Voron.Data.Tables
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void Set(int index, ref PtrSize ptr)
         {
+            Compression.Reset(); // a compression tried before holds the old value
+
             if (index == _values.Count)
             {
                 Add(ref ptr);
@@ -162,7 +164,6 @@ namespace Voron.Data.Tables
             _size += ptr.Size - _values[index].Size;
             _values[index] = ptr;
             _isDirty = true;
-            Compression.Reset(); // a compression tried before holds the old value
         }
 
         [DoesNotReturn]
