@@ -55,13 +55,18 @@ internal enum ProblemKind
 }
 
 /// <summary>One field or property assignment in a reader.</summary>
+/// <param name="DeclaringType">
+/// Set when a more derived type declares a member with the same name, which reflection does not count as hiding this one:
+/// the member is then set through a cast to this type.
+/// </param>
 internal sealed record MemberModel(
     string Name,
     MemberReadKind Kind,
     string MemberTypeDisplay,
     string? Helper,
     EquatableArray<string> TypeArguments,
-    EquatableArray<ArgumentModel> Arguments);
+    EquatableArray<ArgumentModel> Arguments,
+    string? DeclaringType = null);
 
 internal enum MemberReadKind
 {

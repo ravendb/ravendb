@@ -259,6 +259,9 @@ namespace Raven.Server.ServerWide
         [JsonDeserializer]
         public static partial ShardingConfiguration ShardingConfiguration(BlittableJsonReaderObject json);
 
+        [JsonDeserializer]
+        public static partial PublishedServerUrls PublishedServerUrls(BlittableJsonReaderObject json);
+
         public static readonly Dictionary<string, Func<BlittableJsonReaderObject, CommandBase>> Commands = new Dictionary<string, Func<BlittableJsonReaderObject, CommandBase>>
         {
             [nameof(UnregisterReplicationHubAccessCommand)] = UnregisterReplicationHubAccessCommand,

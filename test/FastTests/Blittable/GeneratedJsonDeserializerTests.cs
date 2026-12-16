@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Json;
+using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands;
 using Sparrow;
@@ -27,7 +28,8 @@ namespace FastTests.Blittable
         [
             typeof(JsonDeserializationClient),
             typeof(JsonDeserializationServer),
-            typeof(JsonDeserializationCluster)
+            typeof(JsonDeserializationCluster),
+            typeof(JsonDeserializationRachis)
         ];
 
         private static readonly MethodInfo GenerateRoutine = typeof(JsonDeserializationBase)

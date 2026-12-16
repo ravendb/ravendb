@@ -331,7 +331,7 @@ namespace Raven.Server.Rachis
                                     readWatcher.Restart();
                                     try
                                     {
-                                        aer = _connection.Read<AppendEntriesResponse>(context);
+                                        aer = _connection.Read(context, JsonDeserializationRachis.AppendEntriesResponse);
                                     }
                                     finally
                                     {
@@ -603,7 +603,7 @@ namespace Raven.Server.Rachis
                 _debugRecorder.Record("Sending snapshot is completed, waiting for an ack from the follower");
                 while (true)
                 {
-                    var aer = _connection.Read<InstallSnapshotResponse>(context);
+                    var aer = _connection.Read(context, JsonDeserializationRachis.InstallSnapshotResponse);
                     if (aer.Done)
                     {
                         UpdateLastMatchFromFollower(aer.LastLogIndex);
@@ -875,7 +875,7 @@ namespace Raven.Server.Rachis
                 UpdateLastSend("Negotiation");
                 _connection.Send(context, lln);
 
-                var llr = _connection.Read<LogLengthNegotiationResponse>(context);
+                var llr = _connection.Read(context, JsonDeserializationRachis.LogLengthNegotiationResponse);
 
                 FollowerCommandsVersion = GetFollowerVersion(llr);
                 _leader.PeersVersion[_tag] = FollowerCommandsVersion;
@@ -963,7 +963,7 @@ namespace Raven.Server.Rachis
                     }
                     UpdateLastSend("Negotiation 2");
                     _connection.Send(context, lln);
-                    llr = _connection.Read<LogLengthNegotiationResponse>(context);
+                    llr = _connection.Read(context, JsonDeserializationRachis.LogLengthNegotiationResponse);
                     if (_engine.Log.IsDebugEnabled)
                     {
                         _engine.Log.Debug($"Got LogLengthNegotiationResponse from {_tag} with term {llr.CurrentTerm} " +

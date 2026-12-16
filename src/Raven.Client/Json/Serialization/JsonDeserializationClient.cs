@@ -463,8 +463,15 @@ namespace Raven.Client.Json.Serialization
         [JsonDeserializer]
         internal static partial TimeSeriesIndexDefinition TimeSeriesIndexDefinition(BlittableJsonReaderObject json);
 
+        [JsonDeserializer]
+        internal static partial TimeSeriesRangeResult<TimeSeriesEntry> TimeSeriesRangeResult(BlittableJsonReaderObject json);
+
+        // The values of typed time series are the user's own classes, so their readers are built at runtime and kept here.
         internal static readonly ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>> CacheForTimeSeriesRangeResult =
-            new ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>>();
+            new ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>>
+            {
+                [typeof(TimeSeriesEntry)] = TimeSeriesRangeResult
+            };
 
         [JsonDeserializer]
         internal static partial GetRevisionsCountOperation.DocumentRevisionsCount DocumentRevisionsCount(BlittableJsonReaderObject json);

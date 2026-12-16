@@ -1190,7 +1190,7 @@ namespace Raven.Server.Rachis
             }
 
             var json = new BlittableJsonReaderObject(reader.Base, reader.Length, context);
-            return JsonDeserializationRachis<ClusterTopology>.Deserialize(json);
+            return JsonDeserializationRachis.ClusterTopology(json);
         }
 
         public unsafe BlittableJsonReaderObject GetTopologyRaw(ClusterOperationContext context)

@@ -208,11 +208,11 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
             return Result();
         }
 
-        foreach ((ISymbol member, ITypeSymbol memberType) in SelectMembers(named, problems))
+        foreach ((ISymbol member, ITypeSymbol memberType, bool shadowed) in SelectMembers(named, problems))
         {
             MemberModel? model = PlanMember(member, memberType, problems);
             if (model != null)
-                members.Add(model);
+                members.Add(shadowed ? model with { DeclaringType = Symbols.Display(member.ContainingType) } : model);
         }
 
         callsPostDeserialization = named.AllInterfaces.Any(Symbols.IsPostJsonDeserialization);
@@ -264,15 +264,15 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
 
     // typeof(T).GetFields(Public | NonPublic | Instance) then typeof(T).GetProperties(Static | Public | NonPublic | Instance),
     // filtered as GenerateJsonDeserializationRoutine filters them. Reflection returns the type's own members first, then
-    // its bases', leaving out private members of bases and members a more derived type hides by name and type.
-    private List<(ISymbol Member, ITypeSymbol Type)> SelectMembers(INamedTypeSymbol type, List<ReaderProblem> problems)
+    // its bases', leaving out private members of bases and members a more derived type hides by name and signature.
+    private List<(ISymbol Member, ITypeSymbol Type, bool Shadowed)> SelectMembers(INamedTypeSymbol type, List<ReaderProblem> problems)
     {
         List<INamedTypeSymbol> levels = new();
         for (INamedTypeSymbol? level = type; level != null; level = level.BaseType)
             levels.Add(level);
 
-        List<(ISymbol, ITypeSymbol)> fields = new();
-        List<(ISymbol, ITypeSymbol)> properties = new();
+        List<(ISymbol, ITypeSymbol, bool)> fields = new();
+        List<(ISymbol, ITypeSymbol, bool)> properties = new();
 
         for (int depth = 0; depth < levels.Count; depth++)
         {
@@ -294,7 +294,8 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                     if (Symbols.HasAttribute(field, Symbols.JsonDeserializationIgnoreAttribute))
                         continue;
 
-                    if (IsHidden(levels, depth, field, field.Type, problems))
+                    MemberVisibility fieldVisibility = Visibility(levels, depth, field);
+                    if (fieldVisibility == MemberVisibility.Hidden)
                         continue;
 
                     if (field.IsReadOnly)
@@ -309,7 +310,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                         continue;
                     }
 
-                    fields.Add((field, field.Type));
+                    fields.Add((field, field.Type, fieldVisibility == MemberVisibility.Shadowed));
                 }
                 else if (member is IPropertySymbol property)
                 {
@@ -323,7 +324,8 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                     if (property.SetMethod == null || Symbols.HasPropertyAttribute(property, Symbols.JsonDeserializationIgnoreAttribute))
                         continue;
 
-                    if (IsHidden(levels, depth, property, property.Type, problems))
+                    MemberVisibility propertyVisibility = Visibility(levels, depth, property);
+                    if (propertyVisibility == MemberVisibility.Hidden)
                         continue;
 
                     if (property.IsStatic)
@@ -357,7 +359,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                         continue;
                     }
 
-                    properties.Add((property, property.Type));
+                    properties.Add((property, property.Type, propertyVisibility == MemberVisibility.Shadowed));
                 }
             }
         }
@@ -366,28 +368,45 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
         return fields;
     }
 
-    private static bool IsHidden(List<INamedTypeSymbol> levels, int depth, ISymbol member, ITypeSymbol memberType, List<ReaderProblem> problems)
+    private enum MemberVisibility
     {
+        Visible,
+
+        /// <summary>Reflection leaves the member out, the routine built at runtime does not set it.</summary>
+        Hidden,
+
+        /// <summary>Reflection returns the member, but a derived member with the same name hides it from C# by name.</summary>
+        Shadowed
+    }
+
+    // Reflection hides a field or property of a base type when a more derived type declares one of the same kind, name and
+    // signature, or overrides it. The signature is the declared one, before type arguments are substituted:
+    // TimeSeriesRangeResult<TValues>.Entries (TValues[]) does not hide TimeSeriesRangeResult.Entries (TimeSeriesEntry[]),
+    // even in TimeSeriesRangeResult<TimeSeriesEntry>, so the runtime routine sets both.
+    private static MemberVisibility Visibility(List<INamedTypeSymbol> levels, int depth, ISymbol member)
+    {
+        bool shadowed = false;
         for (int i = 0; i < depth; i++)
         {
             foreach (ISymbol derived in levels[i].GetMembers(member.Name))
             {
-                if (derived.IsStatic || derived is not (IFieldSymbol or IPropertySymbol))
+                shadowed = true;
+
+                if (derived.IsStatic || derived.Kind != member.Kind)
                     continue;
 
                 if (derived is IPropertySymbol derivedProperty && member is IPropertySymbol property && Symbols.Overrides(derivedProperty, property))
-                    return true;
+                    return MemberVisibility.Hidden;
 
-                ITypeSymbol derivedType = derived is IFieldSymbol f ? f.Type : ((IPropertySymbol)derived).Type;
-                if (derived.Kind == member.Kind && SymbolEqualityComparer.Default.Equals(derivedType, memberType))
-                    return true;
-
-                problems.Add(Unsupported($"'{member.Name}' is declared in '{Symbols.Display(levels[i])}' and in its base '{Symbols.Display(member.ContainingType)}' with different kinds or types"));
-                return true;
+                if (SymbolEqualityComparer.Default.Equals(DeclaredType(derived), DeclaredType(member)))
+                    return MemberVisibility.Hidden;
             }
         }
 
-        return false;
+        return shadowed ? MemberVisibility.Shadowed : MemberVisibility.Visible;
+
+        static ITypeSymbol DeclaredType(ISymbol symbol) =>
+            symbol is IFieldSymbol field ? field.OriginalDefinition.Type : ((IPropertySymbol)symbol).OriginalDefinition.Type;
     }
 
     // JsonDeserializationBase.GetValue

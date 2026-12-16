@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Server.Json;
 using Sparrow.Json;
 
 namespace Raven.Server.Documents.AI.Settings;
@@ -17,7 +18,7 @@ internal static class AzureOpenAiShared
 
     public static AiError ParseAzureError(BlittableJsonReaderObject content, HttpResponseMessage response)
     {
-        var error = AzureOpenAiErrorHolder.Deserializer(content).error;
+        var error = JsonDeserializationServer.AzureOpenAiErrorHolder(content).error;
         ErrorType errorType;
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
@@ -149,13 +150,12 @@ internal static class AzureOpenAiShared
         return ErrorType.Other429;
     }
 
-    private class AzureOpenAiErrorHolder
+    internal sealed class AzureOpenAiErrorHolder
     {
-        public static readonly Func<BlittableJsonReaderObject, AzureOpenAiErrorHolder> Deserializer = JsonDeserializationBase.GenerateJsonDeserializationRoutine<AzureOpenAiErrorHolder>();
         public AzureOpenAiError error { get; set; }
     }
 
-    private class AzureOpenAiError
+    internal sealed class AzureOpenAiError
     {
         public string code { get; set; }
         public string message { get; set; }

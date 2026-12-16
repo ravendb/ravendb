@@ -315,7 +315,10 @@ internal static class JsonReaderEmitter
 
             foreach (MemberModel member in reader.Members)
             {
-                string name = $"nameof({type}.{member.Name})";
+                // A base member that a derived member of the same name shadows is reached through a cast to its own type.
+                string owner = member.DeclaringType == null ? type : Type(member.DeclaringType);
+                string name = $"nameof({owner}.{member.Name})";
+                string target = member.DeclaringType == null ? $"{result}.{member.Name}" : $"(({owner}){result}).{member.Name}";
                 string typeArguments = member.TypeArguments.Count == 0 ? string.Empty : "<" + string.Join(", ", member.TypeArguments.Select(Type)) + ">";
                 string memberType = Type(member.MemberTypeDisplay);
 
@@ -325,20 +328,20 @@ internal static class JsonReaderEmitter
                     {
                         string local = Local(member.Name, locals);
                         Line($"if ({parameter}.TryGet{typeArguments}({name}, out {memberType} {local}))");
-                        Line($"    {result}.{member.Name} = {local};");
+                        Line($"    {target} = {local};");
                         break;
                     }
                     case MemberReadKind.TryGetHelper:
                     {
                         string local = Local(member.Name, locals);
                         Line($"if ({Helpers}.{member.Helper}({parameter}, {name}, out {memberType} {local}))");
-                        Line($"    {result}.{member.Name} = {local};");
+                        Line($"    {target} = {local};");
                         break;
                     }
                     default:
                     {
                         IEnumerable<string> arguments = new[] { parameter, name }.Concat(member.Arguments.Select(Argument));
-                        Line($"{result}.{member.Name} = {Helpers}.{member.Helper}{typeArguments}({string.Join(", ", arguments)});");
+                        Line($"{target} = {Helpers}.{member.Helper}{typeArguments}({string.Join(", ", arguments)});");
                         break;
                     }
                 }

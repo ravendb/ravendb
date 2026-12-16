@@ -50,6 +50,7 @@ using Raven.Server.Documents.ETL.Providers.Queue.Test;
 using Raven.Server.Documents.ETL.Providers.Raven.Test;
 using Raven.Server.Documents.ETL.Providers.RelationalDatabase.Common;
 using Raven.Server.Documents.Handlers;
+using Raven.Server.Documents.AI.Settings;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Raven.Server.Documents.Handlers.Debugging;
 using Raven.Server.Documents.Handlers.Processors.Replication;
@@ -63,6 +64,7 @@ using Raven.Server.Documents.QueueSink.Test;
 using Raven.Server.Documents.Replication;
 using Raven.Server.Documents.Replication.Stats;
 using Raven.Server.Documents.Revisions;
+using Raven.Server.Documents.Sharding.Handlers.ContinuationTokens;
 using Raven.Server.Documents.Sharding.Operations;
 using Raven.Server.Documents.Studio;
 using Raven.Server.Documents.TcpHandlers;
@@ -519,6 +521,18 @@ namespace Raven.Server.Json
         
         [JsonDeserializer]
         public static partial CdcSinkTaskState CdcSinkTaskState(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        internal static partial AzureOpenAiShared.AzureOpenAiErrorHolder AzureOpenAiErrorHolder(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        internal static partial GoogleChatCompletionProvider.GoogleErrorHolder GoogleErrorHolder(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        internal static partial OpenAiShared.OpenAiErrorHolder OpenAiErrorHolder(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        public static partial ShardedPagingContinuation ShardedPagingContinuation(BlittableJsonReaderObject json);
 
         public sealed partial class Parameters
         {
