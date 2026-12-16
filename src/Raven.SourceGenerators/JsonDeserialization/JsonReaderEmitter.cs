@@ -15,11 +15,10 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 /// </summary>
 internal static class JsonReaderEmitter
 {
+    // Every generated file declares 'using BJRO = global::Sparrow.Json.BlittableJsonReaderObject;' and writes BJRO in its place.
+    // Anything else named BJRO that a [JsonDeserializer] method can see hides the alias, and the generated file then fails to compile.
     private const string Blittable = "global::Sparrow.Json.BlittableJsonReaderObject";
-
-    // A generated file declares 'using BJRO = global::Sparrow.Json.BlittableJsonReaderObject;' and writes BJRO in its place,
-    // unless something else named BJRO is visible to one of its methods (RootModel.BlittableAliasIsFree).
-    public const string BlittableAlias = "BJRO";
+    private const string BlittableAlias = "BJRO";
     private static readonly Regex BlittableInTypeName = new(@"global::Sparrow\.Json\.BlittableJsonReaderObject(?!\w)");
     private const string Helpers = "global::Sparrow.Json.JsonDeserializationBase";
     private const string StringDictionaryAttribute = "global::Sparrow.Json.JsonDeserializationStringDictionaryAttribute";
@@ -49,7 +48,6 @@ internal static class JsonReaderEmitter
         private readonly SortedDictionary<string, string> _stringDictionaryFields = new(StringComparer.Ordinal);
         private readonly HashSet<string> _takenNames = new(StringComparer.Ordinal);
         private readonly StringBuilder _builder = new();
-        private string _blittable = Blittable;
         private int _indent;
 
         public void Emit()
@@ -69,9 +67,6 @@ internal static class JsonReaderEmitter
 
             foreach (string name in valid[0].TopLevelMemberNames)
                 _takenNames.Add(name);
-
-            if (valid.All(r => r.BlittableAliasIsFree))
-                _blittable = BlittableAlias;
 
             foreach (RootModel root in valid)
             {
@@ -195,11 +190,8 @@ internal static class JsonReaderEmitter
             Line("#pragma warning disable CS0612, CS0618 // members are read whether or not they are obsolete, like the routines built at runtime do");
             Line();
 
-            if (_blittable == BlittableAlias)
-            {
-                Line($"using {BlittableAlias} = {Blittable};");
-                Line();
-            }
+            Line($"using {BlittableAlias} = {Blittable};");
+            Line();
 
             if (first.Namespace != null)
             {
@@ -228,7 +220,7 @@ internal static class JsonReaderEmitter
             foreach (RootModel root in roots.Where(r => r.ContainingTypes.Count == 1))
             {
                 Separate();
-                string header = $"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({_blittable} {root.ParameterName})";
+                string header = $"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({BlittableAlias} {root.ParameterName})";
                 if (ReferenceEquals(_owners[root.ReturnTypeKey], root))
                 {
                     Line(header);
@@ -243,7 +235,7 @@ internal static class JsonReaderEmitter
             foreach (string key in _withBody.Where(key => _owners.ContainsKey(key) == false))
             {
                 Separate();
-                Line($"private static {Type(key)} {_methodNames[key]}({_blittable} json)");
+                Line($"private static {Type(key)} {_methodNames[key]}({BlittableAlias} json)");
                 WriteBody(key, "json");
             }
 
@@ -276,7 +268,7 @@ internal static class JsonReaderEmitter
                         Line();
                     separateInner = true;
 
-                    Line($"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({_blittable} {root.ParameterName}) => " +
+                    Line($"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({BlittableAlias} {root.ParameterName}) => " +
                          $"{root.GroupKey}.{_methodNames[root.ReturnTypeKey]}({root.ParameterName});");
                 }
 
@@ -372,9 +364,8 @@ internal static class JsonReaderEmitter
             };
         }
 
-        /// <summary>The type as written in the generated file, with BlittableJsonReaderObject as BJRO where the alias is declared.</summary>
-        private string Type(string display) =>
-            _blittable == BlittableAlias ? BlittableInTypeName.Replace(display, BlittableAlias) : display;
+        /// <summary>The type as written in the generated file, with BlittableJsonReaderObject as BJRO.</summary>
+        private static string Type(string display) => BlittableInTypeName.Replace(display, BlittableAlias);
 
         private static string Local(string memberName, HashSet<string> locals)
         {

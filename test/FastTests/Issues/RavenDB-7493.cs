@@ -1,9 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
-using FastTests.Blittable;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Json;
 using Raven.Server.ServerWide;
@@ -55,24 +52,6 @@ namespace FastTests.Issues
                 var emptyBlittable = context.ReadObject(djv, "goo");
 
                 var ea = new ExceptionAggregator("Could not create deserialization routines");
-
-                foreach (MethodInfo method in GeneratedJsonDeserializerTests.GetDeserializerMethods())
-                {
-                    ea.Execute(() =>
-                    {
-                        try
-                        {
-                            method.Invoke(null, [emptyBlittable]);
-                        }
-                        catch (TargetInvocationException e) when (e.InnerException != null)
-                        {
-                            if (e.InnerException.ToString().Contains("Failed to fetch property name")) // due to empty json we pass here, let's ignore it
-                                return;
-
-                            ExceptionDispatchInfo.Capture(e.InnerException).Throw();
-                        }
-                    });
-                }
 
                 foreach (var type in new []{ typeof(JsonDeserializationClient), typeof(JsonDeserializationCluster), typeof(JsonDeserializationServer) })
                 {

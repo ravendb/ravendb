@@ -33,15 +33,6 @@ namespace FastTests.Blittable
         private static readonly MethodInfo GenerateRoutine = typeof(JsonDeserializationBase)
             .GetMethod(nameof(JsonDeserializationBase.GenerateJsonDeserializationRoutine), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 
-        internal static IEnumerable<MethodInfo> GetDeserializerMethods()
-        {
-            foreach (Type type in DeserializationClasses)
-            {
-                foreach (MethodInfo method in GetDeserializerMethods(type))
-                    yield return method;
-            }
-        }
-
         private static IEnumerable<MethodInfo> GetDeserializerMethods(Type type)
         {
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -58,15 +49,6 @@ namespace FastTests.Blittable
         }
 
         [RavenFact(RavenTestCategory.Core)]
-        public void Every_deserialization_class_declares_deserializer_methods()
-        {
-            foreach (Type type in DeserializationClasses)
-                Assert.NotEmpty(GetDeserializerMethods(type));
-
-            Assert.Contains(GetDeserializerMethods(typeof(JsonDeserializationServer)), m => m.DeclaringType == typeof(JsonDeserializationServer.Parameters));
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
         public void Generated_deserializers_read_empty_json_like_runtime_routines()
         {
             AssertAllMatchRuntime(sample: false);
@@ -79,40 +61,23 @@ namespace FastTests.Blittable
         }
 
         [RavenFact(RavenTestCategory.Core)]
-        public void Generated_cluster_commands_read_json_like_runtime_routines()
+        public void Cluster_commands_are_registered_under_the_names_of_their_types()
         {
-            using (JsonOperationContext context = JsonOperationContext.ShortTermSingleUse())
-            {
-                List<string> failures = new();
-
-                foreach ((string name, Func<BlittableJsonReaderObject, CommandBase> read) in JsonDeserializationCluster.Commands)
-                {
-                    Type commandType = read.Method.ReturnType;
-                    Assert.Equal(name, commandType.Name);
-
-                    foreach (bool sample in new[] { false, true })
-                    {
-                        using (BlittableJsonReaderObject json = context.ReadObject(sample ? CreateSample(commandType, 0, new HashSet<Type>()) : new DynamicJsonValue(), "command"))
-                        {
-                            string failure = Compare(commandType, j => read(j), json);
-                            if (failure != null)
-                                failures.Add($"{name} ({(sample ? "sample" : "empty")} json): {failure}");
-                        }
-                    }
-                }
-
-                Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
-            }
+            // The readers are [JsonDeserializer] methods of JsonDeserializationCluster, so the tests above already compare them with the runtime routines.
+            foreach ((string name, Func<BlittableJsonReaderObject, CommandBase> read) in JsonDeserializationCluster.Commands)
+                Assert.Equal(name, read.Method.ReturnType.Name);
         }
 
         private void AssertAllMatchRuntime(bool sample)
         {
+            List<MethodInfo> methods = DeserializationClasses.SelectMany(GetDeserializerMethods).ToList();
+            Assert.All(DeserializationClasses, type => Assert.Contains(methods, m => m.DeclaringType == type));
+
             using (JsonOperationContext context = JsonOperationContext.ShortTermSingleUse())
             {
                 List<string> failures = new();
-                int compared = 0;
 
-                foreach (MethodInfo method in GetDeserializerMethods())
+                foreach (MethodInfo method in methods)
                 {
                     Type type = method.ReturnType;
                     DynamicJsonValue djv = sample ? CreateSample(type, 0, new HashSet<Type>()) : new DynamicJsonValue();
@@ -123,11 +88,8 @@ namespace FastTests.Blittable
                         if (failure != null)
                             failures.Add($"{method.DeclaringType.Name}.{method.Name}: {failure}");
                     }
-
-                    compared++;
                 }
 
-                Assert.True(compared > 300, $"Expected to compare all deserializer methods, but compared only {compared}");
                 Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
             }
         }
@@ -322,6 +284,7 @@ namespace FastTests.Blittable
         }
 
         // JSON with a value for every member the runtime routine assigns, so a member the generated reader misses shows up as a difference.
+        // The values depend on the member name and differ from the defaults, so a value read into the wrong member shows up too.
         private static DynamicJsonValue CreateSample(Type type, int depth, HashSet<Type> path)
         {
             DynamicJsonValue djv = new();
@@ -332,7 +295,7 @@ namespace FastTests.Blittable
             {
                 foreach ((string name, Type memberType, Func<object, object> _) in RuntimeMembers(type))
                 {
-                    if (TryCreateValue(memberType, depth, path, out object value))
+                    if (TryCreateValue(memberType, name, depth, path, out object value))
                         djv[name] = value;
                 }
             }
@@ -344,42 +307,43 @@ namespace FastTests.Blittable
             return djv;
         }
 
-        private static bool TryCreateValue(Type type, int depth, HashSet<Type> path, out object value)
+        private static bool TryCreateValue(Type type, string name, int depth, HashSet<Type> path, out object value)
         {
             Type underlying = Nullable.GetUnderlyingType(type) ?? type;
+            int seed = Seed(name);
 
             if (underlying == typeof(string) || underlying == typeof(object))
-                value = "value";
+                value = name;
             else if (underlying == typeof(char))
-                value = "c";
+                value = name.Substring(0, 1);
             else if (underlying == typeof(bool))
                 value = true;
             else if (underlying == typeof(float) || underlying == typeof(double) || underlying == typeof(decimal))
-                value = 1.5;
+                value = seed + 0.5;
             else if (underlying.IsPrimitive)
-                value = 7L;
+                value = (long)seed;
             else if (underlying.IsEnum)
-                value = LastEnumName(underlying);
+                value = EnumName(underlying, seed);
             else if (underlying == typeof(Guid))
-                value = "a2b4c6d8-0000-4000-8000-123456789abc";
+                value = new Guid(seed, 0, 0x4000, 0x80, 0, 0, 0, 0, 0, 0, 0).ToString();
             else if (underlying == typeof(DateTime))
-                value = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                value = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(seed);
             else if (underlying == typeof(DateTimeOffset))
-                value = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(2));
+                value = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.FromHours(2)).AddMinutes(seed);
             else if (underlying == typeof(TimeSpan))
-                value = "01:02:03";
+                value = TimeSpan.FromSeconds(seed).ToString("c");
             else if (underlying == typeof(Size))
-                value = 1024L;
+                value = seed * 1024L;
             else if (underlying == typeof(BlittableJsonReaderObject))
-                value = new DynamicJsonValue { ["Nested"] = 1L };
+                value = new DynamicJsonValue { [name] = (long)seed };
             else if (underlying == typeof(BlittableJsonReaderArray))
-                value = new DynamicJsonArray { 1L, 2L };
+                value = new DynamicJsonArray { (long)seed };
             else if (underlying.IsArray)
-                return TryCreateArray(underlying.GetElementType(), depth, path, out value);
+                return TryCreateArray(underlying.GetElementType(), name, depth, path, out value);
             else if (underlying.IsGenericType && IsDictionary(underlying.GetGenericTypeDefinition()))
-                return TryCreateDictionary(underlying.GetGenericArguments()[0], underlying.GetGenericArguments()[1], depth, path, out value);
+                return TryCreateDictionary(underlying.GetGenericArguments()[0], underlying.GetGenericArguments()[1], name, depth, path, out value);
             else if (underlying.IsGenericType && IsCollection(underlying.GetGenericTypeDefinition()))
-                return TryCreateArray(underlying.GetGenericArguments()[0], depth, path, out value);
+                return TryCreateArray(underlying.GetGenericArguments()[0], name, depth, path, out value);
             else if (underlying.IsInterface || underlying.IsAbstract || depth >= MaxSampleDepth)
                 value = null;
             else
@@ -388,17 +352,17 @@ namespace FastTests.Blittable
             return value != null;
         }
 
-        private static bool TryCreateArray(Type elementType, int depth, HashSet<Type> path, out object value)
+        private static bool TryCreateArray(Type elementType, string name, int depth, HashSet<Type> path, out object value)
         {
             value = null;
-            if (TryCreateValue(elementType, depth, path, out object item) == false)
+            if (TryCreateValue(elementType, name, depth, path, out object item) == false)
                 return false;
 
             value = new DynamicJsonArray { item };
             return true;
         }
 
-        private static bool TryCreateDictionary(Type keyType, Type valueType, int depth, HashSet<Type> path, out object value)
+        private static bool TryCreateDictionary(Type keyType, Type valueType, string name, int depth, HashSet<Type> path, out object value)
         {
             value = null;
 
@@ -407,18 +371,32 @@ namespace FastTests.Blittable
                 valueType != typeof(Dictionary<string, string[]>) && valueType != typeof(Dictionary<string, double[]>))
                 return false;
 
-            if (TryCreateValue(valueType, depth, path, out object item) == false)
+            if (TryCreateValue(valueType, name, depth, path, out object item) == false)
                 return false;
 
-            string key = keyType.IsEnum ? LastEnumName(keyType) : keyType == typeof(string) ? "Key" : "1";
+            int seed = Seed(name);
+            string key = keyType.IsEnum ? EnumName(keyType, seed) : keyType == typeof(string) ? name : seed.ToString();
             value = new DynamicJsonValue { [key] = item };
             return true;
         }
 
-        private static string LastEnumName(Type enumType)
+        // 1 to 100: never a default value, and it fits every numeric type, sbyte included.
+        private static int Seed(string name)
+        {
+            int hash = 17;
+            foreach (char c in name)
+                hash = unchecked(hash * 31 + c);
+
+            return (hash & int.MaxValue) % 100 + 1;
+        }
+
+        // A name whose value is not zero, so it differs from the default.
+        private static string EnumName(Type enumType, int seed)
         {
             string[] names = Enum.GetNames(enumType);
-            return names.Length == 0 ? "0" : names[^1];
+            string[] nonZero = names.Where(n => Enum.Parse(enumType, n).Equals(Activator.CreateInstance(enumType)) == false).ToArray();
+            string[] candidates = nonZero.Length > 0 ? nonZero : names;
+            return candidates.Length == 0 ? "0" : candidates[seed % candidates.Length];
         }
 
         private static bool IsDictionary(Type definition) => definition == typeof(Dictionary<,>) || definition == typeof(IDictionary<,>);

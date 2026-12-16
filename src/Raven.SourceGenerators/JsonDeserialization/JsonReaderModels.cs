@@ -14,7 +14,6 @@ internal sealed record RootModel(
     string? Namespace,
     EquatableArray<ContainingTypeModel> ContainingTypes,
     EquatableArray<string> TopLevelMemberNames,
-    bool BlittableAliasIsFree,
     string MethodName,
     string Modifiers,
     string ParameterName,

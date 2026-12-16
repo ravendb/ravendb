@@ -39,10 +39,6 @@ internal static class RootPlanner
             new ContainingTypeModel(t.TypeKind == TypeKind.Struct ? "struct" : "class", Symbols.Escape(t.Name))));
         EquatableArray<string> topLevelMemberNames = EquatableArray.From(topLevel.MemberNames.OrderBy(n => n, StringComparer.Ordinal));
 
-        // The generated file writes BJRO for BlittableJsonReaderObject through a using alias. Anything else named BJRO that
-        // the method can see (a member, an inherited member, a type in an enclosing namespace, a global using) would hide it.
-        bool blittableAliasIsFree = context.SemanticModel.LookupSymbols(syntax.SpanStart, name: JsonReaderEmitter.BlittableAlias).IsEmpty;
-
         string? methodProblem = ValidateMethod(method, syntax);
         if (methodProblem != null)
             return Invalid(JsonDeserializerDiagnostics.InvalidMethod, method.Name, methodProblem);
@@ -62,7 +58,6 @@ internal static class RootPlanner
             @namespace,
             containingTypeModels,
             topLevelMemberNames,
-            blittableAliasIsFree,
             Symbols.Escape(method.Name),
             Symbols.AccessibilityText(method.DeclaredAccessibility) + (syntax.Modifiers.Any(SyntaxKind.NewKeyword) ? " new" : string.Empty),
             Symbols.Escape(method.Parameters[0].Name),
@@ -74,7 +69,7 @@ internal static class RootPlanner
         RootModel Invalid(DiagnosticDescriptor descriptor, params string[] arguments)
         {
             DiagnosticModel diagnostic = new(descriptor.Id, new EquatableArray<string>(arguments), location);
-            return new RootModel(groupKey, hintName, @namespace, containingTypeModels, topLevelMemberNames, blittableAliasIsFree, method.Name, "private",
+            return new RootModel(groupKey, hintName, @namespace, containingTypeModels, topLevelMemberNames, method.Name, "private",
                 "json", string.Empty, EquatableArray<ReaderModel>.Empty, location, new EquatableArray<DiagnosticModel>(new[] { diagnostic }));
         }
     }

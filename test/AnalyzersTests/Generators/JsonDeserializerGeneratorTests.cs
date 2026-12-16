@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using AnalyzersTests.Framework;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Raven.SourceGenerators.JsonDeserialization;
@@ -12,12 +13,14 @@ using Xunit;
 namespace AnalyzersTests.Generators
 {
     /// <summary>
-    /// Covers the shape of the code JsonDeserializerGenerator writes and the errors it reports. Whether the generated readers
-    /// read JSON like the runtime routines is covered by FastTests.Blittable.GeneratedJsonDeserializerTests.
+    /// Covers what FastTests.Blittable.GeneratedJsonDeserializerTests cannot: the errors JsonDeserializerGenerator reports, which
+    /// RavenDB itself never triggers, and how much of its work Roslyn reuses after an edit. Whether the generated readers read
+    /// JSON like the runtime routines is checked there.
     /// </summary>
     public class JsonDeserializerGeneratorTests
     {
-        // Stand-ins for the Sparrow types the generator looks for and the generated code calls.
+        // Stand-ins for the Sparrow types the generator looks for and the generated code calls. The real attribute and helpers
+        // are internal to Sparrow, so a test compilation cannot use them.
         private const string SparrowStubs = """
             namespace Sparrow.Json
             {
@@ -26,7 +29,6 @@ namespace AnalyzersTests.Generators
 
                 internal sealed class BlittableJsonReaderObject
                 {
-                    public bool TryGet<T>(string name, out T value) { value = default; return false; }
                     public bool TryGet(string name, out string value) { value = null; return false; }
                 }
 
@@ -34,145 +36,70 @@ namespace AnalyzersTests.Generators
                 {
                     internal static System.Collections.Generic.List<T> ToList<T>(BlittableJsonReaderObject json, string name, System.Func<BlittableJsonReaderObject, T> converter) => new();
                     internal static T ToObject<T>(BlittableJsonReaderObject json, string name, System.Func<BlittableJsonReaderObject, T> converter) where T : new() => default;
-                    internal static T CreateEmpty<T>(BlittableJsonReaderObject json) where T : new() => new T();
                 }
             }
             """;
 
-        [RavenFact(RavenTestCategory.Core)]
-        public void Generated_readers_compile_and_share_one_reader_per_type()
-        {
-            const string source = """
-                using System.Collections.Generic;
-                using Sparrow.Json;
+        private const string OrderTypes = """
+            using System.Collections.Generic;
 
-                namespace App
+            namespace App
+            {
+                public class Order
                 {
-                    internal class Order
-                    {
-                        public string Id { get; set; }
-                        public BlittableJsonReaderObject Raw { get; set; }
-                        public long Total;
-                        public List<Line> Lines { get; set; }
-                        public Address ShipTo { get; set; }
-                        public List<long> Quantities { get; set; }
-                    }
+                    public string Id { get; set; }
+                    public List<Line> Lines { get; set; }
+                    public Address ShipTo { get; set; }
+                }
 
-                    public class Line
-                    {
-                        public string Product { get; set; }
-                    }
+                public class Line
+                {
+                    public string Product { get; set; }
+                }
 
-                    public class Address
-                    {
-                        public string City { get; set; }
-                    }
+                public class Address
+                {
+                    public string City { get; set; }
+                }
+            }
+            """;
 
-                    internal sealed partial class Readers : JsonDeserializationBase
+        private const string OrderReaders = """
+            using Sparrow.Json;
+
+            namespace App
+            {
+                internal sealed partial class Readers : JsonDeserializationBase
+                {
+                    [JsonDeserializer]
+                    public static partial Order Order(BlittableJsonReaderObject json);
+
+                    [JsonDeserializer]
+                    public static partial Line OrderLine(BlittableJsonReaderObject json);
+
+                    [JsonDeserializer]
+                    internal static partial Line SameLine(BlittableJsonReaderObject json);
+
+                    public sealed partial class Nested
                     {
                         [JsonDeserializer]
-                        public static partial Order Order(BlittableJsonReaderObject json);
-
-                        [JsonDeserializer]
-                        public static partial Line OrderLine(BlittableJsonReaderObject json);
-
-                        [JsonDeserializer]
-                        internal static partial Line SameLine(BlittableJsonReaderObject json);
-
-                        public sealed partial class Nested
-                        {
-                            [JsonDeserializer]
-                            public static partial Address Address(BlittableJsonReaderObject json);
-                        }
+                        public static partial Address Address(BlittableJsonReaderObject json);
                     }
                 }
-                """;
+            }
+            """;
 
-            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string generated) = Run(source);
+        private const string Unrelated = "namespace App { public static class Unrelated { public static int Value => 1; } }";
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void Generated_code_compiles_and_methods_returning_the_same_type_share_one_body()
+        {
+            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(OrderTypes, OrderReaders);
 
             Assert.Empty(diagnostics);
             Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-
-            Assert.Contains("using BJRO = global::Sparrow.Json.BlittableJsonReaderObject;", generated);
-            Assert.Contains("public static partial global::App.Order Order(BJRO json)", generated);
-            Assert.Contains("if (json.TryGet<BJRO>(nameof(global::App.Order.Raw), out BJRO raw))", generated);
-            Assert.Contains("ToList<global::App.Line>(json, nameof(global::App.Order.Lines), OrderLine)", generated);
-            Assert.Contains("ToObject<global::App.Address>(json, nameof(global::App.Order.ShipTo), Read_Address)", generated);
-            Assert.Contains("ToList<long>(json, nameof(global::App.Order.Quantities), global::Sparrow.Json.JsonDeserializationBase.CreateEmpty<long>)", generated);
-            Assert.Contains("private static global::App.Address Read_Address(BJRO json)", generated);
-            Assert.Contains("internal static partial global::App.Line SameLine(BJRO json) => OrderLine(json);", generated);
-            Assert.Contains("public static partial global::App.Address Address(BJRO json) => global::App.Readers.Read_Address(json);", generated);
-            Assert.Contains("if (json.TryGet<long>(nameof(global::App.Order.Total), out long total))", generated);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void Inherited_member_named_like_the_alias_keeps_the_full_type_name()
-        {
-            const string source = """
-                using Sparrow.Json;
-
-                namespace App
-                {
-                    public class Item
-                    {
-                        public string Name { get; set; }
-                    }
-
-                    internal class ReadersBase : JsonDeserializationBase
-                    {
-                        public static int BJRO;
-                    }
-
-                    internal sealed partial class Readers : ReadersBase
-                    {
-                        [JsonDeserializer]
-                        public static partial Item Item(BlittableJsonReaderObject json);
-                    }
-                }
-                """;
-
-            AssertFullTypeNameIsWritten(source);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void Type_named_like_the_alias_in_an_enclosing_namespace_keeps_the_full_type_name()
-        {
-            const string source = """
-                using Sparrow.Json;
-
-                namespace App
-                {
-                    public class BJRO
-                    {
-                    }
-
-                    public class Item
-                    {
-                        public string Name { get; set; }
-                    }
-                }
-
-                namespace App.Json
-                {
-                    internal sealed partial class Readers : JsonDeserializationBase
-                    {
-                        [JsonDeserializer]
-                        public static partial Item Item(BlittableJsonReaderObject json);
-                    }
-                }
-                """;
-
-            AssertFullTypeNameIsWritten(source);
-        }
-
-        private static void AssertFullTypeNameIsWritten(string source)
-        {
-            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string generated) = Run(source);
-
-            Assert.Empty(diagnostics);
-            Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-            Assert.DoesNotContain("using BJRO", generated);
-            Assert.Contains("public static partial global::App.Item Item(global::Sparrow.Json.BlittableJsonReaderObject json)", generated);
+            Assert.Contains("SameLine(BJRO json) => OrderLine(json);", generated);
+            Assert.Contains("Address(BJRO json) => global::App.Readers.Read_Address(json);", generated);
         }
 
         [RavenFact(RavenTestCategory.Core)]
@@ -200,7 +127,7 @@ namespace AnalyzersTests.Generators
                 }
                 """;
 
-            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string generated) = Run(source);
+            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
 
             Assert.Empty(diagnostics);
             Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
@@ -245,8 +172,6 @@ namespace AnalyzersTests.Generators
         {
             const string source = """
                 using Sparrow.Json;
-
-                namespace System.Runtime.CompilerServices { internal static class IsExternalInit { } }
 
                 namespace App
                 {
@@ -295,7 +220,7 @@ namespace AnalyzersTests.Generators
                 }
                 """;
 
-            (_, ImmutableArray<Diagnostic> diagnostics, string generated) = Run(source);
+            (_, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
 
             Diagnostic diagnostic = Assert.Single(diagnostics);
             Assert.Equal("RDBJSON003", diagnostic.Id);
@@ -322,7 +247,7 @@ namespace AnalyzersTests.Generators
                 }
                 """;
 
-            (_, ImmutableArray<Diagnostic> diagnostics, string generated) = Run(source);
+            (_, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
 
             Diagnostic diagnostic = Assert.Single(diagnostics);
             Assert.Equal("RDBJSON001", diagnostic.Id);
@@ -358,27 +283,93 @@ namespace AnalyzersTests.Generators
             Assert.Equal("RDBJSON002", diagnostic.Id);
         }
 
-        private static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics, string Generated) Run(string source)
+        // Planning walks every type a method reads, so it is too expensive to redo on every keystroke in an IDE. Roslyn reuses the
+        // previous result only while the planned models compare by content. Nothing else fails when that breaks, the generator
+        // just gets slow.
+        [RavenFact(RavenTestCategory.Core)]
+        public void Editing_an_unrelated_file_reuses_the_planned_methods()
         {
-            CSharpParseOptions parseOptions = new(LanguageVersion.Preview);
-            CSharpCompilation compilation = CSharpCompilation.Create(
-                assemblyName: "JsonDeserializerGeneratorTests",
-                syntaxTrees: [CSharpSyntaxTree.ParseText(SparrowStubs, parseOptions), CSharpSyntaxTree.ParseText(source, parseOptions)],
-                references: FrameworkReferences.Value,
-                options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            StepReasons reasons = RunTwice(unrelatedAfter: Unrelated.Replace("Value => 1", "Value => 2"));
 
-            GeneratorDriver driver = CSharpGeneratorDriver.Create([new JsonDeserializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
+            Assert.NotEmpty(reasons.Roots);
+            Assert.All(reasons.Roots, reason => Assert.True(
+                reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+                $"Planning gave a new value, reason '{reason}', after an edit to a file no method reads. RootModel no longer compares by content."));
+
+            Assert.NotEmpty(reasons.Output);
+            Assert.All(reasons.Output, reason => Assert.True(
+                reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+                $"The source output ran again, reason '{reason}', after an edit to a file no method reads."));
+        }
+
+        // The counterpart: the methods and the types they read live in different files, so the reuse must not be per file.
+        [RavenFact(RavenTestCategory.Core)]
+        public void Editing_a_read_type_in_another_file_plans_the_methods_again()
+        {
+            StepReasons reasons = RunTwice(typesAfter: OrderTypes.Replace("public string City { get; set; }", "public string City { get; set; } public string Street { get; set; }"));
+
+            Assert.Contains(IncrementalStepRunReason.Modified, reasons.Roots);
+            Assert.Contains(IncrementalStepRunReason.Modified, reasons.Output);
+        }
+
+        private static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics, string? Generated) Run(params string[] sources)
+        {
+            CSharpCompilation compilation = Compile(sources.Select(source => Parse(source, path: string.Empty)).ToArray());
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new JsonDeserializerGenerator().AsSourceGenerator()], parseOptions: ParseOptions);
             driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
 
-            string generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
+            string? generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
             return (output, diagnostics, generated);
         }
 
-        private static readonly Lazy<IReadOnlyList<MetadataReference>> FrameworkReferences = new(() =>
-            ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
-            .Split(Path.PathSeparator)
-            .Where(path => Path.GetFileName(path) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "netstandard.dll")
-            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+        private sealed record StepReasons(ImmutableArray<IncrementalStepRunReason> Roots, ImmutableArray<IncrementalStepRunReason> Output);
+
+        private static StepReasons RunTwice(string? typesAfter = null, string? unrelatedAfter = null)
+        {
+            SyntaxTree typesTree = Parse(OrderTypes, "Types.cs");
+            SyntaxTree unrelatedTree = Parse(Unrelated, "Unrelated.cs");
+            CSharpCompilation compilation = Compile(typesTree, Parse(OrderReaders, "Readers.cs"), unrelatedTree);
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                [new JsonDeserializerGenerator().AsSourceGenerator()],
+                parseOptions: ParseOptions,
+                driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+            driver = driver.RunGenerators(compilation);
+
+            // Replace trees rather than build a new compilation, so the driver sees an edit to an existing document, as in an IDE.
+            CSharpCompilation edited = compilation;
+            if (typesAfter != null)
+                edited = edited.ReplaceSyntaxTree(typesTree, Parse(typesAfter, "Types.cs"));
+            if (unrelatedAfter != null)
+                edited = edited.ReplaceSyntaxTree(unrelatedTree, Parse(unrelatedAfter, "Unrelated.cs"));
+
+            GeneratorDriverRunResult result = driver.RunGenerators(edited).GetRunResult();
+
+            return new StepReasons(
+                Reasons(result.Results.SelectMany(r => r.TrackedSteps.Where(s => s.Key == JsonDeserializerGenerator.RootsStepName).SelectMany(s => s.Value))),
+                Reasons(result.Results.SelectMany(r => r.TrackedOutputSteps.SelectMany(s => s.Value))));
+        }
+
+        private static ImmutableArray<IncrementalStepRunReason> Reasons(IEnumerable<IncrementalGeneratorRunStep> steps) =>
+            steps.SelectMany(step => step.Outputs).Select(output => output.Reason).ToImmutableArray();
+
+        private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
+
+        private static SyntaxTree Parse(string source, string path) => CSharpSyntaxTree.ParseText(source, ParseOptions, path);
+
+        private static CSharpCompilation Compile(params SyntaxTree[] trees) =>
+            CSharpCompilation.Create(
+                "JsonDeserializerGeneratorTests",
+                [Parse(SparrowStubs, "Sparrow.cs"), .. trees],
+                References.Value,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        // The references the analyzer tests use, without Sparrow: its Sparrow.Json types would clash with the stubs.
+        private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(() => RavenAnalyzerTest.MetadataReferences
+            .Where(r => r is not PortableExecutableReference { FilePath: { } path } ||
+                        string.Equals(Path.GetFileName(path), "Sparrow.dll", StringComparison.OrdinalIgnoreCase) == false)
             .ToList());
     }
 }

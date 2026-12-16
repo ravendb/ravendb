@@ -18,12 +18,16 @@ public sealed class JsonDeserializerGenerator : IIncrementalGenerator
 {
     private const string AttributeMetadataName = "Sparrow.Json.JsonDeserializerAttribute";
 
+    /// <summary>The tracking name of the step that plans each [JsonDeserializer] method, for incrementality tests.</summary>
+    public const string RootsStepName = "JsonDeserializerRoots";
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         IncrementalValuesProvider<RootModel> roots = context.SyntaxProvider.ForAttributeWithMetadataName(
             AttributeMetadataName,
             static (node, _) => node is MethodDeclarationSyntax,
-            static (attributeContext, token) => RootPlanner.Plan(attributeContext, token));
+            static (attributeContext, token) => RootPlanner.Plan(attributeContext, token))
+            .WithTrackingName(RootsStepName);
 
         IncrementalValueProvider<ImmutableArray<RootModel>> all = roots.Collect();
 
