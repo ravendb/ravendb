@@ -292,7 +292,6 @@ namespace Raven.Server.Documents.Indexes
         
         private HashSet<string> _fieldsReportedAsComplex = new();
         private bool _newComplexFieldsToReport = false;
-        public HashSet<IndexField> ComplexFieldsNotIndexedByCorax { get; private set; }
 
         protected Index(IndexType type, IndexSourceType sourceType, IndexDefinitionBaseServerSide definition, AbstractStaticIndexBase compiled)
         {
@@ -656,20 +655,6 @@ namespace Raven.Server.Documents.Indexes
         public IndexState State { get; protected set; }
 
         public IndexDefinitionBaseServerSide Definition { get; private set; }
-
-        private Corax.Querying.IndexSearcher.SearchQueryOptions? _coraxSearchQueryOptions;
-
-        public Corax.Querying.IndexSearcher.SearchQueryOptions CoraxSearchQueryOptions =>
-            _coraxSearchQueryOptions ??= ComputeCoraxSearchQueryOptions(Definition.Version);
-
-        private static Corax.Querying.IndexSearcher.SearchQueryOptions ComputeCoraxSearchQueryOptions(long indexVersion)
-        {
-            if (IndexDefinitionBaseServerSide.IndexVersion.IsCoraxSearchWildcardAdjustmentSupported(indexVersion))
-                return Corax.Querying.IndexSearcher.SearchQueryOptions.PhraseQueryWithWildcardAdjustments;
-            if (indexVersion >= IndexDefinitionBaseServerSide.IndexVersion.PhraseQuerySupportInCoraxIndexes)
-                return Corax.Querying.IndexSearcher.SearchQueryOptions.PhraseQuery;
-            return Corax.Querying.IndexSearcher.SearchQueryOptions.Legacy;
-        }
 
         public string Name => Definition?.Name;
 
@@ -2701,13 +2686,6 @@ namespace Raven.Server.Documents.Indexes
             DocumentDatabase.NotificationCenter.Indexing.AddComplexFieldWarning(Name, fieldName);
             _fieldsReportedAsComplex.Add(fieldName);
             _newComplexFieldsToReport = true;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void SetComplexFieldNotIndexedByCoraxStaticIndex(IndexField field)
-        {
-            ComplexFieldsNotIndexedByCorax ??= new();
-            ComplexFieldsNotIndexedByCorax.Add(field);
         }
 
         private void HandleComplexFieldsAlert()

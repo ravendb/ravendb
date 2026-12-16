@@ -245,10 +245,7 @@ namespace Raven.Server.Documents.Indexes
                 {
                     const string configurationKey = nameof(IndexingConfiguration.CoraxComplexFieldIndexingBehavior);
 
-                    var configuredBehavior = IndexingConfiguration.CoraxComplexFieldIndexingBehavior.None;
-
-                    if (_index.Definition.Version >= IndexDefinitionBaseServerSide.IndexVersion.CoraxComplexFieldIndexingBehavior)
-                        configuredBehavior = _index.Configuration.CoraxStaticIndexComplexFieldIndexingBehavior;
+                    var configuredBehavior = _index.Configuration.CoraxStaticIndexComplexFieldIndexingBehavior;
 
                     var result = configurationTree.Read(configurationKey);
                     if (result != null)

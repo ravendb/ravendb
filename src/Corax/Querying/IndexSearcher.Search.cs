@@ -4,9 +4,7 @@ using System.Data;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
-using Corax.Analyzers;
 using Corax.Mappings;
-using Corax.Pipeline;
 using Corax.Querying.Matches;
 using Corax.Querying.Matches.Meta;
 using Sparrow;
@@ -18,26 +16,6 @@ namespace Corax.Querying;
 
 public partial class IndexSearcher
 {
-    public enum SearchQueryOptions
-    {
-        Legacy,
-        PhraseQuery,
-        PhraseQueryWithWildcardAdjustments
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IQueryMatch SearchQuery(in FieldMetadata field, IEnumerable<string> values, Constants.Search.Operator @operator, SearchQueryOptions searchQueryOptions = SearchQueryOptions.PhraseQueryWithWildcardAdjustments, in CancellationToken cancellationToken = default)
-    {
-        return searchQueryOptions switch
-        {
-            SearchQueryOptions.Legacy => SearchQueryLegacy(field, values, @operator, cancellationToken),
-            SearchQueryOptions.PhraseQueryWithWildcardAdjustments =>
-                SearchQueryWithPhraseQueryWithWildcardQueriesAdjustments(field, values, @operator, cancellationToken),
-            SearchQueryOptions.PhraseQuery => SearchQueryWithPhraseQuery(field, values, @operator, cancellationToken),
-            _ => throw new ArgumentOutOfRangeException(nameof(searchQueryOptions))
-        };
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AccumulateIntoSearchBitmap(
         IQueryMatch match,
@@ -183,212 +161,7 @@ public partial class IndexSearcher
             AccumulateIntoSearchBitmap(wildcard, ref searchBitmap, ref tempBitmapData, @operator, token);
     }
 
-    private IQueryMatch SearchQueryLegacy(FieldMetadata field, IEnumerable<string> values, Constants.Search.Operator @operator, in CancellationToken cancellationToken)
-    {
-        AssertFieldIsSearched(field);
-        var searchAnalyzer = field.IsDynamic
-            ? _fieldMapping.SearchAnalyzer(field.FieldName.ToString())
-            : field.Analyzer;
-
-        field = field.ChangeAnalyzer(field.Mode, searchAnalyzer);
-
-        Analyzer wildcardAnalyzer = null;
-        BitmapMatch searchBitmap = default;
-        Voron.Data.RoaringBitmaps.RoaringBitmap tempBitmapData = default;
-
-        List<Slice> termMatches = null;
-        List<IQueryMatch> scoredWildcards = null;
-        var terms = new ContextBoundNativeList<Slice>(Allocator);
-        foreach (var word in values)
-        {
-            foreach (var token in GetTokens(word))
-            {
-                var value = word.AsSpan(token.Offset, (int)token.Length);
-                var termType = GetTermType(value);
-                (int startIncrement, int lengthIncrement, Analyzer analyzer) = termType switch
-                {
-                    Constants.Search.SearchMatchOptions.StartsWith => (0, -1, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.EndsWith => (1, 0, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.Contains => (1, -1, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.TermMatch => (0, 0, searchAnalyzer),
-                    Constants.Search.SearchMatchOptions.Exists => (0, 0, searchAnalyzer),
-                    _ => throw new InvalidExpressionException("Unknown flag inside Search match.")
-                };
-
-                var termReadyToAnalyze = value.Slice(startIncrement, value.Length - startIncrement + lengthIncrement);
-
-                if (termType is Constants.Search.SearchMatchOptions.TermMatch)
-                {
-                    termMatches ??= [];
-                    terms.Clear();
-                    EncodeAndApplyAnalyzerForMultipleTerms(field, termReadyToAnalyze, ref terms);
-                    foreach (var term in terms)
-                    {
-                        if (term.Size == 0)
-                            continue;
-                        termMatches.Add(term);
-                    }
-                    continue;
-                }
-
-                Slice analyzedTerm = default;
-                if (termType is not Constants.Search.SearchMatchOptions.Exists)
-                {
-                    analyzedTerm = EncodeAndApplyAnalyzer(field, analyzer, termReadyToAnalyze);
-                    if (analyzedTerm.Size == 0)
-                        continue;
-                }
-
-                AccumulateWildcard(
-                    CreateWildcardOrExistsQuery(field, termType, analyzedTerm, cancellationToken),
-                    ref scoredWildcards, ref searchBitmap, ref tempBitmapData, @operator, cancellationToken);
-            }
-        }
-
-        wildcardAnalyzer?.Dispose();
-        return FinalizeSearchQuery(field, termMatches, scoredWildcards, ref searchBitmap, ref tempBitmapData, @operator, cancellationToken);
-
-        static IEnumerable<Token> GetTokens(string source)
-        {
-            if (string.IsNullOrEmpty(source))
-            {
-                yield return new Token() {Offset = 0, Length = 0};
-                yield break;
-            }
-
-            int i = 0;
-            while (i < source.Length)
-            {
-                while (i < source.Length && source[i] == ' ')
-                    i++;
-
-                int start = i;
-                while (i < source.Length && source[i] != ' ')
-                    i++;
-
-                if (start != i)
-                    yield return new Token() {Offset = start, Length = (uint)(i - start), Type = TokenType.Word};
-            }
-        }
-    }
-
-
-    private IQueryMatch SearchQueryWithPhraseQuery(FieldMetadata field, IEnumerable<string> values, Constants.Search.Operator @operator, in CancellationToken cancellationToken = default)
-    {
-        AssertFieldIsSearched(field);
-        var searchAnalyzer = field.IsDynamic
-            ? _fieldMapping.SearchAnalyzer(field.FieldName.ToString())
-            : field.Analyzer;
-
-        field = field.ChangeAnalyzer(field.Mode, searchAnalyzer);
-
-        Analyzer wildcardAnalyzer = null;
-        BitmapMatch searchBitmap = default;
-        Voron.Data.RoaringBitmaps.RoaringBitmap tempBitmapData = default;
-
-        List<Slice> termMatches = null;
-        List<IQueryMatch> scoredWildcards = null;
-        var terms = new ContextBoundNativeList<Slice>(Allocator);
-        foreach (var word in values)
-        {
-            var tokensInWord = CountTokens(word, out var token);
-
-            if (tokensInWord == 0)
-                continue;
-
-            // Single word
-            if (tokensInWord == 1)
-            {
-                var value = word.AsSpan(token.Offset, (int)token.Length);
-                var termType = GetTermType(value);
-                (int startIncrement, int lengthIncrement, Analyzer analyzer) = termType switch
-                {
-                    Constants.Search.SearchMatchOptions.StartsWith => (0, -1, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.EndsWith => (1, 0, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.Contains => (1, -1, CreateWildcardAnalyzer(field, ref wildcardAnalyzer)),
-                    Constants.Search.SearchMatchOptions.TermMatch => (0, 0, searchAnalyzer),
-                    Constants.Search.SearchMatchOptions.Exists => (0, 0, searchAnalyzer),
-                    _ => throw new InvalidExpressionException("Unknown flag inside Search match.")
-                };
-
-                var termReadyToAnalyze = value.Slice(startIncrement, value.Length - startIncrement + lengthIncrement);
-
-                if (termType is Constants.Search.SearchMatchOptions.TermMatch)
-                {
-                    termMatches ??= [];
-                    terms.Clear();
-                    EncodeAndApplyAnalyzerForMultipleTerms(field, word, ref terms);
-
-                    // When single term outputs multiple terms, promote to phrase query
-                    if (terms.Count > 1)
-                        goto PhraseQuery;
-
-                    foreach (var term in terms)
-                    {
-                        if (term.Size == 0)
-                            continue;
-                        termMatches.Add(term);
-                    }
-                    continue;
-                }
-
-                Slice analyzedTerm = default;
-                if (termType is not Constants.Search.SearchMatchOptions.Exists)
-                {
-                    analyzedTerm = EncodeAndApplyAnalyzer(field, analyzer, termReadyToAnalyze);
-                    if (analyzedTerm.Size == 0)
-                        continue;
-                }
-
-                AccumulateWildcard(
-                    CreateWildcardOrExistsQuery(field, termType, analyzedTerm, cancellationToken),
-                    ref scoredWildcards, ref searchBitmap, ref tempBitmapData, @operator, cancellationToken);
-                continue;
-            }
-
-            // Phrase query (multi-word input)
-            terms.Clear();
-            EncodeAndApplyAnalyzerForMultipleTerms(field, word, ref terms);
-
-            if (terms.Count == 0)
-                continue; // sentence contained only stop-words
-            PhraseQuery:
-            AccumulatePhraseQuery(field, terms, ref searchBitmap, ref tempBitmapData, @operator, cancellationToken);
-        }
-
-        wildcardAnalyzer?.Dispose();
-        return FinalizeSearchQuery(field, termMatches, scoredWildcards, ref searchBitmap, ref tempBitmapData, @operator, cancellationToken);
-
-        static int CountTokens(in string source, out Token termToken)
-        {
-            int count = 0;
-            termToken = default;
-
-            if (string.IsNullOrEmpty(source))
-                return count;
-
-            var i = 0;
-            while (i < source.Length)
-            {
-                while (i < source.Length && source[i] == ' ')
-                    i++;
-
-                int start = i;
-                while (i < source.Length && source[i] != ' ')
-                    i++;
-
-                if (start != i)
-                {
-                    termToken = new Token() {Length = (uint)(i - start), Offset = start, Type = TokenType.Word};
-                    count++;
-                }
-            }
-
-            return count;
-        }
-    }
-
-    private IQueryMatch SearchQueryWithPhraseQueryWithWildcardQueriesAdjustments(FieldMetadata field, IEnumerable<string> values, Constants.Search.Operator @operator, in CancellationToken cancellationToken = default)
+    public IQueryMatch SearchQuery(in FieldMetadata field, IEnumerable<string> values, Constants.Search.Operator @operator, in CancellationToken cancellationToken = default)
     {
         AssertFieldIsSearched(field);
         BitmapMatch searchBitmap = default;
@@ -508,14 +281,5 @@ public partial class IndexSearcher
         return hasSuffixAsterisk
             ? Constants.Search.SearchMatchOptions.StartsWith
             : Constants.Search.SearchMatchOptions.TermMatch;
-    }
-
-    private Analyzer CreateWildcardAnalyzer(in FieldMetadata field, ref Analyzer analyzer)
-    {
-        if (analyzer != null)
-            return analyzer;
-        var a = field.Analyzer.IsExactAnalyzer ? Analyzer.CreateDefaultAnalyzer(Allocator) : Analyzer.CreateLowercaseAnalyzer(Allocator);
-        analyzer = a;
-        return a;
     }
 }

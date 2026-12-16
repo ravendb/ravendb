@@ -6,7 +6,6 @@ using Raven.Client.Documents.Indexes.Spatial;
 using Raven.Server.Documents.Queries;
 using Spatial4n.Shapes;
 using RavenConstants = Raven.Client.Constants;
-using IndexSearcher = Corax.Querying.IndexSearcher;
 
 namespace Raven.Server.Documents.Indexes.Persistence.Corax.QueryPlanBuilder;
 
@@ -130,8 +129,7 @@ internal static partial class QueryPlanBuilder
                 forceDefaultSearchAnalyzer: forceSearch);
 
             var searchTerm = root.StringValues[packed.Param1];
-            if (builderParams.Index.CoraxSearchQueryOptions == IndexSearcher.SearchQueryOptions.PhraseQueryWithWildcardAdjustments
-                && searchTerm is { Length: >= 1 }
+            if (searchTerm is { Length: >= 1 }
                 && (searchTerm[0] == '*' || (searchTerm.Length >= 2 && searchTerm[^1] == '*')))
             {
                 searchMeta = ReplaceAnalyzerForWildcardQueries(searchMeta, walkerCtx);
@@ -140,7 +138,6 @@ internal static partial class QueryPlanBuilder
             return indexSearcher.SearchQuery(searchMeta,
                 QueryBuilderHelper.SplitSearchValue(searchTerm),
                 clause.SearchOperator,
-                builderParams.Index.CoraxSearchQueryOptions,
                 builderParams.Token);
         }
     }

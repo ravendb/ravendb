@@ -299,7 +299,6 @@ namespace Corax.Indexing
         private void InitializeFieldRootPageForTermsVector(IndexedField field)
         {
             Debug.Assert(field.FieldIndexingMode is FieldIndexingMode.Search, "field.FieldIndexingMode is FieldIndexingMode.Search");
-            Debug.Assert(_supportedFeatures.PhraseQuery, "_phraseQuerySupport");
 
             if (field.TermsVectorFieldRootPage == Constants.IndexWriter.InvalidPageId)
             {

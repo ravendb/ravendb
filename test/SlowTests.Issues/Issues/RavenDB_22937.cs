@@ -276,50 +276,6 @@ public class RavenDB_22937 : RavenTestBase
         Assert.Null(result);   
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void BackwardCompatibilityForWildcardQueries()
-    {
-        var backupPath = NewDataPath(forceCreateDir: true);
-        var fullBackupPath = Path.Combine(backupPath, "RavenDB_22937.ravendb-snapshot");
-        ExtractFile(fullBackupPath);
-        using (var store = GetDocumentStore())
-        {
-            var databaseName = GetDatabaseName();
-
-            using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = databaseName }))
-            {
-                using var session = store.OpenSession(databaseName);
-                
-                var result = session.Query<Dto, FullTextSearchWithoutRemovingAsteriskIndex>()
-                    .Search(x => x.Name, "mac*")
-                    .FirstOrDefault();
-                Assert.NotNull(result);
-
-                //endsWith
-                result = session.Query<Dto, FullTextSearchWithoutRemovingAsteriskIndex>()
-                    .Search(x => x.Name, "*avendb")
-                    .FirstOrDefault();
-                Assert.NotNull(result);
-
-
-                //contains
-                result = session.Query<Dto, FullTextSearchWithoutRemovingAsteriskIndex>()
-                    .Search(x => x.Name, "*ven*")
-                    .FirstOrDefault();
-                Assert.NotNull(result);   
-            }
-        }
-
-        void ExtractFile(string path)
-        {
-            using (var file = File.Create(path))
-            using (var stream = typeof(RavenDB_22937).Assembly.GetManifestResourceStream("SlowTests.Data.RavenDB_22937.RavenDB_22937.ravendb-snapshot"))
-            {
-                stream.CopyTo(file);
-            }
-        }
-    }
-    
     private class StandardIndex : AbstractIndexCreationTask<Dto>
     {
         public StandardIndex()

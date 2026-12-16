@@ -78,54 +78,6 @@ namespace SlowTests.Corax
             }
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-        public void BackwardCompatibilityForOldLowercaseAnalyzer()
-        {
-            var backupPath = NewDataPath(forceCreateDir: true);
-            ExtractFile(backupPath);
-            using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
-            var db = GetDatabaseName();
-            using var _ = Backup.RestoreDatabase(store, new RestoreBackupConfiguration {BackupLocation = backupPath, DatabaseName = db});
-            
-            using var session = store.OpenSession(database: db);
-            
-            var first = session
-                .Query<Book>()
-                .Statistics(out var stats)
-                .Customize(x => x.WaitForNonStaleResults())
-                .First(x => x.Title == _book1.Title);
-            Assert.NotNull(first);
-            
-            var second = session
-                .Query<Book>()
-                .Customize(x => x.WaitForNonStaleResults())
-                .First(x => x.Title == _book1.Title);
-            Assert.NotNull(second);
-            
-            session.Store(new Book(){Title = "Ł_ASCI_Ł"});
-            session.SaveChanges();
-            Indexes.WaitForIndexing(store, databaseName: db);
-            var third = session
-                .Query<Book>()
-                .Customize(x => x.WaitForNonStaleResults())
-                .First(x => x.Title == "Ł_ASCI_Ł");
-            Assert.NotNull(third);
-            
-            var terms = store.Maintenance.ForDatabase(databaseName: db).Send(new GetTermsOperation(stats.IndexName, nameof(Book.Title), null));
-            Assert.Contains("book1", terms);
-            Assert.Contains("book2 ČĐŽŠĆ", terms);
-            Assert.Contains("Ł_asci_Ł", terms);
-        }
-
-        private static void ExtractFile(string path)
-        {
-            using (var stream = typeof(RavenDB_22999).Assembly.GetManifestResourceStream("SlowTests.Data.RavenDB_22999.RavenDB-22999.ravendb-snapshot.zip"))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
-            {
-                zip.ExtractToDirectory(path);
-            }
-        }
-
         public class Book
         {
             public string Id { get; set; }

@@ -21,66 +21,6 @@ public class RavenDB_22534 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void BackwardCompatibilityComplexFields()
-    {
-        var backupPath = NewDataPath(forceCreateDir: true);
-        var file = Path.Combine(backupPath, "RavenDB_22534.ravendb-snapshot");
-        ExtractFile(file);
-
-        var restoredDb = GetDatabaseName() + "_restored";
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
-        using var _ = Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = restoredDb });
-
-        using (var session = store.OpenSession(restoredDb))
-        {
-            session.Advanced.WaitForIndexesAfterSaveChanges();
-            var index = new Index();
-            session.Store(new Dto() { Id = "doc3", DtoInner = new DtoInner() { Name = "3inner" } });
-            session.SaveChanges();
-            Indexes.WaitForIndexing(store, databaseName: restoredDb);
-
-            // no indexing errors after the restore and adding new document
-            // legacy indexing behavior should be applied
-            var indexErrors = store.Maintenance.ForDatabase(restoredDb).Send(new GetIndexErrorsOperation([index.IndexName, "Auto/Dtos/ByDtoInner"]));
-            Assert.Equal(2, indexErrors.Length);
-            Assert.Equal(0, indexErrors[0].Errors.Length);
-            Assert.Equal(0, indexErrors[1].Errors.Length);
-
-            // after index resets there are indexing errors on static index and no indexing errors on auto index
-            store.Maintenance.ForDatabase(restoredDb).Send(new ResetIndexOperation(index.IndexName, indexResetMode: IndexResetMode.InPlace));
-            store.Maintenance.ForDatabase(restoredDb).Send(new ResetIndexOperation("Auto/Dtos/ByDtoInner", indexResetMode: IndexResetMode.InPlace));
-            Indexes.WaitForIndexing(store, databaseName: restoredDb, allowErrors: true);
-
-            var staticIndexErrors = Indexes.WaitForIndexingErrors(store, restoredDb, [index.IndexName], errorsShouldExists: true);
-
-            Assert.Equal(3, staticIndexErrors[0].Errors.Length);
-            Assert.Contains("https://ravendb.net/l/OB9XW4/", staticIndexErrors[0].Errors[0].Error);
-
-            var autoIndexErrors = store.Maintenance.ForDatabase(restoredDb).Send(new GetIndexErrorsOperation(["Auto/Dtos/ByDtoInner"]));
-            
-            Assert.Equal(0, autoIndexErrors[0].Errors.Length);
-
-            // force skipping indexing of complex fields
-            index = new Index(complexFieldIndexingBehavior: IndexingConfiguration.CoraxComplexFieldIndexingBehavior.Skip);
-            index.Execute(store, database: restoredDb);
-
-            Indexes.WaitForIndexing(store, databaseName: restoredDb, allowErrors: true); // errors come from current static index, while we're replacing it by the one that won't have any errors
-
-            staticIndexErrors = store.Maintenance.ForDatabase(restoredDb).Send(new GetIndexErrorsOperation([index.IndexName]));
-            Assert.Equal(0, staticIndexErrors[0].Errors.Length);
-
-        }
-        void ExtractFile(string path)
-        {
-            using (var fileStream = File.Create(path))
-            using (var stream = typeof(RavenDB_10404).Assembly.GetManifestResourceStream("SlowTests.Data.RavenDB_22534.RavenDB_22534.ravendb-snapshot"))
-            {
-                stream.CopyTo(fileStream);
-            }
-        }
-    }
-
     private class Index : AbstractIndexCreationTask<Dto>
     {
         public Index(IndexingConfiguration.CoraxComplexFieldIndexingBehavior? complexFieldIndexingBehavior = null)

@@ -74,7 +74,7 @@ public class RavenDB_27171(ITestOutputHelper output) : StorageTest(output)
     {
         var supportedFeatures = numericalValuesWithoutFrequencies
             ? SupportedFeatures.All
-            : new SupportedFeatures(isPhraseQuerySupported: true, isStoreOnlySupported: true, isPaginationBasedOnEntryIdSupported: true, isNumericalValuesWithoutFrequenciesSupported: false);
+            : new SupportedFeatures(isPaginationBasedOnEntryIdSupported: true, isNumericalValuesWithoutFrequenciesSupported: false);
 
         using (var bsc = new ByteStringContext(SharedMultipleUseFlag.None))
         using (var knownFields = CreateKnownFields(bsc))

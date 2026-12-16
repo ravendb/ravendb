@@ -52,13 +52,11 @@
     <EmbeddedResource Include="Data\mssql.basic.insert.sql" />
     <EmbeddedResource Include="Data\mysql.basic.create.sql" />
     <EmbeddedResource Include="Data\mysql.basic.insert.sql" />
-    <None Remove="Data\RavenDB_22999\RavenDB-22999.ravendb-snapshot.zip" />
     <None Remove="Data\RavenDB_27171\RavenDB_27171.ravendb-snapshot" />
     <None Remove="Data\RavenDB_27747\RavenDB_27747.ravendb-snapshot" />
     <EmbeddedResource Include="Data\RavenDB_27747\RavenDB_27747.ravendb-snapshot" />
     <None Remove="Data\RavenDB_27747\RavenDB_27747_Corax.ravendb-snapshot" />
     <EmbeddedResource Include="Data\RavenDB_27747\RavenDB_27747_Corax.ravendb-snapshot" />
-    <EmbeddedResource Include="Data\RavenDB_22999\RavenDB-22999.ravendb-snapshot.zip" />
     <None Remove="Data\RavenDB_25738\ControlChars.ravendb-full-backup" />
     <EmbeddedResource Include="Data\RavenDB_25738\ControlChars.ravendb-full-backup" />
     <None Remove="Data\RavenDB_25738\ControlChars.ravendb-snapshot" />
