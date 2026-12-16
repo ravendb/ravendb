@@ -7,7 +7,7 @@ using Xunit;
 
 namespace SlowTests.Issues
 {
-    public class RavenDB_21088 : RavenTestBase
+    public partial class RavenDB_21088 : RavenTestBase
     {
         public RavenDB_21088(ITestOutputHelper output) : base(output)
         {
@@ -72,6 +72,12 @@ namespace SlowTests.Issues
             public string DatabaseName;
             public StorageReport[] Environments;
         }
+
+        [JsonDeserializer]
+        private static partial StorageReport ReadStorageReport(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AllEnvStorageReport ReadAllEnvStorageReport(BlittableJsonReaderObject json);
         private class GetReportCommand : RavenCommand<StorageReport>
         {
             private readonly string _database;
@@ -102,8 +108,7 @@ namespace SlowTests.Issues
                 if (response == null)
                     ThrowInvalidResponse();
 
-                var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<StorageReport>();
-                Result = deserialize.Invoke(response);
+                Result = ReadStorageReport(response);
             }
 
             public override bool IsReadRequest => true;
@@ -135,8 +140,7 @@ namespace SlowTests.Issues
                 if (response == null)
                     ThrowInvalidResponse();
 
-                var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<AllEnvStorageReport>();
-                Result = deserialize.Invoke(response);
+                Result = ReadAllEnvStorageReport(response);
             }
 
             public override bool IsReadRequest => true;

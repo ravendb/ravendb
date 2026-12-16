@@ -19,7 +19,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI.GenAi.Issues
 {
-    public class RavenDb_25418(ITestOutputHelper output) : RavenTestBase(output)
+    public partial class RavenDb_25418(ITestOutputHelper output) : RavenTestBase(output)
     {
         [RavenTheory(RavenTestCategory.Ai)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
@@ -59,6 +59,9 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             Assert.Equal("Danielle", name);
         }
 
+        [JsonDeserializer]
+        private static partial GenAiTestScriptResult DeserializeToTestEtlScriptResult(BlittableJsonReaderObject json);
+
         private class TestCreateGenAiContextOperation : IMaintenanceOperation<GenAiTestScriptResult>
         {
             private readonly TestGenAiScript _testGenAiScript;
@@ -96,8 +99,6 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             {
                 Result = DeserializeToTestEtlScriptResult(response);
             }
-
-            private static readonly Func<BlittableJsonReaderObject, GenAiTestScriptResult> DeserializeToTestEtlScriptResult = JsonDeserializationClient.GenerateJsonDeserializationRoutine<GenAiTestScriptResult>();
         }
     }
 }

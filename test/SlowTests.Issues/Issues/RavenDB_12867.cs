@@ -15,16 +15,14 @@ using Xunit;
 
 namespace SlowTests.Issues
 {
-    public class RavenDB_12867 : RavenTestBase
+    public partial class RavenDB_12867 : RavenTestBase
     {
         public RavenDB_12867(ITestOutputHelper output) : base(output)
         {
         }
 
-        private class JsonDeserialization : JsonDeserializationBase
-        {
-            public static readonly Func<BlittableJsonReaderObject, Container> Container = GenerateJsonDeserializationRoutine<Container>();
-        }
+        [JsonDeserializer]
+        private static partial Container ReadContainer(BlittableJsonReaderObject json);
 
         private class Container
         {
@@ -41,7 +39,7 @@ namespace SlowTests.Issues
             {
                 var str = @" {  ""A"" : {  ""P1"": true  }, ""B"": { ""P2"": false } , ""C"" : {  ""P1"": { ""aa"": false}  }, ""D"": { ""P2"": { ""aa"": false} } }";
                 var blittable = context.Sync.ReadForMemory(str, "test");
-                var parsedObject = JsonDeserialization.Container(blittable);
+                var parsedObject = ReadContainer(blittable);
 
                 Assert.IsType<BlittableJsonReaderObject>(parsedObject.A);
                 Assert.IsType<BlittableJsonReaderObject>(parsedObject.B);

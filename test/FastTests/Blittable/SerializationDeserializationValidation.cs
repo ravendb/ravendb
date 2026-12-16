@@ -7,9 +7,10 @@ using Xunit;
 
 namespace FastTests.Blittable
 {
-    internal class JsonDeserializationTest : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationTest
     {
-        public static readonly Func<BlittableJsonReaderObject, SerializationDeserializationValidation.Values> SerializationDeserializationValidation = GenerateJsonDeserializationRoutine<SerializationDeserializationValidation.Values>();
+        [JsonDeserializer]
+        public static partial SerializationDeserializationValidation.Values SerializationDeserializationValidation(BlittableJsonReaderObject json);
     }
 
     public class SerializationDeserializationValidation(ITestOutputHelper output) : NoDisposalNeeded(output)

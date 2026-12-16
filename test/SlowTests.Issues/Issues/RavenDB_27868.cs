@@ -139,8 +139,13 @@ namespace SlowTests.Issues
         {
             using (var context = JsonOperationContext.ShortTermSingleUse())
             {
-                var fromSparrow = JsonDeserializationClient.GenerateJsonDeserializationRoutine<KafkaConnectionSettings>()(ReadKafkaConnectionSettings(context, "Client.Id"));
-                var fromNewtonsoft = DocumentConventions.Default.Serialization.DefaultConverter.FromBlittable<KafkaConnectionSettings>(ReadKafkaConnectionSettings(context, "client.id"));
+                // Sparrow reads the settings through the reader of the connection string that holds them
+                var connectionString = context.ReadObject(new DynamicJsonValue
+                {
+                    [nameof(QueueConnectionString.KafkaConnectionSettings)] = KafkaConnectionSettingsJson("Client.Id")
+                }, "queue");
+                var fromSparrow = JsonDeserializationClient.QueueConnectionString(connectionString).KafkaConnectionSettings;
+                var fromNewtonsoft = DocumentConventions.Default.Serialization.DefaultConverter.FromBlittable<KafkaConnectionSettings>(context.ReadObject(KafkaConnectionSettingsJson("client.id"), "kafka"));
 
                 Assert.True(fromSparrow.Equals(fromNewtonsoft));
                 Assert.True(fromNewtonsoft.Equals(fromSparrow));
@@ -298,11 +303,11 @@ namespace SlowTests.Issues
             KafkaConnectionSettings = new KafkaConnectionSettings { BootstrapServers = "localhost:1234" }
         };
 
-        private static BlittableJsonReaderObject ReadKafkaConnectionSettings(JsonOperationContext context, string optionKey) => context.ReadObject(new DynamicJsonValue
+        private static DynamicJsonValue KafkaConnectionSettingsJson(string optionKey) => new DynamicJsonValue
         {
             [nameof(KafkaConnectionSettings.BootstrapServers)] = "localhost:1234",
             [nameof(KafkaConnectionSettings.ConnectionOptions)] = new DynamicJsonValue { [optionKey] = "raven" }
-        }, "kafka");
+        };
 
         private async Task<TProcess> UpdateAndWaitForNewProcess<TProcess, TConnectionString>(DocumentStore store, long taskId, EtlConfiguration<TConnectionString> configuration)
             where TProcess : EtlProcess

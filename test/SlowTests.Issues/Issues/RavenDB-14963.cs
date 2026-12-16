@@ -21,7 +21,7 @@ using Web = Raven.Server.Web;
 
 namespace SlowTests.Issues;
 
-public class RavenDB_14963 : RavenTestBase
+public partial class RavenDB_14963 : RavenTestBase
 {
     public RavenDB_14963(ITestOutputHelper output) : base(output)
     {
@@ -453,10 +453,6 @@ public class RavenDB_14963 : RavenTestBase
 
                 Result = GetRevisionsPreviewResults(response);
             }
-
-            private static readonly Func<BlittableJsonReaderObject, RevisionsPreviewResults> GetRevisionsPreviewResults =
-                JsonDeserializationBase.GenerateJsonDeserializationRoutine<RevisionsPreviewResults>();
-
         }
 
     }
@@ -471,6 +467,9 @@ public class RavenDB_14963 : RavenTestBase
         public string Collection { get; set; }
         public int? ShardNumber { get; set; }
     }
+
+    [JsonDeserializer]
+    private static partial RevisionsPreviewResults GetRevisionsPreviewResults(BlittableJsonReaderObject json);
 
     private class RevisionsPreviewResults
     {

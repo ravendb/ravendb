@@ -93,6 +93,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Raven.Server\Raven.Server.csproj" />
+    <!-- Build time only: writes the bodies of [JsonDeserializer] methods declared by the tests. -->
+    <ProjectReference Include="..\..\src\Raven.SourceGenerators\Raven.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\FastTests\FastTests.csproj" />
     <ProjectReference Include="..\Tests.Infrastructure\Tests.Infrastructure.csproj" />
   </ItemGroup>

@@ -24,7 +24,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI.AiAgent;
 
-public class RavenDB_26357 : RavenTestBase
+public partial class RavenDB_26357 : RavenTestBase
 {
     public RavenDB_26357(ITestOutputHelper output) : base(output)
     {
@@ -1014,10 +1014,11 @@ public class Program
 
                 Result = GetGenerateCodeAiAgentsResponse(response);
             }
-
-            private static readonly Func<BlittableJsonReaderObject, GenerateCodeAiAgentsResponse> GetGenerateCodeAiAgentsResponse = JsonDeserializationClient.GenerateJsonDeserializationRoutine<GenerateCodeAiAgentsResponse>();
         }
     }
+
+    [JsonDeserializer]
+    private static partial GenerateCodeAiAgentsResponse GetGenerateCodeAiAgentsResponse(BlittableJsonReaderObject json);
 
     private class GenerateCodeAiAgentsResponse
     {

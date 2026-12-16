@@ -19,7 +19,7 @@ using Xunit;
 
 namespace SlowTests.Issues;
 
-public class RavenDB_22491 : RavenTestBase
+public partial class RavenDB_22491 : RavenTestBase
 {
     public RavenDB_22491(ITestOutputHelper output) : base(output)
     {
@@ -84,11 +84,12 @@ public class RavenDB_22491 : RavenTestBase
         public string Name { get; set; }
     }
 
+    [JsonDeserializer]
+    private static partial RevisionSizeDetails ToResults(BlittableJsonReaderObject json);
+
     private class GetRevisionsSizeOperation : IMaintenanceOperation<RevisionSizeDetails>
     {
         private string _changeVector;
-
-        private static readonly Func<BlittableJsonReaderObject, RevisionSizeDetails> ToResults = JsonDeserializationClient.GenerateJsonDeserializationRoutine<RevisionSizeDetails>();
 
         public GetRevisionsSizeOperation(string changeVector)
         {

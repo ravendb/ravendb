@@ -19,6 +19,8 @@ public class GenAiTestScriptResult : TestEtlScriptResult
 
     public BlittableJsonReaderObject OutputDocument;
 
+    // Only written for the studio: a DynamicJsonValue cannot be read back from JSON
+    [JsonDeserializationIgnore]
     public DynamicJsonValue DebugActions;
 
     public PatchStatus Status;

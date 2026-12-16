@@ -26,7 +26,7 @@ using Xunit;
 
 namespace SlowTests.Client.Subscriptions
 {
-    public class ConcurrentSubscriptionsTests : ReplicationTestBase
+    public partial class ConcurrentSubscriptionsTests : ReplicationTestBase
     {
         public ConcurrentSubscriptionsTests(ITestOutputHelper output) : base(output)
         {
@@ -1720,12 +1720,14 @@ select f(u)
                     return;
                 }
 
-                var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<ResendListResult>();
-                Result = deserialize.Invoke(response);
+                Result = ReadResendListResult(response);
             }
 
             public override bool IsReadRequest => true;
         }
+
+        [JsonDeserializer]
+        private static partial ResendListResult ReadResendListResult(BlittableJsonReaderObject json);
 
         internal class ResendListResult
         {
