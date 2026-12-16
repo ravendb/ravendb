@@ -1172,9 +1172,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo.Seq, GetChangeVector(store, "chats/1"));
 
+            // back to exactly what the summary left, not merely to as many messages
             var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.DoesNotContain("turn 2", after.ToString());
-            Assert.Equal(live.Count(), after.Count());
+            Assert.Equal(live.ToString(), after.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
