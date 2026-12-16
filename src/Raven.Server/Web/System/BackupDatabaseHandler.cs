@@ -58,20 +58,6 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
-        [RavenAction("/admin/periodic-backup/history/groups", "POST", AuthorizationStatus.ClusterAdmin)]
-        public async Task GetBackupHistoryGroups()
-        {
-            using (var processor = new BackupDatabaseHandlerProcessorForGetBackupHistoryGroups(this))
-                await processor.ExecuteAsync();
-        }
-
-        [RavenAction("/admin/periodic-backup/history/full-backups", "POST", AuthorizationStatus.ClusterAdmin)]
-        public async Task GetFullBackupsOfBackupHistoryGroups()
-        {
-            using (var processor = new BackupDatabaseHandlerProcessorForGetFullBackups(this))
-                await processor.ExecuteAsync();
-        }
-
         [RavenAction("/admin/debug/periodic-backup/timers", "GET", AuthorizationStatus.Operator)]
         public async Task GetAllPeriodicBackupsSchedule()
         {
