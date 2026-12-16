@@ -117,7 +117,7 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
                 catch (Exception e)
                 {
                     if (Logger.IsWarnEnabled)
-                        Logger.Warn($"Failed to read the backup history retention period of '{databaseName}', its expired backup history is not removed.", e);
+                        Logger.Warn($"Failed to find the expired backup history of '{databaseName}', it is not removed.", e);
                 }
             }
         }
@@ -146,7 +146,13 @@ public sealed class BackupHistoryCleaner : BackgroundWorkBase
 
     private TestingStuff _forTestingPurposes;
 
-    internal TestingStuff ForTestingPurposesOnly() => _forTestingPurposes ??= new TestingStuff();
+    internal TestingStuff ForTestingPurposesOnly()
+    {
+        if (_forTestingPurposes != null)
+            return _forTestingPurposes;
+
+        return _forTestingPurposes = new TestingStuff();
+    }
 
     internal sealed class TestingStuff
     {

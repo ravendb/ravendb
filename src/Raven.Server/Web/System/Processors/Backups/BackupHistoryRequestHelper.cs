@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Raven.Client;
 using Raven.Client.Exceptions;
 using Raven.Server.ServerWide;
-using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
 namespace Raven.Server.Web.System.Processors.Backups;
