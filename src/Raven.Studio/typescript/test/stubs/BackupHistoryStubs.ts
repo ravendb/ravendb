@@ -609,13 +609,9 @@ function shouldCountTotal(query: BackupHistoryQuery) {
         !!query.runTypes?.length ||
         !!query.nodeTags?.length ||
         !!query.statuses?.length;
-    const isSortedByFullBackups = ["TaskName", "Node", "Duration"].includes(query.sortBy);
     const isGrouped = query.groupBy !== "None";
 
-    return (
-        query.countTotal !== false &&
-        (query.fullBackupCreatedAt != null || (isGrouped && !hasFilters && !isSortedByFullBackups))
-    );
+    return query.countTotal !== false && (query.fullBackupCreatedAt != null || (isGrouped && !hasFilters));
 }
 
 function isSelected<T>(selectedValues: T[] | undefined, value: T) {

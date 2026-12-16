@@ -41,11 +41,11 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryOfNode : 
             using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
             {
                 backupHistory = query.MatchesNode(ServerStore.NodeTag)
-                    ? BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query, groups: null)
+                    ? BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query)
                     : new BackupHistory();
             }
 
-            backupHistory.SortAndPage(query, keepGroupsWithoutFullBackup: true);
+            backupHistory.SortAndPage(query);
 
             await WriteResultAsync(context, nameof(BackupHistory), backupHistory.ToJson());
         }

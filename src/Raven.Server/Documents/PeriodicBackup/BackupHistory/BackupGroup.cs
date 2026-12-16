@@ -49,8 +49,6 @@ public sealed class BackupGroup
         BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.Status.Value.ToString(), runsCount);
     }
 
-    internal (string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks) Key => (DatabaseName, TaskId, ShardNumber, FullBackup.CreatedAt.Ticks);
-
     internal void SetFullBackup(BackupHistoryEntry fullBackup)
     {
         FullBackup = fullBackup;
@@ -64,17 +62,6 @@ public sealed class BackupGroup
         ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
     }
 
-    internal void Join(BackupGroup other)
-    {
-        if (FullBackupInHistory == false && other.FullBackupInHistory)
-            SetFullBackup(other.FullBackup);
-
-        TaskName ??= other.TaskName;
-        IncrementalBackupsCount += other.IncrementalBackupsCount;
-
-        BackupHistoryCounts.AddCounts(IncrementalBackupsByStatus, other.IncrementalBackupsByStatus);
-    }
-    
     public DynamicJsonValue ToJson()
     {
         var json = new DynamicJsonValue

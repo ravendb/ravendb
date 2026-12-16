@@ -395,11 +395,7 @@ function BackupEntryRow({ run, isServerWide, isEntryInHistory = true, isNested, 
             <div>
                 {formatDate(entry)}
                 {!isEntryInHistory && (
-                    <Icon
-                        icon="info"
-                        className="text-muted ms-1"
-                        title="This full backup is no longer in the history"
-                    />
+                    <Icon icon="info" className="text-muted ms-1" title="This full backup isn't in the history" />
                 )}
             </div>
             <div>{isEntryInHistory && formatDuration(entry)}</div>

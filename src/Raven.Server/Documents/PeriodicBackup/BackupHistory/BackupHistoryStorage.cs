@@ -388,24 +388,19 @@ public class BackupHistoryStorage
         }
     }
 
-    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query,
-        List<BackupGroupKey> groups)
+    public static BackupHistory GetBackupHistory(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query)
     {
-        if (CanReadOnlyThePage(context, query, groups))
+        if (CanReadOnlyThePage(context, query))
             return GetBackupHistoryPage(context, databaseRecords, allDatabases, query);
 
         var backupHistory = new BackupHistory();
         var table = OpenHistoryTable(context);
-        var fullBackupTicksOfGroups = groups?.ToLookup(group => (group.DatabaseName, group.TaskId, group.ShardNumber), group => group.FullBackupCreatedAt.Ticks);
 
         foreach (var (databaseRecord, source) in GetHistorySources(databaseRecords, query.ShardNumber))
         {
             foreach (var task in GetTasks(context, table, databaseRecord, source, query.TaskId))
             {
-                if (fullBackupTicksOfGroups != null && fullBackupTicksOfGroups.Contains((task.DatabaseName, task.TaskId, task.ShardNumber)) == false)
-                    continue;
-
-                foreach (var reader in ReadEntries(context, table, source.DatabaseName, task, query, fullBackupTicksOfGroups))
+                foreach (var reader in ReadEntries(context, table, source.DatabaseName, task, query))
                     TryAdd(backupHistory, reader, task, query);
             }
         }
@@ -415,8 +410,8 @@ public class BackupHistoryStorage
         return backupHistory;
     }
 
-    private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query, List<BackupGroupKey> groups) =>
-        groups == null && query.FullBackupTicks.HasValue == false &&
+    private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query) =>
+        query.FullBackupTicks.HasValue == false &&
         (query.SortBy != BackupHistorySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
 
     private static BackupHistory GetBackupHistoryPage(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query)
@@ -560,31 +555,31 @@ public class BackupHistoryStorage
     private static void AddGroupsSortedByFullBackup(TransactionOperationContext context, Table table, List<PageSource> sources, BackupHistoryQuery query, long limit, long fromTicks,
         long toTicks, BackupHistory backupHistory)
     {
-        var groupsInRange = new List<(long FullBackupTicks, long TaskId, PageSource Source, bool FullBackupOnThisNode)>();
+        var groupsInRange = new List<(long FullBackupTicks, long TaskId, PageSource Source, bool HasFullBackup)>();
         foreach (var source in sources)
         {
             AddGroupsStartedBeforeRange(context, table, source, query, backupHistory);
             groupsInRange.AddRange(ReadGroupsInRange(context, table, source, fromTicks, toTicks));
         }
 
-        var groupsWithFullBackupOnOtherNodes = groupsInRange
-            .Where(group => group.FullBackupOnThisNode == false)
+        var groupsWithoutFullBackup = groupsInRange
+            .Where(group => group.HasFullBackup == false)
             .Select(group => (group.FullBackupTicks, group.TaskId, group.Source));
 
-        AddGroupsOfPage(context, table, groupsWithFullBackupOnOtherNodes, query, limit: long.MaxValue, backupHistory);
+        AddGroupsOfPage(context, table, groupsWithoutFullBackup, query, limit: long.MaxValue, backupHistory);
 
-        var groupsWithFullBackupOnThisNode = query.SortBy == BackupHistorySortBy.Node
+        var groupsWithFullBackup = query.SortBy == BackupHistorySortBy.Node
             ? groupsInRange
-                .Where(group => group.FullBackupOnThisNode)
+                .Where(group => group.HasFullBackup)
                 .OrderByDescending(group => group.FullBackupTicks)
                 .Select(group => (group.FullBackupTicks, group.TaskId, group.Source))
             : ReadBySortValue(context, table, sources, [BackupKind.Full], query, fromTicks, toTicks)
                 .Select(fullBackup => (fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source));
 
-        AddGroupsOfPage(context, table, groupsWithFullBackupOnThisNode, query, limit, backupHistory);
+        AddGroupsOfPage(context, table, groupsWithFullBackup, query, limit, backupHistory);
     }
 
-    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source, bool FullBackupOnThisNode)> ReadGroupsInRange(TransactionOperationContext context, Table table,
+    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source, bool HasFullBackup)> ReadGroupsInRange(TransactionOperationContext context, Table table,
         PageSource source, long fromTicks, long toTicks)
     {
         var fullBackupTicks = fromTicks;
@@ -1000,17 +995,10 @@ public class BackupHistoryStorage
         return true;
     }
 
-    private static IEnumerable<TableValueReader> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query,
-        ILookup<(string DatabaseName, long TaskId, int? ShardNumber), long> fullBackupTicksOfGroups)
+    private static IEnumerable<TableValueReader> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query)
     {
         if (query.FullBackupTicks.HasValue)
             return ReadGroupEntries(context, table, databaseName, task.TaskId, FindFullBackupTicks(context, table, databaseName, task.TaskId, query.FullBackupTicks.Value));
-
-        if (fullBackupTicksOfGroups != null)
-        {
-            return fullBackupTicksOfGroups[(task.DatabaseName, task.TaskId, task.ShardNumber)].Distinct()
-                .SelectMany(fullBackupTicks => ReadGroupEntries(context, table, databaseName, task.TaskId, fullBackupTicks));
-        }
 
         return ReadTaskEntriesOverlappingRange(context, table, databaseName, task.TaskId, query);
     }
@@ -1134,7 +1122,7 @@ public class BackupHistoryStorage
     private static PeriodicBackupConfiguration FindPeriodicBackup(RawDatabaseRecord databaseRecord, long taskId) =>
         databaseRecord.PeriodicBackups.FirstOrDefault(configuration => configuration.TaskId == taskId);
 
-    public static void CompleteGroups(TransactionOperationContext context, IEnumerable<BackupGroup> groups)
+    private static void CompleteGroups(TransactionOperationContext context, IEnumerable<BackupGroup> groups)
     {
         var table = OpenHistoryTable(context);
 
@@ -1150,21 +1138,6 @@ public class BackupHistoryStorage
         var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackup.CreatedAt.Ticks);
         if (fullBackup != null)
             group.SetFullBackup(fullBackup);
-    }
-
-    public static BackupHistoryFullBackups GetFullBackups(TransactionOperationContext context, IEnumerable<BackupGroupKey> groups)
-    {
-        var table = OpenHistoryTable(context);
-        var fullBackups = new BackupHistoryFullBackups();
-
-        foreach (var group in groups)
-        {
-            var fullBackup = ReadFullBackup(context, table, group.DatabaseName, group.TaskId, group.ShardNumber, group.FullBackupCreatedAt.Ticks);
-            if (fullBackup != null)
-                fullBackups.FullBackups.Add(new BackupHistoryFullBackup { Group = group, FullBackup = fullBackup });
-        }
-
-        return fullBackups;
     }
 
     private static BackupHistoryEntry ReadFullBackup(TransactionOperationContext context, Table table, string databaseName, long taskId, int? shardNumber, long fullBackupTicks)

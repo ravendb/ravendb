@@ -25,7 +25,7 @@ public sealed class BackupHistoryQuery
 
     internal bool SortNeedsFullBackups => GroupBy != BackupHistoryGroupBy.None && SortBy is BackupHistorySortBy.Node or BackupHistorySortBy.Duration or BackupHistorySortBy.TaskName;
 
-    internal bool ShouldCountTotal => CountTotal && (FullBackupTicks.HasValue || (GroupBy != BackupHistoryGroupBy.None && HasFilters == false && SortNeedsFullBackups == false));
+    internal bool ShouldCountTotal => CountTotal && (FullBackupTicks.HasValue || (GroupBy != BackupHistoryGroupBy.None && HasFilters == false));
 
     internal bool HasFilters =>
         string.IsNullOrEmpty(TaskName) == false || Triggers.Count > 0 || RunTypes.Count > 0 || NodeTags.Count > 0 || Statuses.Count > 0;
