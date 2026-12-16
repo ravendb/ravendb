@@ -1,4 +1,3 @@
-using System;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
@@ -27,7 +26,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryOfNode : 
 
     protected override string[] RequestedDatabaseNames => _request.Databases;
 
-    protected override Func<DynamicJsonValue> GetRequestBodyForNode() => _request.ToJson;
+    protected override DynamicJsonValue CreateRequestBodyForNode() => _request.ToJson();
 
     protected override async ValueTask HandleCurrentNodeAsync()
     {

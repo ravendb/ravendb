@@ -26,8 +26,6 @@ namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
 public class BackupHistoryStorage
 {
-    private const string JsonDocumentId = "backup-history-entry";
-
     private static readonly TableSchema BackupHistoryTableSchema = new();
     private static readonly TableSchema BackupResultDetailsTableSchema = new();
 
@@ -183,7 +181,7 @@ public class BackupHistoryStorage
         var table = context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
 
         using (BackupHistorySchema.GetPrimaryKey(context.Allocator, databaseName, taskId, entry.CreatedAt.Ticks, out var primaryKeySlice))
-        using (var json = context.ReadObject(result.ToJson(), JsonDocumentId, BlittableJsonDocumentBuilder.UsageMode.ToDisk))
+        using (var json = context.ReadObject(result.ToJson(), "backup-history/result-details", BlittableJsonDocumentBuilder.UsageMode.ToDisk))
         using (table.Allocate(out TableValueBuilder tvb))
         {
             tvb.Add(primaryKeySlice);
@@ -423,7 +421,7 @@ public class BackupHistoryStorage
         var toTicks = query.To?.Ticks ?? long.MaxValue;
         var sources = GetHistorySources(databaseRecords, query.ShardNumber).Select(source => new PageSource(source.DatabaseRecord, source.Source)).ToList();
         var descendingByDate = query.SortBy == BackupHistorySortBy.Node || query.Descending;
-        var groupsStartedBeforeRange = new List<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)>();
+        var groupsStartedBeforeRange = new List<GroupStartedBeforeRangeRow>();
 
         if (query.SortNeedsFullBackups)
         {
@@ -433,7 +431,7 @@ public class BackupHistoryStorage
         {
             var skipSeriesStartedBeforeRange = query.CanMatchSkipSeriesStartedBeforeFrom ? ReadSkipSeriesStartedBeforeRangeBySortValue(context, table, sources, query) : [];
             var runs = ReadBySortValue(context, table, sources, [BackupKind.Full, BackupKind.Incremental], skipSeriesStartedBeforeRange, query, fromTicks, toTicks)
-                .Select(run => (run.CreatedAtTicks, run.TaskId, run.Source, run.Reader));
+                .Select(run => new RunRow(run.CreatedAtTicks, run.TaskId, run.Source, run.Reader));
 
             AddRunsOfPage(runs, query, limit, backupHistory);
         }
@@ -503,7 +501,7 @@ public class BackupHistoryStorage
     }
 
     private static void AddPageOfSource(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query, bool descending, long limit, long fromTicks,
-        long toTicks, List<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)> groupsStartedBeforeRange, BackupHistory backupHistory)
+        long toTicks, List<GroupStartedBeforeRangeRow> groupsStartedBeforeRange, BackupHistory backupHistory)
     {
         if (query.GroupBy == BackupHistoryGroupBy.None)
         {
@@ -552,8 +550,8 @@ public class BackupHistoryStorage
         }
     }
 
-    private static void AddGroupsStartedBeforeRangeNotOnThePage(TransactionOperationContext context, Table table,
-        List<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)> groupsStartedBeforeRange, BackupHistoryQuery query, BackupHistory backupHistory)
+    private static void AddGroupsStartedBeforeRangeNotOnThePage(TransactionOperationContext context, Table table, List<GroupStartedBeforeRangeRow> groupsStartedBeforeRange,
+        BackupHistoryQuery query, BackupHistory backupHistory)
     {
         foreach (var group in groupsStartedBeforeRange)
         {
@@ -568,9 +566,9 @@ public class BackupHistoryStorage
     }
 
     private static void AddGroupsSortedByFullBackup(TransactionOperationContext context, Table table, List<PageSource> sources, BackupHistoryQuery query, long limit, long fromTicks,
-        long toTicks, List<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)> groupsStartedBeforeRange, BackupHistory backupHistory)
+        long toTicks, List<GroupStartedBeforeRangeRow> groupsStartedBeforeRange, BackupHistory backupHistory)
     {
-        var groupsInRange = new List<(long FullBackupTicks, long TaskId, PageSource Source, bool HasFullBackup)>();
+        var groupsInRange = new List<GroupInRangeRow>();
         foreach (var source in sources)
         {
             groupsStartedBeforeRange.AddRange(ReadGroupsStartedBeforeRange(context, table, source, query));
@@ -579,16 +577,16 @@ public class BackupHistoryStorage
 
         var groupsWithoutFullBackup = groupsInRange
             .Where(group => group.HasFullBackup == false)
-            .Select(group => (group.FullBackupTicks, group.TaskId, group.Source))
+            .Select(group => new GroupRow(group.FullBackupTicks, group.TaskId, group.Source))
             .ToList();
-        var fullBackupsStartedBeforeRange = new List<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>();
+        var fullBackupsStartedBeforeRange = new List<RunRow>();
 
         foreach (var group in groupsStartedBeforeRange)
         {
             if (TryReadFullBackup(context.Allocator, table, group.Source.Source.DatabaseName, group.Task.TaskId, group.FullBackupTicks, out var fullBackup))
-                fullBackupsStartedBeforeRange.Add((group.FullBackupTicks, group.Task.TaskId, group.Source, fullBackup));
+                fullBackupsStartedBeforeRange.Add(new RunRow(group.FullBackupTicks, group.Task.TaskId, group.Source, fullBackup));
             else
-                groupsWithoutFullBackup.Add((group.FullBackupTicks, group.Task.TaskId, group.Source));
+                groupsWithoutFullBackup.Add(new GroupRow(group.FullBackupTicks, group.Task.TaskId, group.Source));
         }
 
         AddGroupsOfPage(context, table, groupsWithoutFullBackup, query, limit: long.MaxValue, backupHistory);
@@ -597,24 +595,23 @@ public class BackupHistoryStorage
             ? groupsInRange
                 .Where(group => group.HasFullBackup)
                 .OrderByDescending(group => group.FullBackupTicks)
-                .Select(group => (group.FullBackupTicks, group.TaskId, group.Source))
-                .Concat(OrderGroupsStartedBeforeRange(fullBackupsStartedBeforeRange.Select(fullBackup => (fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source)),
+                .Select(group => new GroupRow(group.FullBackupTicks, group.TaskId, group.Source))
+                .Concat(OrderGroupsStartedBeforeRange(fullBackupsStartedBeforeRange.Select(fullBackup => new GroupRow(fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source)),
                     descending: true))
             : ReadBySortValue(context, table, sources, [BackupKind.Full], OrderFullBackupsBySortValue(context, fullBackupsStartedBeforeRange, query), query, fromTicks, toTicks)
-                .Select(fullBackup => (fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source));
+                .Select(fullBackup => new GroupRow(fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source));
 
         AddGroupsOfPage(context, table, groupsWithFullBackup, query, limit, backupHistory);
     }
 
-    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source, bool HasFullBackup)> ReadGroupsInRange(TransactionOperationContext context, Table table,
-        PageSource source, long fromTicks, long toTicks)
+    private static IEnumerable<GroupInRangeRow> ReadGroupsInRange(TransactionOperationContext context, Table table, PageSource source, long fromTicks, long toTicks)
     {
         var fullBackupTicks = fromTicks;
         var taskId = 0L;
 
         while (TryGetNextGroup(context, table, source.Source.DatabaseName, fullBackupTicks, taskId, out var group) && group.FullBackupTicks <= toTicks)
         {
-            yield return (group.FullBackupTicks, group.TaskId, source, group.FirstBackupKind == BackupKind.Full);
+            yield return new GroupInRangeRow(group.FullBackupTicks, group.TaskId, source, group.FirstBackupKind == BackupKind.Full);
 
             fullBackupTicks = group.FullBackupTicks;
             taskId = group.TaskId + 1;
@@ -639,9 +636,9 @@ public class BackupHistoryStorage
         return false;
     }
 
-    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadBySortValue(TransactionOperationContext context,
+    private static IEnumerable<SortedRunRow> ReadBySortValue(TransactionOperationContext context,
         Table table, List<PageSource> sources, BackupKind[] backupKinds,
-        IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> rowsStartedBeforeRange, BackupHistoryQuery query,
+        IEnumerable<SortedRunRow> rowsStartedBeforeRange, BackupHistoryQuery query,
         long fromTicks, long toTicks)
     {
         var indexName = GetSortValueIndex(query).IndexName;
@@ -652,8 +649,8 @@ public class BackupHistoryStorage
 
         rowsOfCursors = rowsOfCursors.Append(rowsStartedBeforeRange);
 
-        var cursors = new List<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>>();
-        var cursorsByNextRow = new PriorityQueue<IEnumerator<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>, (byte[], long)>(order);
+        var cursors = new List<IEnumerator<SortedRunRow>>();
+        var cursorsByNextRow = new PriorityQueue<IEnumerator<SortedRunRow>, (byte[], long)>(order);
 
         try
         {
@@ -696,24 +693,23 @@ public class BackupHistoryStorage
             return y.CreatedAtTicks.CompareTo(x.CreatedAtTicks);
         });
 
-    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSkipSeriesStartedBeforeRangeBySortValue(
+    private static IEnumerable<SortedRunRow> ReadSkipSeriesStartedBeforeRangeBySortValue(
         TransactionOperationContext context, Table table, List<PageSource> sources, BackupHistoryQuery query) =>
         sources
             .SelectMany(source => ReadSkipSeriesStartedBeforeRangeOfSourceBySortValue(context, table, source, GetSortValueIndex(query).SortKeyColumn, query))
             .OrderBy(series => (series.SortValue, series.CreatedAtTicks), GetSortValueOrder(query));
 
-    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)>
-        ReadSkipSeriesStartedBeforeRangeOfSourceBySortValue(TransactionOperationContext context, Table table, PageSource source,
-            BackupHistorySchema.BackupHistoryColumns sortKeyColumn, BackupHistoryQuery query)
+    private static IEnumerable<SortedRunRow> ReadSkipSeriesStartedBeforeRangeOfSourceBySortValue(TransactionOperationContext context, Table table, PageSource source,
+        BackupHistorySchema.BackupHistoryColumns sortKeyColumn, BackupHistoryQuery query)
     {
         var backupKindPrefixSize = GetBackupKindPrefixSize(context, source, BackupKind.Incremental);
 
         foreach (var series in ReadSkipSeriesStartedBeforeRange(context, table, source, query))
-            yield return (ReadSortValue(context, series.Reader, sortKeyColumn, backupKindPrefixSize), series.CreatedAtTicks, series.TaskId, series.Source, series.Reader);
+            yield return new SortedRunRow(ReadSortValue(context, series.Reader, sortKeyColumn, backupKindPrefixSize), series.CreatedAtTicks, series.TaskId, series.Source, series.Reader);
     }
 
-    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> OrderFullBackupsBySortValue(
-        TransactionOperationContext context, IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> fullBackups, BackupHistoryQuery query)
+    private static IEnumerable<SortedRunRow> OrderFullBackupsBySortValue(
+        TransactionOperationContext context, IEnumerable<RunRow> fullBackups, BackupHistoryQuery query)
     {
         var sortKeyColumn = GetSortValueIndex(query).SortKeyColumn;
         var fullBackupsBySortValue = fullBackups
@@ -721,7 +717,7 @@ public class BackupHistoryStorage
             .SelectMany(fullBackupsOfSource =>
             {
                 var backupKindPrefixSize = GetBackupKindPrefixSize(context, fullBackupsOfSource.Key, BackupKind.Full);
-                return fullBackupsOfSource.Select(fullBackup => (SortValue: ReadSortValue(context, fullBackup.Reader, sortKeyColumn, backupKindPrefixSize),
+                return fullBackupsOfSource.Select(fullBackup => new SortedRunRow(ReadSortValue(context, fullBackup.Reader, sortKeyColumn, backupKindPrefixSize),
                     fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source, fullBackup.Reader));
             })
             .OrderBy(fullBackup => (fullBackup.SortValue, fullBackup.CreatedAtTicks), GetSortValueOrder(query));
@@ -745,7 +741,7 @@ public class BackupHistoryStorage
             return BackupHistorySchema.ReadSortValue(sortKeySlice, backupKindPrefixSize);
     }
 
-    private static IEnumerable<(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSourceBySortValue(
+    private static IEnumerable<SortedRunRow> ReadSourceBySortValue(
         TransactionOperationContext context, Table table, Slice indexName, PageSource source, BackupKind backupKind, bool descending, long fromTicks, long toTicks)
     {
         var index = BackupHistoryTableSchema.Indexes[indexName];
@@ -768,7 +764,7 @@ public class BackupHistoryStorage
                         if (createdAtTicks < fromTicks)
                             break;
 
-                        yield return (sortValue, createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
+                        yield return new SortedRunRow(sortValue, createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
                     }
                 }
 
@@ -818,8 +814,7 @@ public class BackupHistoryStorage
         }
     }
 
-    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadRunsOfDatabase(TransactionOperationContext context, Table table,
-        PageSource source, bool descending, long fromTicks, long toTicks)
+    private static IEnumerable<RunRow> ReadRunsOfDatabase(TransactionOperationContext context, Table table, PageSource source, bool descending, long fromTicks, long toTicks)
     {
         foreach (var result in SeekByTicks(context.Allocator, table, ByTimeSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
         {
@@ -827,11 +822,11 @@ public class BackupHistoryStorage
             if (IsBeyondRange(createdAtTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return (createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
+            yield return new RunRow(createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
         }
     }
 
-    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadRunsOfAllDatabases(TransactionOperationContext context, Table table,
+    private static IEnumerable<RunRow> ReadRunsOfAllDatabases(TransactionOperationContext context, Table table,
         Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
     {
         foreach (var result in SeekByTicksInAllDatabases(context, table, ByTimeInAllDatabasesSlice, descending, fromTicks, toTicks))
@@ -840,12 +835,12 @@ public class BackupHistoryStorage
             if (IsBeyondRange(createdAtTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return (createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0),
+            yield return new RunRow(createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0),
                 sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(result.Key)), result.Result.Reader);
         }
     }
 
-    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> ReadGroupsOfDatabase(TransactionOperationContext context, Table table, PageSource source,
+    private static IEnumerable<GroupRow> ReadGroupsOfDatabase(TransactionOperationContext context, Table table, PageSource source,
         bool descending, long fromTicks, long toTicks)
     {
         foreach (var result in SeekByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
@@ -854,11 +849,11 @@ public class BackupHistoryStorage
             if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return (fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1), source);
+            yield return new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1), source);
         }
     }
 
-    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> ReadGroupsOfAllDatabases(TransactionOperationContext context, Table table,
+    private static IEnumerable<GroupRow> ReadGroupsOfAllDatabases(TransactionOperationContext context, Table table,
         Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
     {
         foreach (var result in SeekByTicksInAllDatabases(context, table, ByGroupInAllDatabasesSlice, descending, fromTicks, toTicks))
@@ -867,13 +862,12 @@ public class BackupHistoryStorage
             if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return (fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
+            yield return new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
                 sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(result.Key)));
         }
     }
 
-    private static void AddRunsOfPage(IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> runs, BackupHistoryQuery query, long limit,
-        BackupHistory backupHistory)
+    private static void AddRunsOfPage(IEnumerable<RunRow> runs, BackupHistoryQuery query, long limit, BackupHistory backupHistory)
     {
         var addedRuns = 0L;
         var lastAddedTicks = 0L;
@@ -894,12 +888,12 @@ public class BackupHistoryStorage
         }
     }
 
-    private static void AddGroupsOfPage(TransactionOperationContext context, Table table, IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> groups,
+    private static void AddGroupsOfPage(TransactionOperationContext context, Table table, IEnumerable<GroupRow> groups,
         BackupHistoryQuery query, long limit, BackupHistory backupHistory)
     {
         var addedGroups = 0L;
         var lastAddedTicks = 0L;
-        (long FullBackupTicks, long TaskId, PageSource Source)? lastGroup = null;
+        GroupRow? lastGroup = null;
 
         foreach (var group in groups)
         {
@@ -923,26 +917,24 @@ public class BackupHistoryStorage
     }
 
     private static void AddGroupsOfPageWithGroupsStartedBeforeRange(TransactionOperationContext context, Table table, IEnumerable<PageSource> sources,
-        IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> groupsInRange, bool descending, BackupHistoryQuery query, long limit,
-        List<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)> groupsStartedBeforeRange, BackupHistory backupHistory)
+        IEnumerable<GroupRow> groupsInRange, bool descending, BackupHistoryQuery query, long limit,
+        List<GroupStartedBeforeRangeRow> groupsStartedBeforeRange, BackupHistory backupHistory)
     {
         var groupsOfSourcesStartedBeforeRange = sources.SelectMany(source => ReadGroupsStartedBeforeRange(context, table, source, query)).ToList();
         groupsStartedBeforeRange.AddRange(groupsOfSourcesStartedBeforeRange);
 
         var groupsStartedBeforeRangeInPageOrder =
-            OrderGroupsStartedBeforeRange(groupsOfSourcesStartedBeforeRange.Select(group => (group.FullBackupTicks, group.Task.TaskId, group.Source)), descending);
+            OrderGroupsStartedBeforeRange(groupsOfSourcesStartedBeforeRange.Select(group => new GroupRow(group.FullBackupTicks, group.Task.TaskId, group.Source)), descending);
 
         AddGroupsOfPage(context, table, descending ? groupsInRange.Concat(groupsStartedBeforeRangeInPageOrder) : groupsStartedBeforeRangeInPageOrder.Concat(groupsInRange),
             query, limit, backupHistory);
     }
 
-    private static IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> OrderGroupsStartedBeforeRange(
-        IEnumerable<(long FullBackupTicks, long TaskId, PageSource Source)> groupsStartedBeforeRange, bool descending) =>
+    private static IEnumerable<GroupRow> OrderGroupsStartedBeforeRange(IEnumerable<GroupRow> groupsStartedBeforeRange, bool descending) =>
         BackupHistory.ThenByTask(BackupHistory.OrderBy(groupsStartedBeforeRange, group => group.FullBackupTicks, Comparer<long>.Default, descending),
             group => group.Source.DatabaseRecord.DatabaseName, group => group.TaskId, group => group.Source.Source.ShardNumber);
 
-    private static IEnumerable<(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange)> ReadGroupsStartedBeforeRange(
-        TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query)
+    private static IEnumerable<GroupStartedBeforeRangeRow> ReadGroupsStartedBeforeRange(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query)
     {
         if (query.From.HasValue == false)
             yield break;
@@ -961,7 +953,7 @@ public class BackupHistoryStorage
             if (StartedBeforeRange(fullBackupTicks, query) == false)
                 continue;
 
-            yield return (fullBackupTicks, task, source, ContainsFirstRunInRange: fullBackupTicks == groupOfFirstEntryTicks);
+            yield return new GroupStartedBeforeRangeRow(fullBackupTicks, task, source, ContainsFirstRunInRange: fullBackupTicks == groupOfFirstEntryTicks);
         }
     }
 
@@ -1053,6 +1045,16 @@ public class BackupHistoryStorage
         public HistorySource Source { get; } = source;
         public Dictionary<long, BackupHistoryTask?> Tasks { get; } = [];
     }
+
+    private readonly record struct RunRow(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader);
+
+    private readonly record struct SortedRunRow(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader);
+
+    private readonly record struct GroupRow(long FullBackupTicks, long TaskId, PageSource Source);
+
+    private readonly record struct GroupInRangeRow(long FullBackupTicks, long TaskId, PageSource Source, bool HasFullBackup);
+
+    private readonly record struct GroupStartedBeforeRangeRow(long FullBackupTicks, BackupHistoryTask Task, PageSource Source, bool ContainsFirstRunInRange);
 
     private static bool TryAdd(BackupHistory backupHistory, TableValueReader reader, BackupHistoryTask task, BackupHistoryQuery query)
     {
@@ -1291,8 +1293,7 @@ public class BackupHistoryStorage
         TryReadLastEntryBefore(allocator, table, databaseName, taskId, fromTicks, out series) &&
         HasSkippedRunSince(series, fromTicks);
 
-    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> ReadSkipSeriesStartedBeforeRange(TransactionOperationContext context,
-        Table table, PageSource source, BackupHistoryQuery query)
+    private static IEnumerable<RunRow> ReadSkipSeriesStartedBeforeRange(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query)
     {
         var taskIds = query.TaskId.HasValue
             ? [query.TaskId.Value]
@@ -1301,13 +1302,12 @@ public class BackupHistoryStorage
         foreach (var taskId in taskIds)
         {
             if (TryReadSkipSeriesStartedBeforeRange(context.Allocator, table, source.Source.DatabaseName, taskId, query.From.Value.Ticks, out var series))
-                yield return (ReadCreatedAt(series).Ticks, taskId, source, series);
+                yield return new RunRow(ReadCreatedAt(series).Ticks, taskId, source, series);
         }
     }
 
-    private static IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> WithSkipSeriesStartedBeforeRange(TransactionOperationContext context,
-        Table table, IEnumerable<PageSource> sources, IEnumerable<(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader)> runsInRange, bool descending,
-        BackupHistoryQuery query)
+    private static IEnumerable<RunRow> WithSkipSeriesStartedBeforeRange(TransactionOperationContext context, Table table, IEnumerable<PageSource> sources,
+        IEnumerable<RunRow> runsInRange, bool descending, BackupHistoryQuery query)
     {
         if (query.CanMatchSkipSeriesStartedBeforeFrom == false)
             return runsInRange;
@@ -1463,22 +1463,6 @@ public class BackupHistoryStorage
     {
         var ptr = result.Read((int)column, out var size);
         return size == 0 ? null : Encoding.UTF8.GetString(ptr, size);
-    }
-
-    private static long GetBackupHistoryEntriesNumber(TransactionOperationContext context)
-    {
-        using var tx = context.OpenReadTransaction();
-        var table = tx.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
-
-        return table.NumberOfEntries;
-    }
-
-    private static long GetBackupResultDetailsNumber(TransactionOperationContext context)
-    {
-        using var tx = context.OpenReadTransaction();
-        var table = tx.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName);
-
-        return table.NumberOfEntries;
     }
 
     private static class BackupHistorySchema
@@ -1697,7 +1681,17 @@ public class BackupHistoryStorage
     internal sealed class TestingStuff
     {
         internal Action BeforeBackupHistoryUpdate { get; set; }
-        internal long BackupHistoryEntriesNumber(TransactionOperationContext context) => GetBackupHistoryEntriesNumber(context);
-        internal long BackupResultDetailsNumber(TransactionOperationContext context) => GetBackupResultDetailsNumber(context);
+
+        internal long BackupHistoryEntriesNumber(TransactionOperationContext context)
+        {
+            using (context.OpenReadTransaction())
+                return OpenHistoryTable(context).NumberOfEntries;
+        }
+
+        internal long BackupResultDetailsNumber(TransactionOperationContext context)
+        {
+            using (context.OpenReadTransaction())
+                return context.Transaction.InnerTransaction.OpenTable(BackupResultDetailsTableSchema, BackupResultDetailsSchema.TableName).NumberOfEntries;
+        }
     }
 }

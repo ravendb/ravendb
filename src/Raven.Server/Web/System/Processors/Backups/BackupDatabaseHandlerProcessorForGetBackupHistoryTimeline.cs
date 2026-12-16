@@ -20,7 +20,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         var otherNodeTags = GetOtherNodeTags();
         if (otherNodeTags.Count > 0)
         {
-            foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetPathAndQueryForNode(RequestHandler, NodePath), GetRequestBodyForNode(),
+            foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetPathAndQueryForNode(RequestHandler, NodePath),
                          nameof(BackupHistoryTimeline), JsonDeserializationServer.BackupHistoryTimeline))
             {
                 if (otherNodeTimeline == null)

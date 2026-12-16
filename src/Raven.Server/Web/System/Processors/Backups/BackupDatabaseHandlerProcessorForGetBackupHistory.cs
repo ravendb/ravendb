@@ -31,8 +31,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
 
     protected override string[] RequestedDatabaseNames => _request.Databases;
 
-    protected override Func<DynamicJsonValue> GetRequestBodyForNode() =>
-        () => new BackupHistoryRequest { Databases = DatabaseNamesForNodes }.ToJson();
+    protected override DynamicJsonValue CreateRequestBodyForNode() =>
+        new BackupHistoryRequest { Databases = DatabaseNamesForNodes }.ToJson();
 
     protected override async ValueTask HandleCurrentNodeAsync()
     {
@@ -69,7 +69,7 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
 
         var pathAndQuery = GetPathAndQueryForNode(RequestHandler, NodePath, (RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
 
-        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, GetRequestBodyForNode(), nameof(BackupHistory),
+        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, nameof(BackupHistory),
                      JsonDeserializationServer.BackupHistory))
         {
             if (otherNodeHistory == null)

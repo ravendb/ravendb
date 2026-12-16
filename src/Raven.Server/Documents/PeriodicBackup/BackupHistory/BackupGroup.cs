@@ -28,7 +28,7 @@ public sealed class BackupGroup
             };
         }
     }
-    
+
     public string DatabaseName { get; init; }
     public long TaskId { get; init; }
     public int? ShardNumber { get; init; }
