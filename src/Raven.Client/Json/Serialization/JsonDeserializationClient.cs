@@ -60,345 +60,514 @@ using Sparrow.Json;
 
 namespace Raven.Client.Json.Serialization
 {
-    internal sealed class JsonDeserializationClient : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationClient : JsonDeserializationBase
     {
-        public static readonly Func<BlittableJsonReaderObject, IsDatabaseLoadedCommand.CommandResult> IsDatabaseLoadedCommandResult = GenerateJsonDeserializationRoutine<IsDatabaseLoadedCommand.CommandResult>();
+        [JsonDeserializer]
+        public static partial IsDatabaseLoadedCommand.CommandResult IsDatabaseLoadedCommandResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetConflictsResult.Conflict> DocumentConflict = GenerateJsonDeserializationRoutine<GetConflictsResult.Conflict>();
+        [JsonDeserializer]
+        public static partial GetConflictsResult.Conflict DocumentConflict(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetConflictsResult> GetConflictsResult = GenerateJsonDeserializationRoutine<GetConflictsResult>();
+        [JsonDeserializer]
+        public static partial GetConflictsResult GetConflictsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetDocumentsResult> GetDocumentsResult = GenerateJsonDeserializationRoutine<GetDocumentsResult>();
+        [JsonDeserializer]
+        public static partial GetDocumentsResult GetDocumentsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ConditionalGetResult> ConditionalGetResult = GenerateJsonDeserializationRoutine<ConditionalGetResult>();
+        [JsonDeserializer]
+        public static partial ConditionalGetResult ConditionalGetResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PutResult> PutResult = GenerateJsonDeserializationRoutine<PutResult>();
+        [JsonDeserializer]
+        public static partial PutResult PutResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AttachmentDetails> AttachmentDetails = GenerateJsonDeserializationRoutine<AttachmentDetails>();
+        [JsonDeserializer]
+        public static partial AttachmentDetails AttachmentDetails(BlittableJsonReaderObject json);
       
-        public static readonly Func<BlittableJsonReaderObject, RemoteAttachmentParameters> RemoteAttachmentParameters = GenerateJsonDeserializationRoutine<RemoteAttachmentParameters>();
+        [JsonDeserializer]
+        public static partial RemoteAttachmentParameters RemoteAttachmentParameters(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AttachmentName> AttachmentName = GenerateJsonDeserializationRoutine<AttachmentName>();
+        [JsonDeserializer]
+        public static partial AttachmentName AttachmentName(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, QueryResult> QueryResult = GenerateJsonDeserializationRoutine<QueryResult>();
+        [JsonDeserializer]
+        public static partial QueryResult QueryResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, ChangesSupportedFeatures> ChangesSupportedFeatures = GenerateJsonDeserializationRoutine<ChangesSupportedFeatures>();
+        [JsonDeserializer]
+        public static partial ChangesSupportedFeatures ChangesSupportedFeatures(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, Topology> Topology = GenerateJsonDeserializationRoutine<Topology>();
+        [JsonDeserializer]
+        public static partial Topology Topology(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ClusterTopologyResponse> ClusterTopology = GenerateJsonDeserializationRoutine<ClusterTopologyResponse>();
+        [JsonDeserializer]
+        public static partial ClusterTopologyResponse ClusterTopology(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, NodeInfo> NodeInfo = GenerateJsonDeserializationRoutine<NodeInfo>();
+        [JsonDeserializer]
+        public static partial NodeInfo NodeInfo(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TcpConnectionHeaderMessage> TcpConnectionHeaderMessage = GenerateJsonDeserializationRoutine<TcpConnectionHeaderMessage>();
+        [JsonDeserializer]
+        public static partial TcpConnectionHeaderMessage TcpConnectionHeaderMessage(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TcpConnectionHeaderResponse> TcpConnectionHeaderResponse = GenerateJsonDeserializationRoutine<TcpConnectionHeaderResponse>();
+        [JsonDeserializer]
+        public static partial TcpConnectionHeaderResponse TcpConnectionHeaderResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DatabasePutResult> DatabasePutResult = GenerateJsonDeserializationRoutine<DatabasePutResult>();
+        [JsonDeserializer]
+        public static partial DatabasePutResult DatabasePutResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ModifyDatabaseTopologyResult> ModifyDatabaseTopologyResult = GenerateJsonDeserializationRoutine<ModifyDatabaseTopologyResult>();
+        [JsonDeserializer]
+        public static partial ModifyDatabaseTopologyResult ModifyDatabaseTopologyResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetLogsConfigurationResult> GetLogsConfigurationResult = GenerateJsonDeserializationRoutine<GetLogsConfigurationResult>();
+        [JsonDeserializer]
+        public static partial GetLogsConfigurationResult GetLogsConfigurationResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ModifyOngoingTaskResult> ModifyOngoingTaskResult = GenerateJsonDeserializationRoutine<ModifyOngoingTaskResult>();
+        [JsonDeserializer]
+        public static partial ModifyOngoingTaskResult ModifyOngoingTaskResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskSubscription> GetOngoingTaskSubscriptionResult = GenerateJsonDeserializationRoutine<OngoingTaskSubscription>();
+        [JsonDeserializer]
+        public static partial OngoingTaskSubscription GetOngoingTaskSubscriptionResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskPullReplicationAsSink> OngoingTaskPullReplicationAsSinkResult = GenerateJsonDeserializationRoutine<OngoingTaskPullReplicationAsSink>();
+        [JsonDeserializer]
+        public static partial OngoingTaskPullReplicationAsSink OngoingTaskPullReplicationAsSinkResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskPullReplicationAsHub> OngoingTaskPullReplicationAsHubResult = GenerateJsonDeserializationRoutine<OngoingTaskPullReplicationAsHub>();
+        [JsonDeserializer]
+        public static partial OngoingTaskPullReplicationAsHub OngoingTaskPullReplicationAsHubResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PullReplicationDefinitionAndCurrentConnections> PullReplicationDefinitionAndCurrentConnectionsResult = GenerateJsonDeserializationRoutine<PullReplicationDefinitionAndCurrentConnections>();
+        [JsonDeserializer]
+        public static partial PullReplicationDefinitionAndCurrentConnections PullReplicationDefinitionAndCurrentConnectionsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskReplication> GetOngoingTaskReplicationResult = GenerateJsonDeserializationRoutine<OngoingTaskReplication>();
+        [JsonDeserializer]
+        public static partial OngoingTaskReplication GetOngoingTaskReplicationResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskRavenEtl> GetOngoingTaskRavenEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskRavenEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskRavenEtl GetOngoingTaskRavenEtlResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskOlapEtl> GetOngoingTaskOlapEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskOlapEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskOlapEtl GetOngoingTaskOlapEtlResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskElasticSearchEtl> GetOngoingTaskElasticSearchEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskElasticSearchEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskElasticSearchEtl GetOngoingTaskElasticSearchEtlResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskQueueEtl> GetOngoingTaskQueueEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskQueueEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskQueueEtl GetOngoingTaskQueueEtlResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskSnowflakeEtl> GetOngoingTaskSnowflakeEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskSnowflakeEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskSnowflakeEtl GetOngoingTaskSnowflakeEtlResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskBackup> GetOngoingTaskBackupResult = GenerateJsonDeserializationRoutine<OngoingTaskBackup>();
+        [JsonDeserializer]
+        public static partial OngoingTaskBackup GetOngoingTaskBackupResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskSqlEtl> GetOngoingTaskSqlEtlResult = GenerateJsonDeserializationRoutine<OngoingTaskSqlEtl>();
+        [JsonDeserializer]
+        public static partial OngoingTaskSqlEtl GetOngoingTaskSqlEtlResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ModifySolverResult> ModifySolverResult = GenerateJsonDeserializationRoutine<ModifySolverResult>();
+        [JsonDeserializer]
+        public static partial ModifySolverResult ModifySolverResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ModifyOrchestratorTopologyResult> ModifyOrchestratorTopologyResult = GenerateJsonDeserializationRoutine<ModifyOrchestratorTopologyResult>();
+        [JsonDeserializer]
+        public static partial ModifyOrchestratorTopologyResult ModifyOrchestratorTopologyResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AddDatabaseShardResult> AddDatabaseShardResult = GenerateJsonDeserializationRoutine<AddDatabaseShardResult>();
+        [JsonDeserializer]
+        public static partial AddDatabaseShardResult AddDatabaseShardResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DisableDatabaseToggleResult> DisableResourceToggleResult = GenerateJsonDeserializationRoutine<DisableDatabaseToggleResult>();
+        [JsonDeserializer]
+        public static partial DisableDatabaseToggleResult DisableResourceToggleResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, BlittableArrayResult> BlittableArrayResult = GenerateJsonDeserializationRoutine<BlittableArrayResult>();
+        [JsonDeserializer]
+        public static partial BlittableArrayResult BlittableArrayResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, BatchCommandResult> BatchCommandResult = GenerateJsonDeserializationRoutine<BatchCommandResult>();
+        [JsonDeserializer]
+        public static partial BatchCommandResult BatchCommandResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DatabaseStatistics> GetStatisticsResult = GenerateJsonDeserializationRoutine<DatabaseStatistics>();
+        [JsonDeserializer]
+        public static partial DatabaseStatistics GetStatisticsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, EssentialDatabaseStatistics> GetEssentialDatabaseStatistics = GenerateJsonDeserializationRoutine<EssentialDatabaseStatistics>();
+        [JsonDeserializer]
+        public static partial EssentialDatabaseStatistics GetEssentialDatabaseStatistics(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DetailedDatabaseStatistics> GetDetailedStatisticsResult = GenerateJsonDeserializationRoutine<DetailedDatabaseStatistics>();
+        [JsonDeserializer]
+        public static partial DetailedDatabaseStatistics GetDetailedStatisticsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesStatistics> GetTimeSeriesStatisticsResult = GenerateJsonDeserializationRoutine<TimeSeriesStatistics>();
+        [JsonDeserializer]
+        public static partial TimeSeriesStatistics GetTimeSeriesStatisticsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OperationIdResult> OperationIdResult = GenerateJsonDeserializationRoutine<OperationIdResult>();
+        [JsonDeserializer]
+        public static partial OperationIdResult OperationIdResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, ReplayTxOperationResult> GetReplayTrxOperationResult = GenerateJsonDeserializationRoutine<ReplayTxOperationResult>();
+        [JsonDeserializer]
+        public static partial ReplayTxOperationResult GetReplayTrxOperationResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, HiLoResult> HiLoResult = GenerateJsonDeserializationRoutine<HiLoResult>();
+        [JsonDeserializer]
+        public static partial HiLoResult HiLoResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TcpConnectionInfo> TcpConnectionInfo = GenerateJsonDeserializationRoutine<TcpConnectionInfo>();
+        [JsonDeserializer]
+        public static partial TcpConnectionInfo TcpConnectionInfo(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, SubscriptionConnectionServerMessage> SubscriptionNextObjectResult = GenerateJsonDeserializationRoutine<SubscriptionConnectionServerMessage>();
+        [JsonDeserializer]
+        public static partial SubscriptionConnectionServerMessage SubscriptionNextObjectResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, CreateSubscriptionResult> CreateSubscriptionResult = GenerateJsonDeserializationRoutine<CreateSubscriptionResult>();
+        [JsonDeserializer]
+        public static partial CreateSubscriptionResult CreateSubscriptionResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, UpdateSubscriptionResult> UpdateSubscriptionResult = GenerateJsonDeserializationRoutine<UpdateSubscriptionResult>();
+        [JsonDeserializer]
+        public static partial UpdateSubscriptionResult UpdateSubscriptionResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetSubscriptionsResult> GetSubscriptionsResult = GenerateJsonDeserializationRoutine<GetSubscriptionsResult>();
+        [JsonDeserializer]
+        public static partial GetSubscriptionsResult GetSubscriptionsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TermsQueryResult> TermsQueryResult = GenerateJsonDeserializationRoutine<TermsQueryResult>();
+        [JsonDeserializer]
+        public static partial TermsQueryResult TermsQueryResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, IndexingStatus> IndexingStatus = GenerateJsonDeserializationRoutine<IndexingStatus>();
+        [JsonDeserializer]
+        public static partial IndexingStatus IndexingStatus(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetIndexesResponse> GetIndexesResponse = GenerateJsonDeserializationRoutine<GetIndexesResponse>();
+        [JsonDeserializer]
+        public static partial GetIndexesResponse GetIndexesResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetIndexNamesResponse> GetIndexNamesResponse = GenerateJsonDeserializationRoutine<GetIndexNamesResponse>();
+        [JsonDeserializer]
+        public static partial GetIndexNamesResponse GetIndexNamesResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetIndexStatisticsResponse> GetIndexStatisticsResponse = GenerateJsonDeserializationRoutine<GetIndexStatisticsResponse>();
+        [JsonDeserializer]
+        public static partial GetIndexStatisticsResponse GetIndexStatisticsResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PutIndexesResponse> PutIndexesResponse = GenerateJsonDeserializationRoutine<PutIndexesResponse>();
+        [JsonDeserializer]
+        public static partial PutIndexesResponse PutIndexesResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, IndexErrors> IndexErrors = GenerateJsonDeserializationRoutine<IndexErrors>();
+        [JsonDeserializer]
+        public static partial IndexErrors IndexErrors(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PatchResult> PatchResult = GenerateJsonDeserializationRoutine<PatchResult>();
+        [JsonDeserializer]
+        public static partial PatchResult PatchResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, JsonPatchResult> JsonPatchResult = GenerateJsonDeserializationRoutine<JsonPatchResult>();
+        [JsonDeserializer]
+        public static partial JsonPatchResult JsonPatchResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetCertificatesResponse> GetCertificatesResponse = GenerateJsonDeserializationRoutine<GetCertificatesResponse>();
+        [JsonDeserializer]
+        public static partial GetCertificatesResponse GetCertificatesResponse(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, GetCertificatesMetadataResponse> GetCertificatesMetadataResponse = GenerateJsonDeserializationRoutine<GetCertificatesMetadataResponse>();
+        [JsonDeserializer]
+        public static partial GetCertificatesMetadataResponse GetCertificatesMetadataResponse(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, BuildNumber> BuildNumber = GenerateJsonDeserializationRoutine<BuildNumber>();
+        [JsonDeserializer]
+        public static partial BuildNumber BuildNumber(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, SubscriptionState> SubscriptionState = GenerateJsonDeserializationRoutine<SubscriptionState>();
+        [JsonDeserializer]
+        public static partial SubscriptionState SubscriptionState(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, CountersDetail> CountersDetail = GenerateJsonDeserializationRoutine<CountersDetail>();
+        [JsonDeserializer]
+        public static partial CountersDetail CountersDetail(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesEntry> TimeSeriesValue = GenerateJsonDeserializationRoutine<TimeSeriesEntry>();
+        [JsonDeserializer]
+        public static partial TimeSeriesEntry TimeSeriesValue(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesDetails> TimeSeriesDetails = GenerateJsonDeserializationRoutine<TimeSeriesDetails>();
+        [JsonDeserializer]
+        public static partial TimeSeriesDetails TimeSeriesDetails(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetMultipleTimeSeriesRangesCommand.Response> TimeSeriesRangesResponse = GenerateJsonDeserializationRoutine<GetMultipleTimeSeriesRangesCommand.Response>();
+        [JsonDeserializer]
+        internal static partial GetMultipleTimeSeriesRangesCommand.Response TimeSeriesRangesResponse(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetMultipleTimeSeriesRangesCommand.RequestBody> TimeSeriesRangesRequestBody = GenerateJsonDeserializationRoutine<GetMultipleTimeSeriesRangesCommand.RequestBody>();
+        [JsonDeserializer]
+        internal static partial GetMultipleTimeSeriesRangesCommand.RequestBody TimeSeriesRangesRequestBody(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ExceptionDispatcher.ExceptionSchema> ExceptionSchema = GenerateJsonDeserializationRoutine<ExceptionDispatcher.ExceptionSchema>();
+        [JsonDeserializer]
+        internal static partial ExceptionDispatcher.ExceptionSchema ExceptionSchema(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, DeleteDatabaseResult> DeleteDatabaseResult = GenerateJsonDeserializationRoutine<DeleteDatabaseResult>();
+        [JsonDeserializer]
+        internal static partial DeleteDatabaseResult DeleteDatabaseResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureExpirationOperationResult> ConfigureExpirationOperationResult = GenerateJsonDeserializationRoutine<ConfigureExpirationOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureExpirationOperationResult ConfigureExpirationOperationResult(BlittableJsonReaderObject json);
      
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureRemoteAttachmentsOperationResult> ConfigureRemoteAttachmentsOperationResult = GenerateJsonDeserializationRoutine<ConfigureRemoteAttachmentsOperationResult>();
-        internal static readonly Func<BlittableJsonReaderObject, RemoteAttachmentsConfiguration> RemoteAttachmentsConfiguration = GenerateJsonDeserializationRoutine<RemoteAttachmentsConfiguration>();
+        [JsonDeserializer]
+        internal static partial ConfigureRemoteAttachmentsOperationResult ConfigureRemoteAttachmentsOperationResult(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        internal static partial RemoteAttachmentsConfiguration RemoteAttachmentsConfiguration(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureRevisionsBinCleanerOperationResult> ConfigureRevisionsBinCleanerOperationResult = GenerateJsonDeserializationRoutine<ConfigureRevisionsBinCleanerOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureRevisionsBinCleanerOperationResult ConfigureRevisionsBinCleanerOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureDataArchivalOperationResult> ConfigureDataArchivalOperationResult = GenerateJsonDeserializationRoutine<ConfigureDataArchivalOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureDataArchivalOperationResult ConfigureDataArchivalOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureSchemaValidationOperationResult> ConfigureSchemaValidationOperationResult = GenerateJsonDeserializationRoutine<ConfigureSchemaValidationOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureSchemaValidationOperationResult ConfigureSchemaValidationOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, StartValidateSchemaOperationResult> StartValidateSchemaOperationResult = GenerateJsonDeserializationRoutine<StartValidateSchemaOperationResult>();
+        [JsonDeserializer]
+        internal static partial StartValidateSchemaOperationResult StartValidateSchemaOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, DocumentCompressionConfigurationResult> DocumentCompressionConfigurationOperationResult = GenerateJsonDeserializationRoutine<DocumentCompressionConfigurationResult>();
+        [JsonDeserializer]
+        internal static partial DocumentCompressionConfigurationResult DocumentCompressionConfigurationOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureRevisionsForConflictsResult> ConfigRevisionsOnConflictOperationResult = GenerateJsonDeserializationRoutine<ConfigureRevisionsForConflictsResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureRevisionsForConflictsResult ConfigRevisionsOnConflictOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureRefreshOperationResult> ConfigureRefreshOperationResult = GenerateJsonDeserializationRoutine<ConfigureRefreshOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureRefreshOperationResult ConfigureRefreshOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, UpdatePeriodicBackupOperationResult> ConfigurePeriodicBackupOperationResult = GenerateJsonDeserializationRoutine<UpdatePeriodicBackupOperationResult>();
+        [JsonDeserializer]
+        internal static partial UpdatePeriodicBackupOperationResult ConfigurePeriodicBackupOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, StartBackupOperationResult> BackupDatabaseNowResult = GenerateJsonDeserializationRoutine<StartBackupOperationResult>();
+        [JsonDeserializer]
+        internal static partial StartBackupOperationResult BackupDatabaseNowResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetPeriodicBackupStatusOperationResult> GetPeriodicBackupStatusOperationResult = GenerateJsonDeserializationRoutine<GetPeriodicBackupStatusOperationResult>();
+        [JsonDeserializer]
+        internal static partial GetPeriodicBackupStatusOperationResult GetPeriodicBackupStatusOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetShardedPeriodicBackupStatusOperationResult> GetShardedPeriodicBackupStatusOperationResult = GenerateJsonDeserializationRoutine<GetShardedPeriodicBackupStatusOperationResult>();
+        [JsonDeserializer]
+        internal static partial GetShardedPeriodicBackupStatusOperationResult GetShardedPeriodicBackupStatusOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, PeriodicBackupStatus> PeriodicBackupStatus = GenerateJsonDeserializationRoutine<PeriodicBackupStatus>();
+        [JsonDeserializer]
+        internal static partial PeriodicBackupStatus PeriodicBackupStatus(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureRevisionsOperationResult> ConfigureRevisionsOperationResult = GenerateJsonDeserializationRoutine<ConfigureRevisionsOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureRevisionsOperationResult ConfigureRevisionsOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigureTimeSeriesOperationResult> ConfigureTimeSeriesOperationResult = GenerateJsonDeserializationRoutine<ConfigureTimeSeriesOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigureTimeSeriesOperationResult ConfigureTimeSeriesOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ExternalReplication> ExternalReplication = GenerateJsonDeserializationRoutine<ExternalReplication>();
+        [JsonDeserializer]
+        internal static partial ExternalReplication ExternalReplication(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, PullReplicationAsSink> PullReplicationAsSink = GenerateJsonDeserializationRoutine<PullReplicationAsSink>();
+        [JsonDeserializer]
+        internal static partial PullReplicationAsSink PullReplicationAsSink(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ReplicationHubAccess> ReplicationHubAccess = GenerateJsonDeserializationRoutine<ReplicationHubAccess>();
+        [JsonDeserializer]
+        internal static partial ReplicationHubAccess ReplicationHubAccess(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, PullReplicationDefinition> PullReplicationDefinition = GenerateJsonDeserializationRoutine<PullReplicationDefinition>();
+        [JsonDeserializer]
+        internal static partial PullReplicationDefinition PullReplicationDefinition(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, AddEtlOperationResult> AddEtlOperationResult = GenerateJsonDeserializationRoutine<AddEtlOperationResult>();
+        [JsonDeserializer]
+        internal static partial AddEtlOperationResult AddEtlOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, AddEmbeddingsGenerationOperationResult> AddEmbeddingsGenerationOperationResult = GenerateJsonDeserializationRoutine<AddEmbeddingsGenerationOperationResult>();
+        [JsonDeserializer]
+        internal static partial AddEmbeddingsGenerationOperationResult AddEmbeddingsGenerationOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, AddGenAiOperationResult> AddGenAiOperationResult = GenerateJsonDeserializationRoutine<AddGenAiOperationResult>();
+        [JsonDeserializer]
+        internal static partial AddGenAiOperationResult AddGenAiOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, AddQueueSinkOperationResult> AddQueueSinkOperationResult = GenerateJsonDeserializationRoutine<AddQueueSinkOperationResult>();
+        [JsonDeserializer]
+        internal static partial AddQueueSinkOperationResult AddQueueSinkOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, ReplicationHubAccessResult> ReplicationHubAccessResult = GenerateJsonDeserializationRoutine<ReplicationHubAccessResult>();
+        [JsonDeserializer]
+        internal static partial ReplicationHubAccessResult ReplicationHubAccessResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, UpdateEtlOperationResult> UpdateEtlOperationResult = GenerateJsonDeserializationRoutine<UpdateEtlOperationResult>();
+        [JsonDeserializer]
+        internal static partial UpdateEtlOperationResult UpdateEtlOperationResult(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, UpdateQueueSinkOperationResult> UpdateQueueSinkOperationResult = GenerateJsonDeserializationRoutine<UpdateQueueSinkOperationResult>();
+        [JsonDeserializer]
+        internal static partial UpdateQueueSinkOperationResult UpdateQueueSinkOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, AddCdcSinkOperationResult> AddCdcSinkOperationResult = GenerateJsonDeserializationRoutine<AddCdcSinkOperationResult>();
+        [JsonDeserializer]
+        internal static partial AddCdcSinkOperationResult AddCdcSinkOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, TestCdcSinkMappingResult> TestCdcSinkMappingResult = GenerateJsonDeserializationRoutine<TestCdcSinkMappingResult>();
+        [JsonDeserializer]
+        internal static partial TestCdcSinkMappingResult TestCdcSinkMappingResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, TestCdcSinkMappingRequest> TestCdcSinkMappingRequest = GenerateJsonDeserializationRoutine<TestCdcSinkMappingRequest>();
+        [JsonDeserializer]
+        internal static partial TestCdcSinkMappingRequest TestCdcSinkMappingRequest(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CdcTestRequest> CdcTestRequest = GenerateJsonDeserializationRoutine<CdcTestRequest>();
+        [JsonDeserializer]
+        internal static partial CdcTestRequest CdcTestRequest(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CdcTestResult> CdcTestResult = GenerateJsonDeserializationRoutine<CdcTestResult>();
+        [JsonDeserializer]
+        internal static partial CdcTestResult CdcTestResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CdcSinkSourceSchema> CdcSinkSourceSchema = GenerateJsonDeserializationRoutine<CdcSinkSourceSchema>();
+        [JsonDeserializer]
+        internal static partial CdcSinkSourceSchema CdcSinkSourceSchema(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CdcSinkSchemaRequest> CdcSinkSchemaRequest = GenerateJsonDeserializationRoutine<CdcSinkSchemaRequest>();
+        [JsonDeserializer]
+        internal static partial CdcSinkSchemaRequest CdcSinkSchemaRequest(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, UpdateCdcSinkOperationResult> UpdateCdcSinkOperationResult = GenerateJsonDeserializationRoutine<UpdateCdcSinkOperationResult>();
+        [JsonDeserializer]
+        internal static partial UpdateCdcSinkOperationResult UpdateCdcSinkOperationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CdcSinkProcessState> CdcSinkProcessState = GenerateJsonDeserializationRoutine<CdcSinkProcessState>();
+        [JsonDeserializer]
+        internal static partial CdcSinkProcessState CdcSinkProcessState(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, EtlProcessState> EtlProcessState = GenerateJsonDeserializationRoutine<EtlProcessState>();
+        [JsonDeserializer]
+        internal static partial EtlProcessState EtlProcessState(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, QueueSinkProcessState> QueueSinkProcessState = GenerateJsonDeserializationRoutine<QueueSinkProcessState>();
+        [JsonDeserializer]
+        internal static partial QueueSinkProcessState QueueSinkProcessState(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, PutConnectionStringResult> PutConnectionStringResult = GenerateJsonDeserializationRoutine<PutConnectionStringResult>();
+        [JsonDeserializer]
+        internal static partial PutConnectionStringResult PutConnectionStringResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, RemoveConnectionStringResult> RemoveConnectionStringResult = GenerateJsonDeserializationRoutine<RemoveConnectionStringResult>();
+        [JsonDeserializer]
+        internal static partial RemoveConnectionStringResult RemoveConnectionStringResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetConnectionStringsResult> GetConnectionStringsResult = GenerateJsonDeserializationRoutine<GetConnectionStringsResult>();
+        [JsonDeserializer]
+        internal static partial GetConnectionStringsResult GetConnectionStringsResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, SmugglerResult> SmugglerResult = GenerateJsonDeserializationRoutine<SmugglerResult>();
+        [JsonDeserializer]
+        internal static partial SmugglerResult SmugglerResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ClientConfiguration> ClientConfiguration = GenerateJsonDeserializationRoutine<ClientConfiguration>();
+        [JsonDeserializer]
+        internal static partial ClientConfiguration ClientConfiguration(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, StudioConfiguration> StudioConfiguration = GenerateJsonDeserializationRoutine<StudioConfiguration>();
+        [JsonDeserializer]
+        internal static partial StudioConfiguration StudioConfiguration(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ServerWideStudioConfiguration> ServerWideStudioConfiguration = GenerateJsonDeserializationRoutine<ServerWideStudioConfiguration>();
+        [JsonDeserializer]
+        internal static partial ServerWideStudioConfiguration ServerWideStudioConfiguration(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, PutServerWideBackupConfigurationResponse> PutServerWideBackupConfigurationResponse = GenerateJsonDeserializationRoutine<PutServerWideBackupConfigurationResponse>();
+        [JsonDeserializer]
+        internal static partial PutServerWideBackupConfigurationResponse PutServerWideBackupConfigurationResponse(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, ServerWideExternalReplicationResponse> PutServerWideConfigurationResponse = GenerateJsonDeserializationRoutine<ServerWideExternalReplicationResponse>();
+        [JsonDeserializer]
+        internal static partial ServerWideExternalReplicationResponse PutServerWideConfigurationResponse(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, PutServerWideConnectionStringResult> PutServerWideConnectionStringResult = GenerateJsonDeserializationRoutine<PutServerWideConnectionStringResult>();
+        [JsonDeserializer]
+        internal static partial PutServerWideConnectionStringResult PutServerWideConnectionStringResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, RemoveServerWideConnectionStringResult> RemoveServerWideConnectionStringResult = GenerateJsonDeserializationRoutine<RemoveServerWideConnectionStringResult>();
+        [JsonDeserializer]
+        internal static partial RemoveServerWideConnectionStringResult RemoveServerWideConnectionStringResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetServerWideBackupConfigurationsResponse> GetServerWideBackupConfigurationsResponse = GenerateJsonDeserializationRoutine<GetServerWideBackupConfigurationsResponse>();
+        [JsonDeserializer]
+        internal static partial GetServerWideBackupConfigurationsResponse GetServerWideBackupConfigurationsResponse(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, GetServerWideExternalReplicationsResponse> GetServerWideExternalReplicationsResponse = GenerateJsonDeserializationRoutine<GetServerWideExternalReplicationsResponse>();
+        [JsonDeserializer]
+        internal static partial GetServerWideExternalReplicationsResponse GetServerWideExternalReplicationsResponse(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GetClientConfigurationOperation.Result> ClientConfigurationResult = GenerateJsonDeserializationRoutine<GetClientConfigurationOperation.Result>();
+        [JsonDeserializer]
+        internal static partial GetClientConfigurationOperation.Result ClientConfigurationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConflictSolver> ConflictSolverConfiguration = GenerateJsonDeserializationRoutine<ConflictSolver>();
+        [JsonDeserializer]
+        internal static partial ConflictSolver ConflictSolverConfiguration(BlittableJsonReaderObject json);
         
-        internal static readonly Func<BlittableJsonReaderObject, S3Settings> S3Settings = GenerateJsonDeserializationRoutine<S3Settings>();
+        [JsonDeserializer]
+        internal static partial S3Settings S3Settings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GlacierSettings> GlacierSettings = GenerateJsonDeserializationRoutine<GlacierSettings>();
+        [JsonDeserializer]
+        internal static partial GlacierSettings GlacierSettings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, AzureSettings> AzureSettings = GenerateJsonDeserializationRoutine<AzureSettings>();
+        [JsonDeserializer]
+        internal static partial AzureSettings AzureSettings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, GoogleCloudSettings> GoogleCloudSettings = GenerateJsonDeserializationRoutine<GoogleCloudSettings>();
+        [JsonDeserializer]
+        internal static partial GoogleCloudSettings GoogleCloudSettings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, FtpSettings> FtpSettings = GenerateJsonDeserializationRoutine<FtpSettings>();
+        [JsonDeserializer]
+        internal static partial FtpSettings FtpSettings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ClaimDomainResult> ClaimDomainResult = GenerateJsonDeserializationRoutine<ClaimDomainResult>();
+        [JsonDeserializer]
+        internal static partial ClaimDomainResult ClaimDomainResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ForceRenewResult> ForceRenewResult = GenerateJsonDeserializationRoutine<ForceRenewResult>();
+        [JsonDeserializer]
+        internal static partial ForceRenewResult ForceRenewResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, CounterBatch> CounterBatch = GenerateJsonDeserializationRoutine<CounterBatch>();
+        [JsonDeserializer]
+        internal static partial CounterBatch CounterBatch(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, IndexDefinition> IndexDefinition = GenerateJsonDeserializationRoutine<IndexDefinition>();
+        [JsonDeserializer]
+        internal static partial IndexDefinition IndexDefinition(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, TimeSeriesIndexDefinition> TimeSeriesIndexDefinition = GenerateJsonDeserializationRoutine<TimeSeriesIndexDefinition>();
+        [JsonDeserializer]
+        internal static partial TimeSeriesIndexDefinition TimeSeriesIndexDefinition(BlittableJsonReaderObject json);
 
         internal static readonly ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>> CacheForTimeSeriesRangeResult =
             new ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>>();
 
-        internal static readonly Func<BlittableJsonReaderObject, GetRevisionsCountOperation.DocumentRevisionsCount> DocumentRevisionsCount = GenerateJsonDeserializationRoutine<GetRevisionsCountOperation.DocumentRevisionsCount>();
+        [JsonDeserializer]
+        internal static partial GetRevisionsCountOperation.DocumentRevisionsCount DocumentRevisionsCount(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, DatabaseSettings> DatabaseSettings = GenerateJsonDeserializationRoutine<DatabaseSettings>();
+        [JsonDeserializer]
+        internal static partial DatabaseSettings DatabaseSettings(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, SchemaValidationConfiguration> SchemaValidationConfiguration = GenerateJsonDeserializationRoutine<SchemaValidationConfiguration>();
+        [JsonDeserializer]
+        internal static partial SchemaValidationConfiguration SchemaValidationConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PutTrafficWatchConfigurationOperation.Parameters> GetTrafficWatchConfigurationResult = GenerateJsonDeserializationRoutine<PutTrafficWatchConfigurationOperation.Parameters>();
+        [JsonDeserializer]
+        public static partial PutTrafficWatchConfigurationOperation.Parameters GetTrafficWatchConfigurationResult(BlittableJsonReaderObject json);
 
-        internal static readonly Func<BlittableJsonReaderObject, ConfigurePostgreSqlOperationResult> ConfigurePostgreSqlOperationResult = GenerateJsonDeserializationRoutine<ConfigurePostgreSqlOperationResult>();
+        [JsonDeserializer]
+        internal static partial ConfigurePostgreSqlOperationResult ConfigurePostgreSqlOperationResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PeriodicBackupConfiguration> PeriodicBackupConfiguration = GenerateJsonDeserializationRoutine<PeriodicBackupConfiguration>();
+        [JsonDeserializer]
+        public static partial PeriodicBackupConfiguration PeriodicBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ElasticSearchEtlConfiguration> ElasticSearchEtlConfiguration = GenerateJsonDeserializationRoutine<ElasticSearchEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial ElasticSearchEtlConfiguration ElasticSearchEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, OlapEtlConfiguration> OlapEtlConfiguration = GenerateJsonDeserializationRoutine<OlapEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial OlapEtlConfiguration OlapEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, QueueEtlConfiguration> QueueEtlConfiguration = GenerateJsonDeserializationRoutine<QueueEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial QueueEtlConfiguration QueueEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, RavenEtlConfiguration> RavenEtlConfiguration = GenerateJsonDeserializationRoutine<RavenEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial RavenEtlConfiguration RavenEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, SqlEtlConfiguration> SqlEtlConfiguration = GenerateJsonDeserializationRoutine<SqlEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial SqlEtlConfiguration SqlEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, SnowflakeEtlConfiguration> SnowflakeEtlConfiguration = GenerateJsonDeserializationRoutine<SnowflakeEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial SnowflakeEtlConfiguration SnowflakeEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, EmbeddingsGenerationConfiguration> EmbeddingsGenerationConfiguration = GenerateJsonDeserializationRoutine<EmbeddingsGenerationConfiguration>();
+        [JsonDeserializer]
+        public static partial EmbeddingsGenerationConfiguration EmbeddingsGenerationConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, GenAiConfiguration> AiGenConfiguration = GenerateJsonDeserializationRoutine<GenAiConfiguration>();
+        [JsonDeserializer]
+        public static partial GenAiConfiguration AiGenConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ElasticSearchConnectionString> ElasticSearchConnectionString = GenerateJsonDeserializationRoutine<ElasticSearchConnectionString>();
+        [JsonDeserializer]
+        public static partial ElasticSearchConnectionString ElasticSearchConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, SqlConnectionString> SqlConnectionString = GenerateJsonDeserializationRoutine<SqlConnectionString>();
+        [JsonDeserializer]
+        public static partial SqlConnectionString SqlConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RavenConnectionString> RavenConnectionString = GenerateJsonDeserializationRoutine<RavenConnectionString>();
+        [JsonDeserializer]
+        public static partial RavenConnectionString RavenConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, QueueConnectionString> QueueConnectionString = GenerateJsonDeserializationRoutine<QueueConnectionString>();
+        [JsonDeserializer]
+        public static partial QueueConnectionString QueueConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OlapConnectionString> OlapConnectionString = GenerateJsonDeserializationRoutine<OlapConnectionString>();
+        [JsonDeserializer]
+        public static partial OlapConnectionString OlapConnectionString(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, SnowflakeConnectionString> SnowflakeConnectionString = GenerateJsonDeserializationRoutine<SnowflakeConnectionString>();
+        [JsonDeserializer]
+        public static partial SnowflakeConnectionString SnowflakeConnectionString(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AiConnectionString> AiConnectionString = GenerateJsonDeserializationRoutine<AiConnectionString>();
+        [JsonDeserializer]
+        public static partial AiConnectionString AiConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskQueueSink> GetOngoingTaskQueueSinkResult = GenerateJsonDeserializationRoutine<OngoingTaskQueueSink>();
+        [JsonDeserializer]
+        public static partial OngoingTaskQueueSink GetOngoingTaskQueueSinkResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OngoingTaskCdcSink> GetOngoingTaskCdcSinkResult = GenerateJsonDeserializationRoutine<OngoingTaskCdcSink>();
+        [JsonDeserializer]
+        public static partial OngoingTaskCdcSink GetOngoingTaskCdcSinkResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DeleteRevisionsOperation.Result> DeleteRevisionsResult = GenerateJsonDeserializationRoutine<DeleteRevisionsOperation.Result>();
+        [JsonDeserializer]
+        public static partial DeleteRevisionsOperation.Result DeleteRevisionsResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, EmbeddingsGeneration> GetOngoingTaskEmbeddingsGenerationResult = GenerateJsonDeserializationRoutine<EmbeddingsGeneration>();
+        [JsonDeserializer]
+        public static partial EmbeddingsGeneration GetOngoingTaskEmbeddingsGenerationResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GenAi> GetOngoingTaskGenAiResult = GenerateJsonDeserializationRoutine<GenAi>();
-        public static readonly Func<BlittableJsonReaderObject, AiAgentConfiguration> AiAgentConfiguration = GenerateJsonDeserializationRoutine<AiAgentConfiguration>();
+        [JsonDeserializer]
+        public static partial GenAi GetOngoingTaskGenAiResult(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial AiAgentConfiguration AiAgentConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, GetAiAgentsResponse> GetAiAgentsResponse = GenerateJsonDeserializationRoutine<GetAiAgentsResponse>();
+        [JsonDeserializer]
+        public static partial GetAiAgentsResponse GetAiAgentsResponse(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AiAgentConfigurationResult> AiAgentConfigurationResult = GenerateJsonDeserializationRoutine<AiAgentConfigurationResult>();
+        [JsonDeserializer]
+        public static partial AiAgentConfigurationResult AiAgentConfigurationResult(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AiUsage> AiUsage = GenerateJsonDeserializationRoutine<AiUsage>();
+        [JsonDeserializer]
+        public static partial AiUsage AiUsage(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AiAgentActionRequest> ActionRequest = GenerateJsonDeserializationRoutine<AiAgentActionRequest>();
+        [JsonDeserializer]
+        public static partial AiAgentActionRequest ActionRequest(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AiAgentActionResponse> ActionResponse = GenerateJsonDeserializationRoutine<AiAgentActionResponse>();
+        [JsonDeserializer]
+        public static partial AiAgentActionResponse ActionResponse(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AiAgentArtificialActionResponse> AiAgentArtificialAction = GenerateJsonDeserializationRoutine<AiAgentArtificialActionResponse>();
+        [JsonDeserializer]
+        public static partial AiAgentArtificialActionResponse AiAgentArtificialAction(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AiConversationCreationOptions> ConversationCreationOptions = GenerateJsonDeserializationRoutine<AiConversationCreationOptions>();
+        [JsonDeserializer]
+        public static partial AiConversationCreationOptions ConversationCreationOptions(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AiConversationMessagesResult> AiConversationMessagesResult = GenerateJsonDeserializationRoutine<AiConversationMessagesResult>();
+        [JsonDeserializer]
+        public static partial AiConversationMessagesResult AiConversationMessagesResult(BlittableJsonReaderObject json);
     }
 }

@@ -14,7 +14,7 @@ namespace Raven.Server.ServerWide.Commands.ETL
 {
     public abstract class AddEtlCommand<T, TConnectionString> : UpdateDatabaseRecordFeaturesCommand where T : EtlConfiguration<TConnectionString> where TConnectionString : ConnectionString
     {
-        public T Configuration { get; protected set; }
+        public T Configuration { get; protected internal set; }
 
         protected AddEtlCommand()
         {

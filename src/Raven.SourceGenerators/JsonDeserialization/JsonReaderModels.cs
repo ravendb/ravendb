@@ -1,0 +1,105 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+using Raven.SourceGenerators.Shared;
+
+namespace Raven.SourceGenerators.JsonDeserialization;
+
+// Everything the emitter needs, extracted from symbols in the transform step. These are plain records with no
+// symbols in them, so the incremental pipeline can compare them and skip emission when nothing changed.
+
+/// <summary>A static partial method marked with [JsonDeserializer].</summary>
+internal sealed record RootModel(
+    string GroupKey,
+    string HintName,
+    string? Namespace,
+    EquatableArray<ContainingTypeModel> ContainingTypes,
+    EquatableArray<string> TopLevelMemberNames,
+    bool BlittableAliasIsFree,
+    string MethodName,
+    string Modifiers,
+    string ParameterName,
+    string ReturnTypeKey,
+    EquatableArray<ReaderModel> Readers,
+    LocationModel Location,
+    EquatableArray<DiagnosticModel> Diagnostics);
+
+/// <summary>One type declaration around a root method, outermost first.</summary>
+internal sealed record ContainingTypeModel(string Keyword, string Name);
+
+/// <summary>How to read one type: what JsonDeserializationBase.GenerateJsonDeserializationRoutine builds for it.</summary>
+internal sealed record ReaderModel(
+    string TypeKey,
+    string ShortName,
+    string LongName,
+    ReaderKind Kind,
+    bool CanUseCreateEmpty,
+    EquatableArray<MemberModel> Members,
+    bool CallsPostDeserialization,
+    EquatableArray<ReaderProblem> Problems);
+
+internal enum ReaderKind
+{
+    Members,
+    CreateFromBlittableJson,
+    FillFromBlittableJson
+}
+
+internal sealed record ReaderProblem(ProblemKind Kind, string Message);
+
+internal enum ProblemKind
+{
+    /// <summary>GenerateJsonDeserializationRoutine cannot build this either.</summary>
+    Unsupported,
+
+    /// <summary>Expression trees ignore accessibility, generated C# cannot.</summary>
+    Inaccessible
+}
+
+/// <summary>One field or property assignment in a reader.</summary>
+internal sealed record MemberModel(
+    string Name,
+    MemberReadKind Kind,
+    string MemberTypeDisplay,
+    string? Helper,
+    EquatableArray<string> TypeArguments,
+    EquatableArray<ArgumentModel> Arguments);
+
+internal enum MemberReadKind
+{
+    /// <summary><c>if (json.TryGet(name, out T value)) result.Member = value;</c></summary>
+    TryGet,
+
+    /// <summary><c>if (JsonDeserializationBase.Helper(json, name, out T value)) result.Member = value;</c></summary>
+    TryGetHelper,
+
+    /// <summary><c>result.Member = JsonDeserializationBase.Helper(json, name, ...);</c></summary>
+    Assign
+}
+
+/// <summary>An argument passed to a JsonDeserializationBase helper after the json and the member name.</summary>
+internal sealed record ArgumentModel(ArgumentKind Kind, string? Value);
+
+internal enum ArgumentKind
+{
+    /// <summary>A JsonDeserializationStringDictionaryAttribute instance; Value is the StringComparison member or null.</summary>
+    StringDictionaryAttribute,
+
+    /// <summary>The reader of the type in Value, or null.</summary>
+    Converter,
+
+    /// <summary>A method group, written as is.</summary>
+    Factory
+}
+
+internal sealed record DiagnosticModel(string DescriptorId, EquatableArray<string> Arguments, LocationModel Location);
+
+internal sealed record LocationModel(string FilePath, TextSpan Span, LinePositionSpan LineSpan)
+{
+    public static LocationModel From(Location location)
+    {
+        FileLinePositionSpan lineSpan = location.GetLineSpan();
+        return new LocationModel(lineSpan.Path, location.SourceSpan, lineSpan.Span);
+    }
+
+    public Location ToLocation() => Location.Create(FilePath, Span, LineSpan);
+}

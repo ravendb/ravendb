@@ -414,7 +414,7 @@ namespace Sparrow.Json
             return value;
         }
 
-        private static Dictionary<string, T> ToDictionaryOfPrimitive<T>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, T> ToDictionaryOfPrimitive<T>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
             where T : struct
         {
             var dic = new Dictionary<string, T>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
@@ -434,7 +434,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<TK, TV> ToDictionary<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
+        internal static Dictionary<TK, TV> ToDictionary<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
         {
             var isStringKey = typeof(TK) == typeof(string);
             IEqualityComparer<TK> comparer = default;
@@ -506,7 +506,19 @@ namespace Sparrow.Json
             return (T)methodToCall.Invoke(null, new[] { obj });
         }
 
-        private static Dictionary<string, TEnum> ToDictionaryOfEnum<TEnum>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        /// <summary>The generated counterpart of <see cref="CreateFromBlittableJson{T}"/>: the type's own CreateFromBlittableJson is passed as <paramref name="create"/>.</summary>
+        internal static T CreateFromBlittableJsonOrDefault<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> create)
+        {
+            if (json.TryGet(name, out BlittableJsonReaderObject obj) == false || obj == null)
+                return default;
+
+            return create(obj);
+        }
+
+        /// <summary>What <see cref="GenerateJsonDeserializationRoutine{T}"/> builds for a type it finds nothing to set on, such as long, an enum or object.</summary>
+        internal static T CreateEmpty<T>(BlittableJsonReaderObject json) where T : new() => new T();
+
+        internal static Dictionary<string, TEnum> ToDictionaryOfEnum<TEnum>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, TEnum>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -526,7 +538,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<TKey, string> ToDictionaryOfPrimitiveKeys<TKey>(BlittableJsonReaderObject json, string name)
+        internal static Dictionary<TKey, string> ToDictionaryOfPrimitiveKeys<TKey>(BlittableJsonReaderObject json, string name)
         {
             var dic = new Dictionary<TKey, string>();
 
@@ -549,7 +561,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<TEnum, string> ToDictionaryOfEnumKeys<TEnum>(BlittableJsonReaderObject json, string name)
+        internal static Dictionary<TEnum, string> ToDictionaryOfEnumKeys<TEnum>(BlittableJsonReaderObject json, string name)
         {
             var dic = new Dictionary<TEnum, string>();
 
@@ -569,7 +581,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, string> ToDictionaryOfString(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, string> ToDictionaryOfString(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, string>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -589,7 +601,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<TK, List<TV>> ToDictionaryOfList<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
+        internal static Dictionary<TK, List<TV>> ToDictionaryOfList<TK, TV>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute, Func<BlittableJsonReaderObject, TV> converter)
         {
             var type = typeof(TK);
             Dictionary<TK, List<TV>> dic;
@@ -639,7 +651,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, List<string>> ToDictionaryOfStringList(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, List<string>> ToDictionaryOfStringList(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, List<string>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -664,7 +676,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, string[]> ToDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, string[]> ToDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, string[]>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -689,7 +701,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, double[]> ToDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, double[]> ToDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, double[]>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -713,7 +725,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, Dictionary<string, string[]>> ToDictionaryOfDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, Dictionary<string, string[]>> ToDictionaryOfDictionaryOfStringArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, Dictionary<string, string[]>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -747,7 +759,7 @@ namespace Sparrow.Json
             return dic;
         }
 
-        private static Dictionary<string, Dictionary<string, double[]>> ToDictionaryOfDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
+        internal static Dictionary<string, Dictionary<string, double[]>> ToDictionaryOfDictionaryOfDoubleArray(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)
         {
             var dic = new Dictionary<string, Dictionary<string, double[]>>(GetStringComparer(jsonDeserializationDictionaryAttribute?.StringComparison ?? StringComparison.OrdinalIgnoreCase));
 
@@ -781,7 +793,7 @@ namespace Sparrow.Json
             return dic;
         }
         
-        private static List<string[]> ToListOfStringArray(BlittableJsonReaderObject json, string name)
+        internal static List<string[]> ToListOfStringArray(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<string[]>();
 
@@ -803,7 +815,7 @@ namespace Sparrow.Json
         }
 
 
-        private static TCollection ToCollectionOfString<TCollection>(BlittableJsonReaderObject json, string name)
+        internal static TCollection ToCollectionOfString<TCollection>(BlittableJsonReaderObject json, string name)
             where TCollection : ICollection<string>, new()
         {
             var collection = new TCollection();
@@ -818,7 +830,7 @@ namespace Sparrow.Json
             return collection;
         }
 
-        private static string[] ToArrayOfString(BlittableJsonReaderObject json, string name)
+        internal static string[] ToArrayOfString(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<string>();
 
@@ -832,7 +844,7 @@ namespace Sparrow.Json
             return collection.ToArray();
         }
 
-        private static double[] ToArrayOfDouble(BlittableJsonReaderObject json, string name)
+        internal static double[] ToArrayOfDouble(BlittableJsonReaderObject json, string name)
         {
             var collection = new List<double>();
 
@@ -846,7 +858,7 @@ namespace Sparrow.Json
             return collection.ToArray();
         }
 
-        private static T GetPrimitiveProperty<T>(BlittableJsonReaderObject json, string prop)
+        internal static T GetPrimitiveProperty<T>(BlittableJsonReaderObject json, string prop)
         {
             if (json.TryGet(prop, out T val) == false)
                 ThrowInvalidPrimitiveCastException(prop, typeof(T).Name, json);
@@ -859,7 +871,7 @@ namespace Sparrow.Json
             throw new InvalidCastException($"Failed to fetch property name = {prop} of type {type} from json with value : [{json}]");
         }
 
-        private static T ToObject<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter) where T : new()
+        internal static T ToObject<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter) where T : new()
         {
             if (json.TryGet(name, out BlittableJsonReaderObject obj) == false || obj == null)
             {
@@ -869,7 +881,7 @@ namespace Sparrow.Json
             return converter(obj);
         }
 
-        private static HashSet<T> ToHashSet<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        internal static HashSet<T> ToHashSet<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var hashset = new HashSet<T>();
 
@@ -909,7 +921,7 @@ namespace Sparrow.Json
             return hashset;
         }
 
-        private static List<T> ToList<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        internal static List<T> ToList<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var list = new List<T>();
 
@@ -949,7 +961,7 @@ namespace Sparrow.Json
             return list;
         }
 
-        private static T[] ToArray<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
+        internal static T[] ToArray<T>(BlittableJsonReaderObject json, string name, Func<BlittableJsonReaderObject, T> converter)
         {
             var list = new List<T>();
 
@@ -997,7 +1009,7 @@ namespace Sparrow.Json
                    typeof(T) == typeof(sbyte);
         }
 
-        private static bool TryGetTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan timeSpan)
+        internal static bool TryGetTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan timeSpan)
         {
             if (TryGetNullableTimeSpan(json, propertyName, out var nullableTimeSpan) == false)
             {
@@ -1012,7 +1024,7 @@ namespace Sparrow.Json
             return true;
         }
 
-        private static bool TryGetNullableTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan? timeSpan)
+        internal static bool TryGetNullableTimeSpan(BlittableJsonReaderObject json, string propertyName, out TimeSpan? timeSpan)
         {
             if (json.TryGetMember(propertyName, out var value) == false || value == null)
             {
@@ -1041,7 +1053,7 @@ namespace Sparrow.Json
             throw new FormatException($"Could not convert {value.GetType().Name} ('{value}') to {typeof(TimeSpan).Name}");
         }
 
-        private static bool TryGetSize(BlittableJsonReaderObject json, string propertyName, out Size size)
+        internal static bool TryGetSize(BlittableJsonReaderObject json, string propertyName, out Size size)
         {
             if (TryGetNullableSize(json, propertyName, out var nullableSize) == false)
             {
@@ -1056,7 +1068,7 @@ namespace Sparrow.Json
             return true;
         }
 
-        private static bool TryGetNullableSize(BlittableJsonReaderObject json, string propertyName, out Size? size)
+        internal static bool TryGetNullableSize(BlittableJsonReaderObject json, string propertyName, out Size? size)
         {
             if (json.TryGetMember(propertyName, out var value) == false || value == null)
             {

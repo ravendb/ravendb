@@ -18,7 +18,7 @@ namespace Raven.Server.ServerWide.Commands.Subscriptions
         public bool Disable;
 
         // for serialization
-        private ToggleSubscriptionStateCommand() { }
+        internal ToggleSubscriptionStateCommand() { }
 
         public ToggleSubscriptionStateCommand(string subscriptionName, bool disable, string databaseName, string uniqueRequestId) : base(databaseName, uniqueRequestId)
         {

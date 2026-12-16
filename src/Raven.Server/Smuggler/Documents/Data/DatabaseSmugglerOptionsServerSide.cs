@@ -9,7 +9,7 @@ namespace Raven.Server.Smuggler.Documents.Data
 {
     public sealed class DatabaseSmugglerOptionsServerSide : DatabaseSmugglerOptions, IDatabaseSmugglerImportOptions, IDatabaseSmugglerExportOptions
     {
-        private DatabaseSmugglerOptionsServerSide()
+        internal DatabaseSmugglerOptionsServerSide()
         {
             //Only for GenerateJsonDeserializationRoutine
         }

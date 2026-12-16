@@ -49,301 +49,803 @@ using Raven.Client.Documents.Operations.SchemaValidation;
 
 namespace Raven.Server.ServerWide
 {
-    internal sealed class JsonDeserializationCluster : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationCluster : JsonDeserializationBase
     {
-        public static readonly Func<BlittableJsonReaderObject, DetailedReplicationHubAccess> DetailedReplicationHubAccess = GenerateJsonDeserializationRoutine<DetailedReplicationHubAccess>();
+        [JsonDeserializer]
+        public static partial DetailedReplicationHubAccess DetailedReplicationHubAccess(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, UpdateClusterIdentityCommand> UpdateClusterIdentityCommand = GenerateJsonDeserializationRoutine<UpdateClusterIdentityCommand>();
+        [JsonDeserializer]
+        public static partial UpdateClusterIdentityCommand UpdateClusterIdentityCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, IncrementClusterIdentityCommand> IncrementClusterIdentityCommand = GenerateJsonDeserializationRoutine<IncrementClusterIdentityCommand>();
+        [JsonDeserializer]
+        public static partial IncrementClusterIdentityCommand IncrementClusterIdentityCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, IncrementClusterIdentitiesBatchCommand> IncrementClusterIdentitiesBatchCommand = GenerateJsonDeserializationRoutine<IncrementClusterIdentitiesBatchCommand>();
+        [JsonDeserializer]
+        public static partial IncrementClusterIdentitiesBatchCommand IncrementClusterIdentitiesBatchCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DeleteValueCommand> DeleteValueCommand = GenerateJsonDeserializationRoutine<DeleteValueCommand>();
+        [JsonDeserializer]
+        public static partial DeleteValueCommand DeleteValueCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DeleteMultipleValuesCommand> DeleteMultipleValuesCommand = GenerateJsonDeserializationRoutine<DeleteMultipleValuesCommand>();
+        [JsonDeserializer]
+        public static partial DeleteMultipleValuesCommand DeleteMultipleValuesCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AddDatabaseCommand> AddDatabaseCommand = GenerateJsonDeserializationRoutine<AddDatabaseCommand>();
+        [JsonDeserializer]
+        public static partial AddDatabaseCommand AddDatabaseCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DatabaseRecord> DatabaseRecord = GenerateJsonDeserializationRoutine<DatabaseRecord>();
+        [JsonDeserializer]
+        public static partial DatabaseRecord DatabaseRecord(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DatabaseTopology> DatabaseTopology = GenerateJsonDeserializationRoutine<DatabaseTopology>();
+        [JsonDeserializer]
+        public static partial DatabaseTopology DatabaseTopology(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ShardBucketRange> ShardRangeAssignment = GenerateJsonDeserializationRoutine<ShardBucketRange>();
+        [JsonDeserializer]
+        public static partial ShardBucketRange ShardRangeAssignment(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RemoveNodeFromDatabaseCommand> RemoveNodeFromDatabaseCommand = GenerateJsonDeserializationRoutine<RemoveNodeFromDatabaseCommand>();
+        [JsonDeserializer]
+        public static partial RemoveNodeFromDatabaseCommand RemoveNodeFromDatabaseCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RemoveNodeFromClusterCommand> RemoveNodeFromClusterCommand = GenerateJsonDeserializationRoutine<RemoveNodeFromClusterCommand>();
+        [JsonDeserializer]
+        public static partial RemoveNodeFromClusterCommand RemoveNodeFromClusterCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ExpirationConfiguration> ExpirationConfiguration = GenerateJsonDeserializationRoutine<ExpirationConfiguration>();
+        [JsonDeserializer]
+        public static partial ExpirationConfiguration ExpirationConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RevisionsBinConfiguration> RevisionsBinConfiguration = GenerateJsonDeserializationRoutine<RevisionsBinConfiguration>();
+        [JsonDeserializer]
+        public static partial RevisionsBinConfiguration RevisionsBinConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RefreshConfiguration> RefreshConfiguration = GenerateJsonDeserializationRoutine<RefreshConfiguration>();
+        [JsonDeserializer]
+        public static partial RefreshConfiguration RefreshConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, DataArchivalConfiguration> DataArchivalConfiguration = GenerateJsonDeserializationRoutine<DataArchivalConfiguration>();
+        [JsonDeserializer]
+        public static partial DataArchivalConfiguration DataArchivalConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, StudioConfiguration> StudioConfiguration = GenerateJsonDeserializationRoutine<StudioConfiguration>();
+        [JsonDeserializer]
+        public static partial StudioConfiguration StudioConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, RemoteAttachmentsConfiguration> RemoteAttachmentsConfiguration = GenerateJsonDeserializationRoutine<RemoteAttachmentsConfiguration>();
+        [JsonDeserializer]
+        public static partial RemoteAttachmentsConfiguration RemoteAttachmentsConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PeriodicBackupConfiguration> PeriodicBackupConfiguration = GenerateJsonDeserializationRoutine<PeriodicBackupConfiguration>();
+        [JsonDeserializer]
+        public static partial PeriodicBackupConfiguration PeriodicBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ServerWideBackupConfiguration> ServerWideBackupConfiguration = GenerateJsonDeserializationRoutine<ServerWideBackupConfiguration>();
+        [JsonDeserializer]
+        public static partial ServerWideBackupConfiguration ServerWideBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PrefixedShardingSetting> PrefixedShardingSetting = GenerateJsonDeserializationRoutine<PrefixedShardingSetting>();
+        [JsonDeserializer]
+        public static partial PrefixedShardingSetting PrefixedShardingSetting(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ServerWideExternalReplication> ServerWideExternalReplication = GenerateJsonDeserializationRoutine<ServerWideExternalReplication>();
+        [JsonDeserializer]
+        public static partial ServerWideExternalReplication ServerWideExternalReplication(BlittableJsonReaderObject json);
 
         public static readonly Func<BlittableJsonReaderObject, ServerWideConnectionString> ServerWideConnectionString = blittable => Client.ServerWide.Operations.ConnectionStrings.ServerWideConnectionString.FromBlittable(blittable);
 
-        public static readonly Func<BlittableJsonReaderObject, ExternalReplicationState> ExternalReplicationState = GenerateJsonDeserializationRoutine<ExternalReplicationState>();
+        [JsonDeserializer]
+        public static partial ExternalReplicationState ExternalReplicationState(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ShardedExternalReplicationState> ShardedExternalReplicationState = GenerateJsonDeserializationRoutine<ShardedExternalReplicationState>();
+        [JsonDeserializer]
+        public static partial ShardedExternalReplicationState ShardedExternalReplicationState(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RestoreBackupConfiguration> RestoreBackupConfiguration = GenerateJsonDeserializationRoutine<RestoreBackupConfiguration>();
+        [JsonDeserializer]
+        public static partial RestoreBackupConfiguration RestoreBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RestoreFromS3Configuration> RestoreS3BackupConfiguration = GenerateJsonDeserializationRoutine<RestoreFromS3Configuration>();
+        [JsonDeserializer]
+        public static partial RestoreFromS3Configuration RestoreS3BackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RestoreFromAzureConfiguration> RestoreAzureBackupConfiguration = GenerateJsonDeserializationRoutine<RestoreFromAzureConfiguration>();
+        [JsonDeserializer]
+        public static partial RestoreFromAzureConfiguration RestoreAzureBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RestoreFromGoogleCloudConfiguration> RestoreGoogleCloudBackupConfiguration = GenerateJsonDeserializationRoutine<RestoreFromGoogleCloudConfiguration>();
+        [JsonDeserializer]
+        public static partial RestoreFromGoogleCloudConfiguration RestoreGoogleCloudBackupConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesConfiguration> TimeSeriesConfiguration = GenerateJsonDeserializationRoutine<TimeSeriesConfiguration>();
+        [JsonDeserializer]
+        public static partial TimeSeriesConfiguration TimeSeriesConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesCollectionConfiguration> TimeSeriesCollectionConfiguration = GenerateJsonDeserializationRoutine<TimeSeriesCollectionConfiguration>();
+        [JsonDeserializer]
+        public static partial TimeSeriesCollectionConfiguration TimeSeriesCollectionConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, TimeSeriesPolicy> TimeSeriesPolicy = GenerateJsonDeserializationRoutine<TimeSeriesPolicy>();
+        [JsonDeserializer]
+        public static partial TimeSeriesPolicy TimeSeriesPolicy(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RevisionsConfiguration> RevisionsConfiguration = GenerateJsonDeserializationRoutine<RevisionsConfiguration>();
+        [JsonDeserializer]
+        public static partial RevisionsConfiguration RevisionsConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, DocumentsCompressionConfiguration> DocumentsCompressionConfiguration = GenerateJsonDeserializationRoutine<DocumentsCompressionConfiguration>();
+        [JsonDeserializer]
+        public static partial DocumentsCompressionConfiguration DocumentsCompressionConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, SchemaValidationConfiguration> SchemaValidationConfiguration = GenerateJsonDeserializationRoutine<SchemaValidationConfiguration>();
+        [JsonDeserializer]
+        public static partial SchemaValidationConfiguration SchemaValidationConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RevisionsCollectionConfiguration> RevisionsCollectionConfiguration = GenerateJsonDeserializationRoutine<RevisionsCollectionConfiguration>();
+        [JsonDeserializer]
+        public static partial RevisionsCollectionConfiguration RevisionsCollectionConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PullReplicationAsSink> PullReplicationAsSink = GenerateJsonDeserializationRoutine<PullReplicationAsSink>();
+        [JsonDeserializer]
+        public static partial PullReplicationAsSink PullReplicationAsSink(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ExternalReplication> ExternalReplication = GenerateJsonDeserializationRoutine<ExternalReplication>();
+        [JsonDeserializer]
+        public static partial ExternalReplication ExternalReplication(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ConflictSolver> ConflictSolverConfig = GenerateJsonDeserializationRoutine<ConflictSolver>();
+        [JsonDeserializer]
+        public static partial ConflictSolver ConflictSolverConfig(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RavenEtlConfiguration> RavenEtlConfiguration = GenerateJsonDeserializationRoutine<RavenEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial RavenEtlConfiguration RavenEtlConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, SqlEtlConfiguration> SqlEtlConfiguration = GenerateJsonDeserializationRoutine<SqlEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial SqlEtlConfiguration SqlEtlConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OlapEtlConfiguration> OlapEtlConfiguration = GenerateJsonDeserializationRoutine<OlapEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial OlapEtlConfiguration OlapEtlConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ElasticSearchEtlConfiguration> ElasticSearchEtlConfiguration = GenerateJsonDeserializationRoutine<ElasticSearchEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial ElasticSearchEtlConfiguration ElasticSearchEtlConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, QueueEtlConfiguration> QueueEtlConfiguration = GenerateJsonDeserializationRoutine<QueueEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial QueueEtlConfiguration QueueEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, SnowflakeEtlConfiguration> SnowflakeEtlConfiguration = GenerateJsonDeserializationRoutine<SnowflakeEtlConfiguration>();
+        [JsonDeserializer]
+        public static partial SnowflakeEtlConfiguration SnowflakeEtlConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, EmbeddingsGenerationConfiguration> EmbeddingsGenerationConfiguration = GenerateJsonDeserializationRoutine<EmbeddingsGenerationConfiguration>();
+        [JsonDeserializer]
+        public static partial EmbeddingsGenerationConfiguration EmbeddingsGenerationConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, GenAiConfiguration> GenAiConfiguration = GenerateJsonDeserializationRoutine<GenAiConfiguration>();
+        [JsonDeserializer]
+        public static partial GenAiConfiguration GenAiConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AiAgentConfiguration> AiAgentConfiguration = GenerateJsonDeserializationRoutine<AiAgentConfiguration>();
+        [JsonDeserializer]
+        public static partial AiAgentConfiguration AiAgentConfiguration(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, AddOrUpdateCompareExchangeCommand.CompareExchangeResult> CompareExchangeResult = GenerateJsonDeserializationRoutine<AddOrUpdateCompareExchangeCommand.CompareExchangeResult>();
+        [JsonDeserializer]
+        public static partial AddOrUpdateCompareExchangeCommand.CompareExchangeResult CompareExchangeResult(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, AdminJsScript> AdminJsScript = GenerateJsonDeserializationRoutine<AdminJsScript>();
+        [JsonDeserializer]
+        public static partial AdminJsScript AdminJsScript(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RavenConnectionString> RavenConnectionString = GenerateJsonDeserializationRoutine<RavenConnectionString>();
+        [JsonDeserializer]
+        public static partial RavenConnectionString RavenConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, SqlConnectionString> SqlConnectionString = GenerateJsonDeserializationRoutine<SqlConnectionString>();
+        [JsonDeserializer]
+        public static partial SqlConnectionString SqlConnectionString(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OlapConnectionString> OlapConnectionString = GenerateJsonDeserializationRoutine<OlapConnectionString>();
-        public static readonly Func<BlittableJsonReaderObject, ElasticSearchConnectionString> ElasticSearchConnectionString = GenerateJsonDeserializationRoutine<ElasticSearchConnectionString>();
-        public static readonly Func<BlittableJsonReaderObject, QueueConnectionString> QueueConnectionString = GenerateJsonDeserializationRoutine<QueueConnectionString>();
-        public static readonly Func<BlittableJsonReaderObject, SnowflakeConnectionString> SnowflakeConnectionString = GenerateJsonDeserializationRoutine<SnowflakeConnectionString>();
-        public static readonly Func<BlittableJsonReaderObject, AiConnectionString> AiConnectionString = GenerateJsonDeserializationRoutine<AiConnectionString>();
+        [JsonDeserializer]
+        public static partial OlapConnectionString OlapConnectionString(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial ElasticSearchConnectionString ElasticSearchConnectionString(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial QueueConnectionString QueueConnectionString(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial SnowflakeConnectionString SnowflakeConnectionString(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial AiConnectionString AiConnectionString(BlittableJsonReaderObject json);
         
-        public static readonly Func<BlittableJsonReaderObject, QueueSinkConfiguration> QueueSinkConfiguration = GenerateJsonDeserializationRoutine<QueueSinkConfiguration>();
+        [JsonDeserializer]
+        public static partial QueueSinkConfiguration QueueSinkConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, CdcSinkConfiguration> CdcSinkConfiguration = GenerateJsonDeserializationRoutine<CdcSinkConfiguration>();
+        [JsonDeserializer]
+        public static partial CdcSinkConfiguration CdcSinkConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, ClientConfiguration> ClientConfiguration = GenerateJsonDeserializationRoutine<ClientConfiguration>();
+        [JsonDeserializer]
+        public static partial ClientConfiguration ClientConfiguration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, InstallUpdatedServerCertificateCommand> InstallUpdatedServerCertificateCommand = GenerateJsonDeserializationRoutine<InstallUpdatedServerCertificateCommand>();
-        public static readonly Func<BlittableJsonReaderObject, ConfirmReceiptServerCertificateCommand> ConfirmReceiptServerCertificateCommand = GenerateJsonDeserializationRoutine<ConfirmReceiptServerCertificateCommand>();
-        public static readonly Func<BlittableJsonReaderObject, RecheckStatusOfServerCertificateCommand> RecheckStatusOfServerCertificateCommand = GenerateJsonDeserializationRoutine<RecheckStatusOfServerCertificateCommand>();
-        public static readonly Func<BlittableJsonReaderObject, ConfirmServerCertificateReplacedCommand> ConfirmServerCertificateReplacedCommand = GenerateJsonDeserializationRoutine<ConfirmServerCertificateReplacedCommand>();
-        public static readonly Func<BlittableJsonReaderObject, RecheckStatusOfServerCertificateReplacementCommand> RecheckStatusOfServerCertificateReplacementCommand = GenerateJsonDeserializationRoutine<RecheckStatusOfServerCertificateReplacementCommand>();
+        [JsonDeserializer]
+        public static partial InstallUpdatedServerCertificateCommand InstallUpdatedServerCertificateCommand(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial ConfirmReceiptServerCertificateCommand ConfirmReceiptServerCertificateCommand(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial RecheckStatusOfServerCertificateCommand RecheckStatusOfServerCertificateCommand(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial ConfirmServerCertificateReplacedCommand ConfirmServerCertificateReplacedCommand(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial RecheckStatusOfServerCertificateReplacementCommand RecheckStatusOfServerCertificateReplacementCommand(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, IndexHistoryEntry> IndexHistoryEntry = GenerateJsonDeserializationRoutine<IndexHistoryEntry>();
-        public static readonly Func<BlittableJsonReaderObject, IndexDefinition> IndexDefinition = GenerateJsonDeserializationRoutine<IndexDefinition>();
-        public static readonly Func<BlittableJsonReaderObject, AutoIndexDefinition> AutoIndexDefinition = GenerateJsonDeserializationRoutine<AutoIndexDefinition>();
+        [JsonDeserializer]
+        public static partial IndexHistoryEntry IndexHistoryEntry(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial IndexDefinition IndexDefinition(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial AutoIndexDefinition AutoIndexDefinition(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, RollingIndex> RollingIndexes = GenerateJsonDeserializationRoutine<RollingIndex>();
-        public static readonly Func<BlittableJsonReaderObject, SorterDefinition> SorterDefinition = GenerateJsonDeserializationRoutine<SorterDefinition>();
+        [JsonDeserializer]
+        public static partial RollingIndex RollingIndexes(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial SorterDefinition SorterDefinition(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, PostgreSqlConfiguration> PostgreSqlConfiguration = GenerateJsonDeserializationRoutine<PostgreSqlConfiguration>();
-        public static readonly Func<BlittableJsonReaderObject, ShardBucketMigration> BucketMigration = GenerateJsonDeserializationRoutine<ShardBucketMigration>();
+        [JsonDeserializer]
+        public static partial PostgreSqlConfiguration PostgreSqlConfiguration(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial ShardBucketMigration BucketMigration(BlittableJsonReaderObject json);
 
-        public static readonly Func<BlittableJsonReaderObject, OrchestratorConfiguration> OrchestratorConfiguration = GenerateJsonDeserializationRoutine<OrchestratorConfiguration>();
-        public static readonly Func<BlittableJsonReaderObject, ShardingConfiguration> ShardingConfiguration = GenerateJsonDeserializationRoutine<ShardingConfiguration>();
+        [JsonDeserializer]
+        public static partial OrchestratorConfiguration OrchestratorConfiguration(BlittableJsonReaderObject json);
+        [JsonDeserializer]
+        public static partial ShardingConfiguration ShardingConfiguration(BlittableJsonReaderObject json);
 
         public static readonly Dictionary<string, Func<BlittableJsonReaderObject, CommandBase>> Commands = new Dictionary<string, Func<BlittableJsonReaderObject, CommandBase>>
         {
-            [nameof(UnregisterReplicationHubAccessCommand)] = GenerateJsonDeserializationRoutine<UnregisterReplicationHubAccessCommand>(),
-            [nameof(RegisterReplicationHubAccessCommand)] = GenerateJsonDeserializationRoutine<RegisterReplicationHubAccessCommand>(),
-            [nameof(BulkRegisterReplicationHubAccessCommand)] = GenerateJsonDeserializationRoutine<BulkRegisterReplicationHubAccessCommand>(),
-            [nameof(AddOrUpdateCompareExchangeBatchCommand)] = GenerateJsonDeserializationRoutine<AddOrUpdateCompareExchangeBatchCommand>(),
-            [nameof(CleanCompareExchangeTombstonesCommand)] = GenerateJsonDeserializationRoutine<CleanCompareExchangeTombstonesCommand>(),
-            [nameof(DeleteExpiredCompareExchangeCommand)] = GenerateJsonDeserializationRoutine<DeleteExpiredCompareExchangeCommand>(),
-            [nameof(PutSubscriptionBatchCommand)] = GenerateJsonDeserializationRoutine<PutSubscriptionBatchCommand>(),
-            [nameof(PutShardedSubscriptionBatchCommand)] = GenerateJsonDeserializationRoutine<PutShardedSubscriptionBatchCommand>(),
-            [nameof(CleanUpClusterStateCommand)] = GenerateJsonDeserializationRoutine<CleanUpClusterStateCommand>(),
-            [nameof(ClusterTransactionCommand)] = GenerateJsonDeserializationRoutine<ClusterTransactionCommand>(),
-            [nameof(InstallUpdatedServerCertificateCommand)] = GenerateJsonDeserializationRoutine<InstallUpdatedServerCertificateCommand>(),
-            [nameof(ConfirmReceiptServerCertificateCommand)] = GenerateJsonDeserializationRoutine<ConfirmReceiptServerCertificateCommand>(),
-            [nameof(RecheckStatusOfServerCertificateCommand)] = GenerateJsonDeserializationRoutine<RecheckStatusOfServerCertificateCommand>(),
-            [nameof(ConfirmServerCertificateReplacedCommand)] = GenerateJsonDeserializationRoutine<ConfirmServerCertificateReplacedCommand>(),
-            [nameof(RecheckStatusOfServerCertificateReplacementCommand)] = GenerateJsonDeserializationRoutine<RecheckStatusOfServerCertificateReplacementCommand>(),
-            [nameof(AddOrUpdateCompareExchangeCommand)] = GenerateJsonDeserializationRoutine<AddOrUpdateCompareExchangeCommand>(),
-            [nameof(RemoveCompareExchangeCommand)] = GenerateJsonDeserializationRoutine<RemoveCompareExchangeCommand>(),
-            [nameof(EditTimeSeriesConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditTimeSeriesConfigurationCommand>(),
-            [nameof(EditRevisionsConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditRevisionsConfigurationCommand>(),
-            [nameof(EditRevisionsForConflictsConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditRevisionsForConflictsConfigurationCommand>(),
-            [nameof(EditDatabaseClientConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditDatabaseClientConfigurationCommand>(),
-            [nameof(EditExpirationCommand)] = GenerateJsonDeserializationRoutine<EditExpirationCommand>(),
-            [nameof(EditDataArchivalCommand)] = GenerateJsonDeserializationRoutine<EditDataArchivalCommand>(),
-            [nameof(EditRemoteAttachmentsCommand)] = GenerateJsonDeserializationRoutine<EditRemoteAttachmentsCommand>(),
-            [nameof(EditDocumentsCompressionCommand)] = GenerateJsonDeserializationRoutine<EditDocumentsCompressionCommand>(),
-            [nameof(EditRefreshCommand)] = GenerateJsonDeserializationRoutine<EditRefreshCommand>(),
-            [nameof(CreateNewShardCommand)] = GenerateJsonDeserializationRoutine<CreateNewShardCommand>(),
-            [nameof(DeleteDatabaseCommand)] = GenerateJsonDeserializationRoutine<DeleteDatabaseCommand>(),
-            [nameof(IncrementClusterIdentityCommand)] = GenerateJsonDeserializationRoutine<IncrementClusterIdentityCommand>(),
-            [nameof(IncrementClusterIdentitiesBatchCommand)] = GenerateJsonDeserializationRoutine<IncrementClusterIdentitiesBatchCommand>(),
-            [nameof(UpdateClusterIdentityCommand)] = GenerateJsonDeserializationRoutine<UpdateClusterIdentityCommand>(),
-            [nameof(PutIndexCommand)] = GenerateJsonDeserializationRoutine<PutIndexCommand>(),
-            [nameof(PutIndexesCommand)] = GenerateJsonDeserializationRoutine<PutIndexesCommand>(),
-            [nameof(PutAutoIndexCommand)] = GenerateJsonDeserializationRoutine<PutAutoIndexCommand>(),
-            [nameof(PutRollingIndexCommand)] = GenerateJsonDeserializationRoutine<PutRollingIndexCommand>(),
-            [nameof(DeleteIndexCommand)] = GenerateJsonDeserializationRoutine<DeleteIndexCommand>(),
-            [nameof(SetIndexLockCommand)] = GenerateJsonDeserializationRoutine<SetIndexLockCommand>(),
-            [nameof(SetIndexPriorityCommand)] = GenerateJsonDeserializationRoutine<SetIndexPriorityCommand>(),
-            [nameof(SetIndexStateCommand)] = GenerateJsonDeserializationRoutine<SetIndexStateCommand>(),
-            [nameof(ModifyConflictSolverCommand)] = GenerateJsonDeserializationRoutine<ModifyConflictSolverCommand>(),
-            [nameof(UpdateTopologyCommand)] = GenerateJsonDeserializationRoutine<UpdateTopologyCommand>(),
-            [nameof(UpdateExternalReplicationCommand)] = GenerateJsonDeserializationRoutine<UpdateExternalReplicationCommand>(),
-            [nameof(UpdatePullReplicationAsSinkCommand)] = GenerateJsonDeserializationRoutine<UpdatePullReplicationAsSinkCommand>(),
-            [nameof(UpdatePullReplicationAsHubCommand)] = GenerateJsonDeserializationRoutine<UpdatePullReplicationAsHubCommand>(),
-            [nameof(PromoteDatabaseNodeCommand)] = GenerateJsonDeserializationRoutine<PromoteDatabaseNodeCommand>(),
-            [nameof(ToggleTaskStateCommand)] = GenerateJsonDeserializationRoutine<ToggleTaskStateCommand>(),
-            [nameof(AddDatabaseCommand)] = GenerateJsonDeserializationRoutine<AddDatabaseCommand>(),
-            [nameof(DeleteValueCommand)] = GenerateJsonDeserializationRoutine<DeleteValueCommand>(),
-            [nameof(DeleteMultipleValuesCommand)] = GenerateJsonDeserializationRoutine<DeleteMultipleValuesCommand>(),
-            [nameof(PutLicenseCommand)] = GenerateJsonDeserializationRoutine<PutLicenseCommand>(),
-            [nameof(UpdateLicenseLimitsCommand)] = GenerateJsonDeserializationRoutine<UpdateLicenseLimitsCommand>(),
-            [nameof(PutLicenseLimitsCommand)] = GenerateJsonDeserializationRoutine<PutLicenseLimitsCommand>(),
-            [nameof(PutServerWideBackupConfigurationCommand)] = GenerateJsonDeserializationRoutine<PutServerWideBackupConfigurationCommand>(),
-            [nameof(DeleteServerWideBackupConfigurationCommand)] = GenerateJsonDeserializationRoutine<DeleteServerWideBackupConfigurationCommand>(),
-            [nameof(DeleteCertificateFromClusterCommand)] = GenerateJsonDeserializationRoutine<DeleteCertificateFromClusterCommand>(),
-            [nameof(DeleteCertificateCollectionFromClusterCommand)] = GenerateJsonDeserializationRoutine<DeleteCertificateCollectionFromClusterCommand>(),
-            [nameof(PutCertificateCommand)] = GenerateJsonDeserializationRoutine<PutCertificateCommand>(),
-            [nameof(PutCertificateWithSamePinningHashCommand)] = GenerateJsonDeserializationRoutine<PutCertificateWithSamePinningHashCommand>(),
-            [nameof(PutClientConfigurationCommand)] = GenerateJsonDeserializationRoutine<PutClientConfigurationCommand>(),
-            [nameof(PutServerWideStudioConfigurationCommand)] = GenerateJsonDeserializationRoutine<PutServerWideStudioConfigurationCommand>(),
-            [nameof(RemoveNodeFromDatabaseCommand)] = GenerateJsonDeserializationRoutine<RemoveNodeFromDatabaseCommand>(),
-            [nameof(AcknowledgeSubscriptionBatchCommand)] = GenerateJsonDeserializationRoutine<AcknowledgeSubscriptionBatchCommand>(),
-            [nameof(RecordBatchSubscriptionDocumentsCommand)] = GenerateJsonDeserializationRoutine<RecordBatchSubscriptionDocumentsCommand>(),
-            [nameof(PutSubscriptionCommand)] = GenerateJsonDeserializationRoutine<PutSubscriptionCommand>(),
-            [nameof(PutShardedSubscriptionCommand)] = GenerateJsonDeserializationRoutine<PutShardedSubscriptionCommand>(),
-            [nameof(ToggleSubscriptionStateCommand)] = GenerateJsonDeserializationRoutine<ToggleSubscriptionStateCommand>(),
-            [nameof(DeleteSubscriptionCommand)] = GenerateJsonDeserializationRoutine<DeleteSubscriptionCommand>(),
-            [nameof(UpdatePeriodicBackupCommand)] = GenerateJsonDeserializationRoutine<UpdatePeriodicBackupCommand>(),
-            [nameof(UpdatePeriodicBackupStatusCommand)] = GenerateJsonDeserializationRoutine<UpdatePeriodicBackupStatusCommand>(),
-            [nameof(AddRavenEtlCommand)] = GenerateJsonDeserializationRoutine<AddRavenEtlCommand>(),
-            [nameof(AddSqlEtlCommand)] = GenerateJsonDeserializationRoutine<AddSqlEtlCommand>(),
-            [nameof(AddOlapEtlCommand)] = GenerateJsonDeserializationRoutine<AddOlapEtlCommand>(),
-            [nameof(AddElasticSearchEtlCommand)] = GenerateJsonDeserializationRoutine<AddElasticSearchEtlCommand>(),
-            [nameof(AddQueueEtlCommand)] = GenerateJsonDeserializationRoutine<AddQueueEtlCommand>(),
-            [nameof(AddQueueSinkCommand)] = GenerateJsonDeserializationRoutine<AddQueueSinkCommand>(),
-            [nameof(AddCdcSinkCommand)] = GenerateJsonDeserializationRoutine<AddCdcSinkCommand>(),
-            [nameof(AddSnowflakeEtlCommand)] = GenerateJsonDeserializationRoutine<AddSnowflakeEtlCommand>(),
-            [nameof(AddEmbeddingsGenerationCommand)] = GenerateJsonDeserializationRoutine<AddEmbeddingsGenerationCommand>(),
-            [nameof(AddGenAiCommand)] = GenerateJsonDeserializationRoutine<AddGenAiCommand>(),
-            [nameof(UpdateRavenEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateRavenEtlCommand>(),
-            [nameof(UpdateSqlEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateSqlEtlCommand>(),
-            [nameof(UpdateOlapEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateOlapEtlCommand>(),
-            [nameof(UpdateElasticSearchEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateElasticSearchEtlCommand>(),
-            [nameof(UpdateQueueEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateQueueEtlCommand>(),
-            [nameof(UpdateSnowflakeEtlCommand)] = GenerateJsonDeserializationRoutine<UpdateSnowflakeEtlCommand>(),
-            [nameof(UpdateEmbeddingsGenerationCommand)] = GenerateJsonDeserializationRoutine<UpdateEmbeddingsGenerationCommand>(),
-            [nameof(UpdateGenAiCommand)] = GenerateJsonDeserializationRoutine<UpdateGenAiCommand>(),
-            [nameof(UpdateEtlProcessStateCommand)] = GenerateJsonDeserializationRoutine<UpdateEtlProcessStateCommand>(),
-            [nameof(UpdateExternalReplicationStateCommand)] = GenerateJsonDeserializationRoutine<UpdateExternalReplicationStateCommand>(),
-            [nameof(ShardedUpdateExternalReplicationStateCommand)] = GenerateJsonDeserializationRoutine<ShardedUpdateExternalReplicationStateCommand>(),
-            [nameof(DeleteOngoingTaskCommand)] = GenerateJsonDeserializationRoutine<DeleteOngoingTaskCommand>(),
-            [nameof(PutRavenConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutRavenConnectionStringCommand>(),
-            [nameof(PutSqlConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutSqlConnectionStringCommand>(),
-            [nameof(PutOlapConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutOlapConnectionStringCommand>(),
-            [nameof(PutElasticSearchConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutElasticSearchConnectionStringCommand>(),
-            [nameof(PutQueueConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutQueueConnectionStringCommand>(),
-            [nameof(PutSnowflakeConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutSnowflakeConnectionStringCommand>(),
-            [nameof(PutAiConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutAiConnectionStringCommand>(),
-            [nameof(RemoveRavenConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveRavenConnectionStringCommand>(),
-            [nameof(RemoveSqlConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveSqlConnectionStringCommand>(),
-            [nameof(RemoveOlapConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveOlapConnectionStringCommand>(),
-            [nameof(RemoveElasticSearchConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveElasticSearchConnectionStringCommand>(),
-            [nameof(RemoveQueueConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveQueueConnectionStringCommand>(),
-            [nameof(RemoveSnowflakeConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveSnowflakeConnectionStringCommand>(),
-            [nameof(RemoveAiConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveAiConnectionStringCommand>(),
-            [nameof(RemoveNodeFromClusterCommand)] = GenerateJsonDeserializationRoutine<RemoveNodeFromClusterCommand>(),
-            [nameof(UpdateSubscriptionClientConnectionTime)] = GenerateJsonDeserializationRoutine<UpdateSubscriptionClientConnectionTime>(),
-            [nameof(UpdateSnmpDatabasesMappingCommand)] = GenerateJsonDeserializationRoutine<UpdateSnmpDatabasesMappingCommand>(),
-            [nameof(UpdateSnmpDatabaseIndexesMappingCommand)] = GenerateJsonDeserializationRoutine<UpdateSnmpDatabaseIndexesMappingCommand>(),
-            [nameof(RemoveEtlProcessStateCommand)] = GenerateJsonDeserializationRoutine<RemoveEtlProcessStateCommand>(),
-            [nameof(PutSortersCommand)] = GenerateJsonDeserializationRoutine<PutSortersCommand>(),
-            [nameof(DeleteSorterCommand)] = GenerateJsonDeserializationRoutine<DeleteSorterCommand>(),
-            [nameof(PutAnalyzersCommand)] = GenerateJsonDeserializationRoutine<PutAnalyzersCommand>(),
-            [nameof(DeleteAnalyzerCommand)] = GenerateJsonDeserializationRoutine<DeleteAnalyzerCommand>(),
-            [nameof(UpdateUnusedDatabaseIdsCommand)] = GenerateJsonDeserializationRoutine<UpdateUnusedDatabaseIdsCommand>(),
-            [nameof(ToggleDatabasesStateCommand)] = GenerateJsonDeserializationRoutine<ToggleDatabasesStateCommand>(),
-            [nameof(PutServerWideExternalReplicationCommand)] = GenerateJsonDeserializationRoutine<PutServerWideExternalReplicationCommand>(),
-            [nameof(DeleteServerWideTaskCommand)] = GenerateJsonDeserializationRoutine<DeleteServerWideTaskCommand>(),
-            [nameof(ToggleServerWideTaskStateCommand)] = GenerateJsonDeserializationRoutine<ToggleServerWideTaskStateCommand>(),
-            [nameof(PutServerWideAnalyzerCommand)] = GenerateJsonDeserializationRoutine<PutServerWideAnalyzerCommand>(),
-            [nameof(DeleteServerWideAnalyzerCommand)] = GenerateJsonDeserializationRoutine<DeleteServerWideAnalyzerCommand>(),
-            [nameof(PutServerWideSorterCommand)] = GenerateJsonDeserializationRoutine<PutServerWideSorterCommand>(),
-            [nameof(DeleteServerWideSorterCommand)] = GenerateJsonDeserializationRoutine<DeleteServerWideSorterCommand>(),
-            [nameof(PutServerWideConnectionStringCommand)] = GenerateJsonDeserializationRoutine<PutServerWideConnectionStringCommand>(),
-            [nameof(RemoveServerWideConnectionStringCommand)] = GenerateJsonDeserializationRoutine<RemoveServerWideConnectionStringCommand>(),
-            [nameof(DelayBackupCommand)] = GenerateJsonDeserializationRoutine<DelayBackupCommand>(),
-            [nameof(EditLockModeCommand)] = GenerateJsonDeserializationRoutine<EditLockModeCommand>(),
-            [nameof(EditPostgreSqlConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditPostgreSqlConfigurationCommand>(),
-            [nameof(PutDatabaseStudioConfigurationCommand)] = GenerateJsonDeserializationRoutine<PutDatabaseStudioConfigurationCommand>(),
-            [nameof(PutDatabaseSettingsCommand)] = GenerateJsonDeserializationRoutine<PutDatabaseSettingsCommand>(),
-            [nameof(PutDatabaseClientConfigurationCommand)] = GenerateJsonDeserializationRoutine<PutDatabaseClientConfigurationCommand>(),
-            [nameof(PutIndexHistoryCommand)] = GenerateJsonDeserializationRoutine<PutIndexHistoryCommand>(),
-            [nameof(DeleteIndexHistoryCommand)] = GenerateJsonDeserializationRoutine<DeleteIndexHistoryCommand>(),
-            [nameof(StartBucketMigrationCommand)] = GenerateJsonDeserializationRoutine<StartBucketMigrationCommand>(),
-            [nameof(SourceMigrationSendCompletedCommand)] = GenerateJsonDeserializationRoutine<SourceMigrationSendCompletedCommand>(),
-            [nameof(DestinationMigrationConfirmCommand)] = GenerateJsonDeserializationRoutine<DestinationMigrationConfirmCommand>(),
-            [nameof(SourceMigrationCleanupCommand)] = GenerateJsonDeserializationRoutine<SourceMigrationCleanupCommand>(),
-            [nameof(UpdateServerPublishedUrlsCommand)] = GenerateJsonDeserializationRoutine<UpdateServerPublishedUrlsCommand>(),
-            [nameof(UpdateQueueSinkCommand)] = GenerateJsonDeserializationRoutine<UpdateQueueSinkCommand>(),
-            [nameof(UpdateQueueSinkProcessStateCommand)] = GenerateJsonDeserializationRoutine<UpdateQueueSinkProcessStateCommand>(),
-            [nameof(RemoveQueueSinkProcessStateCommand)] = GenerateJsonDeserializationRoutine<RemoveQueueSinkProcessStateCommand>(),
-            [nameof(UpdateCdcSinkCommand)] = GenerateJsonDeserializationRoutine<UpdateCdcSinkCommand>(),
-            [nameof(UpdateCdcSinkProcessStateCommand)] = GenerateJsonDeserializationRoutine<UpdateCdcSinkProcessStateCommand>(),
-            [nameof(RemoveCdcSinkProcessStateCommand)] = GenerateJsonDeserializationRoutine<RemoveCdcSinkProcessStateCommand>(),
-            [nameof(UpdateResponsibleNodeForTasksCommand)] = GenerateJsonDeserializationRoutine<UpdateResponsibleNodeForTasksCommand>(),
-            [nameof(AddPrefixedShardingSettingCommand)] = GenerateJsonDeserializationRoutine<AddPrefixedShardingSettingCommand>(),
-            [nameof(DeletePrefixedShardingSettingCommand)] = GenerateJsonDeserializationRoutine<DeletePrefixedShardingSettingCommand>(),
-            [nameof(UpdatePrefixedShardingSettingCommand)] = GenerateJsonDeserializationRoutine<UpdatePrefixedShardingSettingCommand>(),
-            [nameof(RevisionsBinConfigurationCommand)] = GenerateJsonDeserializationRoutine<RevisionsBinConfigurationCommand>(),
-            [nameof(AddOrUpdateAiAgentCommand)] = GenerateJsonDeserializationRoutine<AddOrUpdateAiAgentCommand>(),
-            [nameof(DeleteAiAgentCommand)] = GenerateJsonDeserializationRoutine<DeleteAiAgentCommand>(),
-            [nameof(EditSchemaValidationConfigurationCommand)] = GenerateJsonDeserializationRoutine<EditSchemaValidationConfigurationCommand>(),
-            [nameof(UpdateSnmpDatabaseEtlsMappingCommand)] = GenerateJsonDeserializationRoutine<UpdateSnmpDatabaseEtlsMappingCommand>(),
-            [nameof(UpdateSnmpDatabaseAiTasksMappingCommand)] = GenerateJsonDeserializationRoutine<UpdateSnmpDatabaseAiTasksMappingCommand>(),
-            [nameof(ModifyDatabaseSupportedFeaturesCommand)] = GenerateJsonDeserializationRoutine<ModifyDatabaseSupportedFeaturesCommand>(),
-            [nameof(UpdateSnmpDatabaseCdcSinksMappingCommand)] = GenerateJsonDeserializationRoutine<UpdateSnmpDatabaseCdcSinksMappingCommand>(),
+            [nameof(UnregisterReplicationHubAccessCommand)] = UnregisterReplicationHubAccessCommand,
+            [nameof(RegisterReplicationHubAccessCommand)] = RegisterReplicationHubAccessCommand,
+            [nameof(BulkRegisterReplicationHubAccessCommand)] = BulkRegisterReplicationHubAccessCommand,
+            [nameof(AddOrUpdateCompareExchangeBatchCommand)] = AddOrUpdateCompareExchangeBatchCommand,
+            [nameof(CleanCompareExchangeTombstonesCommand)] = CleanCompareExchangeTombstonesCommand,
+            [nameof(DeleteExpiredCompareExchangeCommand)] = DeleteExpiredCompareExchangeCommand,
+            [nameof(PutSubscriptionBatchCommand)] = PutSubscriptionBatchCommand,
+            [nameof(PutShardedSubscriptionBatchCommand)] = PutShardedSubscriptionBatchCommand,
+            [nameof(CleanUpClusterStateCommand)] = CleanUpClusterStateCommand,
+            [nameof(ClusterTransactionCommand)] = ClusterTransactionCommand,
+            [nameof(InstallUpdatedServerCertificateCommand)] = InstallUpdatedServerCertificateCommand,
+            [nameof(ConfirmReceiptServerCertificateCommand)] = ConfirmReceiptServerCertificateCommand,
+            [nameof(RecheckStatusOfServerCertificateCommand)] = RecheckStatusOfServerCertificateCommand,
+            [nameof(ConfirmServerCertificateReplacedCommand)] = ConfirmServerCertificateReplacedCommand,
+            [nameof(RecheckStatusOfServerCertificateReplacementCommand)] = RecheckStatusOfServerCertificateReplacementCommand,
+            [nameof(AddOrUpdateCompareExchangeCommand)] = AddOrUpdateCompareExchangeCommand,
+            [nameof(RemoveCompareExchangeCommand)] = RemoveCompareExchangeCommand,
+            [nameof(EditTimeSeriesConfigurationCommand)] = EditTimeSeriesConfigurationCommand,
+            [nameof(EditRevisionsConfigurationCommand)] = EditRevisionsConfigurationCommand,
+            [nameof(EditRevisionsForConflictsConfigurationCommand)] = EditRevisionsForConflictsConfigurationCommand,
+            [nameof(EditDatabaseClientConfigurationCommand)] = EditDatabaseClientConfigurationCommand,
+            [nameof(EditExpirationCommand)] = EditExpirationCommand,
+            [nameof(EditDataArchivalCommand)] = EditDataArchivalCommand,
+            [nameof(EditRemoteAttachmentsCommand)] = EditRemoteAttachmentsCommand,
+            [nameof(EditDocumentsCompressionCommand)] = EditDocumentsCompressionCommand,
+            [nameof(EditRefreshCommand)] = EditRefreshCommand,
+            [nameof(CreateNewShardCommand)] = CreateNewShardCommand,
+            [nameof(DeleteDatabaseCommand)] = DeleteDatabaseCommand,
+            [nameof(IncrementClusterIdentityCommand)] = IncrementClusterIdentityCommand,
+            [nameof(IncrementClusterIdentitiesBatchCommand)] = IncrementClusterIdentitiesBatchCommand,
+            [nameof(UpdateClusterIdentityCommand)] = UpdateClusterIdentityCommand,
+            [nameof(PutIndexCommand)] = PutIndexCommand,
+            [nameof(PutIndexesCommand)] = PutIndexesCommand,
+            [nameof(PutAutoIndexCommand)] = PutAutoIndexCommand,
+            [nameof(PutRollingIndexCommand)] = PutRollingIndexCommand,
+            [nameof(DeleteIndexCommand)] = DeleteIndexCommand,
+            [nameof(SetIndexLockCommand)] = SetIndexLockCommand,
+            [nameof(SetIndexPriorityCommand)] = SetIndexPriorityCommand,
+            [nameof(SetIndexStateCommand)] = SetIndexStateCommand,
+            [nameof(ModifyConflictSolverCommand)] = ModifyConflictSolverCommand,
+            [nameof(UpdateTopologyCommand)] = UpdateTopologyCommand,
+            [nameof(UpdateExternalReplicationCommand)] = UpdateExternalReplicationCommand,
+            [nameof(UpdatePullReplicationAsSinkCommand)] = UpdatePullReplicationAsSinkCommand,
+            [nameof(UpdatePullReplicationAsHubCommand)] = UpdatePullReplicationAsHubCommand,
+            [nameof(PromoteDatabaseNodeCommand)] = PromoteDatabaseNodeCommand,
+            [nameof(ToggleTaskStateCommand)] = ToggleTaskStateCommand,
+            [nameof(AddDatabaseCommand)] = AddDatabaseCommand,
+            [nameof(DeleteValueCommand)] = DeleteValueCommand,
+            [nameof(DeleteMultipleValuesCommand)] = DeleteMultipleValuesCommand,
+            [nameof(PutLicenseCommand)] = PutLicenseCommand,
+            [nameof(UpdateLicenseLimitsCommand)] = UpdateLicenseLimitsCommand,
+            [nameof(PutLicenseLimitsCommand)] = PutLicenseLimitsCommand,
+            [nameof(PutServerWideBackupConfigurationCommand)] = PutServerWideBackupConfigurationCommand,
+            [nameof(DeleteServerWideBackupConfigurationCommand)] = DeleteServerWideBackupConfigurationCommand,
+            [nameof(DeleteCertificateFromClusterCommand)] = DeleteCertificateFromClusterCommand,
+            [nameof(DeleteCertificateCollectionFromClusterCommand)] = DeleteCertificateCollectionFromClusterCommand,
+            [nameof(PutCertificateCommand)] = PutCertificateCommand,
+            [nameof(PutCertificateWithSamePinningHashCommand)] = PutCertificateWithSamePinningHashCommand,
+            [nameof(PutClientConfigurationCommand)] = PutClientConfigurationCommand,
+            [nameof(PutServerWideStudioConfigurationCommand)] = PutServerWideStudioConfigurationCommand,
+            [nameof(RemoveNodeFromDatabaseCommand)] = RemoveNodeFromDatabaseCommand,
+            [nameof(AcknowledgeSubscriptionBatchCommand)] = AcknowledgeSubscriptionBatchCommand,
+            [nameof(RecordBatchSubscriptionDocumentsCommand)] = RecordBatchSubscriptionDocumentsCommand,
+            [nameof(PutSubscriptionCommand)] = PutSubscriptionCommand,
+            [nameof(PutShardedSubscriptionCommand)] = PutShardedSubscriptionCommand,
+            [nameof(ToggleSubscriptionStateCommand)] = ToggleSubscriptionStateCommand,
+            [nameof(DeleteSubscriptionCommand)] = DeleteSubscriptionCommand,
+            [nameof(UpdatePeriodicBackupCommand)] = UpdatePeriodicBackupCommand,
+            [nameof(UpdatePeriodicBackupStatusCommand)] = UpdatePeriodicBackupStatusCommand,
+            [nameof(AddRavenEtlCommand)] = AddRavenEtlCommand,
+            [nameof(AddSqlEtlCommand)] = AddSqlEtlCommand,
+            [nameof(AddOlapEtlCommand)] = AddOlapEtlCommand,
+            [nameof(AddElasticSearchEtlCommand)] = AddElasticSearchEtlCommand,
+            [nameof(AddQueueEtlCommand)] = AddQueueEtlCommand,
+            [nameof(AddQueueSinkCommand)] = AddQueueSinkCommand,
+            [nameof(AddCdcSinkCommand)] = AddCdcSinkCommand,
+            [nameof(AddSnowflakeEtlCommand)] = AddSnowflakeEtlCommand,
+            [nameof(AddEmbeddingsGenerationCommand)] = AddEmbeddingsGenerationCommand,
+            [nameof(AddGenAiCommand)] = AddGenAiCommand,
+            [nameof(UpdateRavenEtlCommand)] = UpdateRavenEtlCommand,
+            [nameof(UpdateSqlEtlCommand)] = UpdateSqlEtlCommand,
+            [nameof(UpdateOlapEtlCommand)] = UpdateOlapEtlCommand,
+            [nameof(UpdateElasticSearchEtlCommand)] = UpdateElasticSearchEtlCommand,
+            [nameof(UpdateQueueEtlCommand)] = UpdateQueueEtlCommand,
+            [nameof(UpdateSnowflakeEtlCommand)] = UpdateSnowflakeEtlCommand,
+            [nameof(UpdateEmbeddingsGenerationCommand)] = UpdateEmbeddingsGenerationCommand,
+            [nameof(UpdateGenAiCommand)] = UpdateGenAiCommand,
+            [nameof(UpdateEtlProcessStateCommand)] = UpdateEtlProcessStateCommand,
+            [nameof(UpdateExternalReplicationStateCommand)] = UpdateExternalReplicationStateCommand,
+            [nameof(ShardedUpdateExternalReplicationStateCommand)] = ShardedUpdateExternalReplicationStateCommand,
+            [nameof(DeleteOngoingTaskCommand)] = DeleteOngoingTaskCommand,
+            [nameof(PutRavenConnectionStringCommand)] = PutRavenConnectionStringCommand,
+            [nameof(PutSqlConnectionStringCommand)] = PutSqlConnectionStringCommand,
+            [nameof(PutOlapConnectionStringCommand)] = PutOlapConnectionStringCommand,
+            [nameof(PutElasticSearchConnectionStringCommand)] = PutElasticSearchConnectionStringCommand,
+            [nameof(PutQueueConnectionStringCommand)] = PutQueueConnectionStringCommand,
+            [nameof(PutSnowflakeConnectionStringCommand)] = PutSnowflakeConnectionStringCommand,
+            [nameof(PutAiConnectionStringCommand)] = PutAiConnectionStringCommand,
+            [nameof(RemoveRavenConnectionStringCommand)] = RemoveRavenConnectionStringCommand,
+            [nameof(RemoveSqlConnectionStringCommand)] = RemoveSqlConnectionStringCommand,
+            [nameof(RemoveOlapConnectionStringCommand)] = RemoveOlapConnectionStringCommand,
+            [nameof(RemoveElasticSearchConnectionStringCommand)] = RemoveElasticSearchConnectionStringCommand,
+            [nameof(RemoveQueueConnectionStringCommand)] = RemoveQueueConnectionStringCommand,
+            [nameof(RemoveSnowflakeConnectionStringCommand)] = RemoveSnowflakeConnectionStringCommand,
+            [nameof(RemoveAiConnectionStringCommand)] = RemoveAiConnectionStringCommand,
+            [nameof(RemoveNodeFromClusterCommand)] = RemoveNodeFromClusterCommand,
+            [nameof(UpdateSubscriptionClientConnectionTime)] = UpdateSubscriptionClientConnectionTime,
+            [nameof(UpdateSnmpDatabasesMappingCommand)] = UpdateSnmpDatabasesMappingCommand,
+            [nameof(UpdateSnmpDatabaseIndexesMappingCommand)] = UpdateSnmpDatabaseIndexesMappingCommand,
+            [nameof(RemoveEtlProcessStateCommand)] = RemoveEtlProcessStateCommand,
+            [nameof(PutSortersCommand)] = PutSortersCommand,
+            [nameof(DeleteSorterCommand)] = DeleteSorterCommand,
+            [nameof(PutAnalyzersCommand)] = PutAnalyzersCommand,
+            [nameof(DeleteAnalyzerCommand)] = DeleteAnalyzerCommand,
+            [nameof(UpdateUnusedDatabaseIdsCommand)] = UpdateUnusedDatabaseIdsCommand,
+            [nameof(ToggleDatabasesStateCommand)] = ToggleDatabasesStateCommand,
+            [nameof(PutServerWideExternalReplicationCommand)] = PutServerWideExternalReplicationCommand,
+            [nameof(DeleteServerWideTaskCommand)] = DeleteServerWideTaskCommand,
+            [nameof(ToggleServerWideTaskStateCommand)] = ToggleServerWideTaskStateCommand,
+            [nameof(PutServerWideAnalyzerCommand)] = PutServerWideAnalyzerCommand,
+            [nameof(DeleteServerWideAnalyzerCommand)] = DeleteServerWideAnalyzerCommand,
+            [nameof(PutServerWideSorterCommand)] = PutServerWideSorterCommand,
+            [nameof(DeleteServerWideSorterCommand)] = DeleteServerWideSorterCommand,
+            [nameof(PutServerWideConnectionStringCommand)] = PutServerWideConnectionStringCommand,
+            [nameof(RemoveServerWideConnectionStringCommand)] = RemoveServerWideConnectionStringCommand,
+            [nameof(DelayBackupCommand)] = DelayBackupCommand,
+            [nameof(EditLockModeCommand)] = EditLockModeCommand,
+            [nameof(EditPostgreSqlConfigurationCommand)] = EditPostgreSqlConfigurationCommand,
+            [nameof(PutDatabaseStudioConfigurationCommand)] = PutDatabaseStudioConfigurationCommand,
+            [nameof(PutDatabaseSettingsCommand)] = PutDatabaseSettingsCommand,
+            [nameof(PutDatabaseClientConfigurationCommand)] = PutDatabaseClientConfigurationCommand,
+            [nameof(PutIndexHistoryCommand)] = PutIndexHistoryCommand,
+            [nameof(DeleteIndexHistoryCommand)] = DeleteIndexHistoryCommand,
+            [nameof(StartBucketMigrationCommand)] = StartBucketMigrationCommand,
+            [nameof(SourceMigrationSendCompletedCommand)] = SourceMigrationSendCompletedCommand,
+            [nameof(DestinationMigrationConfirmCommand)] = DestinationMigrationConfirmCommand,
+            [nameof(SourceMigrationCleanupCommand)] = SourceMigrationCleanupCommand,
+            [nameof(UpdateServerPublishedUrlsCommand)] = UpdateServerPublishedUrlsCommand,
+            [nameof(UpdateQueueSinkCommand)] = UpdateQueueSinkCommand,
+            [nameof(UpdateQueueSinkProcessStateCommand)] = UpdateQueueSinkProcessStateCommand,
+            [nameof(RemoveQueueSinkProcessStateCommand)] = RemoveQueueSinkProcessStateCommand,
+            [nameof(UpdateCdcSinkCommand)] = UpdateCdcSinkCommand,
+            [nameof(UpdateCdcSinkProcessStateCommand)] = UpdateCdcSinkProcessStateCommand,
+            [nameof(RemoveCdcSinkProcessStateCommand)] = RemoveCdcSinkProcessStateCommand,
+            [nameof(UpdateResponsibleNodeForTasksCommand)] = UpdateResponsibleNodeForTasksCommand,
+            [nameof(AddPrefixedShardingSettingCommand)] = AddPrefixedShardingSettingCommand,
+            [nameof(DeletePrefixedShardingSettingCommand)] = DeletePrefixedShardingSettingCommand,
+            [nameof(UpdatePrefixedShardingSettingCommand)] = UpdatePrefixedShardingSettingCommand,
+            [nameof(RevisionsBinConfigurationCommand)] = RevisionsBinConfigurationCommand,
+            [nameof(AddOrUpdateAiAgentCommand)] = AddOrUpdateAiAgentCommand,
+            [nameof(DeleteAiAgentCommand)] = DeleteAiAgentCommand,
+            [nameof(EditSchemaValidationConfigurationCommand)] = EditSchemaValidationConfigurationCommand,
+            [nameof(UpdateSnmpDatabaseEtlsMappingCommand)] = UpdateSnmpDatabaseEtlsMappingCommand,
+            [nameof(UpdateSnmpDatabaseAiTasksMappingCommand)] = UpdateSnmpDatabaseAiTasksMappingCommand,
+            [nameof(ModifyDatabaseSupportedFeaturesCommand)] = ModifyDatabaseSupportedFeaturesCommand,
+            [nameof(UpdateSnmpDatabaseCdcSinksMappingCommand)] = UpdateSnmpDatabaseCdcSinksMappingCommand,
         };
+
+        [JsonDeserializer]
+        private static partial UnregisterReplicationHubAccessCommand UnregisterReplicationHubAccessCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RegisterReplicationHubAccessCommand RegisterReplicationHubAccessCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial BulkRegisterReplicationHubAccessCommand BulkRegisterReplicationHubAccessCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddOrUpdateCompareExchangeBatchCommand AddOrUpdateCompareExchangeBatchCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial CleanCompareExchangeTombstonesCommand CleanCompareExchangeTombstonesCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteExpiredCompareExchangeCommand DeleteExpiredCompareExchangeCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutSubscriptionBatchCommand PutSubscriptionBatchCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutShardedSubscriptionBatchCommand PutShardedSubscriptionBatchCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial CleanUpClusterStateCommand CleanUpClusterStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ClusterTransactionCommand ClusterTransactionCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddOrUpdateCompareExchangeCommand AddOrUpdateCompareExchangeCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveCompareExchangeCommand RemoveCompareExchangeCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditTimeSeriesConfigurationCommand EditTimeSeriesConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditRevisionsConfigurationCommand EditRevisionsConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditRevisionsForConflictsConfigurationCommand EditRevisionsForConflictsConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditDatabaseClientConfigurationCommand EditDatabaseClientConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditExpirationCommand EditExpirationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditDataArchivalCommand EditDataArchivalCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditRemoteAttachmentsCommand EditRemoteAttachmentsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditDocumentsCompressionCommand EditDocumentsCompressionCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditRefreshCommand EditRefreshCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial CreateNewShardCommand CreateNewShardCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteDatabaseCommand DeleteDatabaseCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutIndexCommand PutIndexCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutIndexesCommand PutIndexesCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutAutoIndexCommand PutAutoIndexCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutRollingIndexCommand PutRollingIndexCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteIndexCommand DeleteIndexCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial SetIndexLockCommand SetIndexLockCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial SetIndexPriorityCommand SetIndexPriorityCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial SetIndexStateCommand SetIndexStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ModifyConflictSolverCommand ModifyConflictSolverCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateTopologyCommand UpdateTopologyCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateExternalReplicationCommand UpdateExternalReplicationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdatePullReplicationAsSinkCommand UpdatePullReplicationAsSinkCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdatePullReplicationAsHubCommand UpdatePullReplicationAsHubCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PromoteDatabaseNodeCommand PromoteDatabaseNodeCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ToggleTaskStateCommand ToggleTaskStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutLicenseCommand PutLicenseCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateLicenseLimitsCommand UpdateLicenseLimitsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutLicenseLimitsCommand PutLicenseLimitsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideBackupConfigurationCommand PutServerWideBackupConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteServerWideBackupConfigurationCommand DeleteServerWideBackupConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteCertificateFromClusterCommand DeleteCertificateFromClusterCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteCertificateCollectionFromClusterCommand DeleteCertificateCollectionFromClusterCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutCertificateCommand PutCertificateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutCertificateWithSamePinningHashCommand PutCertificateWithSamePinningHashCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutClientConfigurationCommand PutClientConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideStudioConfigurationCommand PutServerWideStudioConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AcknowledgeSubscriptionBatchCommand AcknowledgeSubscriptionBatchCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RecordBatchSubscriptionDocumentsCommand RecordBatchSubscriptionDocumentsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutSubscriptionCommand PutSubscriptionCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutShardedSubscriptionCommand PutShardedSubscriptionCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ToggleSubscriptionStateCommand ToggleSubscriptionStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteSubscriptionCommand DeleteSubscriptionCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdatePeriodicBackupCommand UpdatePeriodicBackupCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdatePeriodicBackupStatusCommand UpdatePeriodicBackupStatusCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddRavenEtlCommand AddRavenEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddSqlEtlCommand AddSqlEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddOlapEtlCommand AddOlapEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddElasticSearchEtlCommand AddElasticSearchEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddQueueEtlCommand AddQueueEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddQueueSinkCommand AddQueueSinkCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddCdcSinkCommand AddCdcSinkCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddSnowflakeEtlCommand AddSnowflakeEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddEmbeddingsGenerationCommand AddEmbeddingsGenerationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddGenAiCommand AddGenAiCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateRavenEtlCommand UpdateRavenEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSqlEtlCommand UpdateSqlEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateOlapEtlCommand UpdateOlapEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateElasticSearchEtlCommand UpdateElasticSearchEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateQueueEtlCommand UpdateQueueEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnowflakeEtlCommand UpdateSnowflakeEtlCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateEmbeddingsGenerationCommand UpdateEmbeddingsGenerationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateGenAiCommand UpdateGenAiCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateEtlProcessStateCommand UpdateEtlProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateExternalReplicationStateCommand UpdateExternalReplicationStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ShardedUpdateExternalReplicationStateCommand ShardedUpdateExternalReplicationStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteOngoingTaskCommand DeleteOngoingTaskCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutRavenConnectionStringCommand PutRavenConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutSqlConnectionStringCommand PutSqlConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutOlapConnectionStringCommand PutOlapConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutElasticSearchConnectionStringCommand PutElasticSearchConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutQueueConnectionStringCommand PutQueueConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutSnowflakeConnectionStringCommand PutSnowflakeConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutAiConnectionStringCommand PutAiConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveRavenConnectionStringCommand RemoveRavenConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveSqlConnectionStringCommand RemoveSqlConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveOlapConnectionStringCommand RemoveOlapConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveElasticSearchConnectionStringCommand RemoveElasticSearchConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveQueueConnectionStringCommand RemoveQueueConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveSnowflakeConnectionStringCommand RemoveSnowflakeConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveAiConnectionStringCommand RemoveAiConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSubscriptionClientConnectionTime UpdateSubscriptionClientConnectionTime(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnmpDatabasesMappingCommand UpdateSnmpDatabasesMappingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnmpDatabaseIndexesMappingCommand UpdateSnmpDatabaseIndexesMappingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveEtlProcessStateCommand RemoveEtlProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutSortersCommand PutSortersCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteSorterCommand DeleteSorterCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutAnalyzersCommand PutAnalyzersCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteAnalyzerCommand DeleteAnalyzerCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateUnusedDatabaseIdsCommand UpdateUnusedDatabaseIdsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ToggleDatabasesStateCommand ToggleDatabasesStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideExternalReplicationCommand PutServerWideExternalReplicationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteServerWideTaskCommand DeleteServerWideTaskCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ToggleServerWideTaskStateCommand ToggleServerWideTaskStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideAnalyzerCommand PutServerWideAnalyzerCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteServerWideAnalyzerCommand DeleteServerWideAnalyzerCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideSorterCommand PutServerWideSorterCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteServerWideSorterCommand DeleteServerWideSorterCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutServerWideConnectionStringCommand PutServerWideConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveServerWideConnectionStringCommand RemoveServerWideConnectionStringCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DelayBackupCommand DelayBackupCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditLockModeCommand EditLockModeCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditPostgreSqlConfigurationCommand EditPostgreSqlConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutDatabaseStudioConfigurationCommand PutDatabaseStudioConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutDatabaseSettingsCommand PutDatabaseSettingsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutDatabaseClientConfigurationCommand PutDatabaseClientConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial PutIndexHistoryCommand PutIndexHistoryCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteIndexHistoryCommand DeleteIndexHistoryCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial StartBucketMigrationCommand StartBucketMigrationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial SourceMigrationSendCompletedCommand SourceMigrationSendCompletedCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DestinationMigrationConfirmCommand DestinationMigrationConfirmCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial SourceMigrationCleanupCommand SourceMigrationCleanupCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateServerPublishedUrlsCommand UpdateServerPublishedUrlsCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateQueueSinkCommand UpdateQueueSinkCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateQueueSinkProcessStateCommand UpdateQueueSinkProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveQueueSinkProcessStateCommand RemoveQueueSinkProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateCdcSinkCommand UpdateCdcSinkCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateCdcSinkProcessStateCommand UpdateCdcSinkProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RemoveCdcSinkProcessStateCommand RemoveCdcSinkProcessStateCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateResponsibleNodeForTasksCommand UpdateResponsibleNodeForTasksCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddPrefixedShardingSettingCommand AddPrefixedShardingSettingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeletePrefixedShardingSettingCommand DeletePrefixedShardingSettingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdatePrefixedShardingSettingCommand UpdatePrefixedShardingSettingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial RevisionsBinConfigurationCommand RevisionsBinConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial AddOrUpdateAiAgentCommand AddOrUpdateAiAgentCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial DeleteAiAgentCommand DeleteAiAgentCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial EditSchemaValidationConfigurationCommand EditSchemaValidationConfigurationCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnmpDatabaseEtlsMappingCommand UpdateSnmpDatabaseEtlsMappingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnmpDatabaseAiTasksMappingCommand UpdateSnmpDatabaseAiTasksMappingCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial ModifyDatabaseSupportedFeaturesCommand ModifyDatabaseSupportedFeaturesCommand(BlittableJsonReaderObject json);
+
+        [JsonDeserializer]
+        private static partial UpdateSnmpDatabaseCdcSinksMappingCommand UpdateSnmpDatabaseCdcSinksMappingCommand(BlittableJsonReaderObject json);
     }
 }

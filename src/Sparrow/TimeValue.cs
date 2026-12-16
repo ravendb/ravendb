@@ -27,8 +27,8 @@ namespace Sparrow
             Value = int.MinValue
         };
 
-        public int Value { get; private set; }
-        public TimeValueUnit Unit { get; private set; }
+        public int Value { get; internal set; }
+        public TimeValueUnit Unit { get; internal set; }
 
         private TimeValue(int value, TimeValueUnit unit)
         {

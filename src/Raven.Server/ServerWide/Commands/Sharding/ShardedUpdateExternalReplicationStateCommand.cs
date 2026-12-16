@@ -11,7 +11,7 @@ namespace Raven.Server.ServerWide.Commands.Sharding
     {
         public ShardedExternalReplicationState ReplicationState { get; set; }
 
-        private ShardedUpdateExternalReplicationStateCommand()
+        internal ShardedUpdateExternalReplicationStateCommand()
         {
             // for deserialization
         }
