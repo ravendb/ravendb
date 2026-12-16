@@ -22,7 +22,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", null);
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), null);
 
             Assert.NotNull(forkResult.ConversationId);
             Assert.NotEmpty(forkResult.ConversationId);
@@ -42,7 +42,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
 
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", "chats/existing", expectedChangeVector: GetChangeVector(store, "chats/existing"));
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "chats/existing", expectedChangeVector: GetChangeVector(store, "chats/existing"));
 
             Assert.Equal("chats/existing", forkResult.ConversationId);
             Assert.NotNull(forkResult.ChangeVector);
@@ -67,7 +67,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/42");
 
-            var forkResult = await store.AI.ForkConversationAsync("chats/42", "copies/fork-1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/42", await TheLastQuestionAsync(store, "chats/42"), "copies/fork-1");
             Assert.Equal("copies/fork-1", forkResult.ConversationId);
 
             Assert.True(DocumentExists(store, "copies/fork-1"));
@@ -88,7 +88,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
 
-            await store.AI.ForkConversationAsync("chats/1", "chats/existing");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "chats/existing");
 
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
             AssertExactMessageCount(after, 2, "the fork replaced what was there");
@@ -106,8 +106,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/existing", "different conversation", snapshotEachTurn: false);
             var before = await GetDetailedMessagesAsync(store, "chats/existing");
 
+            var lastQuestion = await TheLastQuestionAsync(store, "chats/1");
             await Assert.ThrowsAsync<ConcurrencyException>(() =>
-                store.AI.ForkConversationAsync("chats/1", "chats/existing", expectedChangeVector: string.Empty));
+                store.AI.ForkConversationAsync("chats/1", lastQuestion, "chats/existing", expectedChangeVector: string.Empty));
 
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
             Assert.Equal(before.Messages.Count, after.Messages.Count);
@@ -122,10 +123,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "source/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
 
-            var first = await store.AI.ForkConversationAsync("source/1", "chats|");
+            var first = await store.AI.ForkConversationAsync("source/1", await TheLastQuestionAsync(store, "source/1"), "chats|");
             Assert.Equal("chats/1", first.ConversationId);
 
-            var second = await store.AI.ForkConversationAsync("source/1", "chats|");
+            var second = await store.AI.ForkConversationAsync("source/1", await TheLastQuestionAsync(store, "source/1"), "chats|");
             Assert.Equal("chats/2", second.ConversationId);
 
             foreach (var id in new[] { "chats/1", "chats/2" })
@@ -144,7 +145,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "source/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "source/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync("source/1", "chats/");
+            var forkResult = await store.AI.ForkConversationAsync("source/1", await TheLastQuestionAsync(store, "source/1"), "chats/");
 
             Assert.StartsWith("chats/", forkResult.ConversationId);
             Assert.EndsWith($"-{database.ServerStore.NodeTag}", forkResult.ConversationId);

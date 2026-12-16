@@ -58,9 +58,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 }
 
                 var pointInConversation = ConversationDocument.ToDocument(pointIn, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
-                var pointToken = ConversationPoints.TokenBefore(context, storage, pointInConversation, seq.Value);
+                var pointToken = ConversationPoints.TokenOf(context, storage, pointInConversation, seq.Value);
 
-                if (pointToken == null)
+                if (pointToken == ConversationPoints.TheOpening)
                 {
                     // only the conversation's own live document holds its opening, so a sub-conversation
                     // read at that point has nothing to show

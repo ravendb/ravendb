@@ -505,6 +505,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
+        /// The last question the conversation was asked. A copy taken there holds every turn but the last,
+        /// which is as close as a conversation comes to being copied whole: the state after its last turn
+        /// is frozen only once the next question arrives.
+        /// </summary>
+        protected async Task<long> TheLastQuestionAsync(IDocumentStore store, string conversationId)
+        {
+            var messages = (await GetDetailedMessagesAsync(store, conversationId)).Messages;
+            return messages.Last(m => m.Role == AiMessageRole.User).Seq;
+        }
+
+        /// <summary>
         /// The same, and then writes the point onto the last message the way a turn does, so the
         /// conversation offers it to a caller that names a message rather than a token.
         /// </summary>

@@ -255,22 +255,22 @@ public class AiOperations
     /// </returns>
     public Task<AiForkConversationResult> ForkConversationAsync(
         string sourceConversationId,
+        long seq,
         string newConversationId = null,
-        long? seq = null,
         string expectedChangeVector = null,
         CancellationToken token = default)
     {
-        return _executor.SendAsync(new ForkConversationOperation(sourceConversationId, newConversationId, seq, expectedChangeVector), token);
+        return _executor.SendAsync(new ForkConversationOperation(sourceConversationId, seq, newConversationId, expectedChangeVector), token);
     }
 
     /// <inheritdoc cref="ForkConversationAsync"/>
     public AiForkConversationResult ForkConversation(
         string sourceConversationId,
+        long seq,
         string newConversationId = null,
-        long? seq = null,
         string expectedChangeVector = null)
     {
-        return AsyncHelpers.RunSync(() => ForkConversationAsync(sourceConversationId, newConversationId, seq, expectedChangeVector));
+        return AsyncHelpers.RunSync(() => ForkConversationAsync(sourceConversationId, seq, newConversationId, expectedChangeVector));
     }
 
     /// <summary>

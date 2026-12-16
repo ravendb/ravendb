@@ -21,8 +21,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "fork-a");
-            await store.AI.ForkConversationAsync("chats/1", "fork-b");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "fork-a");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "fork-b");
 
             var msgsA = await GetDetailedMessagesAsync(store, "fork-a");
             var msgsB = await GetDetailedMessagesAsync(store, "fork-b");
@@ -39,14 +39,15 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "same-target");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "same-target");
 
             // an empty change vector is how a caller says the target has to be new
+            var lastQuestion = await TheLastQuestionAsync(store, "chats/1");
             await Assert.ThrowsAsync<ConcurrencyException>(() =>
-                store.AI.ForkConversationAsync("chats/1", "same-target", expectedChangeVector: string.Empty));
+                store.AI.ForkConversationAsync("chats/1", lastQuestion, "same-target", expectedChangeVector: string.Empty));
 
             // without one, the second fork simply writes over the first
-            await store.AI.ForkConversationAsync("chats/1", "same-target");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "same-target");
 
             var msgs = await GetDetailedMessagesAsync(store, "same-target");
             AssertExactMessageCount(msgs, 2, "both forks restore the same snapshot");
@@ -89,7 +90,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "forked/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"));
+            await store.AI.ForkConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), "forked/1");
 
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
             var originalMessages = await GetDetailedMessagesAsync(store, "chats/1");
@@ -125,12 +126,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Continue original
-            var r3 = await RunTurnAsync(database, "chats/1", "turn 3 on original", snapshotEachTurn: true);
-            Assert.NotNull(r3.SnapshotToken);
+            await RunTurnAsync(database, "chats/1", "turn 3 on original", snapshotEachTurn: true);
+            Assert.Equal(3, PointsOf(store, "chats/1").Count);
 
             // Continue fork
             var rf = await RunTurnAsync(database, "forked/1", "turn on fork", snapshotEachTurn: true);

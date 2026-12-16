@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
@@ -19,27 +21,28 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly LazyStringValue _expectedChangeVector;
         private readonly DocumentDatabase _database;
         private readonly AiAgentConfiguration _configuration;
-        private readonly bool _requireSnapshot;
+        private readonly long? _thePointGoesOnMessage;
         private CreateConversationSnapshotCommand _snapshot;
 
         public MergedBatchCommand Attachments { get; set; }
 
-        public string SnapshotToken => _snapshot?.SnapshotToken;
-
         private const string AiAgentConversationHistoryIdPrefix = "ConversationHistory";
 
-        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, bool requireSnapshot)
+        /// <param name="thePointGoesOnMessage">The question this turn answers, or null when the turn takes no point.</param>
+        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage)
         {
             _conversation = conversation;
             _historyDocs = history;
             _expectedChangeVector = changeVector;
             _database = database;
             _configuration = configuration;
-            _requireSnapshot = requireSnapshot;
+            _thePointGoesOnMessage = thePointGoesOnMessage;
         }
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
         {
+            var writeAgainst = PutThePointOnTheQuestion(context);
+
             if (_historyDocs != null)
             {
                 foreach (var historyDoc in _historyDocs)
@@ -53,7 +56,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             }
 
             _conversationDoc = _conversation.ToBlittable(context);
-            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, writeAgainst, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
             if (Attachments is not null)
             {
@@ -62,59 +65,88 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
                 PutResult.ChangeVector = d.Document.ChangeVector;
             }
 
-            if (_requireSnapshot)
-            {
-                // taken here rather than in a transaction of its own: the turn is written first, so the
-                // snapshot freezes the state this turn produced
-                _snapshot = new CreateConversationSnapshotCommand(_database, _conversation.Id);
-                _snapshot.ExecuteDirectly(context);
-                PutTheSnapshotOnTheLastMessageOfTheTurn(context);
-            }
-
             return 1;
         }
 
         /// <summary>
-        /// The frozen revision has no token on it - the token is built from it; the fork puts it back.
+        /// Freezes what the conversation was before this turn and names that state on the question the turn
+        /// answers: coming back to the question is coming back to the state in which it was asked. Runs before
+        /// anything of this turn is written, which is what makes the revision the state before it.
         /// </summary>
-        private void PutTheSnapshotOnTheLastMessageOfTheTurn(DocumentsOperationContext context)
+        /// <returns>The version the turn must be written against, which freezing moves.</returns>
+        private LazyStringValue PutThePointOnTheQuestion(DocumentsOperationContext context)
         {
-            if (_snapshot.SnapshotToken == null || TheTurnLeftNoMessageToCarryTheToken())
+            if (_thePointGoesOnMessage.HasValue == false)
+                return _expectedChangeVector;
+
+            // freezing writes the conversation itself when it marks it as having revisions, so the version
+            // the turn was built on is compared here and the write below has nothing left to compare
+            VerifyTheConversationStandsWhereTheTurnLeftIt(context);
+
+            _snapshot = new CreateConversationSnapshotCommand(_database, _conversation.Id);
+            _snapshot.ExecuteDirectly(context);
+
+            // nothing stood before the first turn, so the state its question comes back to is the opening
+            var point = _snapshot.NothingToFreeze ? ConversationPoints.TheOpening : _snapshot.SnapshotToken;
+            if (point != null && TheQuestion() is { } question)
             {
-                // taking the snapshot writes the document itself when it adds HasRevisions
-                var afterTheSnapshot = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);
-                PutResult.ChangeVector = afterTheSnapshot.Document.ChangeVector;
-                return;
+                question.Modifications ??= new DynamicJsonValue(question);
+                question.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = point;
             }
 
-            var lastMessage = _conversation.Messages[_conversation.Messages.Count - 1];
-            lastMessage.Modifications ??= new DynamicJsonValue(lastMessage);
-            lastMessage.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshot.SnapshotToken;
+            return null;
+        }
 
-            _conversationDoc = _conversation.ToBlittable(context);
+        private void VerifyTheConversationStandsWhereTheTurnLeftIt(DocumentsOperationContext context)
+        {
+            if (_expectedChangeVector == null)
+                return;
 
-            // this write only records where to come back to, so it is not a version of its own
-            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, null, _conversationDoc,
-                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
+            var stored = _database.DocumentsStorage.GetDocumentOrTombstone(context, _conversation.Id, DocumentFields.ChangeVector);
+            var actual = stored.Document?.ChangeVector ?? stored.Tombstone?.ChangeVector ?? string.Empty;
+
+            if (string.Equals(actual, _expectedChangeVector, StringComparison.Ordinal))
+                return;
+
+            throw new ConcurrencyException(
+                $"The conversation '{_conversation.Id}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
+            {
+                ExpectedChangeVector = _expectedChangeVector,
+                ActualChangeVector = actual,
+                Id = _conversation.Id
+            };
         }
 
         /// <summary>
-        /// Trimming can move the whole turn into history and leave only the system prompt - the one message a
-        /// conversation never comes back to.
+        /// Trimming runs before the turn is written and can take the question with it, leaving the point
+        /// nothing to sit on; the turn is then written without one.
         /// </summary>
-        private bool TheTurnLeftNoMessageToCarryTheToken()
+        private BlittableJsonReaderObject TheQuestion()
         {
-            if (_conversation.Messages.Count == 0)
-                return true;
+            for (int i = _conversation.Messages.Count - 1; i >= 0; i--)
+            {
+                if (TheNumberOf(_conversation.Messages[i], out long seq) && seq == _thePointGoesOnMessage.Value)
+                    return _conversation.Messages[i];
+            }
 
-            var lastMessage = _conversation.Messages[_conversation.Messages.Count - 1];
-            return lastMessage.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
-                   role == ChatCompletionClient.Constants.RequestFields.RoleSystemValue;
+            return null;
+        }
+
+        // a message this turn added carries its number as a pending modification until the document is built
+        private static bool TheNumberOf(BlittableJsonReaderObject message, out long seq)
+        {
+            if (message.Modifications?[ConversationDocument.SeqProperty] is long pending)
+            {
+                seq = pending;
+                return true;
+            }
+
+            return message.TryGet(ConversationDocument.SeqProperty, out seq);
         }
 
         public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)
         {
-            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _requireSnapshot);
+            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage);
         }
 
         public class PutChatCommandDto : IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, PutConversationCommand>
@@ -124,21 +156,21 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             private readonly LazyStringValue _expectedChangeVector;
             private DocumentDatabase _database;
             private AiAgentConfiguration _configuration;
-            private readonly bool _requireSnapshot;
+            private readonly long? _thePointGoesOnMessage;
 
-            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, bool requireSnapshot)
+            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage)
             {
                 _conversation = conversation;
                 _historyDocs = history;
                 _expectedChangeVector = changeVector;
                 _database = database;
                 _configuration = configuration;
-                _requireSnapshot = requireSnapshot;
+                _thePointGoesOnMessage = thePointGoesOnMessage;
             }
 
             public PutConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
             {
-                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _requireSnapshot);
+                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage);
             }
         }
     }

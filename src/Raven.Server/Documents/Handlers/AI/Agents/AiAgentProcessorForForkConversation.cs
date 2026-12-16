@@ -26,7 +26,8 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
             body.TryGet(nameof(ForkConversationRequestBody.NewConversationId), out string newConversationId);
             body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
 
-            body.TryGet(nameof(ForkConversationRequestBody.Seq), out long? seq);
+            if (body.TryGet(nameof(ForkConversationRequestBody.Seq), out long seq) == false)
+                throw new BadRequestException("A fork names the question the copy is taken at; none was given.");
 
             ConversationPoints.Point point;
 
@@ -50,9 +51,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
 
                 var conversation = ConversationDocument.ToDocument(sourceConversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
-                point = seq.HasValue
-                    ? ConversationPoints.Before(context, storage, conversation, seq.Value)
-                    : ConversationPoints.Latest(context, storage, conversation);
+                point = ConversationPoints.Of(context, storage, conversation, seq);
             }
 
             // resolving a cluster identity is a raft command, so it has to happen before the transaction
@@ -60,7 +59,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                 RequestHandler.ServerStore, RequestHandler.Database, newConversationId, RequestHandler.GetRaftRequestIdFromQuery());
 
             var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, newConversationId, point.Revisions,
-                expectedChangeVector, point.SnapshotToken, seq ?? 0);
+                expectedChangeVector, seq);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

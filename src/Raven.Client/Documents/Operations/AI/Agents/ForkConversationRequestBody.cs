@@ -5,7 +5,7 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 internal class ForkConversationRequestBody
 {
     public string SourceConversationId { get; set; }
-    public long? Seq { get; set; }
+    public long Seq { get; set; }
     public string NewConversationId { get; set; }
     public string ExpectedChangeVector { get; set; }
 

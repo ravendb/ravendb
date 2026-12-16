@@ -96,7 +96,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // Fork that point into a brand-new conversation id, naming the question that follows it.
             var secondQuestion = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
                 .Last(m => m.Role == AiMessageRole.User).Seq;
-            var fork = await store.AI.ForkConversationAsync(chat.Id, "forked/1", secondQuestion);
+            var fork = await store.AI.ForkConversationAsync(chat.Id, secondQuestion, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
 
@@ -164,7 +164,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r.Status);
 
-            var fork = await store.AI.ForkConversationAsync(chat.Id, "forked/2");
+            var fork = await store.AI.ForkConversationAsync(chat.Id, await TheLastQuestionAsync(store, chat.Id), "forked/2");
             Assert.Equal("forked/2", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
 

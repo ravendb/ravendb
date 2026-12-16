@@ -24,6 +24,11 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
     public string SnapshotToken { get; private set; }
 
+    /// <summary>
+    /// The conversation has nothing stored to freeze, so the turn being written is its first.
+    /// </summary>
+    public bool NothingToFreeze { get; private set; }
+
     public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
     {
         _database = database;
@@ -45,7 +50,10 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId, out _);
 
         if (rootDocument == null)
+        {
+            NothingToFreeze = true;
             return 0;
+        }
 
         var rootCv = rootDocument.ChangeVector;
 

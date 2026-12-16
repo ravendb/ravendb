@@ -32,7 +32,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
         private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
-        private long _earliestPoint = long.MaxValue;
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -71,8 +70,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             // ("Messages in chronological order (oldest first)").
             if (_forward == false)
                 _results.Reverse();
-
-            MarkTheQuestionsThatCanBeRewoundTo();
 
             return _results;
         }
@@ -249,7 +246,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             var msg = messages[index];
 
             var key = KeyOf(msg);
-            RememberWhetherItCarriesAPoint(msg);
 
             if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
                 return;
@@ -293,46 +289,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
             msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
             return (writtenAt.Ticks, msg.GetHashCode());
-        }
-
-        // every message is offered one, carrier or not: a point on a message the detail level hides
-        // is still a point the questions after it come back to. Trimming can also leave one copy of
-        // a message with the point and the other without, so either copy counts.
-        private void RememberWhetherItCarriesAPoint(BlittableJsonReaderObject msg)
-        {
-            if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _) &&
-                msg.TryGet(ConversationDocument.SeqProperty, out long seq) &&
-                seq < _earliestPoint)
-                _earliestPoint = seq;
-        }
-
-        /// <summary>
-        /// Seeded by whether a point lies before the page, then settled against the earliest one in it.
-        /// </summary>
-        private void MarkTheQuestionsThatCanBeRewoundTo()
-        {
-            if (_results.Count == 0)
-                return;
-
-            if (_conversation.SnapshotEachTurn == false)
-            {
-                foreach (var message in _results)
-                    message.CanRewindToHere = false;
-
-                return;
-            }
-
-            var aPointComesBeforeThePage = ConversationPoints.APointComesBefore(_context, _storage, _conversation, _results[0].Seq);
-
-            foreach (var message in _results)
-            {
-                if (message.CanRewindToHere)
-                {
-                    message.CanRewindToHere = aPointComesBeforeThePage ||
-                                              message.Seq > _earliestPoint ||
-                                              _conversation.OnlyTheOpeningComesBefore(message.Seq);
-                }
-            }
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)
@@ -467,9 +423,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Usage = usage,
                 SubConversationId = subConversationId,
 
-                // a question the user asked is eligible; whether a point comes before it is settled
-                // once the page is in order, see MarkTheQuestionsThatCanBeRewoundTo
-                CanRewindToHere = ConversationDocument.IsTheUsers(msg) && ConversationDocument.OpensTheConversation(msg) == false
+                // the point written on the question when it was asked is both what makes it one the
+                // conversation can come back to and the state it comes back to
+                CanRewindToHere = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

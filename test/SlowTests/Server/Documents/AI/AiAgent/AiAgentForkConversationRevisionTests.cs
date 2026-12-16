@@ -43,7 +43,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await enforceOp.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(async () =>
-                await store.AI.ForkConversationAsync("chats/1", "forked/1"));
+                await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1"));
 
             Assert.Contains("no longer exists", ex.Message);
         }
@@ -70,7 +70,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             DeleteDocument(store, "chats/1");
@@ -107,7 +107,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             // two more turns on the original, and MinimumRevisionsToKeep: 2 evicts the revision its point names
@@ -145,7 +145,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             // the original moves on, so what the copy puts back is genuinely different content and
@@ -156,7 +156,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the request names forked/1 as its source, but the document being written is chats/1 -
             // the one whose revisions the point names, so this write must not version it
-            await store.AI.ForkConversationAsync("forked/1", "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
+            await store.AI.ForkConversationAsync("forked/1", await TheLastQuestionAsync(store, "forked/1"), "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
 
             Assert.Equal(revisions, CountRevisions(store, "chats/1"));
 

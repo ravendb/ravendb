@@ -58,7 +58,11 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private bool _cancelPendingActionTools;
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
-    private string _snapshotToken;
+
+    // a point belongs to the question that was asked, so a request that only carries a turn further
+    // takes none: the turn it continues already took its own
+    private bool _theTurnTakesAPoint;
+    private long? _thePointGoesOnMessage;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -132,6 +136,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             }
 
             _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
+            _theTurnTakesAPoint = _document.SnapshotEachTurn;
 
             _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
             if (_document.InitialOperations(context, _configuration) is { } queries)
@@ -143,6 +148,11 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         else
         {
             _document = ConversationDocument.ToDocument(_conversationId, conversation.Data, _maxModelIterationsPerCall);
+
+            // read before the request consumes any of the open calls, which is what tells a new question
+            // from an answer to one the conversation is already waiting on
+            _theTurnTakesAPoint = _document.SnapshotEachTurn && TheTurnIsWaitingOnAnOpenCall() == false;
+
             if (_document.Agent != agentId)
             {
                 throw new InvalidOperationException(
@@ -623,8 +633,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         {
             Response = r.Result,
             Usage = talker.AiUsage,
-            ToolsIterations = toolsIterations,
-            SnapshotToken = _snapshotToken
+            ToolsIterations = toolsIterations
         };
     }
 
@@ -636,6 +645,20 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
             [ChatCompletionClient.Constants.ResponseFields.Content] = $"[Attachments: {attachmentNames}]"
         }, "user/attachments-msg"), usage: null); // usage: null
+
+        RememberTheQuestionTheTurnAnswers();
+    }
+
+    /// <summary>
+    /// The first thing the user said this turn is what the turn comes back to, so later messages of the
+    /// same turn - the attachments line after a prompt - leave the point where it already is.
+    /// </summary>
+    private void RememberTheQuestionTheTurnAnswers()
+    {
+        if (_theTurnTakesAPoint == false || _thePointGoesOnMessage.HasValue)
+            return;
+
+        _thePointGoesOnMessage = _document.LastMessageSeq;
     }
 
     private void HandleInternalSystemActions(JsonOperationContext context, List<AiAgentActionRequest> toolCalls, CancellationToken token)
@@ -1028,8 +1051,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
-        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database,
-            _document.SnapshotEachTurn && TheTurnIsWaitingOnAnOpenCall() == false)
+        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _thePointGoesOnMessage)
         {
             Attachments = _request.AttachmentCommands
         };
@@ -1037,7 +1059,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         await database.TxMerger.Enqueue(cmd);
 
         _document.ChangeVector = cmd.PutResult.ChangeVector;
-        _snapshotToken = cmd.SnapshotToken;
         return cmd.PutResult.Id;
     }
 
@@ -1193,6 +1214,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
                 [ChatCompletionClient.Constants.ResponseFields.Content] = _request.Content
             }, "user/msg"), usage: null);
+
+            RememberTheQuestionTheTurnAnswers();
         }
 
         return true;

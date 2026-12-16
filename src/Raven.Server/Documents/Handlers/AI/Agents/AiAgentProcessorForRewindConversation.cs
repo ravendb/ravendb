@@ -52,11 +52,10 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
 
                 var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
 
-                point = ConversationPoints.Before(context, storage, conversation, seq);
+                point = ConversationPoints.Of(context, storage, conversation, seq);
             }
 
-            var cmd = new ForkConversationCommand(RequestHandler.Database, conversationId, conversationId, point.Revisions, expectedChangeVector,
-                point.SnapshotToken, seq);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, conversationId, conversationId, point.Revisions, expectedChangeVector, seq);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

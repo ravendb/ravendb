@@ -159,7 +159,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agentA);
 
             // the copy is of a state, and a state carries its agent with it
-            var forkResult = await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
             // Verify the forked doc preserves the original agent identifier
@@ -288,7 +288,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await store.AI.ForkConversationAsync("chats/1", "forked/1");
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             var atTheFirstTurn = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
@@ -338,7 +338,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
             Assert.Empty(PointsOf(store, "chats/1"));
 
-            var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1");
+            var copy = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
 
             // and it is the newest point that was found, not merely some point

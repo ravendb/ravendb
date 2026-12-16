@@ -24,7 +24,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     private readonly string _newConversationId;
     private readonly List<SnapshotRevisionEntry> _revisions;
     private readonly string _expectedChangeVector;
-    private readonly string _snapshotToken;
     private readonly long _rewindFromSeq;
 
     public string ResultConversationId { get; private set; }
@@ -36,7 +35,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         string newConversationId,
         List<SnapshotRevisionEntry> revisions,
         string expectedChangeVector = null,
-        string snapshotToken = null,
         long rewindFromSeq = 0)
     {
         _database = database;
@@ -44,7 +42,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         _newConversationId = newConversationId;
         _revisions = revisions;
         _expectedChangeVector = expectedChangeVector;
-        _snapshotToken = snapshotToken;
         _rewindFromSeq = rewindFromSeq;
     }
 
@@ -65,8 +62,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         VerifyExpectedChangeVector(context, targetId);
 
-        // an empty list means no snapshot was taken before the named message, and the state before it
-        // is the source's opening - the one state that needs no revision to rebuild
+        // an empty list means the named question was the conversation's first, and the state it was
+        // asked in is the opening - the one state that needs no revision to rebuild
         if (_revisions.Count == 0)
             return TakeTheOpeningFromTheSource(context, targetId);
 
@@ -121,9 +118,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             var adjustedData = AdjustDocumentIds(context, data, source, targetId);
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
 
-            if (string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase))
-                adjustedData = PutTheTokenBackOnTheLastMessage(context, adjustedData);
-
             var adjustedIdLsv = context.GetLazyString(adjustedId);
 
             // the set is replaced, not merged: whatever hangs on the document now goes, and the
@@ -163,44 +157,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
     {
         return documentId.StartsWith(conversationId, StringComparison.OrdinalIgnoreCase) &&
                (documentId.Length == conversationId.Length || documentId[conversationId.Length] == '/');
-    }
-
-    /// <summary>
-    /// The revision is frozen before the token is written onto the message, so the state restored from
-    /// it carries no point of its own. It is put back, or the message landed on would no longer offer
-    /// the point it is standing at.
-    /// </summary>
-    private BlittableJsonReaderObject PutTheTokenBackOnTheLastMessage(DocumentsOperationContext context, BlittableJsonReaderObject data)
-    {
-        if (_snapshotToken == null)
-            return data;
-
-        if (data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false ||
-            messages is not { Length: > 0 } ||
-            messages[messages.Length - 1] is not BlittableJsonReaderObject lastMessage)
-        {
-            return data;
-        }
-
-        // the state being restored can be one trimming left with nothing but the system prompt, which
-        // is the one message a conversation never comes back to
-        if (lastMessage.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
-            role == ChatCompletionClient.Constants.RequestFields.RoleSystemValue)
-        {
-            return data;
-        }
-
-        lastMessage.Modifications ??= new DynamicJsonValue(lastMessage);
-        lastMessage.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
-
-        var withTheToken = new DynamicJsonArray();
-        foreach (var message in messages)
-            withTheToken.Add(message);
-
-        data.Modifications ??= new DynamicJsonValue(data);
-        data.Modifications[nameof(ConversationDocument.Messages)] = withTheToken;
-
-        return context.ReadObject(data, "rewound-conversation");
     }
 
     private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
@@ -484,7 +440,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             NewConversationId = _newConversationId,
             Revisions = _revisions,
             ExpectedChangeVector = _expectedChangeVector,
-            SnapshotToken = _snapshotToken,
             RewindFromSeq = _rewindFromSeq
         };
     }
@@ -495,12 +450,11 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         public string NewConversationId;
         public List<SnapshotRevisionEntry> Revisions;
         public string ExpectedChangeVector;
-        public string SnapshotToken;
         public long RewindFromSeq;
 
         public ForkConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
         {
-            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector, SnapshotToken, RewindFromSeq);
+            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, Revisions, ExpectedChangeVector, RewindFromSeq);
         }
     }
 }

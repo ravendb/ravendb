@@ -15,11 +15,11 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>
 {
     private readonly string _sourceConversationId;
-    private readonly long? _seq;
+    private readonly long _seq;
     private readonly string _newConversationId;
     private readonly string _expectedChangeVector;
 
-    public ForkConversationOperation(string sourceConversationId, string newConversationId = null, long? seq = null, string expectedChangeVector = null)
+    public ForkConversationOperation(string sourceConversationId, long seq, string newConversationId = null, string expectedChangeVector = null)
     {
         ValidationMethods.AssertNotNullOrEmpty(sourceConversationId, nameof(sourceConversationId));
         _sourceConversationId = sourceConversationId;
@@ -36,12 +36,12 @@ public class ForkConversationOperation : IMaintenanceOperation<AiForkConversatio
     private sealed class ForkConversationCommand : RavenCommand<AiForkConversationResult>, IRaftCommand
     {
         private readonly string _sourceConversationId;
-        private readonly long? _seq;
+        private readonly long _seq;
         private readonly string _newConversationId;
         private readonly string _expectedChangeVector;
         private readonly DocumentConventions _conventions;
 
-        public ForkConversationCommand(string sourceConversationId, long? seq, string newConversationId, string expectedChangeVector, DocumentConventions conventions)
+        public ForkConversationCommand(string sourceConversationId, long seq, string newConversationId, string expectedChangeVector, DocumentConventions conventions)
         {
             _sourceConversationId = sourceConversationId;
             _seq = seq;
