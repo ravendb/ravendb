@@ -609,8 +609,10 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     // #5: a backup that fails to start is not in the history, because its empty result fails the history write
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldStoreBackupsThatFailedToStart()
+    [RavenTheory(RavenTestCategory.BackupExportImport)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackupHistory_ShouldStoreBackupsThatFailedToStart(bool isFullBackup)
     {
         var backupPath = NewDataPath(suffix: "BackupFolder");
         using var store = GetDocumentStore(new Options { RunInMemory = true });
@@ -619,7 +621,7 @@ public class BackupHistoryTests : ClusterTestBase
         var result = await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
         await Cluster.WaitForRaftIndexToBeAppliedOnClusterNodesAsync(result.TaskId, nodes: [Server]);
 
-        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup: true);
+        await FailBackupStartAsync(Server, store, result.TaskId, isFullBackup);
 
         using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         {
@@ -709,7 +711,7 @@ public class BackupHistoryTests : ClusterTestBase
         const string historyWriteError = "RavenDB-19358 history write error";
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
-        server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BeforeBackupHistoryUpdate = () => throw new InvalidOperationException(historyWriteError);
+        server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BeforeBackupHistoryUpdate = () => throw new TimeoutException(historyWriteError);
 
         var operation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
         {
@@ -718,6 +720,7 @@ public class BackupHistoryTests : ClusterTestBase
         }));
         var backupResult = (BackupResult)await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
 
+        Assert.Equal(10, backupResult.Messages.Count(message => message.EndsWith("] Updating the backup history")));
         Assert.Single(backupResult.Messages, message => message.Contains(historyWriteError));
     }
 
@@ -1630,7 +1633,7 @@ public class BackupHistoryTests : ClusterTestBase
         var shardNames = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).Select(shardNumber => ShardHelper.ToShardName(shardedStore.Database, shardNumber)).ToList();
 
         string[] taskNames = ["Nightly", "night!", "NIGHT", "nightly", "a_b", "ab"];
-        long?[] durations = [null, 0, 300, 300, 5, null, 1000];
+        long[] durations = [0, 0, 300, 300, 5, 0, 1000];
         var storedEntries = 0;
 
         var start = DateTime.UtcNow.AddDays(-1);
@@ -1659,8 +1662,8 @@ public class BackupHistoryTests : ClusterTestBase
 
             var runsByDuration = GetObjects(await GetHistoryJsonAsync(context, firstStore, [firstStore.Database],
                 "sortBy=Duration&descending=false&groupBy=None&pageSize=100&countTotal=false"), "Runs");
-            var durationsOfRuns = runsByDuration.Select(run => run.TryGet("DurationInMs", out long? durationInMs) ? durationInMs : null).ToList();
-            Assert.Null(durationsOfRuns[0]);
+            var durationsOfRuns = runsByDuration.Select(run => GetLong(run, "DurationInMs")).ToList();
+            Assert.Equal(0, durationsOfRuns[0]);
             Assert.Equal(durationsOfRuns.OrderBy(durationInMs => durationInMs), durationsOfRuns);
 
             string[][] databaseSelections = [[], [firstStore.Database], [firstStore.Database, secondStore.Database], [shardedStore.Database]];
@@ -2003,7 +2006,7 @@ public class BackupHistoryTests : ClusterTestBase
             },
             new BackupHistoryEntry
             {
-                CreatedAt = fullBackup.AddHours(2), DurationInMs = null, BackupType = BackupType.Backup, BackupKind = BackupKind.Full, NodeTag = nodeTag, LastFullBackup = null,
+                CreatedAt = fullBackup.AddHours(2), DurationInMs = 500, BackupType = BackupType.Backup, BackupKind = BackupKind.Full, NodeTag = nodeTag, LastFullBackup = null,
                 TaskName = "Manual", Trigger = BackupTrigger.OneTime, Status = BackupRunStatus.Canceled
             }
         };
@@ -2311,9 +2314,10 @@ public class BackupHistoryTests : ClusterTestBase
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
 
         var start = DateTime.UtcNow.AddHours(-1);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1",
+            durationInMs: 60_000, trigger: BackupTrigger.OneTime);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
-            durationInMs: 60_000);
+            durationInMs: 60_000, trigger: BackupTrigger.OneTime);
 
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
@@ -2334,7 +2338,8 @@ public class BackupHistoryTests : ClusterTestBase
         var nodeTag = server.ServerStore.NodeTag;
 
         var start = DateTime.UtcNow.AddHours(-1);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddDays(-3), lastFullBackup: start.AddDays(-3), taskName: "One Time Backup #1", durationInMs: 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddDays(-3), lastFullBackup: start.AddDays(-3), taskName: "One Time Backup #1", durationInMs: 60_000,
+            trigger: BackupTrigger.OneTime);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 60_000);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddDays(-2), lastFullBackup: start.AddDays(-2), taskName: "Weekly backup", durationInMs: 60_000);
 
@@ -2447,9 +2452,10 @@ public class BackupHistoryTests : ClusterTestBase
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
 
         var start = DateTime.UtcNow.AddHours(-3);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 120 * 60_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, taskName: "One Time Backup #1", durationInMs: 120 * 60_000,
+            trigger: BackupTrigger.OneTime);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(30), lastFullBackup: start.AddMinutes(30), taskName: "One Time Backup #2",
-            durationInMs: 60_000);
+            durationInMs: 60_000, trigger: BackupTrigger.OneTime);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start.AddMinutes(75), lastFullBackup: start.AddMinutes(75), taskName: "Daily backup",
             durationInMs: 10 * 60_000);
 
@@ -2471,7 +2477,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         var start = DateTime.UtcNow.AddHours(-1);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, start, lastFullBackup: start, taskName: "Daily backup", durationInMs: 10 * 60_000);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: start.AddMinutes(5), taskName: "Hourly backup",
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, start.AddMinutes(5), lastFullBackup: null, taskName: "Hourly backup",
             durationInMs: 0, error: "The database failed to load");
 
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
@@ -2482,7 +2488,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Empty(GetObjects(timeline, "Overlaps"));
         }
 
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(6), lastFullBackup: start.AddMinutes(6), taskName: "Weekly backup",
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 3, start.AddMinutes(6), lastFullBackup: null, taskName: "Weekly backup",
             durationInMs: 60_000, error: "The upload failed");
 
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
@@ -2757,8 +2763,9 @@ public class BackupHistoryTests : ClusterTestBase
         const long oneTimeTaskId = 0;
 
         var createdAt = DateTime.UtcNow.AddHours(-1);
-        foreach (var taskId in new[] { activeTask.TaskId, deletedTask.TaskId, oneTimeTaskId })
+        foreach (var taskId in new[] { activeTask.TaskId, deletedTask.TaskId })
             await StoreHistoryEntryAsync(server, store.Database, taskId, createdAt, lastFullBackup: createdAt);
+        await StoreHistoryEntryAsync(server, store.Database, oneTimeTaskId, createdAt, lastFullBackup: createdAt, trigger: BackupTrigger.OneTime);
         await StoreHistoryEntryAsync(server, store.Database, serverWideTaskId, createdAt, lastFullBackup: createdAt, taskName: serverWideTask.Name);
 
         using (server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
@@ -3138,6 +3145,23 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(0, CountStoredDetails(server));
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistoryCleaner_ShouldRemoveExpiredEntriesOnItsOwn()
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            RunInMemory = true,
+            CustomSettings = new Dictionary<string, string> { [RavenConfiguration.GetKey(x => x.Backup.BackupHistoryCleanupInterval)] = "1" }
+        });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var expiredAt = DateTime.UtcNow.AddDays(-31);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, expiredAt, lastFullBackup: expiredAt, trigger: BackupTrigger.OneTime);
+        Assert.Equal(1, CountStoredEntries(server));
+
+        await AssertWaitForValueAsync(() => Task.FromResult(CountStoredEntries(server)), 0L, timeout: 120_000, interval: 1000);
+    }
+
     // #14: the history of a database deleted while this node did not delete it (down, or the delete failed) stays forever
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryCleaner_ShouldRemoveTheHistoryOfADatabaseThatNoLongerExists()
@@ -3148,7 +3172,7 @@ public class BackupHistoryTests : ClusterTestBase
         using (server.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
         using (var tx = context.OpenWriteTransaction())
         {
-            var entry = CreateHistoryEntry(server, taskId: 1, start, lastFullBackup: start, isFull: true, error: null, taskName: "RavenDB-19358", durationInMs: null,
+            var entry = CreateHistoryEntry(server, taskId: 1, start, lastFullBackup: start, isFull: true, error: null, taskName: "RavenDB-19358", durationInMs: 0,
                 skipped: false, BackupTrigger.Scheduled);
             BackupHistoryStorage.StoreBackupHistoryEntry(context, "RavenDB-19358-no-such-database", taskId: 1, entry);
             BackupHistoryStorage.StoreBackupResultDetails(context, "RavenDB-19358-no-such-database", taskId: 1, entry, new BackupResult());
@@ -3189,7 +3213,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         var start = DateTime.UtcNow;
         foreach (var store in new[] { shortRetentionStore, defaultRetentionStore })
-            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, trigger: BackupTrigger.OneTime);
 
         Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(2)));
 
@@ -3210,7 +3234,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         var start = DateTime.UtcNow;
         for (var i = 0; i < 5; i++)
-            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(i), lastFullBackup: start.AddMinutes(i));
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start.AddMinutes(i), lastFullBackup: start.AddMinutes(i), trigger: BackupTrigger.OneTime);
 
         Assert.Equal(5, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
         Assert.Equal(0, CountStoredEntries(server));
@@ -3321,7 +3345,7 @@ public class BackupHistoryTests : ClusterTestBase
         });
 
         var start = DateTime.UtcNow;
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, trigger: BackupTrigger.OneTime);
 
         Assert.Equal(0, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddHours(1)));
     }
@@ -3342,7 +3366,7 @@ public class BackupHistoryTests : ClusterTestBase
 
         var start = DateTime.UtcNow;
         foreach (var store in new[] { invalidRetentionStore, defaultRetentionStore })
-            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start);
+            await StoreHistoryEntryAsync(server, store.Database, taskId: 0, start, lastFullBackup: start, trigger: BackupTrigger.OneTime);
 
         Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(start.AddDays(31)));
 
@@ -3371,7 +3395,7 @@ public class BackupHistoryTests : ClusterTestBase
             var backupHistory = GetBackupHistoryFromEndpoint(context, store, new BackupHistoryRequestParameters { DatabaseName = store.Database });
             var failedStart = backupHistory.Groups.Single(group => group.FullBackup.Error != null).FullBackup;
 
-            Assert.True(failedStart.DurationInMs is null or 0, $"The failed start shows {failedStart.DurationInMs} ms, taken from the previous backup");
+            Assert.True(failedStart.DurationInMs == 0, $"The failed start shows {failedStart.DurationInMs} ms, taken from the previous backup");
         }
     }
 
@@ -3934,7 +3958,7 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     private static Task StoreHistoryEntryAsync(RavenServer server, string databaseName, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull = true, string error = null,
-        string taskName = "RavenDB-19358", long? durationInMs = null, bool skipped = false, BackupTrigger trigger = BackupTrigger.Scheduled)
+        string taskName = "RavenDB-19358", long durationInMs = 0, bool skipped = false, BackupTrigger trigger = BackupTrigger.Scheduled)
     {
         var entry = CreateHistoryEntry(server, taskId, createdAt, lastFullBackup, isFull, error, taskName, durationInMs, skipped, trigger);
         return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
@@ -3955,7 +3979,7 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     private static BackupHistoryEntry CreateHistoryEntry(RavenServer server, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull, string error, string taskName,
-        long? durationInMs, bool skipped, BackupTrigger trigger)
+        long durationInMs, bool skipped, BackupTrigger trigger)
     {
         var status = new PeriodicBackupStatus
         {

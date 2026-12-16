@@ -83,7 +83,7 @@ public class BackupHistoryEntry : IDynamicJson
     public DateTime? LastSkippedAt { get; set; }
     public long? SkippedCount { get; set; }
 
-    internal long GetFullBackupTicks() => BackupKind == BackupKind.Full ? CreatedAt.Ticks : LastFullBackup?.Ticks ?? 0;
+    internal long GetFullBackupTicks() => BackupKind == BackupKind.Full ? CreatedAt.Ticks : LastFullBackup.Value.Ticks;
 
     internal long GetRunsCount() => SkippedCount ?? 1;
 
