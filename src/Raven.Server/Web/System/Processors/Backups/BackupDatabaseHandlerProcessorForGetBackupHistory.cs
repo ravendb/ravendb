@@ -5,63 +5,28 @@ using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
-using Raven.Server.ServerWide.Context;
 using Sparrow.Json.Parsing;
 
 using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
-internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : AbstractBackupHistoryHandlerProcessor
+internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : AbstractBackupHistoryListHandlerProcessor
 {
     private const string NodePath = "/admin/periodic-backup/history/node";
-
-    private BackupHistoryRequest _request;
 
     public BackupDatabaseHandlerProcessorForGetBackupHistory([NotNull] RequestHandler requestHandler) : base(requestHandler)
     {
     }
 
-    public override async ValueTask ExecuteAsync()
-    {
-        _request = await ReadRequestAsync(RequestHandler, JsonDeserializationServer.BackupHistoryRequest);
-
-        await base.ExecuteAsync();
-    }
-
-    protected override string[] RequestedDatabaseNames => _request.Databases;
-
     protected override DynamicJsonValue CreateRequestBodyForNode() =>
         new BackupHistoryRequest { Databases = DatabaseNamesForNodes }.ToJson();
 
-    protected override async ValueTask HandleCurrentNodeAsync()
+    protected override async Task JoinOtherNodesAsync(BackupHistory backupHistory, BackupHistoryQuery query, List<string> nonExistingDatabases)
     {
-        var shardNumber = GetOptionalShardNumber(RequestHandler);
-        var query = GetQuery(shardNumber);
+        backupHistory.NonExistingDatabases.AddRange(nonExistingDatabases);
 
-        using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
-        {
-            BackupHistory backupHistory;
-            using (context.OpenReadTransaction())
-            using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
-            {
-                backupHistory = query.MatchesNode(ServerStore.NodeTag)
-                    ? BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query)
-                    : new BackupHistory();
-
-                backupHistory.NonExistingDatabases.AddRange(databaseRecords.NonExistingDatabases);
-            }
-
-            await JoinOtherNodesHistoryAsync(backupHistory, query, GetOtherNodeTags().Where(query.MatchesNode).ToList());
-
-            backupHistory.SortAndPage(query);
-
-            await WriteResultAsync(context, nameof(BackupHistory), backupHistory.ToJson());
-        }
-    }
-
-    private async Task JoinOtherNodesHistoryAsync(BackupHistory backupHistory, BackupHistoryQuery query, List<string> nodeTags)
-    {
+        var nodeTags = GetOtherNodeTags().Where(query.MatchesNode).ToList();
         if (nodeTags.Count == 0)
             return;
 
