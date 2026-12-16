@@ -1002,7 +1002,7 @@ namespace Raven.Server.Documents.Queries
             var valueAsString = QueryBuilderHelper.GetValueAsString(value);
             if (proximity.HasValue)
             {
-                var type = GetTermType(valueAsString);
+                var type = LuceneQueryHelper.GetTermType(valueAsString);
                 if (type != LuceneTermType.String)
                     throw new InvalidQueryException("Proximity search works only on simple string terms, not wildcard or prefix ones", metadata.QueryText, parameters);
 
@@ -1021,7 +1021,7 @@ namespace Raven.Server.Documents.Queries
             Lucene.Net.Search.Query firstQuery = null;
             foreach (var v in GetValues())
             {
-                if (LuceneQueryHelper.TryGetAnalyzedTerm(fieldName, v, GetTermType(v), analyzer, out var t, index) == false)
+                if (LuceneQueryHelper.TryGetAnalyzedTerm(fieldName, v, LuceneQueryHelper.GetTermType(v), analyzer, out var t, index) == false)
                     continue;
                 
                 if (firstQuery == null && q == null)
@@ -1064,23 +1064,6 @@ namespace Raven.Server.Documents.Queries
                 q = new BooleanQuery(); // RavenDB-16439
 
             return q;
-
-            LuceneTermType GetTermType(string termValue)
-            {
-                if (string.IsNullOrEmpty(termValue))
-                    return LuceneTermType.String;
-
-                if (termValue[0] == LuceneQueryHelper.AsteriskChar)
-                    return LuceneTermType.WildCard;
-
-                if (termValue[termValue.Length - 1] == LuceneQueryHelper.AsteriskChar)
-                {
-                    if (termValue[termValue.Length - 2] != '\\')
-                        return LuceneTermType.Prefix;
-                }
-
-                return LuceneTermType.String;
-            }
 
             /*
              * Here we need to deal with value that comes from the user, which means that we

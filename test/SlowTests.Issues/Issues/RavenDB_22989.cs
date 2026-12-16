@@ -3,6 +3,8 @@ using System.Linq;
 using FastTests;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Indexes.Analysis;
+using Raven.Client.Documents.Operations.Analyzers;
 using Raven.Client.Documents.Operations.Indexes;
 using Tests.Infrastructure;
 using Xunit;
@@ -175,6 +177,124 @@ public class RavenDB_22989(ITestOutputHelper output) : RavenTestBase(output)
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
     [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithoutWildcardWorksOnFieldWithSimpleAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "SimpleAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    // Custom analyzer that removes '*' from the search term, so a wildcard term finds nothing.
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsFindsNothingWhenSimpleAnalyzerRemovesAsterisk(Options options, string term, string notExpected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "SimpleAnalyzer" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.NotEqual(notExpected, found);
+        Assert.Empty(found);
+    }
+
+    // SimpleAnalyzer removes '*' and splits the term on '-', so the query is the phrase "noord holland".
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("noord-holland", "noord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("noord-holland*", "noord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*noord-holland", "noord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*noord-holland*", "noord-holland", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsIsPhraseSearchWhenSimpleAnalyzerRemovesAsteriskAndSplitsTheTerm(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "SimpleAnalyzer" } } }
+        }));
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new City { Name = "noord-holland" });
+            session.Store(new City { Name = "noord-brabant" });
+            session.SaveChanges();
+        }
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithoutWildcardWorksOnFieldWithSubclassOfStandardAnalyzer(Options options, string term, string expected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutAnalyzersOperation(new AnalyzerDefinition
+        {
+            Name = "StandardAnalyzerSubclass",
+            Code = StandardAnalyzerSubclassCode
+        }));
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "StandardAnalyzerSubclass" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.Equal(expected, found);
+    }
+
+    // Custom analyzer that removes '*' from the search term, so a wildcard term finds nothing.
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void SearchWithWildcardsFindsNothingWhenSubclassOfStandardAnalyzerRemovesAsterisk(Options options, string term, string notExpected)
+    {
+        using var store = GetDocumentStore(options);
+        store.Maintenance.Send(new PutAnalyzersOperation(new AnalyzerDefinition
+        {
+            Name = "StandardAnalyzerSubclass",
+            Code = StandardAnalyzerSubclassCode
+        }));
+        store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition
+        {
+            Name = "Cities",
+            Maps = { "from city in docs.Cities select new { city.Name }" },
+            Fields = { { "Name", new IndexFieldOptions { Indexing = FieldIndexing.Search, Analyzer = "StandardAnalyzerSubclass" } } }
+        }));
+        StoreBerlinBernDublin(store);
+
+        var found = Search(store, "from index 'Cities' where search(Name, $term)", term);
+
+        Assert.NotEqual(notExpected, found);
+        Assert.Empty(found);
+    }
+
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Lucene | RavenTestCategory.Corax)]
+    [RavenData("berlin", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
     [RavenData("ber*", "berlin, bern", SearchEngineMode = RavenSearchEngineMode.All)]
     [RavenData("*lin", "berlin, dublin", SearchEngineMode = RavenSearchEngineMode.All)]
     [RavenData("*erl*", "berlin", SearchEngineMode = RavenSearchEngineMode.All)]
@@ -286,4 +406,23 @@ public class RavenDB_22989(ITestOutputHelper output) : RavenTestBase(output)
     {
         public string Name { get; set; }
     }
+
+    private const string StandardAnalyzerSubclassCode = @"
+using System.IO;
+using Lucene.Net.Analysis;
+using Lucene.Net.Analysis.Standard;
+namespace CustomAnalyzers
+{
+    public class StandardAnalyzerSubclass : StandardAnalyzer
+    {
+        public StandardAnalyzerSubclass() : base(Lucene.Net.Util.Version.LUCENE_30)
+        {
+        }
+
+        public override TokenStream TokenStream(string fieldName, TextReader reader)
+        {
+            return base.TokenStream(fieldName, reader);
+        }
+    }
+}";
 }
