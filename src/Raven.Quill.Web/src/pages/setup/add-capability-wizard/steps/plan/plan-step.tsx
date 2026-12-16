@@ -18,7 +18,7 @@ import {
     selectIsAnyChatWorking,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import {
-    loadAgentPlanner,
+    openAgentPlanner,
     startOver,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
@@ -31,7 +31,7 @@ export function PlanStep({ isBusy, goToStep }: WizardBodyComponentProps<AgentSte
     const setAgentMode = useCapabilityWizardStore((state) => state.setAgentMode);
     const sessionQuery = useQuery({
         queryKey: ["aiAgentPlanner", "session", slug],
-        queryFn: () => loadAgentPlanner(slug),
+        queryFn: () => openAgentPlanner(slug),
         staleTime: Infinity,
         gcTime: 0,
         retry: false,

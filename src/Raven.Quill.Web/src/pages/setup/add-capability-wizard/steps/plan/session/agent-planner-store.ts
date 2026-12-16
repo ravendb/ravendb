@@ -33,11 +33,6 @@ export const PLAN_VIEW: AgentPlannerView = { type: "plan" };
 
 type AgentPlannerActions = {
     openSession: (slug: string) => void;
-    restoreSession: (
-        slug: string,
-        appliedVersions: Record<string, number>,
-        plan: AiAgentPlanGetResponse | null,
-    ) => void;
     beginTurn: (turn: {
         chatId: AgentChatId;
         userTurn: AgentPromptTurn | PlannerAnswersTurn | null;
@@ -106,13 +101,6 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
             set({ ...initialAgentPlannerState, slug });
         }
     },
-
-    restoreSession: (slug, appliedVersions, plan) =>
-        set((state) => ({
-            slug,
-            appliedVersions,
-            ...(plan ? applyStoredAgentPlan(state, plan) : {}),
-        })),
 
     beginTurn: ({ chatId, userTurn, controller, isOpening }) =>
         set((state) =>
@@ -188,7 +176,7 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
     },
 }));
 
-/** Leaving disconnects the streams only; the turns go on on the server, and the plan is read again on return. */
+/** Leaving disconnects the streams only; the turns go on on the server until the next run of the wizard stops them. */
 function abortStreams(state: AgentPlannerState) {
     state.proposalChat.abortController?.abort();
     Object.values(state.agentChats).forEach((chat) => chat.abortController?.abort());

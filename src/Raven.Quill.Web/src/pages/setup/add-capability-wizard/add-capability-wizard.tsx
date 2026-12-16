@@ -16,7 +16,10 @@ import { getCapabilityFlow, useCapabilitySteps } from "@/pages/setup/add-capabil
 import { useCapabilityWizardStore } from "@/pages/setup/add-capability-wizard/capability-wizard-store";
 import { useExistingAgents } from "@/pages/setup/add-capability-wizard/use-existing-agents";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
-import { selectHasUnsavedEdits } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
+import {
+    selectHasSession,
+    selectHasUnsavedEdits,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 
 export function AddCapabilityWizard() {
@@ -60,8 +63,10 @@ function AddCapabilityWizardBody() {
     const agentMode = useCapabilityWizardStore((state) => state.agentMode);
     const createdAgents = useCapabilityWizardStore((state) => state.createdAgents);
     const hasUnsavedPlanEdits = useAgentPlannerStore(selectHasUnsavedEdits);
+    const hasPlannerSession = useAgentPlannerStore(selectHasSession);
 
-    useUnsavedChanges(hasUnsavedPlanEdits);
+    // The next run of the wizard starts a new plan, so leaving before Save agents loses this one.
+    useUnsavedChanges(hasUnsavedPlanEdits || (hasPlannerSession && createdAgents.length === 0));
 
     // The channels step is optional, so the completion button reads "Skip for now" until the
     // operator actually connects a channel. Shares the channels-step query via React Query cache.

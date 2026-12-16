@@ -4,13 +4,12 @@ import type {
     AiAgentConfiguration,
     AiAgentPlanGetResponse,
     AiAgentPlannerFrame,
-    AiAgentPlannerState,
 } from "@/api/generated/server-api";
 import { suggestionToAgentConfiguration } from "@/pages/setup/add-capability-wizard/agent-config-form";
 import {
     applyPlan,
     askPlanner,
-    loadAgentPlanner,
+    openAgentPlanner,
     retryTurn,
     savePlan,
     startOver,
@@ -37,15 +36,6 @@ const agentPlanner = vi.hoisted(() => ({
 vi.mock("@/api/api", () => ({ api: { services: { aiAgentPlanner, agentPlanner } } }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
-
-const HAS_PLAN: AiAgentPlannerState = { hasPlan: true, appliedVersions: {} };
-
-function planProposing(title: string): AiAgentPlanGetResponse {
-    return {
-        plan: { id: "plan/1", slug: "shop", entries: {} },
-        proposal: { scenarios: [{ title, exampleQuestions: [], collections: [] }] },
-    };
-}
 
 function deferred<Value>() {
     let resolve: (value: Value) => void = () => {};
@@ -78,51 +68,32 @@ async function* streamUntil(end: Promise<void>): AsyncGenerator<AiAgentPlannerFr
     yield* [];
 }
 
-const shownScenarios = () => useAgentPlannerStore.getState().scenarios?.map((scenario) => scenario.title);
-
 beforeEach(() => {
     vi.resetAllMocks();
     useAgentPlannerStore.getState().reset();
 });
 
-describe("loadAgentPlanner", () => {
-    it("restores the plan the planner already has", async () => {
-        aiAgentPlanner.state.mockResolvedValue(HAS_PLAN);
-        aiAgentPlanner.planGet.mockResolvedValue(planProposing("Order status"));
+describe("openAgentPlanner", () => {
+    it("forgets the plan an earlier run left, after asking its turns to stop", async () => {
+        aiAgentPlanner.planGet.mockResolvedValue(planWith(builtAgent("Orders")));
+        aiAgentPlanner.stop.mockResolvedValue(undefined);
+        aiAgentPlanner.planDiscard.mockResolvedValue(undefined);
 
-        await loadAgentPlanner("shop");
+        await openAgentPlanner("shop");
 
-        expect(shownScenarios()).toEqual(["Order status"]);
+        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Proposal" });
+        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Agent", name: "Orders" });
+        expect(aiAgentPlanner.planDiscard).toHaveBeenCalledWith("shop");
+        expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: false, entries: {} });
     });
 
-    it("drops a load the operator left, once a newer load restored the session", async () => {
-        const leftState = deferred<AiAgentPlannerState>();
-        aiAgentPlanner.state.mockReturnValueOnce(leftState.promise).mockResolvedValueOnce(HAS_PLAN);
-        aiAgentPlanner.planGet
-            .mockResolvedValueOnce(planProposing("Order status"))
-            .mockResolvedValueOnce(planProposing("Left behind"));
+    it("keeps the plan this run of the wizard already has", async () => {
+        useAgentPlannerStore.setState({ slug: "shop", hasPlan: true, entries: { Orders: builtAgent("Orders") } });
 
-        const leftLoad = loadAgentPlanner("shop");
-        useAgentPlannerStore.getState().reset();
-        await loadAgentPlanner("shop");
-        leftState.resolve(HAS_PLAN);
-        await leftLoad;
+        await openAgentPlanner("shop");
 
-        expect(shownScenarios()).toEqual(["Order status"]);
-    });
-
-    it("drops a load the operator left, when nothing opened the planner again", async () => {
-        const leftState = deferred<AiAgentPlannerState>();
-        aiAgentPlanner.state.mockReturnValueOnce(leftState.promise);
-        aiAgentPlanner.planGet.mockResolvedValueOnce(planProposing("Left behind"));
-
-        const leftLoad = loadAgentPlanner("shop");
-        useAgentPlannerStore.getState().reset();
-        leftState.resolve(HAS_PLAN);
-        await leftLoad;
-
-        expect(useAgentPlannerStore.getState().slug).toBeNull();
-        expect(shownScenarios()).toBeUndefined();
+        expect(aiAgentPlanner.planDiscard).not.toHaveBeenCalled();
+        expect(Object.keys(useAgentPlannerStore.getState().entries)).toEqual(["Orders"]);
     });
 });
 

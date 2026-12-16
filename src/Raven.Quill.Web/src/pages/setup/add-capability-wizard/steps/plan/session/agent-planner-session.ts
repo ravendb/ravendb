@@ -37,6 +37,7 @@ import type {
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import { toProposedScenario } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { composeAnswersPrompt, composeContinuePrompt } from "@/pages/setup/planner/session/planner-prompts";
+import { stopAgentPlannerTurns } from "@/pages/setup/planner/session/stop-agent-planner-turns";
 import {
     createTurnId,
     getChatPhase,
@@ -87,23 +88,19 @@ function syncPlan() {
     );
 }
 
-let latestSessionLoad = 0;
-
-/** Reads what the planner already has for the app, as after a reload. Nothing says which turns still run. */
-export async function loadAgentPlanner(slug: string) {
+/**
+ * Each run of the wizard plans from the start: the plan an earlier run left is forgotten, and its turns are asked to
+ * stop, so the next proposal is not refused while one of them still runs.
+ */
+export async function openAgentPlanner(slug: string) {
     getStore().openSession(slug);
 
     if (selectHasSession(getStore())) {
         return true;
     }
 
-    const loadNumber = ++latestSessionLoad;
-    const state = await api.services.aiAgentPlanner.state(slug);
-    const plan = state.hasPlan ? await api.services.aiAgentPlanner.planGet(slug) : null;
-
-    if (loadNumber === latestSessionLoad && getStore().slug === slug) {
-        getStore().restoreSession(slug, state.appliedVersions ?? {}, plan);
-    }
+    await stopAgentPlannerTurns(slug);
+    await api.services.aiAgentPlanner.planDiscard(slug);
 
     return true;
 }

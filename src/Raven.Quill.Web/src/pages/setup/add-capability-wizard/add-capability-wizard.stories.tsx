@@ -10,9 +10,11 @@ import { FormWizard } from "@/components/form/wizard/form-wizard";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
 import {
     builtAgentPlanEntries,
+    getAgentPlannerMockPlan,
     resetAgentPlannerMock,
     sampleAgentPlannerCollections,
     sampleAgentScenarios,
+    type AgentPlannerMockOptions,
 } from "@/mocks/ai-agent-planner-mocks";
 import { appsMocks, sampleAgentConfiguration } from "@/mocks/apps-mocks";
 import { consentHandlers, mockHandlers } from "@/mocks/default-mocks";
@@ -22,6 +24,7 @@ import { suggestionToAgentConfiguration } from "./agent-config-form";
 import { getCapabilityFlow, useCapabilitySteps } from "./capability-wizard-flow";
 import { useCapabilityWizardStore, type AgentMode, type CreatedAgent } from "./capability-wizard-store";
 import { createAgentSchema, type AgentFormData, type AgentStepId } from "./capability-wizard-validation";
+import { useAgentPlannerStore } from "./steps/plan/session/agent-planner-store";
 
 const meta = {
     title: "Setup/Add Capability Wizard",
@@ -44,6 +47,14 @@ const ORDERS_SCENARIO = sampleAgentScenarios[0].title ?? "";
 const PRODUCTS_SCENARIO = sampleAgentScenarios[1].title ?? "";
 
 const FAST_PLANNER = { frameDelayMs: 40 };
+
+// The wizard opens the planner without the plan an earlier run left, so a story that starts in the middle of a plan
+// hands that plan to the planner as well as to its mock.
+function seedPlan(options: AgentPlannerMockOptions) {
+    resetAgentPlannerMock(options);
+    useAgentPlannerStore.getState().openSession("demo");
+    useAgentPlannerStore.getState().receivePlan(getAgentPlannerMockPlan());
+}
 
 // The full wizard through the real entry component (form creation, store reset, and the
 // provision mutation wired up). Starts on the connection step because of ?capability=agent.
@@ -140,6 +151,19 @@ export const PlanStart: Story = {
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
 };
 
+// The plan an earlier run of the wizard left is not reopened: the planner starts from the beginning.
+export const PlanStartsOver: Story = {
+    tags: ["test-only"],
+    beforeEach: () => resetAgentPlannerMock({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+
+        await canvas.findByRole("button", { name: "Start the AI Agent planner" });
+        expect(canvas.queryByRole("article", { name: ORDERS_SCENARIO })).not.toBeInTheDocument();
+    },
+};
+
 // The terms are not accepted yet, so starting the planner asks for them first.
 export const PlanConsentRequired: Story = {
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
@@ -155,20 +179,20 @@ export const PlanConsentRequired: Story = {
 
 // The planner proposed its scenarios; none is built yet.
 export const PlanProposed: Story = {
-    beforeEach: () => resetAgentPlannerMock({ scenarios: sampleAgentScenarios }),
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
 };
 
 // One agent is built and two suggestions are left.
 export const PlanWithAgent: Story = {
-    beforeEach: () => resetAgentPlannerMock({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
 };
 
 // Data is still loading into a collection, so the planner's counts are incomplete.
 export const PlanDataLoading: Story = {
     beforeEach: () =>
-        resetAgentPlannerMock({
+        seedPlan({
             scenarios: sampleAgentScenarios,
             collections: sampleAgentPlannerCollections.map((collection) =>
                 collection.name === "Orders" ? { ...collection, initialLoadCompleted: false } : collection,
@@ -179,7 +203,7 @@ export const PlanDataLoading: Story = {
 
 // The built agent opened: its answers, its form, and the Unscoped mark of the tool that reads the whole catalog.
 export const PlanAgent: Story = {
-    beforeEach: () => resetAgentPlannerMock({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
@@ -197,7 +221,7 @@ export const PlanAgent: Story = {
 // A suggested scenario that came without one of its answers: Build opens that question instead of doing nothing.
 export const BuildOpensMissingAnswer: Story = {
     tags: ["test-only"],
-    beforeEach: () => resetAgentPlannerMock({ scenarios: [{ ...sampleAgentScenarios[0], usedBy: null }] }),
+    beforeEach: () => seedPlan({ scenarios: [{ ...sampleAgentScenarios[0], usedBy: null }] }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
@@ -244,7 +268,7 @@ export const PlannerFlow: Story = {
 // The catalog agent's build ends with a refused tool; Fix it gets the tool accepted.
 export const FixRefusedTool: Story = {
     tags: ["test-only"],
-    beforeEach: () => resetAgentPlannerMock({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
@@ -271,7 +295,7 @@ export const FixRefusedTool: Story = {
 export const EditAgent: Story = {
     tags: ["test-only"],
     beforeEach: () =>
-        resetAgentPlannerMock({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+        seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
@@ -298,7 +322,7 @@ export const EditAgent: Story = {
 export const SaveAgentsPartly: Story = {
     tags: ["test-only"],
     beforeEach: () =>
-        resetAgentPlannerMock({
+        seedPlan({
             ...FAST_PLANNER,
             scenarios: sampleAgentScenarios,
             entries: {

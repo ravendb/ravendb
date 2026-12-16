@@ -3,6 +3,7 @@ import type {
     AiAgentConfiguration,
     AiAgentPlanDocument,
     AiAgentPlanEntry,
+    AiAgentPlanGetResponse,
     AiAgentPlanIssue,
     AiAgentPlannerAppliedAgent,
     AiAgentPlannerCollection,
@@ -16,7 +17,7 @@ import { apiHttp } from "@/mocks/api-http";
  * An in-memory AI Agent planner, so a story can run the whole flow: the turns change the plan that GET plan
  * reads, Stop ends a running turn, and Save agents saves what the plan holds. Stories reset it before they run.
  */
-type AgentPlannerMockOptions = {
+export type AgentPlannerMockOptions = {
     collections?: AiAgentPlannerCollection[];
     scenarios?: ProposedScenario[] | null;
     entries?: Record<string, AiAgentPlanEntry>;
@@ -114,6 +115,14 @@ export function resetAgentPlannerMock(options?: AgentPlannerMockOptions) {
     Object.assign(state, createState(options));
 }
 
+/** The plan as GET plan answers it. */
+export function getAgentPlannerMockPlan(): AiAgentPlanGetResponse {
+    return {
+        plan: toPlanDocument(),
+        proposal: state.scenarios ? { scenarios: state.scenarios } : null,
+    };
+}
+
 export const aiAgentPlannerMocks = {
     state: () =>
         apiHttp.get("/api/apps/{slug}/ai-agent-planner", ({ response }) =>
@@ -129,10 +138,7 @@ export const aiAgentPlannerMocks = {
                 return response(400).json({ error: "No plan yet. Start a proposal first.", errors: null, code: null });
             }
 
-            return response(200).json({
-                plan: toPlanDocument(),
-                proposal: state.scenarios ? { scenarios: state.scenarios } : null,
-            });
+            return response(200).json(getAgentPlannerMockPlan());
         }),
     planSave: () =>
         apiHttp.post("/api/apps/{slug}/ai-agent-planner/plan/save", async ({ request, response }) => {
