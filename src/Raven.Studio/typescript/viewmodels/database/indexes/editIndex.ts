@@ -63,6 +63,7 @@ import getDatabaseSettingsCommand = require("commands/database/settings/getDatab
 import models = require("models/database/settings/databaseSettingsModels");
 import indexingDatabaseSettingsTypes = require("models/database/index/types")
 import genUtils = require("common/generalUtils");
+import accessManager = require("common/shell/accessManager");
 
 class editIndex extends shardViewModelBase {
     
@@ -365,8 +366,11 @@ class editIndex extends shardViewModelBase {
         
         return $.when<any>(super.canActivate(indexToEditName))
             .then(async () => {
-                await this.fetchDatabaseSettings();
                 const db = this.db;
+
+                if (accessManager.default.adminAccessOrAboveForDatabase(db)) {
+                    await this.fetchDatabaseSettings();
+                }
 
                 if (indexToEditName) {
                     const canActivateResult = $.Deferred<canActivateResultDto>();
