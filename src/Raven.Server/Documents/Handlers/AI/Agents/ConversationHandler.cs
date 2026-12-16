@@ -59,7 +59,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
     private string _snapshotToken;
-    private bool _requireSnapshot;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -166,8 +165,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             // anything that commits while the model is answering is a conflict, not something to overwrite
             _document.ChangeVector = conversation.ChangeVector;
         }
-
-        _requireSnapshot = _document.SnapshotEachTurn;
 
         if (_debugOverride.HasValue)
             _document.Debug = _debugOverride.Value;
@@ -1032,7 +1029,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
         var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database,
-            _requireSnapshot && TheTurnIsWaitingOnAnOpenCall() == false)
+            _document.SnapshotEachTurn && TheTurnIsWaitingOnAnOpenCall() == false)
         {
             Attachments = _request.AttachmentCommands
         };
