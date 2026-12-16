@@ -2284,6 +2284,61 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistoryTimeline_ShouldNotCountTheShardsOfOneOneTimeBackupAsAnOverlap()
+    {
+        var backupPath = NewDataPath(suffix: "BackupFolder");
+        using var store = Sharding.GetDocumentStore();
+
+        var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
+        var shardNumbers = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).ToList();
+        var query = GetTimelineQuery(DateTime.UtcNow.AddMinutes(-1));
+
+        await RunOneTimeBackupAsync(store, backupPath);
+
+        using (Server.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
+        {
+            var runs = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None"), "Runs");
+            Assert.Equal(shardNumbers, runs.Select(run => (int)GetLong(run, "ShardNumber")).Order().ToList());
+            Assert.All(runs, run => Assert.Equal(0, GetLong(run, "TaskId")));
+            var firstCreatedAt = Assert.Single(runs.Select(run => GetDateTime(run, "CreatedAt")).Distinct());
+            Assert.Equal(shardNumbers.Count, runs.Select(run => GetString(run, "TaskName")).Distinct().Count());
+
+            Assert.Empty(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps"));
+
+            var hold = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Server.ServerStore.ServerBackupRunner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[ShardHelper.ToShardName(store.Database, shardNumbers[0])] =
+                new ServerBackupRunner.TestingStuffInternal { OnBackupTaskRunHoldBackupExecution = hold };
+
+            var operations = new List<Operation<StartBackupOperationResult>>();
+            try
+            {
+                operations.Add(await StartOneTimeBackupAsync(store, backupPath));
+                operations.Add(await StartOneTimeBackupAsync(store, backupPath));
+            }
+            finally
+            {
+                hold.TrySetResult(null);
+            }
+
+            foreach (var operation in operations)
+                await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
+
+            var runsByCreatedAt = GetObjects(await GetHistoryJsonAsync(context, store, [store.Database], "groupBy=None"), "Runs")
+                .GroupBy(run => GetDateTime(run, "CreatedAt"))
+                .Where(group => group.Key != firstCreatedAt)
+                .ToList();
+            Assert.Equal(2, runsByCreatedAt.Count);
+            Assert.All(runsByCreatedAt, group => Assert.Equal(shardNumbers, group.Select(run => (int)GetLong(run, "ShardNumber")).Order().ToList()));
+
+            var overlap = Assert.Single(GetObjects(await GetTimelineJsonAsync(context, store, [store.Database], query), "Overlaps"));
+            Assert.All(GetObjects(overlap, "Tasks"), task => Assert.Equal(store.Database, GetString(task, "DatabaseName")));
+            Assert.Equal(
+                runsByCreatedAt.Select(group => group.Select(run => GetString(run, "TaskName")).Min(StringComparer.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase),
+                GetOverlapTaskNames(overlap));
+        }
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistoryTimeline_ShouldNotCountSkippedBackupsAsAnOverlap()
     {
@@ -3940,12 +3995,17 @@ public class BackupHistoryTests : ClusterTestBase
 
     private static async Task RunOneTimeBackupAsync(DocumentStore store, string backupPath)
     {
-        var operation = await store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
+        var operation = await StartOneTimeBackupAsync(store, backupPath);
+        await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static Task<Operation<StartBackupOperationResult>> StartOneTimeBackupAsync(DocumentStore store, string backupPath)
+    {
+        return store.Maintenance.SendAsync(new BackupOperation(new BackupConfiguration
         {
             BackupType = BackupType.Backup,
             LocalSettings = new LocalSettings { FolderPath = backupPath }
         }));
-        await operation.WaitForCompletionAsync(TimeSpan.FromSeconds(30));
     }
 
     private static async Task StoreUserAsync(DocumentStore store, string id)
