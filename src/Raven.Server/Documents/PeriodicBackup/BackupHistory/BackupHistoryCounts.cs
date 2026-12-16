@@ -17,18 +17,18 @@ public sealed class BackupHistoryCounts
         Total += runsCount;
 
         var runType = entry.GetRunType();
-        var matchesTrigger = query.MatchesTrigger(entry.Trigger);
+        var matchesTrigger = query.MatchesTrigger(entry.Trigger.Value);
         var matchesRunType = query.MatchesRunType(runType);
         var matchesNode = query.MatchesNode(entry.NodeTag);
-        var matchesStatus = query.MatchesStatus(entry.Status);
+        var matchesStatus = query.MatchesStatus(entry.Status.Value);
 
-        if (entry.Trigger.HasValue && matchesRunType && matchesNode && matchesStatus)
+        if (matchesRunType && matchesNode && matchesStatus)
             AddCount(ByTrigger, entry.Trigger.Value.ToString(), runsCount);
 
         if (matchesTrigger && matchesNode && matchesStatus)
             AddCount(ByRunType, runType.ToString(), runsCount);
 
-        if (entry.NodeTag != null && matchesTrigger && matchesRunType && matchesStatus)
+        if (matchesTrigger && matchesRunType && matchesStatus)
             AddCount(ByNode, entry.NodeTag, runsCount);
 
         if (matchesTrigger && matchesRunType && matchesNode)

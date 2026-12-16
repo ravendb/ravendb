@@ -64,17 +64,16 @@ public sealed class BackupHistoryTimeline
     internal void AddRun(BackupHistoryEntry entry, string databaseName, bool isMatching, BackupTimelineBuckets buckets)
     {
         var status = entry.Status.Value;
-        if (status == BackupRunStatus.Skipped || (status == BackupRunStatus.Failed && (entry.DurationInMs ?? 0) == 0))
+        if (status == BackupRunStatus.Skipped || (status == BackupRunStatus.Failed && entry.DurationInMs == 0))
             return;
 
         var startTicks = entry.CreatedAt.Ticks;
-        var endTicks = GetEndTicks(startTicks, entry.DurationInMs);
+        var endTicks = GetEndTicks(startTicks, entry.DurationInMs.Value);
         if (endTicks <= buckets.From.Ticks)
             return;
 
-        var nodeTag = entry.NodeTag ?? string.Empty;
-        if (_runsByNode.TryGetValue(nodeTag, out var runs) == false)
-            _runsByNode.Add(nodeTag, runs = []);
+        if (_runsByNode.TryGetValue(entry.NodeTag, out var runs) == false)
+            _runsByNode.Add(entry.NodeTag, runs = []);
 
         runs.Add(new TimedRun(startTicks, endTicks, new OverlapTaskKey(databaseName, entry.TaskName ?? string.Empty), isMatching));
     }
@@ -87,19 +86,19 @@ public sealed class BackupHistoryTimeline
         _matchingSpans.AddRange(MergeSpans(_runsByNode.Values.SelectMany(runs => runs).Where(run => run.IsMatching)));
     }
 
-    internal bool MayOverlapMatchingRun(long startTicks, long? durationInMs) =>
+    internal bool MayOverlapMatchingRun(long startTicks, long durationInMs) =>
         Intersects(_matchingSpans, startTicks, GetEndTicks(startTicks, durationInMs));
 
     internal void AddRunIfOverlapsMatchingRun(BackupHistoryEntry entry, string databaseName, BackupTimelineBuckets buckets)
     {
         var startTicks = entry.CreatedAt.Ticks;
-        if (_matchingSpansByNode.TryGetValue(entry.NodeTag ?? string.Empty, out var spans) &&
-            Intersects(spans, startTicks, GetEndTicks(startTicks, entry.DurationInMs)))
+        if (_matchingSpansByNode.TryGetValue(entry.NodeTag, out var spans) &&
+            Intersects(spans, startTicks, GetEndTicks(startTicks, entry.DurationInMs.Value)))
             AddRun(entry, databaseName, isMatching: false, buckets);
     }
 
-    private static long GetEndTicks(long startTicks, long? durationInMs) =>
-        startTicks + Math.Max((durationInMs ?? 0) * TimeSpan.TicksPerMillisecond, MinRunDurationInTicks);
+    private static long GetEndTicks(long startTicks, long durationInMs) =>
+        startTicks + Math.Max(durationInMs * TimeSpan.TicksPerMillisecond, MinRunDurationInTicks);
 
     private static List<MatchingSpan> MergeSpans(IEnumerable<TimedRun> runs)
     {
@@ -162,7 +161,7 @@ public sealed class BackupHistoryTimeline
         {
             Overlaps.Add(new BackupTimelineOverlap
             {
-                NodeTag = nodeTag.Length == 0 ? null : nodeTag,
+                NodeTag = nodeTag,
                 Start = buckets.GetStart(index),
                 DurationInMs = durationInTicks / TimeSpan.TicksPerMillisecond,
                 Tasks = tasks

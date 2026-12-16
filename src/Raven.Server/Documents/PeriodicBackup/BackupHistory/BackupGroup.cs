@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Raven.Server.ServerWide.Commands;
 using Sparrow.Json.Parsing;
@@ -21,7 +20,7 @@ public sealed class BackupGroup
         {
             FullBackup = new BackupHistoryEntry
             {
-                CreatedAt = entry.LastFullBackup ?? DateTime.MinValue,
+                CreatedAt = entry.LastFullBackup.Value,
                 DurationInMs = null,
                 Error = null,
                 BackupKind = BackupKind.Full,

@@ -19,8 +19,7 @@ public sealed class BackupTimelineBucket : IDynamicJson
         if (entry.GetRunType() == BackupRunType.Snapshot)
             SnapshotsCount++;
 
-        if (entry.DurationInMs.HasValue)
-            MaxDurationInMs = Math.Max(MaxDurationInMs ?? 0, entry.DurationInMs.Value);
+        MaxDurationInMs = Math.Max(MaxDurationInMs ?? 0, entry.DurationInMs.Value);
     }
 
     public DynamicJsonValue ToJson() =>

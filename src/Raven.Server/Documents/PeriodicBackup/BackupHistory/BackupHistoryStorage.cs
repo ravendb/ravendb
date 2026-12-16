@@ -148,8 +148,8 @@ public class BackupHistoryStorage
         using (BackupHistorySchema.GetAllDatabasesTimeKey(context.Allocator, databaseName, entry.CreatedAt.Ticks, taskId, out var allDatabasesTimeKeySlice))
         using (BackupHistorySchema.GetAllDatabasesGroupKey(context.Allocator, databaseName, entry.GetFullBackupTicks(), taskId, entry.BackupKind, out var allDatabasesGroupKeySlice))
         using (BackupHistorySchema.GetTaskNameKey(context.Allocator, databaseName, entry.BackupKind, entry.TaskName, entry.CreatedAt.Ticks, taskId, out var taskNameKeySlice))
-        using (BackupHistorySchema.GetDurationKey(context.Allocator, databaseName, entry.BackupKind, entry.DurationInMs, entry.CreatedAt.Ticks, taskId, out var durationKeySlice))
-        using (Slice.From(context.Allocator, entry.NodeTag ?? string.Empty, out var nodeTagSlice))
+        using (BackupHistorySchema.GetDurationKey(context.Allocator, databaseName, entry.BackupKind, entry.DurationInMs.Value, entry.CreatedAt.Ticks, taskId, out var durationKeySlice))
+        using (Slice.From(context.Allocator, entry.NodeTag, out var nodeTagSlice))
         using (Slice.From(context.Allocator, entry.TaskName ?? string.Empty, out var taskNameSlice))
         using (Slice.From(context.Allocator, entry.Error ?? string.Empty, out var errorSlice))
         using (table.Allocate(out TableValueBuilder tvb))
@@ -161,12 +161,12 @@ public class BackupHistoryStorage
             tvb.Add(allDatabasesGroupKeySlice);
             tvb.Add(taskNameKeySlice);
             tvb.Add(durationKeySlice);
-            tvb.Add(entry.Status.HasValue ? (long)entry.Status.Value : BackupHistorySchema.NoValue);
-            tvb.Add(entry.Trigger.HasValue ? (long)entry.Trigger.Value : BackupHistorySchema.NoValue);
+            tvb.Add((long)entry.Status.Value);
+            tvb.Add((long)entry.Trigger.Value);
             tvb.Add((long)entry.BackupKind);
             tvb.Add((long)entry.BackupType);
             tvb.Add(nodeTagSlice);
-            tvb.Add(entry.DurationInMs ?? BackupHistorySchema.NoValue);
+            tvb.Add(entry.DurationInMs.Value);
             tvb.Add(taskNameSlice);
             tvb.Add(entry.CreatedAt.Ticks);
             tvb.Add(entry.LastFullBackup?.Ticks ?? BackupHistorySchema.NoValue);
@@ -1020,15 +1020,12 @@ public class BackupHistoryStorage
                     continue;
                 }
 
-                PeriodicBackupConfiguration configuration = null;
-                BackupHistoryEntry lastRun = null;
-                if (TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader))
-                {
-                    lastRun = GetBackupEntry(lastRunReader);
-                    configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
-                }
+                if (TryReadLastEntry(context.Allocator, table, source.DatabaseName, task.TaskId, out var lastRunReader) == false)
+                    continue;
 
-                var backupType = configuration?.BackupType ?? lastRun?.BackupType;
+                var lastRun = GetBackupEntry(lastRunReader);
+                var configuration = FindPeriodicBackup(databaseRecord, task.TaskId);
+                var backupType = configuration?.BackupType ?? lastRun.BackupType;
 
                 var entriesOverlappingRange = ReadTaskEntries(context, table, source.DatabaseName, task.TaskId, buckets.From, buckets.To).Select(GetBackupEntry);
 
@@ -1055,8 +1052,7 @@ public class BackupHistoryStorage
                     timeline.AddRun(entry, task.DatabaseName, isMatching, buckets);
                 }
 
-                if (lastRun != null)
-                    AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, backupType);
+                AddRowIfMatching(timeline, query, lastRun.NodeTag, task, configuration?.Name ?? lastRun.TaskName, backupType);
             }
 
             if (isRequestedDatabase(databaseRecord.DatabaseName))
@@ -1363,11 +1359,8 @@ public class BackupHistoryStorage
     private static DateTime ReadCreatedAt(TableValueReader result) =>
         new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
 
-    private static long? ReadDurationInMs(TableValueReader result)
-    {
-        var durationInMs = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
-        return durationInMs == BackupHistorySchema.NoValue ? null : durationInMs;
-    }
+    private static long ReadDurationInMs(TableValueReader result) =>
+        result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
 
     private static DateTime? ReadLastSkippedAt(TableValueReader result)
     {
@@ -1375,17 +1368,11 @@ public class BackupHistoryStorage
         return lastSkippedAtTicks == BackupHistorySchema.NoValue ? null : new DateTime(lastSkippedAtTicks, DateTimeKind.Utc);
     }
 
-    private static BackupTrigger? ReadTrigger(TableValueReader result)
-    {
-        var trigger = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Trigger);
-        return trigger == BackupHistorySchema.NoValue ? null : (BackupTrigger)trigger;
-    }
+    private static BackupTrigger ReadTrigger(TableValueReader result) =>
+        (BackupTrigger)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Trigger);
 
-    private static BackupRunStatus? ReadStatus(TableValueReader result)
-    {
-        var status = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Status);
-        return status == BackupHistorySchema.NoValue ? null : (BackupRunStatus)status;
-    }
+    private static BackupRunStatus ReadStatus(TableValueReader result) =>
+        (BackupRunStatus)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.Status);
 
     private static unsafe string ReadString(TableValueReader result, BackupHistorySchema.BackupHistoryColumns column)
     {
@@ -1490,11 +1477,11 @@ public class BackupHistoryStorage
             GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice,
                 sortValue: [.. BackupHistory.GetTaskNameSortValue(taskName), TaskNameEnd], valuesAfterSortValue: [createdAtTicks, taskId]);
 
-        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDurationKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, long? durationInMs,
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDurationKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, long durationInMs,
             long createdAtTicks, long taskId, out Slice keySlice)
         {
             Span<byte> sortValue = stackalloc byte[sizeof(long)];
-            BinaryPrimitives.WriteInt64BigEndian(sortValue, durationInMs.HasValue ? durationInMs.Value + 1 : 0);
+            BinaryPrimitives.WriteInt64BigEndian(sortValue, durationInMs);
 
             return GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice, sortValue,
                 valuesAfterSortValue: [createdAtTicks, taskId]);

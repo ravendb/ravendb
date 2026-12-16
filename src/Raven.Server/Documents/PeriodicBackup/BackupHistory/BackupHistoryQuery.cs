@@ -45,20 +45,20 @@ public sealed class BackupHistoryQuery
         (TaskId.HasValue == false || TaskId.Value == taskId) && (ShardNumber.HasValue == false || shardNumber.HasValue == false || ShardNumber == shardNumber);
 
     internal bool MatchesValues(BackupHistoryEntry entry) =>
-        MatchesValues(entry.Trigger, entry.GetRunType(), entry.Status) && MatchesNode(entry.NodeTag);
+        MatchesValues(entry.Trigger.Value, entry.GetRunType(), entry.Status.Value) && MatchesNode(entry.NodeTag);
 
-    internal bool MatchesValues(BackupTrigger? trigger, BackupRunType runType, BackupRunStatus? status) =>
+    internal bool MatchesValues(BackupTrigger trigger, BackupRunType runType, BackupRunStatus status) =>
         MatchesTrigger(trigger) && MatchesRunType(runType) && MatchesStatus(status);
 
-    internal bool MatchesTrigger(BackupTrigger? trigger) =>
-        Triggers.Count == 0 || (trigger.HasValue && Triggers.Contains(trigger.Value));
+    internal bool MatchesTrigger(BackupTrigger trigger) =>
+        Triggers.Count == 0 || Triggers.Contains(trigger);
 
     internal bool MatchesRunType(BackupRunType runType) =>
         RunTypes.Count == 0 || RunTypes.Contains(runType);
 
     internal bool MatchesNode(string nodeTag) =>
-        NodeTags.Count == 0 || (nodeTag != null && NodeTags.Contains(nodeTag));
+        NodeTags.Count == 0 || NodeTags.Contains(nodeTag);
 
-    internal bool MatchesStatus(BackupRunStatus? status) =>
-        Statuses.Count == 0 || (status.HasValue && Statuses.Contains(status.Value));
+    internal bool MatchesStatus(BackupRunStatus status) =>
+        Statuses.Count == 0 || Statuses.Contains(status);
 }

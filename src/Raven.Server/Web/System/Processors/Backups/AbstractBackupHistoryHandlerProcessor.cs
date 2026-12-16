@@ -126,7 +126,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         ValueTask.FromResult<RavenCommand<BlittableJsonReaderObject>>(CreateNodeCommand(nodeTag, GetPathAndQueryForNode(RequestHandler, HttpContext.Request.Path), GetRequestBodyForNode(), context));
 
     private static GetBackupHistoryFromNodeCommand CreateNodeCommand(string nodeTag, string pathAndQuery, Func<DynamicJsonValue> createBody, JsonOperationContext context) =>
-        new(nodeTag, pathAndQuery, createBody == null ? null : context.ReadObject(createBody(), "backup-history/node-request"));
+        new(nodeTag, pathAndQuery, context.ReadObject(createBody(), "backup-history/node-request"));
 
     protected override Task HandleRemoteNodeAsync(ProxyCommand<BlittableJsonReaderObject> command, JsonOperationContext context, OperationCancelToken token) =>
         ServerStore.ClusterRequestExecutor.ExecuteAsync(command, context, token: token.Token);

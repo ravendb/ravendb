@@ -383,7 +383,8 @@ public class ServerBackupRunner : IDisposable
 
             BackupUtils.SaveBackupStatus(backupState.BackupStatus, backupState.DatabaseName, _serverStore, backupState.Logger);
 
-            var historyEntry = BackupHistoryEntry.CreateForInterruptedBackup(backupState.BackupStatus, startTimeInUtc, isFullBackup, durationInMs: 0, _serverStore.NodeTag,
+            var historyEntry = BackupHistoryEntry.CreateForInterruptedBackup(backupState.BackupStatus, startTimeInUtc,
+                isFullBackup: isFullBackup || backupState.BackupStatus.LastFullBackup == null, durationInMs: 0, _serverStore.NodeTag,
                 backupState.Configuration.Name, trigger, error: e.ToString());
             BackupHistoryStorage.UpdateBackupHistory(backupState.DatabaseName, _serverStore, backupState.Configuration.TaskId, historyEntry, backupResult: null, onProgress: null, backupState.Logger, operationCancelToken: null);
 
