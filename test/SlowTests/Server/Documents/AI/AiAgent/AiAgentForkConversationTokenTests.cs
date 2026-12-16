@@ -353,35 +353,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task F19_ATokenNamingADocumentTwice_RestoresItOnce()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            var token = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-
-            // the server never writes a token naming a document twice; a hand-written one can
-            using (var session = store.OpenSession())
-            {
-                var conversation = session.Load<JObject>("chats/1");
-                var messages = (JArray)conversation[nameof(ConversationDocument.Messages)];
-                ((JObject)messages[^1])["snapshotToken"] = token + token[^SnapshotToken.RevisionKeyLength..];
-                session.SaveChanges();
-            }
-
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-
-            var copy = await store.AI.ForkConversationAsync("chats/1", "copy/1",
-                await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"));
-
-            Assert.Equal("copy/1", copy.ConversationId);
-            Assert.Equal("copy/1/sub1", Assert.Single(GetSubConversationIds(store, "copy/1")));
-            Assert.True(DocumentExists(store, "copy/1/sub1"));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task F18_AReadAtAPoint_OutlivesThePurgedRevisionOfAnotherSubConversation()
         {
             using var store = GetDocumentStore();

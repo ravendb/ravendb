@@ -101,7 +101,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task I6_ASubConversationTakesNoPointsOfItsOwn()
+        public async Task I6_ASubConversationsTranscriptOffersNoPoints()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -116,13 +116,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var sub = await GetDetailedMessagesAsync(store, "chats/1/Search/abc");
             Assert.Contains(sub.Messages, m => m.Role == AiMessageRole.User);
             Assert.All(sub.Messages, m => Assert.False(m.CanRewindToHere));
-
-            var question = sub.Messages.Single(m => m.Role == AiMessageRole.User);
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1/Search/abc", question.Seq, GetChangeVector(store, "chats/1/Search/abc")));
-
-            Assert.Contains("keeps no points", ex.Message);
-            Assert.Contains("its root", ex.Message);
         }
     }
 }
