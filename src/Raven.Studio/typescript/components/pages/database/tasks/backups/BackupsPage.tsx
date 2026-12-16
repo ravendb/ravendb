@@ -313,6 +313,10 @@ export function BackupsPage() {
                                     </li>
                                 </ul>
                             </div>
+                            <p>
+                                To see the history of backup runs for this database, click{" "}
+                                <strong>Backup activity</strong>.
+                            </p>
                             <hr />
                             <div className="small-label mb-2">useful links</div>
                             <a href={backupDocsLink} target="_blank">

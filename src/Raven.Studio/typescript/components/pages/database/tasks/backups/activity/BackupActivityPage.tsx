@@ -32,6 +32,7 @@ import {
 } from "components/pages/database/tasks/backups/history/backupHistoryUtils";
 import { useBackupHistoryFilters } from "components/pages/database/tasks/backups/history/useBackupHistoryFilters";
 import { useBackupHistoryTimeline } from "components/pages/database/tasks/backups/history/useBackupHistoryTimeline";
+import { BackupActivityInfoHub } from "components/pages/database/tasks/backups/activity/BackupActivityInfoHub";
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
 
 type BackupActivityViewMode = "timeline" | "list";
@@ -154,6 +155,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                             selectedItem={viewMode}
                             setSelectedItem={changeViewMode}
                         />
+                        <BackupActivityInfoHub isServerWide={isServerWide} />
                     </div>
                 </div>
                 <div
