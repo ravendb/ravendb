@@ -75,7 +75,7 @@ internal sealed class IndexedField
     /// Root page of the TermsVectorField (used for phrase queries)
     /// </summary>
     public long TermsVectorFieldRootPage;
-    public bool FieldSupportsPhraseQuery => _supportedFeatures.PhraseQuery && FieldIndexingMode is FieldIndexingMode.Search;
+    public bool FieldSupportsPhraseQuery => FieldIndexingMode is FieldIndexingMode.Search;
     public bool HasVector => _vectorOptions != null;
     public bool IsCreatedByDelete => _isCreatedByField;
     private bool _isCreatedByField;
@@ -164,7 +164,7 @@ internal sealed class IndexedField
         Longs = longs;
         Doubles = doubles;
         FieldIndexingMode = fieldIndexingMode;
-        ShouldIndex = supportedFeatures.StoreOnly == false || fieldIndexingMode != FieldIndexingMode.No;
+        ShouldIndex = fieldIndexingMode != FieldIndexingMode.No;
         NameForStatistics = nameForStatistics ?? $"Field_{Name}";
 
         VectorIndexer = _parent.VectorIndexer;
@@ -195,7 +195,7 @@ internal sealed class IndexedField
         Longs = new Dictionary<long, int>();
         Doubles = new Dictionary<double, int>();
         FieldIndexingMode = fieldIndexingMode;
-        ShouldIndex = supportedFeatures.StoreOnly == false || fieldIndexingMode != FieldIndexingMode.No;
+        ShouldIndex = fieldIndexingMode != FieldIndexingMode.No;
         NameForStatistics = nameForStatistics ?? $"Field_{Name}";
         _vectorOptions = vectorOptions;
         _isCreatedByField = isCreatedByDelete;

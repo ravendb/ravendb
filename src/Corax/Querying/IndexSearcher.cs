@@ -272,13 +272,6 @@ public sealed unsafe partial class IndexSearcher : IDisposable
         Analyzer.BufferPool.Return(buffer);
     }
 
-    private Slice EncodeAndApplyAnalyzer(in FieldMetadata binding, Analyzer analyzer, ReadOnlySpan<char> term)
-    {
-        if (TryEncodeAndApplyAnalyzer(binding, analyzer, term, out var value) == false)
-            throw new NotSupportedException($"Analyzer turned term: {term.ToString()} into multiple terms, which is not allowed in this case.");
-        return value;
-    }
-
     //Function used to generate Slice from query parameters.
     //We cannot dispose them before the whole query is executed because they are an integral part of IQueryMatch.
     //We know that the Slices are automatically disposed when the transaction is closed so we don't need to track them.

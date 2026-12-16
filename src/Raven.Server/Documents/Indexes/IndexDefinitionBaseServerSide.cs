@@ -264,22 +264,6 @@ namespace Raven.Server.Documents.Indexes
                 return indexVersion >= TimeTicksSupportInJavaScriptIndexes_54;
             }
 
-            public static bool IsNonExistingPostingListSupported(long indexVersion)
-            {
-                if (indexVersion >= Base62Version)
-                    return indexVersion >= UseNonExistingPostingList_61;
-
-                return indexVersion >= UseNonExistingPostingList_60;
-            }
-
-            public static bool IsCoraxSearchWildcardAdjustmentSupported(long indexVersion)
-            {
-                if (indexVersion >= Base62Version)
-                    return indexVersion >= CoraxSearchWildcardAdjustment_61;
-
-                return indexVersion >= CoraxSearchWildcardAdjustment_60;
-            }
-
             public static bool IsNumericTreesWithoutFrequenciesSupported(long indexVersion)
             {
                 if (indexVersion >= Base72Version)
@@ -463,7 +447,7 @@ namespace Raven.Server.Documents.Indexes
             stream.Position = 0;
         }
 
-        protected static Stream GetIndexDefinitionStream(StorageEnvironment environment, Transaction tx)
+        internal static Stream GetIndexDefinitionStream(StorageEnvironment environment, Transaction tx)
         {
             var tree = tx.CreateTree("Definition");
             var result = tree.Read(DefinitionSlice);
@@ -627,7 +611,7 @@ namespace Raven.Server.Documents.Indexes
             return (ArchivedDataProcessingBehavior)archivedDataProcessingBehaviorAsInt;
         }
 
-        protected static long ReadVersion(BlittableJsonReaderObject reader)
+        internal static long ReadVersion(BlittableJsonReaderObject reader)
         {
             if (reader.TryGet(nameof(Version), out long version) == false)
                 return IndexVersion.BaseVersion;

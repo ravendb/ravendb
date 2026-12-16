@@ -40,7 +40,6 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
     protected byte[] _compoundFieldsBuffer;
 
     private readonly bool _canContainSourceDocumentId;
-    private readonly bool _legacyHandlingOfComplexFields;
     private readonly bool _charAsString;
 
     private readonly long _compoundFieldNumericXorMask;
@@ -91,7 +90,6 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
         keyFieldName, storeValueFieldName, fields)
     {
         _canContainSourceDocumentId = canContainSourceDocumentId;
-        _legacyHandlingOfComplexFields = _index.Definition.Version < IndexDefinitionBaseServerSide.IndexVersion.CoraxComplexFieldIndexingBehavior;
         _charAsString = IndexDefinitionBaseServerSide.IndexVersion.IsCoraxCharAsStringSupported(_index.Definition.Version);
         _compoundFieldNumericXorMask = _index.Definition.CompoundFieldNumericXorMask;
 
@@ -174,7 +172,7 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
         out bool shouldSkip)
         where TBuilder : IIndexEntryBuilder
     {
-        if (_index.Type.IsMapReduce() == false && field.Indexing == FieldIndexing.No && field.Storage == FieldStorage.No && (_index.ComplexFieldsNotIndexedByCorax is null || _index.ComplexFieldsNotIndexedByCorax.Contains(field) == false))
+        if (_index.Type.IsMapReduce() == false && field.Indexing == FieldIndexing.No && field.Storage == FieldStorage.No)
             ThrowFieldIsNoIndexedAndStored(field);
         
         shouldSkip = false;
@@ -387,19 +385,14 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
                 }
 
                 if (field.Indexing is not FieldIndexing.No)
-                {
-                    if (_legacyHandlingOfComplexFields)
-                        ComplexObjectInStaticIndexLegacyHandling(field);
-                    else
-                        AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
-                }
+                    AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
                 
                 if (_index.SourceDocumentIncludedInOutput == false && sourceDocument == value)
                 {
                     _index.SourceDocumentIncludedInOutput = true;
                 }
 
-                if (field.Storage is FieldStorage.Yes || _legacyHandlingOfComplexFields)
+                if (field.Storage is FieldStorage.Yes)
                 {
                     var dynamicJson = (DynamicBlittableJson)value;
                     builder.Store(fieldId, path, dynamicJson.BlittableJson);
@@ -425,14 +418,9 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
                 }
                 
                 if (field.Indexing is not FieldIndexing.No)
-                {
-                    if (_legacyHandlingOfComplexFields)
-                        ComplexObjectInStaticIndexLegacyHandling(field);
-                    else
-                        AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
-                }
+                    AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
 
-                if (field.Storage is FieldStorage.Yes || _legacyHandlingOfComplexFields) 
+                if (field.Storage is FieldStorage.Yes)
                     builder.Store(fieldId, path, jsonScope);
 
                 break;
@@ -477,8 +465,7 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
 
     protected void RegisterMissingFieldFor(IndexField field)
     {
-        if (field.Id == CoraxConstants.IndexWriter.DynamicField || 
-            IndexDefinitionBaseServerSide.IndexVersion.IsNonExistingPostingListSupported(_index.Definition.Version) == false)
+        if (field.Id == CoraxConstants.IndexWriter.DynamicField)
             return;
         
         _nonExistingFieldsOfDocument.Add(field.Name);
@@ -486,9 +473,6 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
 
     protected void WriteNonExistingMarkerForMissingFields<TBuilder>(TBuilder builder) where TBuilder : IIndexEntryBuilder
     {
-        if (IndexDefinitionBaseServerSide.IndexVersion.IsNonExistingPostingListSupported(_index.Definition.Version) == false) 
-            return;
-
         foreach (var fieldName in _nonExistingFieldsOfDocument)
         {
             var path = _fields[fieldName].Name;
@@ -516,7 +500,7 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
         switch (_index.CoraxComplexFieldIndexingBehavior)
         {
             case CoraxComplexFieldIndexingBehavior.Throw:
-                ThrowIndexingComplexObjectNotSupportedInStaticIndex(field, _index.Definition.Version);
+                ThrowIndexingComplexObjectNotSupportedInStaticIndex(field);
                 break;
             case CoraxComplexFieldIndexingBehavior.Skip:
                 // static Corax indexes don't support indexing of complex objects, so we're not going to index it anyway
@@ -524,32 +508,6 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
             default:
                 throw new NotSupportedException(
                     $"Unknown {nameof(CoraxComplexFieldIndexingBehavior)} option: {_index.CoraxComplexFieldIndexingBehavior}");
-        }
-    }
-
-    private void ComplexObjectInStaticIndexLegacyHandling(IndexField field)
-    {
-        // Backward compatibility for older indexes
-        // Previously, we silently changed the definition not to throw when encountering a complex field without any particular configuration.
-
-        if (IgnoreComplexObjectsDuringIndex) 
-            return;
-
-        Debug.Assert(_index.Type.IsStatic(), "Legacy complex field handling is supposed to be called for static indexes");
-        Debug.Assert(field.Indexing != FieldIndexing.No, "field.Indexing != FieldIndexing.No");
-        Debug.Assert(_index.Definition.Version < IndexDefinitionBaseServerSide.IndexVersion.CoraxComplexFieldIndexingBehavior, "Legacy complex field handling is supposed to be called only for old indexes");
-
-        // Skip indexing of this complex field for current and next entries by overwriting field.Indexing option by FieldIndexing.No
-
-        DisableIndexingForComplexObjectLegacyHandling(field);
-
-        if (_index.GetIndexDefinition().Fields.TryGetValue(field.Name, out var fieldFromDefinition) &&
-            fieldFromDefinition.Indexing is { } and not FieldIndexing.No)
-        {
-            // Indexing option was set explicitly in the definition. We'll throw in that case but only for the first encountered entry. 
-            // The next ones will not index this field at all because we just disabled indexing for that field
-            
-            ThrowIndexingComplexObjectNotSupportedInStaticIndex(field, _index.Definition.Version);
         }
     }
 
@@ -572,17 +530,12 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
         }
 
         if (field.Indexing is not FieldIndexing.No)
-        {
-            if (_legacyHandlingOfComplexFields)
-                ComplexObjectInStaticIndexLegacyHandling(field);
-            else
-                AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
-        }
+            AssertIndexingBehaviorForComplexObjectInStaticIndex(field);
         
         if (GetKnownFieldsForWriter().TryGetByFieldId(field.Id, out var binding))
             binding.SetAnalyzer(null);
 
-        if (field.Storage is FieldStorage.Yes || _legacyHandlingOfComplexFields)
+        if (field.Storage is FieldStorage.Yes)
         {
             if (val.HasParent)
             {
@@ -598,40 +551,18 @@ public abstract class CoraxDocumentConverterBase : ConverterBase
         shouldSkip = false;
     }
 
-    private void DisableIndexingForComplexObjectLegacyHandling(IndexField field)
-    {
-        field.Indexing = FieldIndexing.No;
-       _index.SetComplexFieldNotIndexedByCoraxStaticIndex(field);
-        
-        if (GetKnownFieldsForWriter().TryGetByFieldId(field.Id, out var binding))
-        {
-            binding.OverrideFieldIndexingMode(FieldIndexingMode.No);
-        }
-    }
-
     [DoesNotReturn]
-    internal static void ThrowIndexingComplexObjectNotSupportedInStaticIndex(IndexField field, long indexVersion)
+    internal static void ThrowIndexingComplexObjectNotSupportedInStaticIndex(IndexField field)
     {
         var fieldName = field.OriginalName ?? field.Name;
 
-        StringBuilder exceptionMessage = new();
-
-        exceptionMessage.AppendLine(
+        throw new NotSupportedInCoraxException(
             $"The value of '{fieldName}' field is a complex object. Typically a complex field is not intended to be indexed as as whole hence indexing it as a text isn't supported in Corax. " +
-            $"The field is supposed to have 'Indexing' option set to 'No' (note that you can still store it and use it in projections). ");
-
-        if (indexVersion >= IndexDefinitionBaseServerSide.IndexVersion.CoraxComplexFieldIndexingBehavior)
-        {
-            exceptionMessage.AppendLine(
-                $"Alternatively you can switch '{RavenConfiguration.GetKey(x => x.Indexing.CoraxStaticIndexComplexFieldIndexingBehavior)}' configuration option from " +
-                $"'{CoraxComplexFieldIndexingBehavior.Throw}' to '{CoraxComplexFieldIndexingBehavior.Skip}' to disable the indexing of all complex fields in the index or globally for all indexes (index reset is required). ");
-        }
-
-        exceptionMessage.Append(
+            $"The field is supposed to have 'Indexing' option set to 'No' (note that you can still store it and use it in projections). {Environment.NewLine}" +
+            $"Alternatively you can switch '{RavenConfiguration.GetKey(x => x.Indexing.CoraxStaticIndexComplexFieldIndexingBehavior)}' configuration option from " +
+            $"'{CoraxComplexFieldIndexingBehavior.Throw}' to '{CoraxComplexFieldIndexingBehavior.Skip}' to disable the indexing of all complex fields in the index or globally for all indexes (index reset is required). {Environment.NewLine}" +
             "If you really need to use this field for searching purposes, you have to call ToString() on the field value in the index definition. Although it's recommended to index individual fields of this complex object. " +
             "Read more at: https://ravendb.net/l/OB9XW4/7.0");
-
-        throw new NotSupportedInCoraxException(exceptionMessage.ToString());
     }
     
     protected int AppendFieldValue<TBuilder>(string field, object v, int index, TBuilder builder)         
