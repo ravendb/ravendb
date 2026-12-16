@@ -66,64 +66,17 @@ public sealed class BackupHistory
 
     internal void Join(BackupHistory other)
     {
+        Groups.AddRange(other.Groups);
         Runs.AddRange(other.Runs);
         _resultsOfOtherNodesNotReturned += other.TotalResults - other.Groups.Count - other.Runs.Count;
-
-        foreach (var group in other.Groups)
-        {
-            if (_groupsNotLoaded.Contains(group.Key))
-                continue;
-
-            if (_groupsByKey.TryGetValue(group.Key, out var existingGroup))
-            {
-                existingGroup.Join(group);
-                continue;
-            }
-
-            _groupsByKey.Add(group.Key, group);
-            Groups.Add(group);
-        }
     }
 
-    internal void JoinGroupsNotReturned(BackupHistory other)
-    {
-        foreach (var group in other.Groups)
-        {
-            if (group.FullBackupInHistory == false || _groupsByKey.TryGetValue(group.Key, out var existingGroup) == false || existingGroup.FullBackupInHistory)
-                continue;
-
-            existingGroup.Join(group);
-            _resultsOfOtherNodesNotReturned--;
-        }
-    }
-
-    internal void AddUnreachableNode(string nodeTag, string error)
-    {
-        var unreachableNode = UnreachableNodes.Find(node => node.NodeTag == nodeTag);
-        if (unreachableNode == null)
-        {
-            UnreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
-            return;
-        }
-
-        unreachableNode.Error = $"{unreachableNode.Error}{Environment.NewLine}{error}";
-    }
-
-    public void SortAndPage(BackupHistoryQuery query, bool keepGroupsWithoutFullBackup)
+    public void SortAndPage(BackupHistoryQuery query)
     {
         TotalResults = query.ShouldCountTotal ? Groups.Count + Runs.Count + _groupsNotLoaded.Count + _resultsOfOtherNodesNotReturned : -1;
 
-        List<BackupGroup> groupsWithoutFullBackup = [];
-        if (keepGroupsWithoutFullBackup)
-        {
-            groupsWithoutFullBackup = Groups.Where(group => group.FullBackupInHistory == false).ToList();
-            Groups.RemoveAll(group => group.FullBackupInHistory == false);
-        }
-
         SortAndPageInternal(Groups, query, group => group.FullBackup, group => group.DatabaseName, group => group.TaskName, group => group.TaskId, group => group.ShardNumber);
         SortAndPageInternal(Runs, query, run => run, run => run.DatabaseName, run => run.TaskName, run => run.TaskId, run => run.ShardNumber);
-
-        Groups.AddRange(groupsWithoutFullBackup);
     }
 
     private static void SortAndPageInternal<T>(List<T> items, BackupHistoryQuery query, Func<T, BackupHistoryEntry> getEntry, Func<T, string> getDatabaseName,
