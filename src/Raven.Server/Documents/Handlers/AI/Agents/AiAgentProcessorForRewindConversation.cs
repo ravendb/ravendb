@@ -26,9 +26,9 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
         {
             var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "rewind-conversation");
 
-            body.TryGet(nameof(RewindConversationRequestBody.ConversationId), out string conversationId);
-            body.TryGet(nameof(RewindConversationRequestBody.Seq), out long seq);
-            body.TryGet(nameof(RewindConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
+            body.TryGet(nameof(ForkConversationRequestBody.SourceConversationId), out string conversationId);
+            body.TryGet(nameof(ForkConversationRequestBody.Seq), out long seq);
+            body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
 
             ConversationPoints.Point point;
 

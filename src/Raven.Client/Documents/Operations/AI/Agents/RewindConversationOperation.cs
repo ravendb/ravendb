@@ -69,9 +69,11 @@ public class RewindConversationOperation : IMaintenanceOperation<AiForkConversat
         {
             url = $"{node.Url}/databases/{node.Database}/ai/agent/rewind";
 
-            var body = new RewindConversationRequestBody
+            // a rewind is a copy of the conversation into itself, and says so
+            var body = new ForkConversationRequestBody
             {
-                ConversationId = _conversationId,
+                SourceConversationId = _conversationId,
+                NewConversationId = _conversationId,
                 Seq = _seq,
                 ExpectedChangeVector = _expectedChangeVector
             }.ToJson();
