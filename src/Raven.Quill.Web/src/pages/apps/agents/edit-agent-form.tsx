@@ -30,19 +30,27 @@ import {
 } from "@/pages/setup/add-capability-wizard/agent-config-form";
 import { editAgentSchema } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
+import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
 import { SYSTEM_PROMPT_PLACEHOLDER } from "@/pages/setup/add-capability-wizard/steps/review/agent-configuration-tab";
+import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
 import { ReviewTestAgentButton } from "@/pages/setup/add-capability-wizard/steps/review/test-agent-sheet";
 
 type EditAgentFormData = z.infer<typeof editAgentSchema>;
-type SectionId = "basic" | "parameters" | "tools" | "actions";
+type SectionId = "basic" | "parameters" | "tools" | "actions" | "trimming";
 
 const SECTION_FIELDS: Record<SectionId, readonly FieldPath<EditAgentFormData>[]> = {
-    basic: ["review.name", "connection.connectionStringName", "review.systemPrompt"],
+    basic: [
+        "review.name",
+        "connection.connectionStringName",
+        "review.maxModelIterationsPerCall",
+        "review.systemPrompt",
+    ],
     parameters: ["review.parameters"],
     tools: ["review.queries"],
     actions: ["review.actions"],
+    trimming: ["review.chatTrimming"],
 };
 
 const ALL_SECTIONS_OPEN: Record<SectionId, boolean> = {
@@ -50,6 +58,7 @@ const ALL_SECTIONS_OPEN: Record<SectionId, boolean> = {
     parameters: true,
     tools: true,
     actions: true,
+    trimming: true,
 };
 
 type EditAgentFormProps = {
@@ -79,13 +88,15 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
     const updateMutation = useMutation({
         mutationFn: (values: EditAgentFormData) =>
             // The edit endpoint replaces the whole configuration, so start from the fetched
-            // one and re-apply the parts this form doesn't edit (identifier, sub-agents,
-            // disabled) that the payload builder would otherwise reset.
+            // one and re-apply the parts this form doesn't edit (identifier, response shape,
+            // sub-agents, disabled) that the payload builder would otherwise reset.
             api.services.agents.edit(slug, {
                 configuration: {
                     ...config,
                     ...buildAgentConfigurationPayload(values),
                     identifier: config.identifier,
+                    sampleObject: config.sampleObject,
+                    outputSchema: config.outputSchema,
                     subAgents: config.subAgents ?? [],
                     disabled: config.disabled ?? false,
                 },
@@ -137,6 +148,13 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                                 disabled
                                 description="The agent name cannot be changed after creation."
                             />
+                            <FormInput
+                                control={form.control}
+                                name="review.identifier"
+                                label="Identifier"
+                                disabled
+                                description="The identifier cannot be changed after creation."
+                            />
                             <FormCombobox
                                 control={form.control}
                                 name="connection.connectionStringName"
@@ -162,6 +180,7 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                                     />
                                 }
                             />
+                            <AgentMaxModelIterationsField />
                             <FormTextarea
                                 control={form.control}
                                 name="review.systemPrompt"
@@ -201,6 +220,16 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                         onOpenChange={setSectionOpen("actions")}
                     >
                         <AgentActionsSection className="bg-card" />
+                    </CollapsibleSection>
+
+                    <CollapsibleSection
+                        title="Chat trimming"
+                        description="Summarize older messages when a conversation gets long."
+                        errorIcon={<FormErrorIcon control={form.control} paths={SECTION_FIELDS.trimming} />}
+                        isOpen={openSections.trimming}
+                        onOpenChange={setSectionOpen("trimming")}
+                    >
+                        <AgentChatTrimmingSection className="bg-card" />
                     </CollapsibleSection>
                 </div>
 

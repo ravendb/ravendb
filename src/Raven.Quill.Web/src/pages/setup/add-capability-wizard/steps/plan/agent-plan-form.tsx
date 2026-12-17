@@ -5,7 +5,6 @@ import { z } from "zod";
 import type { AiAgentPlanIssue } from "@/api/generated/server-api";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { FormErrorIcon } from "@/components/form/form-error-icon";
-import { FormInput } from "@/components/form/form-input";
 import { FormTextarea } from "@/components/form/form-textarea";
 import {
     buildActionBindings,
@@ -21,6 +20,8 @@ import { toPlanConfig } from "@/pages/setup/add-capability-wizard/steps/plan/ses
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
+import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
+import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
 import { SYSTEM_PROMPT_PLACEHOLDER } from "@/pages/setup/add-capability-wizard/steps/review/agent-configuration-tab";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
@@ -30,16 +31,23 @@ const agentPlanFormSchema = z.object({ review: editAgentConfigurationSchema });
 
 type AgentPlanFormData = z.infer<typeof agentPlanFormSchema>;
 
-type SectionId = "basic" | "parameters" | "tools" | "actions";
+type SectionId = "basic" | "parameters" | "tools" | "actions" | "trimming";
 
 const SECTION_FIELDS: Record<SectionId, readonly FieldPath<AgentPlanFormData>[]> = {
-    basic: ["review.name", "review.systemPrompt"],
+    basic: ["review.maxModelIterationsPerCall", "review.systemPrompt"],
     parameters: ["review.parameters"],
     tools: ["review.queries"],
     actions: ["review.actions"],
+    trimming: ["review.chatTrimming"],
 };
 
-const ALL_SECTIONS_OPEN: Record<SectionId, boolean> = { basic: true, parameters: true, tools: true, actions: true };
+const ALL_SECTIONS_OPEN: Record<SectionId, boolean> = {
+    basic: true,
+    parameters: true,
+    tools: true,
+    actions: true,
+    trimming: true,
+};
 
 /** The form fields the server's save issues can point at, from the path of the agent's config. */
 const ISSUE_FIELDS = new Set([
@@ -107,13 +115,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                     onOpenChange={setSectionOpen("basic")}
                 >
                     <div className="flex flex-col gap-5 rounded-lg border bg-card p-4">
-                        <FormInput
-                            control={form.control}
-                            name="review.name"
-                            label="Agent name"
-                            disabled
-                            description="The agent name cannot be changed after creation."
-                        />
+                        <AgentMaxModelIterationsField />
                         <FormTextarea
                             control={form.control}
                             name="review.systemPrompt"
@@ -151,6 +153,15 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                 >
                     <AgentActionsSection className="bg-card" />
                 </CollapsibleSection>
+                <CollapsibleSection
+                    title="Chat trimming"
+                    description="Summarize older messages when a conversation gets long."
+                    errorIcon={<FormErrorIcon control={form.control} paths={SECTION_FIELDS.trimming} />}
+                    isOpen={openSections.trimming}
+                    onOpenChange={setSectionOpen("trimming")}
+                >
+                    <AgentChatTrimmingSection className="bg-card" />
+                </CollapsibleSection>
             </fieldset>
         </FormProvider>
     );
@@ -185,7 +196,8 @@ function isSameAgent(
 function toFormPath(issue: AiAgentPlanIssue): string | null {
     const configPath = /^changes\[\d+\]\.config\.(.+)$/i.exec(issue.path ?? "")?.[1];
 
-    if (!configPath) {
+    // The agent's name has no field here (the header shows it), so its issue stays in the problems list
+    if (!configPath || configPath.toLowerCase() === "name") {
         return null;
     }
 

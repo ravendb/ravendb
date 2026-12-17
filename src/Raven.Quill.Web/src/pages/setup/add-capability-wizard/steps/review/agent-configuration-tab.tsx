@@ -10,6 +10,8 @@ import {
 } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import { useCapabilityWizardStore } from "@/pages/setup/add-capability-wizard/capability-wizard-store";
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
+import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
+import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
 import { SectionHeader } from "@/components/section-header";
@@ -73,6 +75,7 @@ export function AgentConfigurationTab() {
                                 </InputGroupAddon>
                             }
                         />
+                        <AgentMaxModelIterationsField />
                         <FormTextarea
                             control={control}
                             name="review.systemPrompt"
@@ -103,6 +106,13 @@ export function AgentConfigurationTab() {
                     description="Actions let the agent call an external webhook during a conversation and use its response."
                 >
                     <AgentActionsSection />
+                </ConfigurationSection>
+
+                <ConfigurationSection
+                    title="Configure chat trimming"
+                    description="Summarize older messages when a conversation gets long."
+                >
+                    <AgentChatTrimmingSection />
                 </ConfigurationSection>
             </div>
         </div>

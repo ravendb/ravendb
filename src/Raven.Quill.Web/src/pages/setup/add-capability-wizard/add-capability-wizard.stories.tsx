@@ -317,6 +317,33 @@ export const EditAgent: Story = {
     },
 };
 
+// The planner never suggests these settings, but the operator can set them and Save plan keeps them.
+export const EditAgentSettings: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.type(await canvas.findByLabelText("Max model iterations per prompt"), "4");
+        await userEvent.click(canvas.getByRole("switch", { name: /^Enable history/ }));
+
+        await canvas.findByText("You have 1 unsaved change");
+        await userEvent.click(canvas.getByRole("button", { name: "Save plan" }));
+
+        await waitFor(() => expect(canvas.queryByText("You have 1 unsaved change")).not.toBeInTheDocument());
+        const configs = Object.values(getAgentPlannerMockPlan().plan.entries ?? {}).map((entry) => entry.config);
+        expect(configs).toContainEqual(
+            expect.objectContaining({
+                maxModelIterationsPerCall: 4,
+                chatTrimming: expect.objectContaining({ history: { historyExpirationInSec: null } }),
+            }),
+        );
+    },
+};
+
 // One of the two agents is refused at Save agents; the channels step names it and offers channels for the other.
 export const SaveAgentsPartly: Story = {
     tags: ["test-only"],

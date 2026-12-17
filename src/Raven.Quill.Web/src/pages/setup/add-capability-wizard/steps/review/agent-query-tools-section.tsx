@@ -151,6 +151,7 @@ function QueryToolItem({
                     placeholder: `{\n    "type": "object",\n    "properties": { ... }\n}`,
                     description: "Generated automatically from the sample parameters object when left empty.",
                 }}
+                isStrictName={`review.queries.${index}.isStrict`}
             />
             <div className="grid gap-4 sm:grid-cols-2">
                 <FormSelect

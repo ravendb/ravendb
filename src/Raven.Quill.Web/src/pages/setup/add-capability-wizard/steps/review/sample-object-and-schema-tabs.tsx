@@ -1,8 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { type FieldPath, useFormContext, useFormState, useWatch } from "react-hook-form";
 import { CircleAlert } from "lucide-react";
+import { InfoHint } from "@/components/data/info-hint";
+import { Field, FieldLabel } from "@/components/shadcn/ui/field";
+import { Switch } from "@/components/shadcn/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/shadcn/ui/tabs";
 import { FormAceEditor } from "@/components/form/form-ace-editor";
+import { FormSwitch } from "@/components/form/form-switch";
 import type { AgentFormData } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import AceEditor from "@/components/ace-editor/ace-editor";
 
@@ -13,12 +17,19 @@ interface TabFieldConfig {
     description: string;
 }
 
+const STRICT_MODE_HELP =
+    "In strict mode the arguments the model sends must match the schema exactly. " +
+    "The schema must follow the provider's strict rules, or the provider rejects the request. " +
+    'For example, OpenAI needs "additionalProperties": false on every object, with every property listed in "required".';
+
 export function SampleObjectAndSchemaTabs({
     sampleObject,
     schema,
+    isStrictName,
 }: {
     sampleObject: TabFieldConfig;
     schema: TabFieldConfig;
+    isStrictName?: FieldPath<AgentFormData>;
 }) {
     const { control, getValues, getFieldState, trigger } = useFormContext<AgentFormData>();
     const formState = useFormState({ control, name: [sampleObject.name, schema.name] });
@@ -26,6 +37,8 @@ export function SampleObjectAndSchemaTabs({
 
     const isSchemaFieldInvalid = getFieldState(schema.name, formState).invalid;
     const isEitherProvided = values.some((value) => typeof value === "string" && value.trim().length > 0);
+    const schemaText = values[1];
+    const hasWrittenSchema = typeof schemaText === "string" && schemaText.trim().length > 0;
 
     // The "either field must be provided" error lands on the schema field, so filling in the
     // sample object would not clear it on its own — revalidate the schema field explicitly.
@@ -40,28 +53,50 @@ export function SampleObjectAndSchemaTabs({
     const defaultTab = typeof schemaValue === "string" && schemaValue.trim() ? "schema" : "sample-object";
 
     return (
-        <Tabs defaultValue={defaultTab}>
-            <TabsList>
-                <TabsTrigger value="sample-object">
-                    {sampleObject.label}
-                    {getFieldState(sampleObject.name, formState).invalid && (
-                        <CircleAlert className="size-3.5 text-destructive" />
-                    )}
-                </TabsTrigger>
-                <TabsTrigger value="schema">
-                    {schema.label}
-                    {getFieldState(schema.name, formState).invalid && (
-                        <CircleAlert className="size-3.5 text-destructive" />
-                    )}
-                </TabsTrigger>
-            </TabsList>
-            <TabsContent value="sample-object">
-                <SchemaTabEditor field={sampleObject} />
-            </TabsContent>
-            <TabsContent value="schema">
-                <SchemaTabEditor field={schema} />
-            </TabsContent>
-        </Tabs>
+        <div className="flex flex-col gap-3">
+            <Tabs defaultValue={defaultTab}>
+                <TabsList>
+                    <TabsTrigger value="sample-object">
+                        {sampleObject.label}
+                        {getFieldState(sampleObject.name, formState).invalid && (
+                            <CircleAlert className="size-3.5 text-destructive" />
+                        )}
+                    </TabsTrigger>
+                    <TabsTrigger value="schema">
+                        {schema.label}
+                        {getFieldState(schema.name, formState).invalid && (
+                            <CircleAlert className="size-3.5 text-destructive" />
+                        )}
+                    </TabsTrigger>
+                </TabsList>
+                <TabsContent value="sample-object">
+                    <SchemaTabEditor field={sampleObject} />
+                </TabsContent>
+                <TabsContent value="schema">
+                    <SchemaTabEditor field={schema} />
+                </TabsContent>
+            </Tabs>
+            {isStrictName && <StrictModeSwitch name={isStrictName} hasWrittenSchema={hasWrittenSchema} />}
+        </div>
+    );
+}
+
+function StrictModeSwitch({ name, hasWrittenSchema }: { name: FieldPath<AgentFormData>; hasWrittenSchema: boolean }) {
+    const { control } = useFormContext<AgentFormData>();
+    const lockedSwitchId = useId();
+
+    return (
+        <div className="flex items-center gap-1.5">
+            {hasWrittenSchema ? (
+                <FormSwitch control={control} name={name} label="Strict mode" className="w-auto" />
+            ) : (
+                <Field orientation="horizontal" className="w-auto">
+                    <Switch id={lockedSwitchId} checked disabled />
+                    <FieldLabel htmlFor={lockedSwitchId}>Strict mode (always on for a generated schema)</FieldLabel>
+                </Field>
+            )}
+            <InfoHint content={STRICT_MODE_HELP} />
+        </div>
     );
 }
 

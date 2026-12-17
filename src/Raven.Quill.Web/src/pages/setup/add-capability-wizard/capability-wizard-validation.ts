@@ -49,7 +49,6 @@ const agentQueryToolSchema = z.object({
     query: z.string().trim().min(1, "Query is required"),
     parametersSampleObject: z.string(),
     parametersSchema: z.string(),
-    // No field edits it yet; it is kept so that saving does not clear a value set outside Quill.
     isStrict: z.boolean(),
     allowModelQueries: z.enum(QUERY_TOOL_OPTION_CHOICES),
     addToInitialContext: z.enum(QUERY_TOOL_OPTION_CHOICES),
@@ -104,6 +103,67 @@ function isHttpUrl(value: string) {
     }
 }
 
+// What an empty field falls back to: ConversationHandler.DefaultMaxModelIterationsPerCall in RavenDB,
+// and the token limits Quill's AgentConfigValidator fills in on save.
+export const DEFAULT_MAX_MODEL_ITERATIONS_PER_CALL = 16;
+export const DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION = 32 * 1024;
+export const DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION = 4 * 1024;
+
+const MAX_INT32 = 2_147_483_647;
+
+const optionalTokenCountSchema = z
+    .number()
+    .int("Enter a whole number")
+    .positive("Enter a number greater than 0")
+    .nullable();
+
+// Quill always summarizes by tokens (AgentConfigValidator fills the strategy in), so only its settings are editable.
+const agentChatTrimmingSchema = z
+    .object({
+        maxTokensBeforeSummarization: optionalTokenCountSchema,
+        maxTokensAfterSummarization: optionalTokenCountSchema,
+        isHistoryEnabled: z.boolean(),
+        hasHistoryExpiration: z.boolean(),
+        historyExpirationInSec: z.number().nullable(),
+        summarizationTaskBeginningPrompt: z.string(),
+        summarizationTaskEndPrompt: z.string(),
+        summaryPrefix: z.string(),
+    })
+    .superRefine((trimming, ctx) => {
+        const before = trimming.maxTokensBeforeSummarization ?? DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION;
+        const after = trimming.maxTokensAfterSummarization ?? DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION;
+
+        if (after >= before) {
+            ctx.addIssue({
+                code: "custom",
+                message: `Must be smaller than the max tokens before summarization (${before})`,
+                path: ["maxTokensAfterSummarization"],
+            });
+        }
+
+        if (!trimming.isHistoryEnabled || !trimming.hasHistoryExpiration) {
+            return;
+        }
+
+        const expiration = trimming.historyExpirationInSec;
+
+        if (expiration == null) {
+            ctx.addIssue({
+                code: "custom",
+                message: "Enter how long to keep the history",
+                path: ["historyExpirationInSec"],
+            });
+        } else if (expiration <= 0) {
+            ctx.addIssue({
+                code: "custom",
+                message: "Enter a duration greater than 0",
+                path: ["historyExpirationInSec"],
+            });
+        } else if (expiration > MAX_INT32) {
+            ctx.addIssue({ code: "custom", message: "Enter a shorter duration", path: ["historyExpirationInSec"] });
+        }
+    });
+
 export type ExistingAgent = Pick<AgentSummaryResponse, "agentId" | "name">;
 
 // Mirrors AiTaskIdentifierHelper.ValidateIdentifier, minus its blind spot: the server accepts a
@@ -120,6 +180,13 @@ const agentConfigurationFields = {
     parameters: z.array(agentParameterSchema),
     queries: z.array(agentQueryToolSchema),
     actions: z.array(agentActionSchema),
+    maxModelIterationsPerCall: z
+        .number()
+        .int("Enter a whole number")
+        .min(0, "Enter 0 or more")
+        .max(MAX_INT32, "Enter a smaller number")
+        .nullable(),
+    chatTrimming: agentChatTrimmingSchema,
 };
 
 /**
@@ -282,6 +349,7 @@ export type AgentConfigurationFormData = AgentFormData["review"];
 export type AgentParameterFormData = AgentConfigurationFormData["parameters"][number];
 export type AgentQueryToolFormData = AgentConfigurationFormData["queries"][number];
 export type AgentActionFormData = AgentConfigurationFormData["actions"][number];
+export type AgentChatTrimmingFormData = AgentConfigurationFormData["chatTrimming"];
 
 // "plan" and "channels" have no form fields of their own: the planner keeps its plan on the server, and
 // channels are created through their own API.

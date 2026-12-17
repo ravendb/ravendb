@@ -103,6 +103,7 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
                     placeholder: `{\n    "type": "object",\n    "properties": { ... }\n}`,
                     description: "Generated automatically from the sample parameters object when left empty.",
                 }}
+                isStrictName={`review.actions.${index}.isStrict`}
             />
             <FormInput
                 control={control}
