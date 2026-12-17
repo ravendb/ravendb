@@ -279,7 +279,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B17_ARewindIntoATurnThatWasTrimmedAway_DoesNotOfferTheSystemPrompt()
+        public async Task B17_ARewindIntoATurnThatWasTrimmedAway_IsRefused()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -297,14 +297,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var lastQuestion = await TheLastQuestionAsync(store, "chats/1");
             var ex = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.ForkConversationAsync("chats/1", lastQuestion, "copy/1"));
             Assert.Contains("no longer holds", ex.Message);
-
-            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "chats/1",
-                PageSize = 1024,
-                DetailLevel = AiConversationDetailLevel.Full
-            });
-
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1487,6 +1479,26 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 store.AI.RewindConversationAsync("chats/1", seq: 0, GetChangeVector(store, "chats/1")));
             Assert.Contains("numbered from 1", refusedRewind.Message);
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B64_AQuestionThatCancelsAnOpenCall_KeepsAPointOfItsOwn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
+
+            // the caller gives up on the open call and asks something else: a question of its own,
+            // not an answer carrying the parked turn further
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, cancelPendingActionTools: true);
+
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+            await store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo, GetChangeVector(store, "chats/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "back to the state turn 2 was asked in");
         }
 
         [RavenFact(RavenTestCategory.Ai)]

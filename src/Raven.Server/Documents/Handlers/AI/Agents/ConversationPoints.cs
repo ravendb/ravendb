@@ -14,14 +14,13 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 internal static class ConversationPoints
 {
     /// <summary>
-    /// The point on a conversation.s first question: nothing stood before it, so coming back to it
+    /// The point on a conversation's first question: nothing stood before it, so coming back to it
     /// leaves the conversation at its opening.
     /// </summary>
     internal const string TheOpening = "";
 
-    internal readonly struct Point(string snapshotToken, List<SnapshotRevisionEntry> revisions)
+    internal readonly struct Point(List<SnapshotRevisionEntry> revisions)
     {
-        public readonly string SnapshotToken = snapshotToken;
         public readonly List<SnapshotRevisionEntry> Revisions = revisions;
     }
 
@@ -34,7 +33,7 @@ internal static class ConversationPoints
         return Resolve(context, storage, TokenOf(context, storage, conversation, seq));
     }
 
-    /// <summary>The token <see cref="Of"/> resolves: resolving reads every revision in the set and throws on a missing one, refusing a reader that wanted one document out of it.</summary>
+    /// <summary>The token <see cref="Of"/> resolves. Resolving throws on a revision the set names and storage no longer has.</summary>
     internal static string TokenOf(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
     {
         if (conversation.SnapshotEachTurn == false)
@@ -74,7 +73,7 @@ internal static class ConversationPoints
 
     private static Point Resolve(DocumentsOperationContext context, DocumentsStorage storage, string snapshotToken)
     {
-        return new Point(snapshotToken, snapshotToken == TheOpening
+        return new Point(snapshotToken == TheOpening
             ? new List<SnapshotRevisionEntry>()
             : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage));
     }

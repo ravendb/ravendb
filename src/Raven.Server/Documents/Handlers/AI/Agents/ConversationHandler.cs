@@ -59,8 +59,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
 
-    // a point belongs to the question that was asked, so a request that only carries a turn further
-    // takes none: the turn it continues already took its own
+    // a request that only carries a turn further takes no point: the question that started it has one
     private bool _theTurnTakesAPoint;
     private long? _thePointGoesOnMessage;
     private string _schema;
@@ -149,9 +148,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         {
             _document = ConversationDocument.ToDocument(_conversationId, conversation.Data, _maxModelIterationsPerCall);
 
-            // read before the request consumes any of the open calls, which is what tells a new question
-            // from an answer to one the conversation is already waiting on
-            _theTurnTakesAPoint = _document.SnapshotEachTurn && TheTurnIsWaitingOnAnOpenCall() == false;
+            // read before the request consumes the open calls, which is what tells a new question from
+            // an answer to one - unless it gives up on them, and then it asks a question of its own
+            _theTurnTakesAPoint = _document.SnapshotEachTurn &&
+                                  (_cancelPendingActionTools || TheTurnIsWaitingOnAnOpenCall() == false);
 
             if (_document.Agent != agentId)
             {
@@ -650,8 +650,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     }
 
     /// <summary>
-    /// The first thing the user said this turn is what the turn comes back to, so later messages of the
-    /// same turn - the attachments line after a prompt - leave the point where it already is.
+    /// Only the first thing the user said this turn carries the point - the attachments line that
+    /// follows a prompt leaves it where it is.
     /// </summary>
     private void RememberTheQuestionTheTurnAnswers()
     {

@@ -14,8 +14,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
 /// Writes a conversation as one of its points has it: the revisions that point froze, mapped onto
-/// the target, or - when nothing was frozen before the named message - the source's opening, taken
-/// from its live document. The target may be the source itself, which is how a rewind works.
+/// the target, or - when the named question was the conversation's first - the source's opening,
+/// taken from its live document. The target may be the source itself, which is how a rewind works.
 /// </summary>
 internal sealed class ForkConversationCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
 {
@@ -216,8 +216,8 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (conversation.Messages.Count == 0)
             throw new BadRequestException($"Conversation '{_sourceConversationId}' has no messages, so there is no opening to restore.");
 
-        // the caller checked this against the version it read; a turn can have committed since, and
-        // what it wrote decides whether there is still anything to come back to
+        // the opening is rebuilt from the live document, so a turn that committed since can have
+        // left nothing to come back to
         if (conversation.OnlyTheOpeningComesBefore(_rewindFromSeq) == false)
         {
             throw new ConcurrencyException(

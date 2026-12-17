@@ -1,12 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
-using Raven.Server.Utils;
 using Raven.Server.ServerWide.Context;
+using Raven.Server.Utils;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 
@@ -41,11 +40,11 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
         {
-            var writeAgainst = PutThePointOnTheQuestion(context);
+            var writeAgainst = PutThePointOnTheQuestion(context, out var historyDocs);
 
-            if (_historyDocs != null)
+            if (historyDocs != null)
             {
-                foreach (var historyDoc in _historyDocs)
+                foreach (var historyDoc in historyDocs)
                 {
                     var historyId = _database.DocumentsStorage.DocumentPut.BuildDocumentId($"{AiAgentConversationHistoryIdPrefix}{_database.IdentityPartsSeparator}", _database.DocumentsStorage.GenerateNextEtag(), out _);
                     historyId = $"{historyId}${_conversation.Id}";
@@ -69,56 +68,63 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// Makes a revision of the conversation and its sub-conversations as they were before this turn, and
-        /// names that state on the question the turn answers: coming back to the question is coming back to
-        /// the state in which it was asked. Runs before anything of this turn is written, which is what makes
-        /// the revision the state before it.
+        /// Runs before anything of this turn is written, which is what makes the revision it takes the
+        /// state the turn's question was asked in.
         /// </summary>
+        /// <param name="historyDocs">What to write as history: the documents given, or copies of them carrying the point.</param>
         /// <returns>The version the turn must be written against, which making the revision moves.</returns>
-        private LazyStringValue PutThePointOnTheQuestion(DocumentsOperationContext context)
+        private LazyStringValue PutThePointOnTheQuestion(DocumentsOperationContext context, out List<BlittableJsonReaderObject> historyDocs)
         {
+            historyDocs = _historyDocs;
+
             if (_thePointGoesOnMessage.HasValue == false)
                 return _expectedChangeVector;
 
-            // the first revision of a document writes the document itself, to mark it as having revisions,
-            // so the version the turn was built on is compared here and not by the write below
+            // the first revision of a document writes the document itself, so the version the turn was
+            // built on is compared here and not by the write below
             VerifyTheConversationStandsWhereTheTurnLeftIt(context);
 
             var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id);
             snapshotCommand.ExecuteDirectly(context);
 
-            // nothing stood before the first turn, so the state its question comes back to is the opening
             var point = snapshotCommand.NothingToSnapshot ? ConversationPoints.TheOpening : snapshotCommand.SnapshotToken;
             if (point != null)
-                PutThePointWhereTheQuestionIs(context, point);
+                historyDocs = PutThePointWhereTheQuestionIs(context, point);
 
             return null;
         }
 
-        private void PutThePointWhereTheQuestionIs(DocumentsOperationContext context, string point)
+        /// <summary>
+        /// A copy built here belongs to the transaction's context and the command can be run again in
+        /// another one, so the list it was given is left as it was.
+        /// </summary>
+        private List<BlittableJsonReaderObject> PutThePointWhereTheQuestionIs(DocumentsOperationContext context, string point)
         {
             if (TheQuestionAmong(_conversation.Messages) is { } question)
-            {
-                Mark(question, point);
-                return;
-            }
+                PutThePointOn(question, point);
 
-            // trimming runs before the turn is written and can take the question into history with it
-            for (int i = 0; i < (_historyDocs?.Count ?? 0); i++)
+            if (_historyDocs == null)
+                return null;
+
+            // a history document copies the whole conversation, so the question can be in several of them
+            // as well as live, and a reader stops at whichever it meets first
+            var carryingThePoint = new List<BlittableJsonReaderObject>(_historyDocs);
+            for (int i = 0; i < carryingThePoint.Count; i++)
             {
-                if (_historyDocs[i].TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false)
+                if (carryingThePoint[i].TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false)
                     continue;
 
                 if (TheQuestionAmong(messages) is not { } moved)
                     continue;
 
-                Mark(moved, point);
-                _historyDocs[i] = context.ReadObject(_historyDocs[i], "conversation-history");
-                return;
+                PutThePointOn(moved, point);
+                carryingThePoint[i] = context.ReadObject(carryingThePoint[i], "conversation-history");
             }
+
+            return carryingThePoint;
         }
 
-        private static void Mark(BlittableJsonReaderObject question, string point)
+        private static void PutThePointOn(BlittableJsonReaderObject question, string point)
         {
             question.Modifications ??= new DynamicJsonValue(question);
             question.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = point;

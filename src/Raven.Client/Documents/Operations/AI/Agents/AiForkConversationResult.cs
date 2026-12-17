@@ -6,9 +6,7 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 public sealed class AiForkConversationResult
 {
     /// <summary>
-    /// The id of the copy, always settled: a request that asked the server to choose one - by naming
-    /// nothing, or an id ending in <c>"/"</c> or <c>"|"</c> - gets the id it chose, and any other
-    /// request gets back the id it named.
+    /// The id of the copy: the one the request named, or the one the server chose when asked to.
     /// </summary>
     public string ConversationId { get; set; }
 

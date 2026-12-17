@@ -159,7 +159,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             AiAgentConfiguration agent = null,
             Dictionary<string, object> parameters = null,
             Action duringTheCall = null,
-            string answer = null)
+            string answer = null,
+            bool cancelPendingActionTools = false)
         {
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             {
@@ -192,7 +193,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     Parameters = blittableParams,
                     CreationOptions = creation,
                     UserPrompt = prompt
-                }, changeVector: null);
+                }, changeVector: null, cancelPendingActionTools: cancelPendingActionTools);
 
                 var result = await handler.HandleRequestAsync(context, CancellationToken.None);
                 LastReportedChangeVector = handler.ReportedChangeVector;

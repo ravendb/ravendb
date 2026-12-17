@@ -27,11 +27,9 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? MaxModelIterationsPerCall { get; set; }
 
     /// <summary>
-    /// When set to <c>true</c>, the server snapshots the conversation document and all
-    /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
-    /// turn left behind. A conversation read back then marks the questions it can be taken back to,
-    /// see <see cref="Operations.AI.Agents.AiConversationMessagesResult.SnapshotEachTurn"/>.
-    /// A conversation created without it keeps no points and cannot be rewound at all.
+    /// When set to <c>true</c>, every question the conversation is asked keeps the state it was asked
+    /// in - the conversation document and all its sub-conversations - so the conversation can be taken
+    /// back to it. A conversation created without it keeps no points and cannot be rewound at all.
     ///
     /// <para>
     /// It is settled when the conversation is created and belongs to it from then on: a later turn

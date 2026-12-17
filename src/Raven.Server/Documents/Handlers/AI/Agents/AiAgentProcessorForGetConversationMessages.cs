@@ -94,7 +94,18 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
             var conversation = ConversationDocument.ToDocument(conversationId, content, maxModelIterationsPerCall: 0, cloneMessages: false);
 
             if (theOpening)
+            {
+                // the opening is not stored anywhere: it is what is left of the live document once the
+                // questions are cut away, so the document has to still hold the path back to it
+                if (conversation.OnlyTheOpeningComesBefore(seq.Value) == false)
+                {
+                    throw new BadRequestException(
+                        $"Conversation '{conversationId}' no longer holds what came before message {seq.Value}: " +
+                        "the messages it opened with were trimmed away, and its opening cannot be shown.");
+                }
+
                 conversation.TakeBackToTheOpening(seq.Value);
+            }
 
             var collector = new Collector(context, RequestHandler.Database.DocumentsStorage, conversation, pageSize, detailLevel, before, after);
             collector.Collect();

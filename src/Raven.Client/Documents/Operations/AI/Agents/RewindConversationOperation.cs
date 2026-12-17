@@ -69,7 +69,6 @@ public class RewindConversationOperation : IMaintenanceOperation<AiForkConversat
         {
             url = $"{node.Url}/databases/{node.Database}/ai/agent/rewind";
 
-            // a rewind is a copy of the conversation into itself, and says so
             var body = new ForkConversationRequestBody
             {
                 SourceConversationId = _conversationId,

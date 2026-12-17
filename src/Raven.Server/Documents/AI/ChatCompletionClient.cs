@@ -865,7 +865,7 @@ public class ChatCompletionClient : IDisposable
             public const string SubConversationId = "subConversationId";
             public const string ToolName = "toolName";
 
-            // the snapshot a turn took before it ran, put on the last message written before it
+            // the point of the state a question was asked in, written onto that question
             public const string SnapshotToken = "snapshotToken";
         }
 
