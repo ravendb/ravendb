@@ -507,6 +507,51 @@ export const SaveAgentsPartly: Story = {
     },
 };
 
+// The confirmation shows what each agent reads, warns about whole collections and names the tools that were refused.
+export const SaveAgentsConfirm: Story = {
+    beforeEach: () =>
+        seedPlan({
+            ...FAST_PLANNER,
+            scenarios: sampleAgentScenarios,
+            entries: {
+                ...builtAgentPlanEntries(),
+                [PRODUCTS_SCENARIO]: {
+                    scenario: sampleAgentScenarios[1],
+                    config: {
+                        ...sampleAgentConfiguration,
+                        name: PRODUCTS_SCENARIO,
+                        queries: [
+                            {
+                                name: "FindProducts",
+                                description: "Finds products of the catalog.",
+                                query: `from "Products" select Name, PricePerUnit`,
+                            },
+                            {
+                                name: "ListCategories",
+                                description: "Lists the categories of the catalog.",
+                                query: `from "Categories"`,
+                            },
+                        ],
+                    },
+                    errors: [{ tool: "ListProductsInStock", error: "The query does not compile." }],
+                    version: 1,
+                    status: "Registered",
+                },
+            },
+        }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const saveAgents = await canvas.findByRole("button", { name: "Save agents" });
+
+        await waitFor(() => expect(saveAgents).toBeEnabled());
+        await userEvent.click(saveAgents);
+        const dialog = await screen.findByRole("alertdialog", { name: "Save 2 agents to your app?" });
+        expect(within(dialog).getByText(/can read every document in Products/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/Not saved: ListProductsInStock/)).toBeInTheDocument();
+    },
+};
+
 const LONG_AGENT_NAME = "Order history, returns and refunds assistant for business customers in the EMEA region";
 
 // Names from the plan can be long, or one long word, and the confirmation still reads well.

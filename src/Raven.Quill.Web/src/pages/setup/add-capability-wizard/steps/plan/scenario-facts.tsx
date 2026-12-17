@@ -58,7 +58,7 @@ export function ScenarioFacts({ scenario }: { scenario: ProposedScenario }) {
     );
 }
 
-function Fact({
+export function Fact({
     icon: Icon,
     label,
     className,
