@@ -11,22 +11,31 @@ using Sparrow.Json;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
-internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHandlerProcessor<DatabaseRequestHandler, DocumentsOperationContext>
+/// <summary>
+/// Copies a conversation as it stood when the named question was asked. A rewind is the same thing
+/// written back over the conversation it came from, so the two differ by one question: whether the
+/// caller may name where the copy goes.
+/// </summary>
+internal sealed class AiAgentProcessorForCopyConversation : AbstractDatabaseHandlerProcessor<DatabaseRequestHandler, DocumentsOperationContext>
 {
-    public AiAgentProcessorForForkConversation([NotNull] DatabaseRequestHandler requestHandler) : base(requestHandler)
+    private readonly bool _theTargetIsTheSource;
+
+    public AiAgentProcessorForCopyConversation([NotNull] DatabaseRequestHandler requestHandler, bool theTargetIsTheSource) : base(requestHandler)
     {
+        _theTargetIsTheSource = theTargetIsTheSource;
     }
+
+    private string What => _theTargetIsTheSource ? "rewound" : "forked";
 
     public override async ValueTask ExecuteAsync()
     {
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         {
-            var json = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "fork-conversation");
+            var json = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "copy-conversation");
             var body = JsonDeserializationServer.ForkConversationRequestBody(json);
-            body.Validate(theTargetMustBeTheSource: false);
+            body.Validate(_theTargetIsTheSource);
 
             var sourceConversationId = body.SourceConversationId;
-            var newConversationId = body.NewConversationId;
             var expectedChangeVector = body.ExpectedChangeVector;
             var seq = body.Seq;
 
@@ -47,7 +56,7 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                     metadata.TryGet(Constants.Documents.Metadata.Collection, out string collection) == false ||
                     string.Equals(collection, Constants.Documents.Collections.AiAgentConversationCollection, StringComparison.OrdinalIgnoreCase) == false)
                 {
-                    throw new BadRequestException($"'{sourceConversationId}' is not a conversation; only a conversation can be forked.");
+                    throw new BadRequestException($"'{sourceConversationId}' is not a conversation; only a conversation can be {What}.");
                 }
 
                 var conversation = ConversationDocument.ToDocument(sourceConversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
@@ -55,12 +64,15 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                 point = ConversationPoints.Of(context, storage, conversation, seq);
             }
 
-            // resolving a cluster identity is a raft command, so it has to happen before the transaction
-            newConversationId = await ConversationHandler.GetDocumentIdAsync(
-                RequestHandler.ServerStore, RequestHandler.Database, newConversationId, RequestHandler.GetRaftRequestIdFromQuery());
+            var targetId = sourceConversationId;
+            if (_theTargetIsTheSource == false)
+            {
+                // resolving a cluster identity is a raft command, so it has to happen before the transaction
+                targetId = await ConversationHandler.GetDocumentIdAsync(
+                    RequestHandler.ServerStore, RequestHandler.Database, body.NewConversationId, RequestHandler.GetRaftRequestIdFromQuery());
+            }
 
-            var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, newConversationId, point.Revisions,
-                expectedChangeVector, seq);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, targetId, point.Revisions, expectedChangeVector, seq);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
