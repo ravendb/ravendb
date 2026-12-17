@@ -63,7 +63,7 @@ export function ImportConfigDialog({ disabled }: ImportConfigDialogProps) {
                     <TooltipContent>Reuse a saved connection and table mapping.</TooltipContent>
                 </Tooltip>
             </TooltipProvider>
-            <DialogContent showCloseButton={!importMutation.isPending}>
+            <DialogContent showCloseButton={!importMutation.isPending} className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>Import configuration</DialogTitle>
                     <DialogDescription>
@@ -88,7 +88,9 @@ export function ImportConfigDialog({ disabled }: ImportConfigDialogProps) {
                     />
                 )}
 
-                {importMutation.isError && <WizardErrorAlert error={importMutation.error} />}
+                {importMutation.isError && (
+                    <WizardErrorAlert error={importMutation.error} detailsClassName="max-h-none overflow-visible" />
+                )}
             </DialogContent>
         </Dialog>
     );
