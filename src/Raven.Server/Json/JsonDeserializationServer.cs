@@ -88,7 +88,6 @@ using Raven.Server.Web.System.Processors.Studio;
 using Sparrow.Json;
 using BackupConfiguration = Raven.Client.Documents.Operations.Backups.BackupConfiguration;
 using DatabasesInfo = Raven.Client.ServerWide.Operations.DatabasesInfo;
-using FacetSetup = Raven.Client.Documents.Queries.Facets.FacetSetup;
 using MigrationConfiguration = Raven.Server.Smuggler.Migration.MigrationConfiguration;
 using StudioConfiguration = Raven.Client.Documents.Operations.Configuration.StudioConfiguration;
 
@@ -234,9 +233,6 @@ namespace Raven.Server.Json
 
         [JsonDeserializer]
         internal static partial LegacyIndexDefinition LegacyIndexDefinition(BlittableJsonReaderObject json);
-
-        [JsonDeserializer]
-        public static partial FacetSetup FacetSetup(BlittableJsonReaderObject json);
 
         [JsonDeserializer]
         public static partial LatestVersionCheck.VersionInfo LatestVersionCheckVersionInfo(BlittableJsonReaderObject json);
