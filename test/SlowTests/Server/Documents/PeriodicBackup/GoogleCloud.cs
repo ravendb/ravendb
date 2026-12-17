@@ -104,6 +104,60 @@ namespace SlowTests.Server.Documents.PeriodicBackup
             }
         }
 
+        [GoogleCloudRetryFact]
+        public async Task list_objects_page_returns_folders_and_pages()
+        {
+            var root = $"{nameof(list_objects_page_returns_folders_and_pages)}-{Guid.NewGuid()}";
+            var keys = new[] { $"{root}/a/1", $"{root}/a/2", $"{root}/b/1", $"{root}/c/1", $"{root}/file" };
+
+            using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+            using (var client = new RavenGoogleCloudClient(GoogleCloudRetryFactAttribute.GoogleCloudSettings, DefaultConfiguration, cancellationToken: cts.Token))
+            {
+                try
+                {
+                    foreach (var key in keys)
+                        await client.UploadObjectAsync(key, new MemoryStream(Encoding.UTF8.GetBytes("123")));
+
+                    // folders, paged
+                    var folders = new List<string>();
+                    var files = new List<string>();
+                    string pageToken = null;
+                    var pages = 0;
+                    do
+                    {
+                        var page = client.ListObjectsPage($"{root}/", "/", pageSize: 2, pageToken: pageToken);
+                        folders.AddRange(page.Folders);
+                        files.AddRange(page.Files);
+                        pageToken = page.NextPageToken;
+                        pages++;
+                    } while (pageToken != null);
+
+                    Assert.True(pages > 1, $"Expected more than one page, got {pages}");
+                    Assert.Equal(new[] { $"{root}/a/", $"{root}/b/", $"{root}/c/" }, folders);
+                    Assert.Equal(new[] { $"{root}/file" }, files);
+
+                    // files in a folder, with a start offset
+                    var inFolder = client.ListObjectsPage($"{root}/a/", pageSize: 1, startOffset: $"{root}/a/2");
+                    Assert.Equal(new[] { $"{root}/a/2" }, inFolder.Files);
+                    Assert.Null(inFolder.NextPageToken);
+                }
+                finally
+                {
+                    foreach (var key in keys)
+                    {
+                        try
+                        {
+                            await client.DeleteObjectAsync(key);
+                        }
+                        catch (Exception)
+                        {
+                            // ignored
+                        }
+                    }
+                }
+            }
+        }
+
         private async Task<bool> IsFileNameInCloudObjects(RavenGoogleCloudClient client, string fileName)
         {
             var cloudObjects = await client.ListObjectsAsync();
