@@ -207,6 +207,17 @@ describe("BackupActivityPage", () => {
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
 
         expect(getTimeline).toHaveBeenCalledTimes(1);
+
+        await fireClick(filterBar.getByRole("button", { name: "Status" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Failed \d+$/ }));
+        await fireClick(filterBar.getByRole("button", { name: "Back to filters" }));
+        await fireClick(filterBar.getByRole("button", { name: "Node" }));
+        await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
+        await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
+        await fireClick(screen.getByTitle('Clear "Node" filter'));
+        await fireClick(screen.getByTitle('Change "Status" filter'));
+
+        await waitFor(() => expect(getTimeline).toHaveBeenLastCalledWith(expect.objectContaining({ nodeTags: [] })));
     });
 
     it("loads the latest backups again on refresh and stays zoomed in", async () => {
@@ -376,40 +387,44 @@ describe("BackupActivityPage", () => {
         expect(await screen.findByText(expectedRange)).toBeInTheDocument();
     });
 
-    it("ignores the responses to older filters that come after the responses to newer ones", async () => {
+    it("ignores the timeline responses to older filters that come after the responses to newer ones", async () => {
         const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
         const filterBar = getFilterBar(screen);
         await showList(screen, fireClick);
         await screen.findByText(/^1-25 of [\d,]+$/);
 
-        const getHistory = mockServices.tasksService.getMock("getBackupHistory");
         const getTimeline = mockServices.tasksService.getMock("getBackupHistoryTimeline");
-        const staleHistory = holdNextResponse(getHistory);
         const staleTimeline = holdNextResponse(getTimeline, (timeline) => ({ ...timeline, RetentionPeriodInDays: 90 }));
 
         await fireClick(filterBar.getByRole("button", { name: "Filter backups" }));
         await fireClick(filterBar.getByRole("button", { name: "Node" }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Node C/ }));
         await fireClick(filterBar.getByRole("checkbox", { name: /^Node A/ }));
-
-        const newerGroupCount: number = (await getHistory.mock.results.at(-1).value).Groups.length;
-        expect(newerGroupCount).toBeGreaterThan(25);
         expect(await screen.findByText("1-25 of 25+")).toBeInTheDocument();
 
-        await act(() => Promise.all([staleHistory.release(), staleTimeline.release()]));
-        await fireClick(screen.getByRole("button", { name: "Next page" }));
-
-        const secondPageGroupCount: number = (await getHistory.mock.results.at(-1).value).Groups.length;
-        const expectedSecondPageRange =
-            secondPageGroupCount > 25
-                ? "26-50 of 50+"
-                : `26-${25 + secondPageGroupCount} of ${25 + secondPageGroupCount}`;
-        expect(await screen.findByText(expectedSecondPageRange)).toBeInTheDocument();
-
-        await fireClick(filterBar.getByRole("button", { name: /^Filter backups/ }));
+        await act(() => staleTimeline.release());
+        await fireClick(filterBar.getByRole("button", { name: "Back to filters" }));
         await fireClick(filterBar.getByRole("button", { name: "Timespan" }));
 
         expect(filterBar.getByRole("button", { name: "30 days (retention period)" })).toBeInTheDocument();
+    });
+
+    it("keeps the total of the newer list response when an older one comes after it", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(<Default />);
+        await showList(screen, fireClick);
+        const totalCount = (await screen.findByText(/^1-25 of [\d,]+$/)).textContent.split(" of ")[1];
+
+        const getHistory = mockServices.tasksService.getMock("getBackupHistory");
+        const staleHistory = holdNextResponse(getHistory, (history) => ({ ...history, TotalResults: 999_999 }));
+
+        await fireClick(getRefreshButton(screen));
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+        expect(await screen.findByText(`26-50 of ${totalCount}`)).toBeInTheDocument();
+
+        await act(() => staleHistory.release());
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        expect(await screen.findByText(new RegExp(`^51-\\d+ of ${totalCount}$`))).toBeInTheDocument();
     });
 
     it("filters by the backup type shown in the table", async () => {

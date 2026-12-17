@@ -54,7 +54,12 @@ export function PaginationBar({ pagination, className }: PaginationBarProps) {
                     </>
                 )}
             </div>
-            <PageNavigation page={page} totalPages={totalPages} onPageChange={pagination.onPageChange} />
+            <PageNavigation
+                page={page}
+                totalPages={totalPages}
+                onPageChange={pagination.onPageChange}
+                isTotalUnknown={pagination.totalCount == null}
+            />
         </div>
     );
 }
@@ -64,18 +69,27 @@ interface PageNavigationProps {
     totalPages: number;
     onPageChange: (page: number) => void;
     isSimple?: boolean;
+    isTotalUnknown?: boolean;
     className?: string;
 }
 
 const MIN_PAGES_FOR_SIMPLE_FIRST_AND_LAST_BUTTONS = 5;
 
-export function PageNavigation({ page, totalPages, onPageChange, isSimple, className }: PageNavigationProps) {
+export function PageNavigation({
+    page,
+    totalPages,
+    onPageChange,
+    isSimple,
+    isTotalUnknown,
+    className,
+}: PageNavigationProps) {
     if (isSimple && totalPages <= 1) {
         return null;
     }
 
     const lastPage = Math.max(totalPages, 1);
     const hasFirstAndLastButtons = !isSimple || lastPage >= MIN_PAGES_FOR_SIMPLE_FIRST_AND_LAST_BUTTONS;
+    const hasLastButton = hasFirstAndLastButtons && !isTotalUnknown;
 
     return (
         <div className={classNames("page-navigation d-flex align-items-center gap-1", className)}>
@@ -88,11 +102,13 @@ export function PageNavigation({ page, totalPages, onPageChange, isSimple, class
             <PageButton title="Previous page" isDisabled={page <= 1} onClick={() => onPageChange(page - 1)}>
                 <Icon icon="chevron-left" margin="m-0" />
             </PageButton>
-            {isSimple ? (
+            {isTotalUnknown && <small className="text-muted mx-1 text-nowrap">Page {page.toLocaleString()}</small>}
+            {!isTotalUnknown && isSimple && (
                 <small className="text-muted mx-1 text-nowrap">
                     Page {page.toLocaleString()} of {lastPage.toLocaleString()}
                 </small>
-            ) : (
+            )}
+            {!isTotalUnknown && !isSimple && (
                 <>
                     <small className="text-muted ms-1">Page</small>
                     <PageInput page={page} totalPages={lastPage} onPageChange={onPageChange} />
@@ -102,7 +118,7 @@ export function PageNavigation({ page, totalPages, onPageChange, isSimple, class
             <PageButton title="Next page" isDisabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
                 <Icon icon="chevron-right" margin="m-0" />
             </PageButton>
-            {hasFirstAndLastButtons && (
+            {hasLastButton && (
                 <PageButton title="Last page" isDisabled={page >= lastPage} onClick={() => onPageChange(lastPage)}>
                     <Icon icon="chevron-right" margin="m-0" />
                     <Icon icon="chevron-right" margin="m-0" className="double-chevron" />

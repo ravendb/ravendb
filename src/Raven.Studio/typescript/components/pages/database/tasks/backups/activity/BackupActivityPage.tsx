@@ -72,12 +72,6 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
 
     const { isLoading, isRefreshing, trackLoading, startRefresh } = useLoadingTracker();
 
-    const refresh = () => {
-        startRefresh();
-        refreshNow();
-        setRefreshKey((key) => key + 1);
-    };
-
     const [retentionPeriodInDays, setRetentionPeriodInDays] = useState<number>(null);
     const { filters, hasActiveFilters, timespanInDays, setTaskName, getFilterCategories } = useBackupHistoryFilters(
         refreshNow,
@@ -91,6 +85,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
     const [viewMode, setViewMode] = useState<BackupActivityViewMode>("timeline");
     const isListView = viewMode === "list";
     const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
+    const [isFilterChipOpen, setIsFilterChipOpen] = useState(false);
 
     const timelineState = useBackupHistoryTimeline({
         databaseName,
@@ -98,11 +93,20 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
         now,
         timespanInDays,
         refreshKey,
-        isEnabled: !isListView || isFilterMenuOpen,
+        isEnabled: !isListView || isFilterMenuOpen || isFilterChipOpen,
         trackLoading,
         onTimelineLoaded: (loaded) => setRetentionPeriodInDays(loaded.RetentionPeriodInDays),
     });
-    const { containerRef, zoom, serverQuery, asyncTimeline } = timelineState;
+    const { containerRef, zoom, stepInMs, serverQuery, asyncTimeline } = timelineState;
+    const canRefreshLoad = isListView || stepInMs != null;
+
+    const refresh = () => {
+        if (canRefreshLoad) {
+            startRefresh();
+        }
+        refreshNow();
+        setRefreshKey((key) => key + 1);
+    };
     const timeline = asyncTimeline.result?.timeline;
     const filterCategories = getFilterCategories(timeline ? getFilterCounts(timeline.Counts) : null);
     const timelineUnreachableNodes = isListView ? [] : (timeline?.UnreachableNodes ?? []);
@@ -239,7 +243,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                     "backup-history-view-container-timeline": !isListView,
                 })}
             >
-                <FilterChips categories={filterCategories} />
+                <FilterChips categories={filterCategories} onToggle={setIsFilterChipOpen} />
                 <UnreachableNodeAlerts nodes={timelineUnreachableNodes} />
                 {isListView && asyncTimeline.status === "error" && (
                     <RichAlert variant="warning">
