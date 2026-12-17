@@ -11,7 +11,7 @@ export function normalizeDiscoverSchemas(schemas: string[] | undefined): string[
     return [...new Set((schemas ?? []).map((schema) => schema.trim()).filter(Boolean))];
 }
 
-/** Discovers source tables. An empty schema list means the connection's default schema. */
+/** Discovers source tables. An empty schema list means the connection's default schema, or every schema on Oracle. */
 export function discoverTables(
     connection: Pick<AppFormData["externalConnection"], "provider" | "mode" | "fields" | "connectionString">,
     schemas: string[],

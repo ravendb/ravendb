@@ -69,7 +69,9 @@ export function buildEditAppSeed(
         },
         editedApp: {
             slug: app.slug,
-            discoverSchemas: appliedPlan ? appliedPlan.draft.discoverSchemas : collectConfigSchemas(configTables),
+            discoverSchemas: appliedPlan
+                ? appliedPlan.draft.discoverSchemas
+                : collectConfigSchemas(provider, configTables),
             initialSelectedTables: selectedTables,
             planner: appliedPlan
                 ? {
