@@ -185,10 +185,16 @@ interface FilterChipsProps {
     categories: FilterCategory[];
     className?: string;
     children?: ReactNode;
+    onToggle?: (isOpen: boolean) => void;
 }
 
-export function FilterChips({ categories, className, children }: FilterChipsProps) {
+export function FilterChips({ categories, className, children, onToggle }: FilterChipsProps) {
     const [openChipKey, setOpenChipKey] = useState<string>(null);
+
+    const toggleChip = (key: string, isOpen: boolean) => {
+        setOpenChipKey(isOpen ? key : null);
+        onToggle?.(isOpen);
+    };
 
     const visibleCategories = categories.filter(
         (category) => category.key === openChipKey || isFilterCategoryActive(category)
@@ -205,7 +211,7 @@ export function FilterChips({ categories, className, children }: FilterChipsProp
                     key={category.key}
                     category={category}
                     isOpen={category.key === openChipKey}
-                    setIsOpen={(isOpen) => setOpenChipKey(isOpen ? category.key : null)}
+                    setIsOpen={(isOpen) => toggleChip(category.key, isOpen)}
                 />
             ))}
             {children}
