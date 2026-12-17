@@ -107,6 +107,7 @@ public sealed unsafe partial class IndexSearcher : IDisposable
     private Tree _multipleTermsInField;
     private Tree _fieldsTree;
     private Tree _entriesToTermsTree;
+    private Tree _entriesToTermsMaxTree;
     private Tree _entriesToSpatialTree;
     private Tree _nullPostingListsTree;
     private Tree _nonExistingPostingListsTree;
@@ -669,6 +670,12 @@ public sealed unsafe partial class IndexSearcher : IDisposable
     public Lookup<Int64LookupKey> EntriesToTermsReader(Slice name)
     {
         return _entriesToTermsTree != null && _entriesToTermsTree.TryGetLookupFor<Int64LookupKey>(name, out var lookup) ? lookup : null;
+    }
+
+    public Lookup<Int64LookupKey> EntriesToTermsMaxReader(Slice name)
+    {
+        _entriesToTermsMaxTree ??= _transaction.ReadTree(Constants.IndexWriter.EntriesToTermsMaxSlice);
+        return _entriesToTermsMaxTree != null && _entriesToTermsMaxTree.TryGetLookupFor<Int64LookupKey>(name, out var lookup) ? lookup : null;
     }
 
     

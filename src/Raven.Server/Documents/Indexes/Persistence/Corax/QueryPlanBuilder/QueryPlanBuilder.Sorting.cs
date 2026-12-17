@@ -26,7 +26,9 @@ internal static partial class QueryPlanBuilder
     private static void TrySetSortSeekHint(CompiledPlan plan, QueryExecution exec, ResolutionContext walkerCtx, CompiledQueryMatch match)
     {
         var sortExec = exec.SortSeekClause;
-        if (sortExec is null)
+        // a walk started at the bound meets a multi-valued document at a value in range, while its sort key can lie outside the range;
+        // checked per execution, as a cached plan may predate the field turning multi-valued
+        if (sortExec is null || walkerCtx.IndexSearcher.HasMultipleTermsInField(sortExec.Clause.ResolvedFieldName ?? sortExec.Clause.FieldName))
             return;
 
         var packed = sortExec.PackedParamValue;
@@ -232,12 +234,13 @@ internal static partial class QueryPlanBuilder
     }
 
     // The pinned slots this execution drops; BuildResolver folds it into the plan cache key.
-    internal static ushort ComputeSortElisionMask(SortMetadataTemplate sortTemplate, List<ClauseExecution> executions)
+    internal static ushort ComputeSortElisionMask(SortMetadataTemplate sortTemplate, List<ClauseExecution> executions, global::Corax.Querying.IndexSearcher indexSearcher)
     {
         ushort dropMask = 0;
         foreach (var e in executions)
         {
-            if (e.IsSentinel || e.Clause.PinnedSortSlot < 0)
+            // checked per execution, as a cached template may predate the field turning multi-valued
+            if (e.IsSentinel || e.Clause.PinnedSortSlot < 0 || indexSearcher.HasMultipleTermsInField(e.Clause.FieldName))
                 continue;
 
             if (PinReadsSameRepresentation(e.TermValueType, sortTemplate.Prebuilt[e.Clause.PinnedSortSlot].FieldType))
@@ -334,7 +337,10 @@ internal static partial class QueryPlanBuilder
                         || indexSearcher.GetDistinctTermCountInField(fieldMeta) == 0 // no entries at all
                         || indexSearcher.HasAnyNonExistingEntries(fieldMeta)
                         || indexSearcher.AssumeMultipleTermsInEveryField
-                        || indexSearcher.SortFieldTreeCoversAllEntries(fieldMeta, p.FieldType) == false;
+                        || indexSearcher.SortFieldTreeCoversAllEntries(fieldMeta, p.FieldType) == false
+                        // an older index keeps rows that are not the sort key of a multi-valued document, so only the in-memory sort orders it consistently
+                        || (builderParameters.Index.Definition.Version < IndexDefinitionBaseServerSide.IndexVersion.CoraxCanonicalSortRows
+                            && indexSearcher.HasMultipleTermsInField(fieldMeta));
                     result[target] = new OrderMetadata(fieldMeta, p.Ascending, p.FieldType, p.NullsSortMode, mayHaveMissingEntries);
                     break;
                 }

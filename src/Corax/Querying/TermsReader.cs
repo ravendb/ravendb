@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Intrinsics;
 using Sparrow;
-using Sparrow.Server;
 using Sparrow.Server.Utils;
 using Voron;
 using Voron.Data.BTrees;
@@ -21,10 +20,6 @@ public unsafe struct TermsReader : IDisposable
     private readonly Lookup<Int64LookupKey> _lookup;
     private readonly CompactKeyCacheScope _xKeyScope, _yKeyScope;
 
-    private const int CacheSize = 64;
-    private readonly (long Key, UnmanagedSpan Term)* _cache;
-    private ByteStringContext<ByteStringMemoryCache>.InternalScope _cacheScope;
-    private Page _lastPage;
     private readonly long _dictionaryId;
     private ContextBoundNativeList<long> _pagesToPrefetch;
     private ContextBoundNativeList<long> _termsLocation;
@@ -33,11 +28,6 @@ public unsafe struct TermsReader : IDisposable
     public TermsReader([NotNull] LowLevelTransaction llt, [NotNull] Tree entriesToTermsTree, Slice name)
     {
         _llt = llt;
-        _cacheScope = _llt.Allocator.Allocate(sizeof((long, UnmanagedSpan)) * CacheSize, out var bs);
-        bs.Clear();
-        _lastPage = new();
-        _cache = ((long, UnmanagedSpan)*)bs.Ptr;
-        
         entriesToTermsTree.TryGetLookupFor(name, out _lookup);
         
         _xKeyScope = new CompactKeyCacheScope(_llt);
@@ -158,14 +148,6 @@ public unsafe struct TermsReader : IDisposable
         return xTerm;
     }
 
-    public void GetDecodedTermsByIds(long dictionaryId, long xIds, out ReadOnlySpan<byte> xTerm, long yIds, out ReadOnlySpan<byte> yTerm)
-    {
-        var xKey = GetTerm(xIds);
-        var yKey = GetTerm(yIds);
-        DecodeKey(_xKeyScope, xKey.Address, xKey.Length, dictionaryId, out xTerm);
-        DecodeKey(_yKeyScope, yKey.Address, yKey.Length, dictionaryId, out yTerm);
-    }
-    
     public void GetDecodedTerms(long dictionaryId, UnmanagedSpan x, out ReadOnlySpan<byte> xTerm, UnmanagedSpan y, out ReadOnlySpan<byte> yTerm)
     {
         // we have to do this so we won't get both terms from the same scope, maybe overwriting one another
@@ -180,43 +162,12 @@ public unsafe struct TermsReader : IDisposable
         scope.Key.Set(encodedKeyLengthInBits, ptr+1, dictionaryId);
         term = scope.Key.Decoded();
     }
-
-
-    public UnmanagedSpan GetTerm(long entryId, long nullTermId = -1, long nonExistingTermId = -1)
-    {
-        var idx = (uint)Hashing.Mix(entryId) % CacheSize;
-        ref (long Key, UnmanagedSpan Value) cache = ref _cache[idx];
-
-        if (cache.Key == entryId)
-        {
-            return cache.Value;
-        }
-
-        var hasValue = _lookup.TryGetValue(entryId, out var termId);
-        if (hasValue && (termId == nullTermId || termId == nonExistingTermId))
-        {
-            cache = (entryId, default);
-            return default;
-        }
-        
-        
-        UnmanagedSpan term = UnmanagedSpan.Empty;
-        if (hasValue)
-        {
-            var item = Container.MaybeGetFromSamePage(_llt, ref _lastPage, new ContainerEntryId(termId));
-            term = item.ToUnmanagedSpan();
-        }
-
-        cache = (entryId, term);
-        return term;
-    }
     
     public void Dispose()
     {
         _pagesToPrefetch.Dispose();
         _termsLocation.Dispose();
         _rawTermsContainer.Dispose();
-        _cacheScope.Dispose();
         _yKeyScope.Dispose();
         _xKeyScope .Dispose();
     }

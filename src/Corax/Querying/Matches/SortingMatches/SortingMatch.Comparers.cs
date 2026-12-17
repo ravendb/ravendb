@@ -15,7 +15,6 @@ using Sparrow.Server;
 using Sparrow.Server.Utils.VxSort;
 using Voron;
 using Voron.Data.Containers;
-using Voron.Data.Lookups;
 using Voron.Impl;
 using Voron.Util;
 
@@ -207,20 +206,14 @@ unsafe sealed partial class SortingMatch<TInner>
 
     private struct EntryComparerByTerm : IEntryComparer, IComparer<UnmanagedSpan>
     {
-        private long NonExistingTermContainerId;
-        private long NullTermContainerId;
         private CompactKeyComparer _cmpTerm;
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
 
         public Slice GetSortFieldName(SortingMatch<TInner> match) => match._orderMetadata.Field.FieldName;
 
         public void Init(SortingMatch<TInner> match)
         {
-            _lookup = match._searcher.EntriesToTermsReader(match._orderMetadata.Field.FieldName);
-            if (match._searcher.TryGetPostingListForNull(match._orderMetadata.Field.FieldName, out _, out NullTermContainerId) == false)
-                NullTermContainerId = SortingHelpers.InvalidTermId;
-            if (match._searcher.TryGetPostingListForNonExisting(match._orderMetadata.Field.FieldName, out _, out NonExistingTermContainerId) == false)
-                NonExistingTermContainerId = SortingHelpers.InvalidTermId;
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata.Field, MatchCompareFieldType.Sequence, match._orderMetadata.Ascending, match._nullFirst);
         }
 
 
@@ -228,15 +221,14 @@ unsafe sealed partial class SortingMatch<TInner>
             UnmanagedSpan* batchTerms,
             bool descending)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
 
             match._cancellationToken.ThrowIfCancellationRequested();
-            _lookup.GetFor(batchResults, batchTermIds, SortingHelpers.MissingTermId);
-            SortingHelpers.ReplaceNullAndNonExistingTermIds(batchTermIds, NonExistingTermContainerId, NullTermContainerId, SortingHelpers.MissingTermId);
+            _keys.Read(batchResults, batchTermIds, SortingHelpers.MissingTermId);
 
             // Page-ordered fetch that leaves batchResults in entry-id order; the tie-break below depends on it.
             Container.GetAllSortedByPage(llt, batchTermIds, new Span<UnmanagedSpan>(batchTerms, batchTermIds.Length), pageLocator);
@@ -368,7 +360,7 @@ unsafe sealed partial class SortingMatch<TInner>
 
     private struct EntryComparerByLong : IEntryComparer, IComparer<UnmanagedSpan>
     {
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
 
         public Slice GetSortFieldName(SortingMatch<TInner> match)
         {
@@ -379,21 +371,21 @@ unsafe sealed partial class SortingMatch<TInner>
 
         public void Init(SortingMatch<TInner> match)
         {
-            _lookup = match._searcher.EntriesToTermsReader(GetSortFieldName(match));
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata.Field, MatchCompareFieldType.Integer, match._orderMetadata.Ascending, match._nullFirst);
         }
 
         public void SortBatch(SortingMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator, Span<long> batchResults, Span<long> batchTermIds,
             UnmanagedSpan* batchTerms,
             bool descending = false)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
             
             var missingValue = match._nullFirst ? long.MinValue : long.MaxValue;
-            _lookup.GetFor(batchResults, batchTermIds, missingValue);
+            _keys.Read(batchResults, batchTermIds, missingValue);
             match._cancellationToken.ThrowIfCancellationRequested();
             var heapSize = Math.Min(match._take, batchResults.Length);
             heapSize = heapSize <= 0 ? batchResults.Length : heapSize;
@@ -415,20 +407,20 @@ unsafe sealed partial class SortingMatch<TInner>
 
     private struct EntryComparerByDouble : IEntryComparer, IComparer<UnmanagedSpan>
     {
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
 
         public void SortBatch(SortingMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator, Span<long> batchResults, Span<long> batchTermIds,
             UnmanagedSpan* batchTerms,
             bool descending = false)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
 
             var missingValue = match._nullFirst ? double.MinValue : double.MaxValue;
-            _lookup.GetFor(batchResults, batchTermIds, BitConverter.DoubleToInt64Bits(missingValue));
+            _keys.Read(batchResults, batchTermIds, BitConverter.DoubleToInt64Bits(missingValue));
             match._cancellationToken.ThrowIfCancellationRequested();
             var heapSize = Math.Min(match._take, batchResults.Length);
             heapSize = heapSize <= 0 ? batchResults.Length : heapSize;
@@ -450,7 +442,7 @@ unsafe sealed partial class SortingMatch<TInner>
 
         public void Init(SortingMatch<TInner> match)
         {
-            _lookup = match._searcher.EntriesToTermsReader(GetSortFieldName(match));
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata.Field, MatchCompareFieldType.Floating, match._orderMetadata.Ascending, match._nullFirst);
         }
 
         public int Compare(UnmanagedSpan x, UnmanagedSpan y)
@@ -461,11 +453,9 @@ unsafe sealed partial class SortingMatch<TInner>
 
     private struct EntryComparerByTermAlphaNumeric : IEntryComparer, IComparer<UnmanagedSpan>
     {
-        public long NonExistingTermContainerId;
-        public long NullTermContainerId;
         private TermsReader _reader;
         private long _dictionaryId;
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
         private int _take;
         private ByteStringContext _allocator;
         public Slice GetSortFieldName(SortingMatch<TInner> match) => match._orderMetadata.Field.FieldName;
@@ -474,13 +464,9 @@ unsafe sealed partial class SortingMatch<TInner>
         {
             _reader = match._searcher.TermsReaderFor(match._orderMetadata.Field.FieldName);
             _dictionaryId = match._searcher.GetDictionaryIdFor(match._orderMetadata.Field.FieldName);
-            _lookup = match._searcher.EntriesToTermsReader(match._orderMetadata.Field.FieldName);
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata.Field, MatchCompareFieldType.Alphanumeric, match._orderMetadata.Ascending, match._nullFirst);
             _take = match._take;
             _allocator = match._searcher.Allocator;
-            if (match._searcher.TryGetPostingListForNull(match._orderMetadata.Field.FieldName, out _, out NullTermContainerId) == false)
-                NullTermContainerId = SortingHelpers.InvalidTermId;
-            if (match._searcher.TryGetPostingListForNonExisting(match._orderMetadata.Field.FieldName, out _, out NonExistingTermContainerId) == false)
-                NonExistingTermContainerId = SortingHelpers.InvalidTermId;
         }
 
 
@@ -490,15 +476,14 @@ unsafe sealed partial class SortingMatch<TInner>
             UnmanagedSpan* batchTerms,
             bool descending = false)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
 
             match._cancellationToken.ThrowIfCancellationRequested();
-            _lookup.GetFor(batchResults, batchTermIds, SortingHelpers.MissingTermId);
-            SortingHelpers.ReplaceNullAndNonExistingTermIds(batchTermIds, NonExistingTermContainerId, NullTermContainerId, SortingHelpers.MissingTermId);
+            _keys.Read(batchResults, batchTermIds, SortingHelpers.MissingTermId);
             Container.GetAllSortedByPage(llt, batchTermIds, new Span<UnmanagedSpan>(batchTerms, batchTermIds.Length), pageLocator);
 
             var heapCapacity = _take == -1 ? batchResults.Length : Math.Min(_take, batchResults.Length);

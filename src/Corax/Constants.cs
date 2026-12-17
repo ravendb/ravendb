@@ -79,7 +79,7 @@ namespace Corax
             public static ReadOnlySpan<byte> LongTreeSuffix => "-L"u8;
 
             public static readonly Slice LargePostingListsSetSlice = Voron.Global.Constants.PostingList.PostingListRegister, PostingListsSlice,  EntryIdToLocationSlice, LastEntryIdSlice, 
-                StoredFieldsSlice, EntriesTermsContainerSlice, FieldsSlice, EntriesToSpatialSlice, EntriesToTermsSlice,
+                StoredFieldsSlice, EntriesTermsContainerSlice, FieldsSlice, EntriesToSpatialSlice, EntriesToTermsSlice, EntriesToTermsMaxSlice,
                 DynamicFieldsAnalyzersSlice, NumberOfTermsInIndex, MultipleTermsInField, NullPostingLists, NonExistingPostingLists, VectorFieldsRootPagesSlice, PaginationBasedOnEntryIdSupportStatus;
 
             public const int DynamicField = -2;
@@ -120,6 +120,7 @@ namespace Corax
                     Slice.From(ctx, "EntryIdToLocation", ByteStringType.Immutable, out EntryIdToLocationSlice);
                     Slice.From(ctx, "LastEntryId", ByteStringType.Immutable, out LastEntryIdSlice);
                     Slice.From(ctx, "EntriesToTerms", ByteStringType.Immutable, out EntriesToTermsSlice);
+                    Slice.From(ctx, "EntriesToTermsMax", ByteStringType.Immutable, out EntriesToTermsMaxSlice);
                     Slice.From(ctx, "EntriesToSpatial", ByteStringType.Immutable, out EntriesToSpatialSlice);
                     Slice.From(ctx, "DynamicFieldsAnalyzers", ByteStringType.Immutable, out DynamicFieldsAnalyzersSlice);
                     Slice.From(ctx, "NumberOfTermsInIndex", ByteStringType.Immutable, out NumberOfTermsInIndex);

@@ -93,7 +93,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
             _vectorChunkHighlightings[fieldName] = new VectorChunkHighlightingCapture(fieldName, taskId, minimumSimilarity, queryVectors);
         }
         private readonly ByteStringContext _allocator;
-        private readonly global::Voron.Impl.LowLevelTransaction _lowLevelTransaction;
+        protected readonly global::Voron.Impl.LowLevelTransaction _lowLevelTransaction;
 
         private readonly int _maxNumberOfOutputsPerDocument;
 
@@ -820,7 +820,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         var fetchedDocument = retriever.Get(ref retrieverInput, token);
                         if (fetchedDocument.Document != null)
                         {
-                            var qr = CreateQueryResult(ref identityTracker, fetchedDocument.Document, query, documentsContext, ref entryTermsReader, fieldsToFetch, compileResult.OrderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
+                            var qr = CreateQueryResult(ref identityTracker, fetchedDocument.Document, query, documentsContext, ref entryTermsReader, indexEntryId, fieldsToFetch, compileResult.OrderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
                             if (qr.Result is null)
                             {
                                 docsToLoad++;
@@ -833,7 +833,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         {
                             foreach (Document item in fetchedDocument.List)
                             {
-                                var qr = CreateQueryResult(ref identityTracker, item, query, documentsContext, ref entryTermsReader, fieldsToFetch, compileResult.OrderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
+                                var qr = CreateQueryResult(ref identityTracker, item, query, documentsContext, ref entryTermsReader, indexEntryId, fieldsToFetch, compileResult.OrderByFields, ref highlightings, skippedResults, ref hasProjections, ref markedAsSkipped);
                                 if (qr.Result is null)
                                 {
                                     docsToLoad++;
@@ -956,7 +956,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
         }
 
         protected virtual QueryResult CreateQueryResult<TDistinct, THasProjection, THighlighting>(ref IdentityTracker<TDistinct> tracker, Document document,
-            IndexQueryServerSide query, DocumentsOperationContext documentsContext, ref EntryTermsReader entryReader, FieldsToFetch highlightingFields, OrderMetadata[] orderByFields, ref THighlighting highlightings,
+            IndexQueryServerSide query, DocumentsOperationContext documentsContext, ref EntryTermsReader entryReader, long indexEntryId, FieldsToFetch highlightingFields, OrderMetadata[] orderByFields, ref THighlighting highlightings,
             Reference<long> skippedResults,
             ref THasProjection hasProjections, ref bool markedAsSkipped)
             where TDistinct : struct, IHasDistinct

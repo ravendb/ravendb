@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Corax.Mappings;
 using Corax.Querying.Matches.Meta;
 using Corax.Querying.Matches.SortingMatches.Meta;
 using Corax.Utils;
@@ -14,7 +13,6 @@ using Sparrow.Server;
 using Sparrow.Server.Utils.VxSort;
 using Voron;
 using Voron.Data.Containers;
-using Voron.Data.Lookups;
 using Voron.Impl;
 using Voron.Util;
 
@@ -25,7 +23,6 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 {
     private interface IEntryComparer : IComparer<int>, IComparer<UnmanagedSpan>
     {
-        Slice GetSortFieldName(SortingMultiMatch<TInner> match);
         void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId);
 
         void SortBatch<TComparer2, TComparer3>(SortingMultiMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator,
@@ -48,11 +45,6 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
         public Descending(TInnerCmp cmp)
         {
             this.cmp = cmp;
-        }
-
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match)
-        {
-            return cmp.GetSortFieldName(match);
         }
 
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
@@ -94,10 +86,6 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
     {
         private UnmanagedSpan<float> _scores;
         private int _comparerId;
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match)
-        {
-            throw new NotImplementedException("Scoring has no field name");
-        }
         
         
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
@@ -179,45 +167,39 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 
     private struct EntryComparerByTerm : IEntryComparer
     {
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
         private int _comparerId;
         private int _nullResult;
-        private long _nullTermContainerId;
-        private long _nonExistingTermContainerId;
         
         // An array for the field values on each of the secondary items, loaded eagerly to make the sorting faster
         private UnmanagedSpan* _resolvedTerms;
 
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match) => match._orderMetadata[_comparerId].Field.FieldName;
-
-
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {
             _comparerId = comparerId;
-            var fieldName = match._orderMetadata[_comparerId].Field.FieldName;
-            _lookup = match._searcher.EntriesToTermsReader(fieldName);
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata[_comparerId].Field, MatchCompareFieldType.Sequence, match._orderMetadata[_comparerId].Ascending, match.NullIsSmallest(_comparerId));
             _nullResult = match.NullIsSmallest(_comparerId) ? 1 : -1;
-
-            if (match._searcher.TryGetPostingListForNull(fieldName, out _, out _nullTermContainerId) == false)
-                _nullTermContainerId = -1;
-            if (match._searcher.TryGetPostingListForNonExisting(fieldName, out _, out _nonExistingTermContainerId) == false)
-                _nonExistingTermContainerId = -1;
 
             // comparerId == 0 is the primary key: it sorts via SortBatch (which resolves the term blobs itself),
             // never through Compare(int,int), and Init gets a default (empty) batch — so nothing to pre-resolve.
-            if (comparerId == 0 || _lookup == null) return;
+            if (comparerId == 0 || _keys.IsValid == false) return;
             
+            _resolvedTerms = ResolveTerms(match, batchResults, _keys);
+        }
+
+        internal static UnmanagedSpan* ResolveTerms(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, in SortKeyReader keys)
+        {
             var llt = match._searcher.Transaction.LowLevelTransaction;
             var termsScope = match._searcher.Allocator.Allocate(batchResults.Length * sizeof(UnmanagedSpan), out var termsBuffer);
             match.TrackSecondaryResolveScope(termsScope);
-            _resolvedTerms = (UnmanagedSpan*)termsBuffer.Ptr;
+            var resolvedTerms = (UnmanagedSpan*)termsBuffer.Ptr;
 
             // Transient term-id scratch: only needed to drive Container.GetAll, freed once the blobs are loaded.
             using var idScope = match._searcher.Allocator.Allocate(batchResults.Length, out Span<long> termIds);
-            _lookup.GetFor(batchResults, termIds, SortingHelpers.MissingTermId);
-            SortingHelpers.ReplaceNullAndNonExistingTermIds(termIds, _nonExistingTermContainerId, _nullTermContainerId, SortingHelpers.MissingTermId);
+            keys.Read(batchResults, termIds, SortingHelpers.MissingTermId);
             // Page-group the container reads; scatters back so _resolvedTerms[i] stays paired with batchResults[i]
-            Container.GetAllSortedByPage(llt, termIds, new Span<UnmanagedSpan>(_resolvedTerms, batchResults.Length), llt.PageLocator);
+            Container.GetAllSortedByPage(llt, termIds, new Span<UnmanagedSpan>(resolvedTerms, batchResults.Length), llt.PageLocator);
+            return resolvedTerms;
         }
 
         public void SortBatch<TComparer2, TComparer3>(SortingMultiMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator,
@@ -226,14 +208,13 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
             
-            _lookup.GetFor(batchResults, batchTermIds, SortingHelpers.MissingTermId);
-            SortingHelpers.ReplaceNullAndNonExistingTermIds(batchTermIds, _nonExistingTermContainerId, _nullTermContainerId, SortingHelpers.MissingTermId);
+            _keys.Read(batchResults, batchTermIds, SortingHelpers.MissingTermId);
             Container.GetAllSortedByPage(llt, batchTermIds, new Span<UnmanagedSpan>(batchTerms, batchTermIds.Length), pageLocator);
             match._token.ThrowIfCancellationRequested();
 
@@ -263,29 +244,23 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 
     private struct EntryComparerByLong : IEntryComparer
     {
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
         private int _comparerId;
         private long _missingValue;
         // Array holding the batched resolved secondary values
         private long* _resolved;
 
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match)
-        {
-            IndexFieldsMappingBuilder.GetFieldNameForLongs(match._searcher.Allocator, match._orderMetadata[_comparerId].Field.FieldName, out var lngName);
-            return lngName;
-        }
-
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {
             _comparerId = comparerId;
-            _lookup = match._searcher.EntriesToTermsReader(GetSortFieldName(match));
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata[_comparerId].Field, MatchCompareFieldType.Integer, match._orderMetadata[_comparerId].Ascending, match.NullIsSmallest(_comparerId));
             _missingValue = match.NullIsSmallest(_comparerId) ? long.MinValue : long.MaxValue;
 
-            if (comparerId == 0 || _lookup == null) return;
+            if (comparerId == 0 || _keys.IsValid == false) return;
             var scope = match._searcher.Allocator.Allocate(batchResults.Length * sizeof(long), out var buffer);
             match.TrackSecondaryResolveScope(scope);
             _resolved = (long*)buffer.Ptr;
-            _lookup.GetFor(batchResults, new Span<long>(_resolved, batchResults.Length), _missingValue);
+            _keys.Read(batchResults, new Span<long>(_resolved, batchResults.Length), _missingValue);
         }
 
         public void SortBatch<TComparer2, TComparer3>(SortingMultiMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator,
@@ -294,13 +269,13 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
             // load terms for documents
-            _lookup.GetFor(batchResults, batchTermIds, _missingValue);
+            _keys.Read(batchResults, batchTermIds, _missingValue);
 
             var heapSize = Math.Min(match._take, batchResults.Length);
             heapSize = heapSize < 0 ? batchResults.Length : heapSize;
@@ -323,7 +298,7 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 
         public int Compare(int x, int y)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
                 return 0;
 
             return _resolved[x].CompareTo(_resolved[y]);
@@ -333,8 +308,6 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
     private struct NullComparer : IEntryComparer
     {
         private const string NullComparerExceptionMessage = $"{nameof(NullComparer)} is for type-relaxation. You should not use it";
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match) => throw new NotSupportedException(NullComparerExceptionMessage);
-
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {
             //sometimes we can call init on this struct
@@ -356,7 +329,7 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
     {
         private long _missingValue;
         private int _comparerId;
-        private Lookup<Int64LookupKey> _lookup;
+        private SortKeyReader _keys;
         // Array holding the batched resolved values to sort on
         private long* _resolved;
 
@@ -366,14 +339,14 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
             // load terms for documents
             
-            _lookup.GetFor(batchResults, batchTermIds, _missingValue);
+            _keys.Read(batchResults, batchTermIds, _missingValue);
 
             var heapSize = Math.Min(match._take, batchResults.Length);
             heapSize = heapSize < 0 ? batchResults.Length : heapSize;
@@ -391,23 +364,17 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             heapSorter.Fill(batchResults, ref match._results, ref match._scoresResults, match._secondaryScoreBuffer);
         }
 
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match)
-        {
-            IndexFieldsMappingBuilder.GetFieldNameForDoubles(match._searcher.Allocator, match._orderMetadata[_comparerId].Field.FieldName, out var dblName);
-            return dblName;
-        }
-
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {
             _comparerId = comparerId;
-            _lookup = match._searcher.EntriesToTermsReader(GetSortFieldName(match));
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata[_comparerId].Field, MatchCompareFieldType.Floating, match._orderMetadata[_comparerId].Ascending, match.NullIsSmallest(_comparerId));
             _missingValue = BitConverter.DoubleToInt64Bits(match.NullIsSmallest(_comparerId) ? double.MinValue : double.MaxValue);
 
-            if (comparerId == 0 || _lookup == null) return;
+            if (comparerId == 0 || _keys.IsValid == false) return;
             var scope = match._searcher.Allocator.Allocate(batchResults.Length * sizeof(long), out var buffer);
             match.TrackSecondaryResolveScope(scope);
             _resolved = (long*)buffer.Ptr;
-            _lookup.GetFor(batchResults, new Span<long>(_resolved, batchResults.Length), _missingValue);
+            _keys.Read(batchResults, new Span<long>(_resolved, batchResults.Length), _missingValue);
         }
 
         public int Compare(UnmanagedSpan x, UnmanagedSpan y)
@@ -417,7 +384,7 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 
         public int Compare(int x, int y)
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
                 return 0;
 
             return BitConverter.Int64BitsToDouble(_resolved[x]).CompareTo(BitConverter.Int64BitsToDouble(_resolved[y]));
@@ -428,15 +395,11 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
     {
         private TermsReader _reader;
         private long _dictionaryId;
-        private Lookup<Int64LookupKey> _lookup;
-        private UnmanagedSpan<long> _batchResults;
+        private SortKeyReader _keys;
         private int _comparerId;
         private ByteStringContext _allocator;
-        private long _nullTermContainerId;
-        private long _nonExistingTermContainerId;
         private bool _nullFirst;
-
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match) => match._orderMetadata[_comparerId].Field.FieldName;
+        private UnmanagedSpan* _resolvedTerms;
 
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {
@@ -444,14 +407,13 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             var fieldName = match._orderMetadata[_comparerId].Field.FieldName;
             _reader = match._searcher.TermsReaderFor(fieldName);
             _dictionaryId = match._searcher.GetDictionaryIdFor(fieldName);
-            _lookup = match._searcher.EntriesToTermsReader(fieldName);
-            _batchResults = batchResults;
+            _keys = new SortKeyReader(match._searcher, match._orderMetadata[_comparerId].Field, MatchCompareFieldType.Alphanumeric, match._orderMetadata[_comparerId].Ascending, match.NullIsSmallest(_comparerId));
             _allocator = match._searcher.Allocator;
             _nullFirst = match.NullIsSmallest(_comparerId);
-            if (match._searcher.TryGetPostingListForNull(fieldName, out _, out _nullTermContainerId) == false)
-                _nullTermContainerId = SortingHelpers.InvalidTermId;
-            if (match._searcher.TryGetPostingListForNonExisting(fieldName, out _, out _nonExistingTermContainerId) == false)
-                _nonExistingTermContainerId = SortingHelpers.InvalidTermId;
+
+            if (comparerId == 0 || _keys.IsValid == false) return;
+
+            _resolvedTerms = EntryComparerByTerm.ResolveTerms(match, batchResults, _keys);
         }
 
         public void SortBatch<TComparer2, TComparer3>(SortingMultiMatch<TInner> match, LowLevelTransaction llt, PageLocator pageLocator,
@@ -460,14 +422,13 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
         {
-            if (_lookup == null) // field does not exist, so arbitrary sort order, whatever query said goes
+            if (_keys.IsValid == false) // field does not exist, so arbitrary sort order, whatever query said goes
             {
                 match._results.AddRange(batchResults);
                 return;
             }
 
-            _lookup.GetFor(batchResults, batchTermIds, SortingHelpers.MissingTermId);
-            SortingHelpers.ReplaceNullAndNonExistingTermIds(batchTermIds, _nonExistingTermContainerId, _nullTermContainerId, SortingHelpers.MissingTermId);
+            _keys.Read(batchResults, batchTermIds, SortingHelpers.MissingTermId);
             Container.GetAllSortedByPage(llt, batchTermIds, new Span<UnmanagedSpan>(batchTerms, batchTermIds.Length), pageLocator);
             var documents = MemoryMarshal.Cast<long, int>(batchTermIds)[..(batchTermIds.Length)];
             for (int i = 0; i < batchTermIds.Length; i++)
@@ -502,25 +463,11 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
 
         public int Compare(int x, int y)
         {
-            if (_lookup == null)
+            if (_keys.IsValid == false)
                 return 0;
 
-            Span<long> buffer = [_batchResults[x], _batchResults[y], -1, -1];
-            var swap = buffer[0] > buffer[1];
-            if (swap) 
-                buffer[..2].Reverse();
-            _lookup.GetFor(buffer[..2], buffer[2..], long.MinValue);
-            
-            if (swap) 
-                buffer[2..].Reverse();
-            
-            if (buffer[2] == _nullTermContainerId || buffer[2] == _nonExistingTermContainerId)
-                buffer[2] = long.MinValue;
-            if (buffer[3] == _nullTermContainerId || buffer[3] == _nonExistingTermContainerId)
-                buffer[3] = long.MinValue;
-
-            var xIsNull = buffer[2] == long.MinValue;
-            var yIsNull = buffer[3] == long.MinValue;
+            var xIsNull = _resolvedTerms[x].Address == null;
+            var yIsNull = _resolvedTerms[y].Address == null;
 
             if (xIsNull || yIsNull)
             {
@@ -530,7 +477,7 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
                     : (xIsNull ? 1 : -1);
             }
 
-            _reader.GetDecodedTermsByIds(_dictionaryId, _batchResults[x], out var xTerm, _batchResults[y], out var yTerm);
+            _reader.GetDecodedTerms(_dictionaryId, _resolvedTerms[x], out var xTerm, _resolvedTerms[y], out var yTerm);
             return AlphanumericalComparer.Instance.Compare(xTerm, yTerm);
         }
     }
@@ -542,8 +489,6 @@ public unsafe sealed partial class SortingMultiMatch<TInner>
         private int _comparerId;
         private UnmanagedSpan<long> _batchResults;
         private double _missingValueForInnerSorter;
-
-        public Slice GetSortFieldName(SortingMultiMatch<TInner> match) => match._orderMetadata[_comparerId].Field.FieldName;
 
         public void Init(SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, int comparerId)
         {

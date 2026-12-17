@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Voron;
-using Voron.Data.Containers;
 using Voron.Data.Lookups;
 using Voron.Util;
 
@@ -80,6 +79,8 @@ public partial class IndexWriter
                     var treeChanged = _fieldTree.CheckTreeStructureChanges();
                     _offsetAdjustment = 0;
                     int read = _fieldTree.BulkUpdateStart(keys, postingListIds, pageOffsets, out _curPage);
+                    for (int i = 0; i < read; i++)
+                        _writer._entriesToTermsTracker.InsertEntries(_indexedField.Storage.GetAsRef(entriesOffsets[i]), keys[i].ToLong());
                     FieldInserterHelper.PrefetchPostingListsPagesAndPrepareOrderedPostingListProcessingList(_writer, ref _postingListPagesProcessingBuffer, postingListIds[..read]);
                     _jobs.ResetAndEnsureCapacity(read);
                     _jobs.Count = read;
@@ -94,7 +95,7 @@ public partial class IndexWriter
                         
                         
                         ref var entries = ref _indexedField.Storage.GetAsRef(entriesOffsets[offset]);
-                        _jobs[offset] = ProcessSingleEntry(ref entries, ref keys[offset], sortedTerms[offset], postingListIds[offset], pageOffsets[offset]);
+                        _jobs[offset] = ProcessSingleEntry(ref entries, sortedTerms[offset], postingListIds[offset], pageOffsets[offset]);
                         entries.Dispose(_writer._entriesAllocator);
                     }
                     
@@ -116,11 +117,10 @@ public partial class IndexWriter
             _writer._entriesToTermsTracker.CommitCurrentDataFor(_fieldName);
         }
 
-        private LookupTreeOperationJob ProcessSingleEntry(ref EntriesModifications entries, ref TLookupKey key, TKey term, long postingListId, int pageOffset)
+        private LookupTreeOperationJob ProcessSingleEntry(ref EntriesModifications entries, TKey term, long postingListId, int pageOffset)
         {
             bool termFound = postingListId != Constants.IndexSearcher.InvalidId;
             Debug.Assert(termFound || entries.Removals.Count == 0, "Cannot remove entries from term that isn't already there");
-            _writer._entriesToTermsTracker.InsertEntries(entries, new ContainerEntryId(key.ToLong()));
             LookupTreeOperationJob result;
             if (entries.HasChanges)
             {

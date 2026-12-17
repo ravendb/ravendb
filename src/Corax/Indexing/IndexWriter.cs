@@ -901,7 +901,6 @@ namespace Corax.Indexing
         {
             _indexedEntries.Clear();
             _deletedEntries.Clear();
-            _entriesToTermsTracker.ClearEntriesForTerm();
 
             // We have to reset markers and root pages because we may have created new ones in the commit phase.
             _nullTermsMarkers = null;
@@ -923,7 +922,6 @@ namespace Corax.Indexing
             // PERF: Since we are resetting the entries allocator, we can avoid disposing every internal data structure
             // that uses the allocator internally. 
             _entriesAllocator.Reset();
-            _entriesToTermsTracker.Reset();
             _smallPostingListWorkingBuffer = new(_entriesAllocator);
 
             _tempListBuffer = new(_entriesAllocator);

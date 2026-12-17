@@ -740,7 +740,9 @@ internal static partial class QueryPlanBuilder
             return false;
         }
 
-        if (ctx.PlanParams.IndexSearcher.HasMultipleTermsInField(ctx.OrderByFields[0].Field))
+        // the strategy is cached with the plan, so read the flag from the snapshot the plan key was built from
+        var drivingClause = ctx.Exec.SortDrivingClause.Clause;
+        if (ctx.PlanParams.IndexSearcher.HasMultipleTermsInField(drivingClause.ResolvedFieldName ?? drivingClause.FieldName))
         {
             rejectReason = "the sort field holds multiple values per document, so its filter can't be safely skipped during the walk";
             return false;

@@ -25,7 +25,7 @@ ref struct BuildResolver(PlanTemplate template, PlanParameters planParams, Query
     {
         _exec = CreateQueryExecution();
         if (template.PinnedSortSlots != 0)
-            _sortDropMask = QueryPlanBuilder.ComputeSortElisionMask(template.SortMetadataTemplate, _exec.Executions);
+            _sortDropMask = QueryPlanBuilder.ComputeSortElisionMask(template.SortMetadataTemplate, _exec.Executions, _indexSearcher);
         var cacheKeyHash = ComputeCacheKeyHash();
 
         // BuildTemplate already resolved the per-query bucket for this structural key;

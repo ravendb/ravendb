@@ -124,14 +124,16 @@ namespace FastTests.Corax
                 var term0 = entry1.Content.OrderBy(x => x).First();
                 var term1 = entry2.Content.OrderBy(x => x).First();
 
+                Assert.True(reader.TryGetRawTermFor(ids[0], out var raw0));
+                Assert.True(reader.TryGetRawTermFor(ids[1], out var raw1));
                 var nullResults = -1;
-                var cmp = CompactKeyComparer.Compare(reader.GetTerm(ids[0]), reader.GetTerm(ids[1]), nullResults);
+                var cmp = CompactKeyComparer.Compare(raw0, raw1, nullResults);
                 Assert.Equal(string.Compare(term0, term1, StringComparison.Ordinal),Math.Sign(cmp));
-                cmp = CompactKeyComparer.Compare(reader.GetTerm(ids[1]), reader.GetTerm(ids[0]), nullResults);
+                cmp = CompactKeyComparer.Compare(raw1, raw0, nullResults);
                 Assert.Equal(string.Compare(term1, term0, StringComparison.Ordinal), Math.Sign(cmp));
-                cmp = CompactKeyComparer.Compare(reader.GetTerm(ids[0]), reader.GetTerm(ids[0]), nullResults);
+                cmp = CompactKeyComparer.Compare(raw0, raw0, nullResults);
                 Assert.Equal(string.Compare(term0, term0, StringComparison.Ordinal), Math.Sign(cmp));
-                cmp = CompactKeyComparer.Compare(reader.GetTerm(ids[1]), reader.GetTerm(ids[1]), nullResults);
+                cmp = CompactKeyComparer.Compare(raw1, raw1, nullResults);
                 Assert.Equal(string.Compare(term1, term1, StringComparison.Ordinal), Math.Sign(cmp));
             }
         }

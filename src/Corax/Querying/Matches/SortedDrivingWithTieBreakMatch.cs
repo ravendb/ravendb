@@ -17,7 +17,6 @@ using Sparrow.Compression;
 using Sparrow.Server;
 using Voron;
 using Voron.Data.Containers;
-using Voron.Data.Lookups;
 using Voron.Data.PostingLists;
 using Voron.Data.RoaringBitmaps;
 using Voron.Impl;
@@ -30,7 +29,7 @@ namespace Corax.Querying.Matches;
 /// Two-field ORDER BY: like SortedDrivingMatch, but resolves ties within each primary term by a
 /// secondary field (Integer, Floating, or Sequence). Walks the ITermsProvider in primary-term order;
 /// per term, drains the posting list into a buffer, fetches secondary values via
-/// Lookup&lt;Int64LookupKey&gt;.GetFor, sorts, and emits. E.g.:
+/// <see cref="SortKeyReader"/>, sorts, and emits. E.g.:
 ///   FROM Orders ORDER BY Status, CreatedAt DESC
 ///   FROM Users WHERE Age &gt; 18 ORDER BY Age, LastName
 ///
@@ -49,7 +48,7 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
     private readonly ITermsProvider _provider;
     private readonly LowLevelTransaction _llt;
     private readonly ByteStringContext _allocator;
-    private readonly Lookup<Int64LookupKey> _secondaryLookup;
+    private readonly SortKeyReader _secondaryKeys;
     private readonly MatchCompareFieldType _secondaryType;
     private readonly bool _secondaryDescending;
     private readonly bool _nullIsSmallest;
@@ -67,10 +66,6 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
     private long _groupLastKept;
 
     public long GroupEntriesRead { get; private set; }
-
-    // String tie-break: container IDs for null/non-existing terms, resolved once in ctor.
-    private readonly long _nullTermContainerId;
-    private readonly long _nonExistingTermContainerId;
 
     private RoaringBitmap _emittedBitmap;
     private bool _providerExhausted;
@@ -158,31 +153,13 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
         }
         _emittedBitmap = new RoaringBitmap(allocator);
 
-        // Resolve the secondary Lookup using the type-specific field name (long/double suffix).
-        Slice secondaryLookupName;
-        switch (secondaryType)
+        _missingSecondaryValue = secondaryType switch
         {
-            case MatchCompareFieldType.Integer:
-                IndexFieldsMappingBuilder.GetFieldNameForLongs(searcher.Allocator, secondaryField.FieldName, out secondaryLookupName);
-                _missingSecondaryValue = nullIsSmallest ? long.MinValue : long.MaxValue;
-                break;
-            case MatchCompareFieldType.Floating:
-                IndexFieldsMappingBuilder.GetFieldNameForDoubles(searcher.Allocator, secondaryField.FieldName, out secondaryLookupName);
-                _missingSecondaryValue = BitConverter.DoubleToInt64Bits(nullIsSmallest ? double.MinValue : double.MaxValue);
-                break;
-            default:
-                // Sequence: the lookup maps entry IDs to term container IDs (no type suffix).
-                secondaryLookupName = secondaryField.FieldName;
-                _missingSecondaryValue = SortingHelpers.MissingTermId;
-
-                // Resolve null/non-existing term container IDs for the string path.
-                if (searcher.TryGetPostingListForNull(secondaryField.FieldName, out _, out _nullTermContainerId) == false)
-                    _nullTermContainerId = SortingHelpers.InvalidTermId;
-                if (searcher.TryGetPostingListForNonExisting(secondaryField.FieldName, out _, out _nonExistingTermContainerId) == false)
-                    _nonExistingTermContainerId = SortingHelpers.InvalidTermId;
-                break;
-        }
-        _secondaryLookup = searcher.EntriesToTermsReader(secondaryLookupName);
+            MatchCompareFieldType.Integer => nullIsSmallest ? long.MinValue : long.MaxValue,
+            MatchCompareFieldType.Floating => BitConverter.DoubleToInt64Bits(nullIsSmallest ? double.MinValue : double.MaxValue),
+            _ => SortingHelpers.MissingTermId
+        };
+        _secondaryKeys = new SortKeyReader(searcher, secondaryField, secondaryType, ascending: secondaryDescending == false, nullIsSmallest);
 
         _hasNullPostingList = includeNoValue && searcher.TryGetPostingListForNull(in primaryField, out _nullPostingListId);
         _nullExhausted = !_hasNullPostingList;
@@ -605,7 +582,7 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
     {
         var entriesSpan = _groupEntries.ToSpan();
         var secondarySpan = new Span<long>(_groupSecondary.RawItems, _groupSecondary.Capacity);
-        if (_secondaryLookup is null)
+        if (_secondaryKeys.IsValid == false)
         {
             secondarySpan[..entriesSpan.Length].Fill(_missingSecondaryValue);
             if (_secondaryType == MatchCompareFieldType.Sequence)
@@ -615,14 +592,13 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
 
         int n = entriesSpan.Length;
         Debug.Assert(secondarySpan.Length >= n);
-        _secondaryLookup.GetFor(entriesSpan, secondarySpan, _missingSecondaryValue);
+        _secondaryKeys.Read(entriesSpan, secondarySpan, _missingSecondaryValue);
 
         if (_secondaryType != MatchCompareFieldType.Sequence) 
             return; // long / double are already handled above
         
         var termsSpan = new Span<UnmanagedSpan>(_groupTerms.RawItems, _groupTerms.Capacity);
         Debug.Assert(termsSpan.Length >= n);
-        SortingHelpers.ReplaceNullAndNonExistingTermIds(secondarySpan[..n], _nonExistingTermContainerId, _nullTermContainerId, _missingSecondaryValue);
         Container.GetAllSortedByPage(_llt, secondarySpan[..n], termsSpan[..n], _llt.PageLocator);
     }
 
@@ -645,7 +621,7 @@ public sealed unsafe class SortedDrivingWithTieBreakMatch : IQueryMatch, IDispos
         RoaringBitmap.InitializeIndices(indexesSpan, n);
         var idxs = indexesSpan[..n];
 
-        if (_secondaryLookup is null)
+        if (_secondaryKeys.IsValid == false)
             return; // every entry holds the missing value, so the group keeps its entry order
 
         switch (_secondaryType)

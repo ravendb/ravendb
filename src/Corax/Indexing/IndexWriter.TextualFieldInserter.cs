@@ -120,6 +120,11 @@ public unsafe partial class IndexWriter
 
                     _offsetAdjustment = 0;
                     int read = _fieldTree.BulkUpdateStart(keys, postingListIds, pageOffsets, out _curPage);
+                    if (_indexedField.Spatial == null) // For spatial, we handle this in InsertSpatialField, so we skip it here
+                    {
+                        for (int i = 0; i < read; i++)
+                            _writer._entriesToTermsTracker.InsertEntries(_indexedField.Storage.GetAsRef(entriesOffsets[i]), (long)keys[i].ContainerId);
+                    }
                     _jobs.ResetAndEnsureCapacity(read);
                     _jobs.Count = read;
                     _postingListPagesProcessingBuffer.ResetAndEnsureCapacity(read);
@@ -168,6 +173,8 @@ public unsafe partial class IndexWriter
         {
             (var postingListId, var termContainerId) = GetOrCreateSpecialPostingList(tree);
             ref var entries = ref _indexedField.Storage.GetAsRef(termsOffsets[termIndex]);
+            if (_indexedField.Spatial == null)
+                _writer._entriesToTermsTracker.InsertMarker(entries, (long)termContainerId);
             var nullLookup = new CompactTree.CompactKeyLookup(CompactKey.NullInstance);
             var job = ProcessSingleEntry(ref entries, isNullTerm: true,
                 sortedTerms[termIndex], (long)postingListId, termContainerId, termsOffsets[termIndex], out var totalLengthOfTermDelta);
@@ -217,8 +224,6 @@ public unsafe partial class IndexWriter
         private LookupTreeOperationJob ProcessSingleEntry(ref EntriesModifications entries, bool isNullTerm, Slice term, long postListId, ContainerEntryId termContainerId, int storageLocation, out int totalLengthOfTermDelta)
         {
             UpdateEntriesForTerm(ref _entriesForTerm, in entries);
-            if (_indexedField.Spatial == null) // For spatial, we handle this in InsertSpatialField, so we skip it here
-                _writer._entriesToTermsTracker.InsertEntries(entries, termContainerId);
 
             bool found = postListId != Constants.IndexSearcher.InvalidId;
             Debug.Assert(found || entries.Removals.Count == 0, "Cannot remove entries from term that isn't already there");

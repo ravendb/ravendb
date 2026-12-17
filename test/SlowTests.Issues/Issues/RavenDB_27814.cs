@@ -180,7 +180,7 @@ public class RavenDB_27814 : RavenTestBase
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
-    public void FullTwoKeyWalkLeavesAMultiValuedFirstKeyToTheBitmap(Options options)
+    public void FullTwoKeyWalkPlacesAMultiValuedFirstKeyAsTheBitmapDoes(Options options)
     {
         using var store = GetDocumentStore(options);
         store.Maintenance.Send(new PutIndexesOperation(new IndexDefinition { Name = "Items/ByTags", Maps = { "from d in docs.Items select new { d.Tags, d.S }" } }));
@@ -192,10 +192,10 @@ public class RavenDB_27814 : RavenTestBase
         }
         Indexes.WaitForIndexing(store);
 
-        // the walk puts a document into the group of the first of its Tags it meets, which is not where the bitmap sorts it
+        // the walk puts a document into the group of the first of its Tags it meets, which is where the bitmap sorts it (RavenDB-28293)
         const string query = "from index 'Items/ByTags' order by Tags desc, S limit 10";
         var page = RunRql(store, query);
-        Assert.Equal("BitmapPipeline", page.Hint);
+        Assert.Equal("FieldSortedScan", page.Hint);
         Assert.Equal(RunRql(store, query, "BitmapPipeline").Ids, page.Ids);
     }
 
