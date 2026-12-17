@@ -88,9 +88,7 @@ export function ImportConfigDialog({ disabled }: ImportConfigDialogProps) {
                     />
                 )}
 
-                {importMutation.isError && (
-                    <WizardErrorAlert error={importMutation.error} detailsClassName="max-h-none overflow-visible" />
-                )}
+                {importMutation.isError && <WizardErrorAlert error={importMutation.error} />}
             </DialogContent>
         </Dialog>
     );

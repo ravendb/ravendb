@@ -158,11 +158,10 @@ export const ImportConnectionErrorDetails: Story = {
 
         const windowHeight = canvasElement.ownerDocument.documentElement.clientHeight;
 
-        await waitFor(() => expect(dialog.scrollHeight).toBeGreaterThan(windowHeight));
-        expect(dialog.clientHeight).toBeLessThan(windowHeight);
-        expect(dialog.scrollHeight).toBeGreaterThan(dialog.clientHeight);
+        await waitFor(() => expect(detailsBlock.scrollHeight).toBeGreaterThan(detailsBlock.clientHeight));
+        expect(dialog.scrollHeight).toBeLessThan(windowHeight);
+        expect(dialog.scrollHeight).toBeLessThanOrEqual(dialog.clientHeight);
         expect(alert.scrollHeight).toBeLessThanOrEqual(alert.clientHeight);
-        expect(detailsBlock.scrollHeight).toBeLessThanOrEqual(detailsBlock.clientHeight);
     },
 };
 
