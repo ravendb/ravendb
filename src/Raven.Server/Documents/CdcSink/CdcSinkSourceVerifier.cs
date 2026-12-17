@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
 using Raven.Client.Documents.Operations.ETL.SQL;
+using Raven.Server.Documents.CdcSink.Schema;
 using Sparrow.Server.Logging;
 using DbProviderFactories = Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL.RelationalWriters.DbProviderFactories;
 
@@ -29,11 +31,9 @@ public static class CdcSinkSourceVerifier
     {
         // Reject providers we can't do CDC for before any connection work - no point creating or
         // opening a connection to a source we will not verify.
-        if (connection.FactoryName is not ("Npgsql" or "Microsoft.Data.SqlClient" or "MySql.Data.MySqlClient" or "MySqlConnector.MySqlConnectorFactory"))
+        if (CdcSinkSchemaDiscovery.IsSupportedFactoryName(connection.FactoryName) == false)
         {
-            schema.Errors.Add(
-                $"CDC is not supported for provider '{connection.FactoryName}'. " +
-                "Supported providers: Npgsql (PostgreSQL), Microsoft.Data.SqlClient (SQL Server), MySql.Data.MySqlClient / MySqlConnector (MySQL/MariaDB).");
+            schema.Errors.Add(CdcSinkSchemaDiscovery.UnsupportedProviderMessage(connection.FactoryName));
             return;
         }
 
@@ -93,6 +93,10 @@ public static class CdcSinkSourceVerifier
                     case "MySql.Data.MySqlClient":
                     case "MySqlConnector.MySqlConnectorFactory":
                         await VerifyMySqlAsync(dbConnection, schema, token);
+                        break;
+
+                    case "Oracle.ManagedDataAccess.Client":
+                        await VerifyOracleAsync(dbConnection, schema, token);
                         break;
                 }
             }
@@ -497,5 +501,322 @@ public static class CdcSinkSourceVerifier
                     "Enable it with: SET GLOBAL gtid_mode = ON; SET GLOBAL enforce_gtid_consistency = ON;");
             }
         }
+    }
+
+    private static readonly string[] OracleRequiredSystemPrivileges = ["CREATE SESSION", "SET CONTAINER", "LOGMINING"];
+
+    private static readonly (string Privilege, string ObjectName)[] OracleRequiredObjectPrivileges =
+    [
+        ("EXECUTE", "DBMS_LOGMNR"),
+        ("EXECUTE", "DBMS_LOGMNR_D"),
+        ("SELECT", "V_$DATABASE"),
+        ("SELECT", "V_$LOG"),
+        ("SELECT", "V_$LOGFILE"),
+        ("SELECT", "V_$ARCHIVED_LOG"),
+        ("SELECT", "V_$LOGMNR_CONTENTS"),
+        ("SELECT", "V_$LOGMNR_LOGS"),
+        ("SELECT", "V_$TRANSACTION"),
+        ("SELECT", "V_$PDBS"),
+    ];
+
+    // ORA-16331 "container is not open"
+    internal const int OraContainerNotOpen = 16331;
+
+    // Starts LogMiner on the current redo log as the reader does and ends it, without reading a row.
+    private const string TryLogMinerSql = """
+        DECLARE
+            current_log VARCHAR2(513);
+        BEGIN
+            SELECT MIN(f.MEMBER) INTO current_log FROM V$LOGFILE f JOIN V$LOG l ON l.GROUP# = f.GROUP# WHERE l.STATUS = 'CURRENT';
+            DBMS_LOGMNR.ADD_LOGFILE(current_log, DBMS_LOGMNR.NEW);
+            DBMS_LOGMNR.START_LOGMNR(OPTIONS => DBMS_LOGMNR.DICT_FROM_ONLINE_CATALOG + DBMS_LOGMNR.COMMITTED_DATA_ONLY);
+            DBMS_LOGMNR.END_LOGMNR;
+        END;
+        """;
+
+    /// <summary>
+    /// The CDC Sink mines the redo log with LogMiner from CDB$ROOT through a C## common user, while the connection string
+    /// points at the PDB. We check what that needs and never set it up: Oracle 19c or later in a CDB, ARCHIVELOG,
+    /// database-wide supplemental logging of all columns, one redo thread (not RAC) and the user's grants. Each problem
+    /// comes with the command a DBA runs.
+    /// </summary>
+    private static async Task VerifyOracleAsync(DbConnection connection, CdcSinkSourceSchema schema, CancellationToken token)
+    {
+        // We never set anything up on Oracle, so a DBA runs every command reported below. Discovery marks every table
+        // IsCdcEnabled and blocks the ones LogMiner cannot capture with UnsupportedReason.
+        schema.HasPermissionToSetup = false;
+
+        string version;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT VERSION FROM PRODUCT_COMPONENT_VERSION WHERE PRODUCT LIKE 'Oracle%' AND ROWNUM = 1";
+            version = (await cmd.ExecuteScalarAsync(token))?.ToString() ?? string.Empty;
+        }
+
+        var dot = version.IndexOf('.');
+        if (dot <= 0 || int.TryParse(version.AsSpan(0, dot), out var majorVersion) == false || majorVersion < 19)
+        {
+            schema.Errors.Add($"Oracle version '{version}' is not supported for CDC. Oracle 19c or later is required.");
+            return;
+        }
+
+        string login;
+        string common;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT USERNAME, COMMON FROM USER_USERS";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token) == false)
+            {
+                schema.Errors.Add("Could not determine the current Oracle login.");
+                return;
+            }
+
+            login = reader.GetString(0);
+            common = reader.GetString(1);
+        }
+
+        using var qb = new Oracle.ManagedDataAccess.Client.OracleCommandBuilder();
+        var quotedLogin = qb.QuoteIdentifier(login);
+        var isCommonLogin = string.Equals(common, "YES", StringComparison.OrdinalIgnoreCase);
+
+        // SESSION_PRIVS includes system privileges granted through a role.
+        var systemPrivileges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT PRIVILEGE FROM SESSION_PRIVS";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                systemPrivileges.Add(reader.GetString(0));
+        }
+
+        // USER_TAB_PRIVS also lists grants the user made to others and Oracle's automatic INHERIT PRIVILEGES row, so we
+        // filter on GRANTEE = USER. ROLE_TAB_PRIVS adds the grants that come through a role.
+        var objectPrivileges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT PRIVILEGE, TABLE_NAME FROM USER_TAB_PRIVS WHERE GRANTEE = USER AND OWNER = 'SYS'
+                UNION
+                SELECT PRIVILEGE, TABLE_NAME FROM ROLE_TAB_PRIVS WHERE OWNER = 'SYS'
+                """;
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                objectPrivileges.Add(reader.GetString(0) + " ON " + reader.GetString(1));
+        }
+
+        // A DBA may grant READ instead of SELECT on a view, or SELECT ANY DICTIONARY instead of a grant per view. Each lets
+        // the login run our queries.
+        bool CanRead(string view) =>
+            objectPrivileges.Contains("SELECT ON " + view) || objectPrivileges.Contains("READ ON " + view) || systemPrivileges.Contains("SELECT ANY DICTIONARY");
+
+        // Oracle refuses CONTAINER=ALL for a local user, so we list everything the common user to create instead needs.
+        const string exampleCommonLogin = "C##RAVEN_CDC";
+        var grantee = isCommonLogin ? quotedLogin : exampleCommonLogin;
+        var missingGrants = new List<string>();
+        foreach (var privilege in OracleRequiredSystemPrivileges)
+        {
+            if (isCommonLogin == false || systemPrivileges.Contains(privilege) == false)
+                missingGrants.Add($"GRANT {privilege} TO {grantee} CONTAINER=ALL;");
+        }
+
+        foreach (var (privilege, objectName) in OracleRequiredObjectPrivileges)
+        {
+            var granted = privilege == "SELECT" ? CanRead(objectName) : objectPrivileges.Contains(privilege + " ON " + objectName);
+            if (isCommonLogin == false || granted == false)
+                missingGrants.Add($"GRANT {privilege} ON SYS.{objectName} TO {grantee} CONTAINER=ALL;");
+        }
+
+        if (isCommonLogin == false)
+        {
+            // a local user exists only in a PDB, so this is never CDB$ROOT
+            var quotedPdb = qb.QuoteIdentifier(await ReadOracleContainerNameAsync(connection, token));
+            schema.Errors.Add(
+                $"Oracle login '{login}' is a local user of this database. The CDC Sink reads Oracle's change log at the server level (CDB$ROOT), " +
+                $"which needs a common user that a DBA creates there, for example: CREATE USER {exampleCommonLogin} IDENTIFIED BY <password> CONTAINER=ALL; " +
+                $"{string.Join(" ", missingGrants)} {ContainerDataCommand(exampleCommonLogin, quotedPdb)}");
+        }
+        else if (missingGrants.Count > 0)
+        {
+            schema.Errors.Add(
+                $"Oracle login '{login}' is missing permissions the CDC Sink needs to read the change log. " +
+                "Ask a DBA to run, at the server level (CDB$ROOT): " + string.Join(" ", missingGrants));
+        }
+
+        // Without access to V$DATABASE or V$LOG we cannot read the log settings, and the missing grant is already reported.
+        if (CanRead("V_$DATABASE") == false || CanRead("V_$LOG") == false)
+            return;
+
+        string logMode;
+        string cdb;
+        string minimal;
+        string allColumns;
+        int redoThreads;
+        string forceLogging;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT LOG_MODE, CDB, SUPPLEMENTAL_LOG_DATA_MIN, SUPPLEMENTAL_LOG_DATA_ALL, (SELECT COUNT(DISTINCT THREAD#) FROM V$LOG), FORCE_LOGGING FROM V$DATABASE";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token) == false)
+            {
+                schema.Errors.Add("Could not read the Oracle database settings (V$DATABASE returned no row).");
+                return;
+            }
+
+            logMode = reader.GetString(0);
+            cdb = reader.GetString(1);
+            minimal = reader.GetString(2);
+            allColumns = reader.GetString(3);
+            redoThreads = Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture);
+            forceLogging = reader.GetString(5);
+        }
+
+        if (string.Equals(cdb, "YES", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            schema.Errors.Add(
+                "This Oracle database is not a container database (CDB). The CDC Sink reads the change log with a common (C##) login " +
+                "at the server level, which exists only in a container database.");
+            return;
+        }
+
+        foreach (var problem in FindOracleLogSettingProblems(logMode, minimal, allColumns, redoThreads))
+            schema.Errors.Add(problem);
+
+        // A warning and not an error, because the task works without it and only a direct-path load into a NOLOGGING table
+        // is missed.
+        if (string.Equals(forceLogging, "YES", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            schema.Warnings.Add(
+                "The Oracle database is not in FORCE LOGGING mode, so rows loaded with a direct-path insert (INSERT /*+ APPEND */ or SQL*Loader direct path) " +
+                "into a NOLOGGING table are not written to the redo log, and the CDC Sink never gets them. " +
+                "A DBA turns it on at the server level (CDB$ROOT) with: ALTER DATABASE FORCE LOGGING;");
+        }
+
+        if (isCommonLogin == false || systemPrivileges.Contains("SET CONTAINER") == false || CanRead("V_$PDBS") == false)
+            return;
+
+        await VerifyOracleContainerDataAsync(connection, schema, login, quotedLogin, token);
+    }
+
+    /// <summary>
+    /// Problems with the V$DATABASE log settings, each with the command a DBA runs. We need ARCHIVELOG, database-wide
+    /// supplemental logging of all columns, and one redo thread: RAC has one per instance, and V$TRANSACTION lists only the
+    /// open transactions of the instance we are connected to, so the reader could move past one still open on another
+    /// instance and miss its changes. The source check reports these and the Oracle reader refuses to start on them.
+    /// </summary>
+    internal static List<string> FindOracleLogSettingProblems(string logMode, string minimal, string allColumns, int redoThreads)
+    {
+        var problems = new List<string>();
+        if (string.Equals(logMode, "ARCHIVELOG", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            problems.Add(
+                $"Oracle LOG_MODE is '{logMode}', but must be 'ARCHIVELOG' for CDC, because changes are read from the redo log and its archived files. " +
+                "A DBA turns it on at the server level (CDB$ROOT), with a restart: " +
+                "SHUTDOWN IMMEDIATE; STARTUP MOUNT; ALTER DATABASE ARCHIVELOG; ALTER DATABASE OPEN; ALTER PLUGGABLE DATABASE ALL OPEN;");
+        }
+
+        var minimalOn = string.Equals(minimal, "YES", StringComparison.OrdinalIgnoreCase) || string.Equals(minimal, "IMPLICIT", StringComparison.OrdinalIgnoreCase);
+        if (minimalOn == false || string.Equals(allColumns, "YES", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            problems.Add(
+                $"Oracle supplemental logging is minimal '{minimal}', all columns '{allColumns}', but CDC needs the full row of every change " +
+                "logged for the whole database, or an update arrives without the row's key. " +
+                "A DBA turns it on at the server level (CDB$ROOT) with: " +
+                "ALTER DATABASE ADD SUPPLEMENTAL LOG DATA; ALTER DATABASE ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;");
+        }
+
+        if (redoThreads > 1)
+        {
+            problems.Add(
+                $"This Oracle database has {redoThreads} redo threads, so it runs as RAC (Real Application Clusters), which the CDC Sink does not support: " +
+                "it sees the open transactions of one instance only, and could miss changes made on the others. " +
+                "If the database no longer runs as RAC, a DBA removes the log groups of the other threads at the server level (CDB$ROOT) with: " +
+                "ALTER DATABASE DISABLE THREAD <thread>; ALTER DATABASE DROP LOGFILE GROUP <group>;");
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// In CDB$ROOT a common user sees only CDB$ROOT's own rows in V$ views such as V$TRANSACTION, unless its CONTAINER_DATA
+    /// includes the PDB. The privilege views do not show that setting, so we probe it. From CDB$ROOT, V$PDBS lists the PDB
+    /// only when it is covered.
+    /// </summary>
+    private static async Task VerifyOracleContainerDataAsync(DbConnection connection, CdcSinkSourceSchema schema, string login, string quotedLogin, CancellationToken token)
+    {
+        var pdb = await ReadOracleContainerNameAsync(connection, token);
+        if (string.Equals(pdb, "CDB$ROOT", StringComparison.OrdinalIgnoreCase))
+        {
+            schema.Errors.Add(
+                "The connection string points at the Oracle server level (CDB$ROOT). Point it at the customer's database, " +
+                "its pluggable database service, for example //host:1521/ORCLPDB1.");
+            return;
+        }
+
+        using var qb = new Oracle.ManagedDataAccess.Client.OracleCommandBuilder();
+        var quotedPdb = qb.QuoteIdentifier(pdb);
+
+        long visible;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "ALTER SESSION SET CONTAINER = CDB$ROOT";
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        try
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM V$PDBS WHERE NAME = :pdb";
+            CdcSinkProcess.AddParameter(cmd, "pdb", pdb);
+            visible = Convert.ToInt64(await cmd.ExecuteScalarAsync(token));
+
+            // with a problem found before, it could fail for the reason already reported
+            if (visible > 0 && schema.Errors.Count == 0)
+            {
+                await using var logMiner = connection.CreateCommand();
+                logMiner.CommandText = TryLogMinerSql;
+                await logMiner.ExecuteNonQueryAsync(token);
+            }
+        }
+        catch (Oracle.ManagedDataAccess.Client.OracleException e) when (e.Number == OraContainerNotOpen)
+        {
+            schema.Errors.Add(DescribeClosedContainer(e));
+            return;
+        }
+        finally
+        {
+            // Switch back to the PDB so the connection is never left in CDB$ROOT.
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"ALTER SESSION SET CONTAINER = {quotedPdb}";
+            await cmd.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        if (visible == 0)
+        {
+            schema.Errors.Add(
+                $"From the server level, Oracle login '{login}' cannot see the open transactions of database '{pdb}', which the CDC Sink needs " +
+                "to resume after a restart without losing changes. Ask a DBA to run, at the server level (CDB$ROOT): " +
+                ContainerDataCommand(quotedLogin, quotedPdb));
+        }
+    }
+
+    /// <summary>
+    /// LogMiner started with the online catalog reads the catalog of every PDB, so one closed PDB stops it, even one the CDC Sink
+    /// does not read. The common user sees only its own PDB in V$PDBS, so only Oracle's error names the closed one.
+    /// </summary>
+    internal static string DescribeClosedContainer(Oracle.ManagedDataAccess.Client.OracleException e) =>
+        "Oracle's log reader (LogMiner) does not start while a pluggable database of the server is closed, even one the CDC Sink does not read. " +
+        "Ask a DBA to open it, at the server level (CDB$ROOT), with: ALTER PLUGGABLE DATABASE <name> OPEN; " +
+        "and to keep it open after a restart with: ALTER PLUGGABLE DATABASE <name> SAVE STATE; " +
+        $"Oracle's error, which names the database: {e.Message}";
+
+    private static string ContainerDataCommand(string login, string quotedPdb) =>
+        $"ALTER USER {login} SET CONTAINER_DATA = (CDB$ROOT, {quotedPdb}) CONTAINER = CURRENT;";
+
+    private static async Task<string> ReadOracleContainerNameAsync(DbConnection connection, CancellationToken token)
+    {
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT SYS_CONTEXT('USERENV', 'CON_NAME') FROM DUAL";
+        return (await cmd.ExecuteScalarAsync(token))?.ToString();
     }
 }
