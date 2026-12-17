@@ -10,6 +10,7 @@ import { Heading, Text } from "@/components/typography";
 import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCanEditAgent } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-context";
+import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
 import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
 import {
     countTools,
@@ -44,6 +45,7 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
                     <AgentBadges entry={entry} />
                 </div>
                 <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    <PlannedAgentTestButton entry={entry} size="sm" aria-describedby={titleId} />
                     <Button
                         variant="outline"
                         size="sm"

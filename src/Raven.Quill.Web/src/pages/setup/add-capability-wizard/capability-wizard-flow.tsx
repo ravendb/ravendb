@@ -10,11 +10,9 @@ import { ChannelsStep } from "@/pages/setup/add-capability-wizard/steps/channels
 import { ConnectProviderStep } from "@/pages/setup/add-capability-wizard/steps/connect/connect-provider-step";
 import { PlanHeaderActions, PlanStep } from "@/pages/setup/add-capability-wizard/steps/plan/plan-step";
 import { usePlanStep } from "@/pages/setup/add-capability-wizard/steps/plan/use-plan-step";
-import {
-    BackToPlannerAction,
-    ReviewAgentStep,
-} from "@/pages/setup/add-capability-wizard/steps/review/review-agent-step";
+import { ReviewAgentStep } from "@/pages/setup/add-capability-wizard/steps/review/review-agent-step";
 import { ReviewTestAgentButton } from "@/pages/setup/add-capability-wizard/steps/review/test-agent-sheet";
+import { useBackToPlanner } from "@/pages/setup/add-capability-wizard/steps/review/use-back-to-planner";
 import { useProvisionAgentStep } from "@/pages/setup/add-capability-wizard/steps/review/use-provision-agent-step";
 
 const CAPABILITY_FLOWS: Record<AgentMode, AgentStepId[]> = {
@@ -29,6 +27,7 @@ export function getCapabilityFlow(mode: AgentMode): AgentStepId[] {
 export const useCapabilitySteps = (): WizardSteps<AgentStepId, AgentFormData> => {
     const provisionAgentBeforeNext = useProvisionAgentStep();
     const planStep = usePlanStep();
+    const backToPlanner = useBackToPlanner();
     const createdCount = useCapabilityWizardStore((state) => state.createdAgents.length);
 
     return {
@@ -80,8 +79,8 @@ export const useCapabilitySteps = (): WizardSteps<AgentStepId, AgentFormData> =>
         review: {
             title: "Configure your agent",
             bodyComponent: ReviewAgentStep,
-            headerAction: BackToPlannerAction,
             validate: "review",
+            back: backToPlanner,
             // Provisions the agent on the way out, then the wizard advances to the optional
             // channels step.
             beforeNext: provisionAgentBeforeNext,

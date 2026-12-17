@@ -2,10 +2,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { http } from "msw";
 import { FormProvider, useForm } from "react-hook-form";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
+import type { AiAgentConfiguration, AiAgentPlanEntry, SetupTryRequest } from "@/api/generated/server-api";
 import { FormWizard } from "@/components/form/wizard/form-wizard";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
 import {
@@ -17,7 +19,7 @@ import {
     type AgentPlannerMockOptions,
 } from "@/mocks/ai-agent-planner-mocks";
 import { appsMocks, sampleAgentConfiguration } from "@/mocks/apps-mocks";
-import { consentHandlers, mockHandlers } from "@/mocks/default-mocks";
+import { consentHandlers, defaultApiMocks, mockHandlers } from "@/mocks/default-mocks";
 import { channelsMocks } from "@/mocks/channels-mocks";
 import { AddCapabilityWizard } from "./add-capability-wizard";
 import { suggestionToAgentConfiguration } from "./agent-config-form";
@@ -217,6 +219,77 @@ export const PlanAgent: Story = {
         expect(canvas.getByRole("button", { name: "Back to plan" })).toBeInTheDocument();
     },
 };
+
+let testedConfiguration: AiAgentConfiguration | undefined;
+
+// A built agent can be tested from its card and from its page, and the test runs it with its unsaved edits.
+export const TestPlannedAgent: Story = {
+    tags: ["test-only"],
+    beforeEach: () => {
+        testedConfiguration = undefined;
+        seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() });
+    },
+    parameters: {
+        msw: mockHandlers({
+            apps: [
+                http.post("/api/apps/:slug/setup/try", async ({ request }) => {
+                    testedConfiguration = ((await request.json()) as SetupTryRequest).configuration;
+                }),
+                ...defaultApiMocks.apps,
+            ],
+        }),
+    },
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: "Test agent" }));
+        await screen.findByRole("dialog", { name: "Test agent" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.type(await canvas.findByRole("textbox", { name: "System prompt" }), " Be brief.");
+        await userEvent.click(canvas.getByRole("button", { name: "Test agent" }));
+
+        const sheet = within(await screen.findByRole("dialog", { name: "Test agent" }));
+        await userEvent.type(sheet.getByRole("textbox", { name: "Value" }), "companies/1");
+        await userEvent.type(sheet.getByPlaceholderText("Ask the agent anything"), "Where is my order?");
+        await userEvent.click(sheet.getByRole("button", { name: "Send" }));
+
+        await waitFor(() => expect(testedConfiguration).toBeDefined());
+        expect(testedConfiguration).toMatchObject({ name: ORDERS_SCENARIO, connectionStringName: "openai-chat" });
+        expect(testedConfiguration?.systemPrompt).toContain("Be brief.");
+    },
+};
+
+// An agent whose build ended with errors cannot be tested until they are fixed.
+export const TestNotOfferedWithErrors: Story = {
+    tags: ["test-only"],
+    beforeEach: () =>
+        seedPlan({
+            scenarios: sampleAgentScenarios,
+            entries: mapEntries(builtAgentPlanEntries(), (entry) => ({
+                ...entry,
+                errors: [{ tool: "ListProducts", error: "The query does not compile." }],
+            })),
+        }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        expect(within(card).queryByRole("button", { name: "Test agent" })).not.toBeInTheDocument();
+    },
+};
+
+function mapEntries(
+    entries: Record<string, AiAgentPlanEntry>,
+    update: (entry: AiAgentPlanEntry) => AiAgentPlanEntry,
+): Record<string, AiAgentPlanEntry> {
+    return Object.fromEntries(Object.entries(entries).map(([name, entry]) => [name, update(entry)]));
+}
 
 // A suggested scenario that came without one of its answers: Build opens that question instead of doing nothing.
 export const BuildOpensMissingAnswer: Story = {
@@ -483,7 +556,7 @@ export const SaveAgentsLongNames: Story = {
     },
 };
 
-// "configure an agent manually" opens the form for one agent; Back to the planner returns.
+// "configure an agent manually" opens the form for one agent; its Back returns to the planner, not the connection.
 export const ManualAgent: Story = {
     tags: ["test-only"],
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
@@ -495,6 +568,7 @@ export const ManualAgent: Story = {
         expect(canvas.getByRole("textbox", { name: "Identifier" })).toBeInTheDocument();
 
         await userEvent.click(canvas.getByRole("button", { name: "Back to the planner" }));
+        await canvas.findByRole("heading", { name: "Plan your AI agents", level: 1 });
         await canvas.findByRole("button", { name: "Start the AI Agent planner" });
     },
 };

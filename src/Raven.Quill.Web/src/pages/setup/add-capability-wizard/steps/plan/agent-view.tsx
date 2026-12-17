@@ -16,6 +16,7 @@ import { AgentPlanForm } from "@/pages/setup/add-capability-wizard/steps/plan/ag
 import { AgentPlannerUnsavedBar } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-unsaved-bar";
 import { AgentBadges, ToolScopeBadge } from "@/pages/setup/add-capability-wizard/steps/plan/plan-cards";
 import { PlanSection } from "@/pages/setup/add-capability-wizard/steps/plan/plan-section";
+import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
 import {
     describeActsAs,
     getScopeParameters,
@@ -108,6 +109,7 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
                                 Ask about it
                             </Button>
                         )}
+                        <PlannedAgentTestButton entry={entry} size="default" />
                         <Button variant="outline" disabled={!canEdit} onClick={() => toggleRemoval(entry.name)}>
                             {isRemoved ? <Undo2 data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}
                             {isRemoved ? "Keep in the plan" : "Remove"}

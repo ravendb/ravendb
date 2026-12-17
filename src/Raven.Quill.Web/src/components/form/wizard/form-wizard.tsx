@@ -54,7 +54,10 @@ export type WizardConfirmNext = {
     onConfirm?: () => void;
 };
 
-export type WizardBack = { label: ReactNode; onClick: () => void };
+export type WizardBack<StepId extends string = string> = {
+    label: ReactNode;
+    onClick: (navigation: Pick<WizardStepNavigation<StepId>, "goToStep">) => void;
+};
 
 export type WizardStepNavigation<StepId extends string = string> = {
     goToPreviousStep: () => void;
@@ -112,8 +115,8 @@ export type WizardStep<StepId extends string, Values extends FieldValues = Field
     nextLabel?: ReactNode;
     canCancel?: boolean;
     canGoBack?: boolean;
-    /** Takes the Back button's place, for a step with pages of its own to return from. */
-    back?: WizardBack;
+    /** Takes the Back button's place, for a step with pages of its own to return from, or one reached from outside its flow. */
+    back?: WizardBack<StepId>;
     footerComponent?: (props: WizardFooterComponentProps) => ReactNode;
     /** Rendered beside the step title, for actions that act on the whole configuration. */
     headerAction?: (props: WizardHeaderComponentProps) => ReactNode;
@@ -361,6 +364,7 @@ export function FormWizard<StepId extends string, Values extends FieldValues>({
                         stepPosition={stepPosition}
                         cancel={cancel}
                         goPrev={goPrev}
+                        goToStep={goToStep}
                         handleNext={handleNext}
                         handleComplete={handleComplete}
                         isBusy={isBusy}
@@ -522,6 +526,7 @@ type WizardFooterProps<StepId extends string> = {
     currentStepId: StepId;
     cancel: () => void;
     goPrev: () => void;
+    goToStep: (stepId: StepId) => void;
     handleNext: () => Promise<void>;
     handleComplete: () => Promise<void>;
     isBusy: boolean;
@@ -531,7 +536,7 @@ type WizardFooterProps<StepId extends string> = {
     nextLabel?: ReactNode;
     canCancel: boolean;
     canGoBack: boolean;
-    back?: WizardBack;
+    back?: WizardBack<StepId>;
     completion: WizardCompletion;
     footerComponent?: (props: WizardFooterComponentProps) => ReactNode;
 };
@@ -541,6 +546,7 @@ function WizardFooter<StepId extends string>({
     currentStepId,
     cancel,
     goPrev,
+    goToStep,
     handleNext,
     handleComplete,
     isBusy,
@@ -566,7 +572,7 @@ function WizardFooter<StepId extends string>({
 
     const clickBackOverride = (event: MouseEvent<HTMLButtonElement>) => {
         backOverrideClickedAt.current = event.timeStamp;
-        back?.onClick();
+        back?.onClick({ goToStep });
     };
 
     // The step's own Back turns into this button under the pointer and the focus, so the rest of a double click
