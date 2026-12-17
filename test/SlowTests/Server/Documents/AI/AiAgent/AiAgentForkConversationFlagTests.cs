@@ -109,12 +109,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc", withMessages: true);
 
             // the root takes points, and the flag does not descend with the sub-conversation
-            Assert.True((await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true).CanRewindToHere);
+            Assert.True((await GetDetailedMessagesAsync(store, "chats/1")).SnapshotEachTurn);
 
             var sub = await GetDetailedMessagesAsync(store, "chats/1/Search/abc");
             Assert.Contains(sub.Messages, m => m.Role == AiMessageRole.User);
-            Assert.All(sub.Messages, m => Assert.False(m.CanRewindToHere));
+            Assert.False(sub.SnapshotEachTurn);
         }
     }
 }

@@ -147,7 +147,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B10_TheLastMessageOfATurn_CarriesTheSnapshotOfTheStateThatTurnLeft()
+        public async Task B10_EveryQuestion_CarriesThePointOfTheStateItWasAskedAt()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -156,14 +156,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var transcript = await GetDetailedMessagesAsync(store, "chats/1");
+            var messages = transcript.Messages;
 
-            // a turn that asked for a snapshot leaves a point the questions after it can come back to
-            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 2")).CanRewindToHere);
-            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 3")).CanRewindToHere);
+            Assert.True(transcript.SnapshotEachTurn);
 
-            // an answer is never a point to come back to, only a question is
-            Assert.All(messages.Where(m => m.Role == AiMessageRole.Assistant), m => Assert.False(m.CanRewindToHere));
+            // one point per question, and none on an answer
+            Assert.Equal(messages.Count(m => m.Role == AiMessageRole.User), PointsOf(store, "chats/1").Count);
 
             await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
 
@@ -243,9 +242,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
+            // the live document kept nothing, yet the question and its point are still there to be read
             Assert.Empty(PointsOf(store, "chats/1"));
-            Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User).CanRewindToHere);
-            Assert.DoesNotContain(transcript.Messages.Where(m => m.Role != AiMessageRole.User), m => m.CanRewindToHere);
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 1"));
+
+            Assert.True(transcript.SnapshotEachTurn);
+            Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.User);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -303,7 +305,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            Assert.All(transcript.Messages.Where(m => m.Role != AiMessageRole.User), m => Assert.False(m.CanRewindToHere));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -367,7 +368,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
 
             var forked = (await GetDetailedMessagesAsync(store, "forked/1")).Messages;
-            Assert.True(forked.Single(m => m.Role == AiMessageRole.User && m.Content.Contains("turn 2")).CanRewindToHere);
 
             // its own turns give it its own
             await RunTurnAsync(database, "forked/1", "turn 4", snapshotEachTurn: true);
@@ -778,11 +778,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
 
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+            var transcript = await GetDetailedMessagesAsync(store, "chats/1");
+            var messages = transcript.Messages;
 
-            // and the transcript offers none either - not even the first question, which a
-            // conversation that takes snapshots could be taken back to
-            Assert.All(messages, m => Assert.False(m.CanRewindToHere));
+            // and the transcript says so: the conversation keeps no points at all
+            Assert.False(transcript.SnapshotEachTurn);
 
             var questionOfTurnTwo = messages[^2];
             Assert.Equal(AiMessageRole.User, questionOfTurnTwo.Role);
@@ -892,10 +892,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
-            // the block of parameters is written with the user's role; only its mark tells it apart from a question
+            // stored with the user's role, because that is what a provider takes, and reported as its own
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            var parametersBlock = messages.Single(m => m.Content?.Contains("customerId = 42") == true);
-            Assert.Equal(AiMessageRole.User, parametersBlock.Role);
+            var parametersBlock = messages.Single(m => m.Role == AiMessageRole.Parameters);
+            Assert.Contains("customerId = 42", parametersBlock.Content);
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", parametersBlock.Seq, GetChangeVector(store, "chats/1")));
@@ -1082,7 +1082,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var blocks = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Where(m => m.Content?.Contains("customerId = 42") == true).ToList();
+                .Where(m => m.Role == AiMessageRole.Parameters).ToList();
             Assert.True(blocks.Count > 1, "history holds the openings of the earlier turns");
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
@@ -1415,9 +1415,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var questionOfTurnThree = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 3") == true);
 
-            Assert.True(questionOfTurnThree.CanRewindToHere);
-
-            // and the rewind agrees
+            // the point landed on it although no detail level below Full shows the message after it
             await store.AI.RewindConversationAsync("chats/1", questionOfTurnThree.Seq, GetChangeVector(store, "chats/1"));
             Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "chats/1")).Messages,
                 m => m.Content?.Contains("turn 3") == true);

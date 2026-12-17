@@ -26,9 +26,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
-            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("Hello") == true).CanRewindToHere);
-            Assert.True(messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("and again") == true).CanRewindToHere);
-            Assert.DoesNotContain(messages.Where(m => m.Role != AiMessageRole.User), m => m.CanRewindToHere);
+            Assert.Equal(2, messages.Count(m => m.Role == AiMessageRole.User));
+            Assert.Equal(2, PointsOf(store, "chats/1").Count);
         }
 
         [RavenFact(RavenTestCategory.Ai)]

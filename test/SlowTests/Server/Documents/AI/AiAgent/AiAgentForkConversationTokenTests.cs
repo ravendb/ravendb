@@ -198,7 +198,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var answers = transcript.Messages.Where(m => m.Content?.Contains("turn 3 ") == true).ToArray();
             Assert.Single(answers, m => m.Role == AiMessageRole.Assistant);
 
-            Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true).CanRewindToHere);
+            Assert.Contains(transcript.Messages, m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true);
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
@@ -228,7 +228,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.Assistant && m.Content?.Contains("turn 3 ") == true);
 
-            Assert.True(transcript.Messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true).CanRewindToHere);
+            Assert.Contains(transcript.Messages, m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 4 ") == true);
 
             Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
@@ -254,7 +254,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Single(m => m.Role == AiMessageRole.User && m.Content?.Contains("turn 1") == true);
-            Assert.True(firstQuestion.CanRewindToHere);
 
             var opening = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
             {

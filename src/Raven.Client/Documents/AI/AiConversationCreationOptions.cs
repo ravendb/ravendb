@@ -30,7 +30,7 @@ public class AiConversationCreationOptions : IDynamicJson
     /// When set to <c>true</c>, the server snapshots the conversation document and all
     /// sub-conversation documents at the end of each turn, so the snapshot holds the state that
     /// turn left behind. A conversation read back then marks the questions it can be taken back to,
-    /// see <see cref="Operations.AI.Agents.AiConversationMessage.CanRewindToHere"/>.
+    /// see <see cref="Operations.AI.Agents.AiConversationMessagesResult.SnapshotEachTurn"/>.
     /// A conversation created without it keeps no points and cannot be rewound at all.
     ///
     /// <para>

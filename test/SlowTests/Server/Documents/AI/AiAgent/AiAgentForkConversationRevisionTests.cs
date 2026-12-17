@@ -118,9 +118,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 5", snapshotEachTurn: true);
 
-            // CanRewindToHere only says a point is named, not that its revision is still there
-            Assert.True((await GetDetailedMessagesAsync(store, "forked/1")).Messages
-                .Single(m => m.Seq == questionOfTurnTwo).CanRewindToHere);
+            // the copy still carries the point; only the revision it names is gone
+            Assert.NotEmpty(PointsOf(store, "forked/1"));
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1")));

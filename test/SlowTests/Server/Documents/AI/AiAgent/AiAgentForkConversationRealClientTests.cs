@@ -67,10 +67,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r3 = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r3.Status);
 
-            var questions = (await store.AI.GetConversationMessagesAsync(chat.Id)).Messages
-                .Where(m => m.Role == AiMessageRole.User).ToArray();
-            Assert.Equal(3, questions.Length);
-            Assert.All(questions, q => Assert.True(q.CanRewindToHere));
+            var transcript = await store.AI.GetConversationMessagesAsync(chat.Id);
+            Assert.Equal(3, transcript.Messages.Count(m => m.Role == AiMessageRole.User));
+            Assert.True(transcript.SnapshotEachTurn);
         }
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]

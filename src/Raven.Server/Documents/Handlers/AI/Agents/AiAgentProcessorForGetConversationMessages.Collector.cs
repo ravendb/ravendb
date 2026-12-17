@@ -296,7 +296,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return _detailLevel switch
             {
                 AiConversationDetailLevel.Detailed =>
-                    msg.Role is AiMessageRole.System or AiMessageRole.User or AiMessageRole.Assistant,
+                    msg.Role is AiMessageRole.System or AiMessageRole.Parameters or AiMessageRole.User or AiMessageRole.Assistant,
                 AiConversationDetailLevel.Simple => msg switch
                 {
                     { Role: AiMessageRole.User } or
@@ -343,6 +343,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             AiMessageRole? apiRole = role switch
             {
                 ChatCompletionClient.Constants.RequestFields.RoleSystemValue => AiMessageRole.System,
+                ChatCompletionClient.Constants.RequestFields.RoleUserValue
+                    when ConversationDocument.OpensTheConversation(msg) => AiMessageRole.Parameters,
                 ChatCompletionClient.Constants.RequestFields.RoleUserValue => AiMessageRole.User,
                 ChatCompletionClient.Constants.RequestFields.RoleAssistantValue
                     when msg.TryGet(ConversationDocument.SummaryProperty, out bool isSummary) && isSummary =>
@@ -422,10 +424,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Timestamp = timestamp,
                 Usage = usage,
                 SubConversationId = subConversationId,
-
-                // the point written on the question when it was asked is both what makes it one the
-                // conversation can come back to and the state it comes back to
-                CanRewindToHere = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

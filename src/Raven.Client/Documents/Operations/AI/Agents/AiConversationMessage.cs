@@ -10,7 +10,13 @@ public enum AiMessageRole
     User,
     Assistant,
     Summary,
-    Internal
+    Internal,
+
+    /// <summary>
+    /// The values the conversation was opened with. Stored as the user's, because that is the role a
+    /// provider understands, but it is not a question and cannot be come back to.
+    /// </summary>
+    Parameters
 }
 
 public class AiToolCallResult : IDynamicJson
@@ -105,14 +111,6 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
-    /// Whether the conversation can be taken back to the state this message was written into, by
-    /// naming its <see cref="Seq"/>. True only in a conversation that takes snapshots, and only for a
-    /// question that has one before it - or that the conversation still holds everything before,
-    /// which takes it back to its opening.
-    /// </summary>
-    public bool CanRewindToHere { get; set; }
-
-    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
@@ -126,8 +124,7 @@ public class AiConversationMessage : IDynamicJson
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId,
-            [nameof(CanRewindToHere)] = CanRewindToHere
+            [nameof(SubConversationId)] = SubConversationId
         };
     }
 }
