@@ -3099,7 +3099,6 @@ namespace Raven.Server.ServerWide
             if (statistics != null)
             {
                 statistics.NumberOfPullReplicationSinkTasksPreventingUnload = numberOfPullReplicationSinkTasks;
-                statistics.NumberOfActivePullReplicationAsSinkConnections = database.ReplicationLoader.HasActivePullReplicationAsSinkConnections();
                 statistics.PullReplicationSuppressedByMarker = database.ReplicationLoader.IsSuppressedByMarker;
             }
 

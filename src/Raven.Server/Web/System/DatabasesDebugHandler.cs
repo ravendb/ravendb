@@ -77,8 +77,6 @@ namespace Raven.Server.Web.System
 
             public int NumberOfSubscriptionConnections { get; set; }
 
-            public int NumberOfActivePullReplicationAsSinkConnections { get; set; }
-
             public int NumberOfPullReplicationSinkTasksPreventingUnload { get; set; }
 
             public int NumberOfLivePullReplicationHubSessions { get; set; }
@@ -103,7 +101,6 @@ namespace Raven.Server.Web.System
                     [nameof(CanUnload)] = CanUnload,
                     [nameof(NumberOfChangesApiConnections)] = NumberOfChangesApiConnections,
                     [nameof(NumberOfSubscriptionConnections)] = NumberOfSubscriptionConnections,
-                    [nameof(NumberOfActivePullReplicationAsSinkConnections)] = NumberOfActivePullReplicationAsSinkConnections,
                     [nameof(NumberOfPullReplicationSinkTasksPreventingUnload)] = NumberOfPullReplicationSinkTasksPreventingUnload,
                     [nameof(NumberOfLivePullReplicationHubSessions)] = NumberOfLivePullReplicationHubSessions,
                     [nameof(PullReplicationSuppressedByMarker)] = PullReplicationSuppressedByMarker,

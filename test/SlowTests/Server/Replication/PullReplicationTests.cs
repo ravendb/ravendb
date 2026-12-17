@@ -1308,7 +1308,7 @@ namespace SlowTests.Server.Replication
         }
 
         [NightlyBuildFact]
-        public async Task PullReplicationAsSinkToHubWithIdleShouldWork()
+        public async Task HubServingSinkSessionMustNotGoIdle()
         {
             var name = $"pull-replication {GetDatabaseName()}";
             using (var hubServer = GetNewServer(new ServerCreationOptions
@@ -1389,7 +1389,7 @@ namespace SlowTests.Server.Replication
         }
 
         [RavenFact(RavenTestCategory.Replication)]
-        public async Task PullReplicationAsHubToSinkWithIdleShouldWork()
+        public async Task HubAndSinkOfBidirectionalPullReplicationMustNotGoIdle()
         {
             var name = $"pull-replication {GetDatabaseName()}";
 
@@ -1490,16 +1490,18 @@ namespace SlowTests.Server.Replication
                             continue;
                         }
 
-                        if (statistics.NumberOfActivePullReplicationAsSinkConnections == 0)
+                        var keptLoadedBy = statistics.NumberOfPullReplicationSinkTasksPreventingUnload + statistics.NumberOfLivePullReplicationHubSessions;
+                        if (keptLoadedBy == 0)
                             continue;
 
-                        dic.Add(statistics, statistics.NumberOfActivePullReplicationAsSinkConnections);
+                        dic.Add(statistics, keptLoadedBy);
                     }
 
                     if (dic.Count != 2)
                         return false;
 
-                    return dic.All(x => x.Value == 1);
+                    // the sink is kept loaded by its task, the hub by the two sessions that it serves
+                    return dic.ContainsValue(1) && dic.ContainsValue(2);
                 }, true, 75_000, 1000), string.Join(Environment.NewLine, dic.Keys.Select(x =>
                 {
                     using (var context = JsonOperationContext.ShortTermSingleUse())

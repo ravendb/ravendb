@@ -505,8 +505,7 @@ namespace Raven.Server.Documents.Replication
             CreateIncomingInstance(tcpConnectionOptions, buffer, pullReplicationParams);
         }
 
-        // a handshake that read the hub definition before it was disabled or deleted could register its session after the cleanup of that change,
-        // so the handlers of a hub check the definition again when they are started, which is after their registration (the sink reconnects)
+        // a handshake can register its session after the cleanup of a definition change that it didn't see, so the handlers of a hub check the definition again when they are started
         internal void AssertPermittedByHubDefinition(PullReplicationParams hubSession)
         {
             PullReplicationDefinition definition;
@@ -1430,7 +1429,7 @@ namespace Raven.Server.Documents.Replication
                 _externalDestinations.Add(newDestination);
             }
 
-            // a failed connection is retried only while its destination is in this list (see ForceTryReconnectAll),
+            // the retry of a failed connection whose task isn't this node's at that moment is kept only while its destination is in this list (see ForceTryReconnectAll),
             // so a new destination must be there before its connection is started
             PublishDestinations();
 
@@ -1866,11 +1865,6 @@ namespace Raven.Server.Documents.Replication
         }
 
         private static readonly string ExternalReplicationTag = "external-replication";
-        // by this tag a hub decided whether a sink may wake up its idle database:
-        // - before RavenDB-22445 (5.4.205, 6.0.108, 6.2.2): no tag, a sink always woke up an idle hub
-        // - since RavenDB-22445: "pull-replication-as-sink", an idle hub refused a sink that sent it
-        // - since RavenDB-25623: a hub ignores the tag; it is sent only for backward compatibility:
-        //   a hub of RavenDB-22445 doesn't know the new value, so it doesn't refuse and the sink wakes it up
         public static readonly string PullReplicationAsSinkTag = "pull-replication-sink";
 
         private TcpConnectionInfo GetExternalReplicationTcpInfo(ExternalReplication exNode, X509Certificate2 certificate, string database)
@@ -2311,37 +2305,6 @@ namespace Raven.Server.Documents.Replication
                        && progress.NumberOfRevisionsToProcess == 0
                        && progress.NumberOfAttachmentsToProcess == 0;
             }
-        }
-
-        public int HasActivePullReplicationAsSinkConnections()
-        {
-            var c = 0;
-            foreach (var dest in _externalDestinations)
-            {
-                if (dest.Disabled)
-                    continue;
-                if (dest is not PullReplicationAsSink sink)
-                    continue;
-                if (sink.Mode == PullReplicationMode.HubToSink)
-                    c++;
-            }
-
-            foreach (var node in _outgoing)
-            {
-                var dest = node.Destination;
-
-                if (dest.Disabled)
-                    continue;
-                if (dest is not PullReplicationAsHub hub)
-                {
-                    continue;
-                }
-
-                if (hub.Mode == (PullReplicationMode.HubToSink | PullReplicationMode.SinkToHub))
-                    c++;
-            }
-
-            return c;
         }
 
         public bool IsSuppressedByMarker => Database?.DisableOngoingTasks != false || _replicationDisabledByMarker;
