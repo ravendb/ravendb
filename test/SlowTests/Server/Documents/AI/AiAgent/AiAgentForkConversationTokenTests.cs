@@ -286,8 +286,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
+
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");

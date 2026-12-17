@@ -114,7 +114,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Equal("{\"answer\":42}", new StreamReader(attachment.Stream).ReadToEnd());
             }
 
-            var fork = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+            var restored = await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
+            var fork = await store.AI.ForkConversationAsync("chats/1", restored, "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);
             Assert.True(DocumentExists(store, "forked/1/sub1"));
         }
@@ -172,20 +173,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B12_ARewindInPlace_LeavesThePointItLandedOn_StillOnOffer()
+        public async Task B12_ARewindInPlace_BringsBackThePointsOfTheTurnsItRestores()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
-            // the revision is frozen before the point is written onto the conversation, so the rewind
-            // has to put it back or the point would be gone after being used once
-            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
 
-            // the point it landed on is still on offer, so a copy made now stands on it
-            var copy = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy/1");
+            // the questions the restored turns carry their points on came back with them
+            var copy = await store.AI.ForkConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 2"), "copy/1");
             Assert.Equal("copy/1", copy.ConversationId);
 
             var copied = (await GetDetailedMessagesAsync(store, "copy/1")).Messages;
@@ -204,7 +204,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 {
                     [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
                     {
-                        MinimumRevisionsToKeep = 2
+                        MinimumRevisionsToKeep = 3
                     }
                 }
             }));
@@ -215,8 +215,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
 
-            // the point it landed on is still the conversation's own, so a copy made now stands on it -
-            // a write of the rewind's own would have evicted the oldest revision, which is that one
+            // naming the last question names the oldest point the restored state carries, so the rewind
+            // creating a revision of its own would have evicted exactly the one needed here
             var again = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy/1");
             Assert.Equal("copy/1", again.ConversationId);
         }
@@ -344,6 +344,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }));
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // a rewind skips versioning its own write, because that could evict the revision its token
             // names - a copy names the source's revisions and has nothing to protect
@@ -455,10 +456,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/ab");
             CreateSubConversationDoc(store, "chats/1", "chats/1/Summarize/cd");
 
-            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
+            // the question of turn 2 takes the point of the two that exist by then
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Lookup/ef");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             var backTo = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
             await store.AI.ForkConversationAsync("chats/1", backTo, "chats/copy");

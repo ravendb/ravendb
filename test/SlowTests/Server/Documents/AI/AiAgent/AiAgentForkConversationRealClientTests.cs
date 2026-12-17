@@ -164,6 +164,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var r = await chat.RunAsync<AssistantAnswer>();
             Assert.Equal(AiConversationResult.Done, r.Status);
 
+            // the copy is taken where the second question was asked, so it carries the first turn
+            chat.SetUserPrompt("Thank you.");
+            Assert.Equal(AiConversationResult.Done, (await chat.RunAsync<AssistantAnswer>()).Status);
+
             var fork = await store.AI.ForkConversationAsync(chat.Id, await TheLastQuestionAsync(store, chat.Id), "forked/2");
             Assert.Equal("forked/2", fork.ConversationId);
             Assert.False(string.IsNullOrEmpty(fork.ChangeVector));
