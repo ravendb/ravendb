@@ -70,10 +70,10 @@ export default {
         maxReadOpsPlaceholder: "e.g. 1000",
         retentionSwitch: "Set a retention period",
         retentionInfo:
-            "When a full backup runs, RavenDB deletes each full backup and its incremental backups once the newest of them is older than the retention period. Not supported for Google Cloud and Amazon Glacier destinations.",
+            "When a full backup runs, RavenDB deletes each full backup and its incremental backups once the newest of them is older than the retention period. Not supported for Amazon Glacier destinations.",
         retentionTime: "Retention period",
         retentionAlert:
-            "When a full backup runs, RavenDB deletes each full backup and its incremental backups together if the newest file in that set is older than <strong>{{duration}}</strong>. Retention cleanup skips Google Cloud and Amazon Glacier destinations.",
+            "When a full backup runs, RavenDB deletes each full backup and its incremental backups together if the newest file in that set is older than <strong>{{duration}}</strong>. Retention cleanup skips Amazon Glacier destinations.",
         excludeIndexesSwitch: "Exclude index data",
         excludeIndexesInfo:
             "The snapshot keeps the index definitions but not the index data. Indexes are rebuilt after the database is restored.",
