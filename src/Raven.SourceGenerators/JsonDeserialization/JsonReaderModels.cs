@@ -8,6 +8,8 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 // symbols in them, so the incremental pipeline can compare them and skip emission when nothing changed.
 
 /// <summary>A static partial method marked with [JsonDeserializer].</summary>
+/// <param name="TargetName">For a method that fills an object instead of returning one, the parameter that takes the object.</param>
+/// <param name="TypeKey">The type the method reads: its return type, or the type of the object it fills.</param>
 internal sealed record RootModel(
     string GroupKey,
     string HintName,
@@ -17,15 +19,19 @@ internal sealed record RootModel(
     string MethodName,
     string Modifiers,
     string ParameterName,
-    string ReturnTypeKey,
+    string? TargetName,
+    string TypeKey,
     EquatableArray<ReaderModel> Readers,
     LocationModel Location,
-    EquatableArray<DiagnosticModel> Diagnostics);
+    EquatableArray<DiagnosticModel> Diagnostics)
+{
+    public bool Fills => TargetName != null;
+}
 
 /// <summary>One type declaration around a root method, outermost first.</summary>
 internal sealed record ContainingTypeModel(string Keyword, string Name);
 
-/// <summary>How to read one type: what JsonDeserializationBase.GenerateJsonDeserializationRoutine builds for it.</summary>
+/// <summary>How to read one type: what the runtime routine, FastTests.Blittable.RuntimeJsonDeserializationRoutine, builds for it.</summary>
 internal sealed record ReaderModel(
     string TypeKey,
     string ShortName,

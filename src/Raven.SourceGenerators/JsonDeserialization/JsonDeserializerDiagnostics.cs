@@ -10,7 +10,7 @@ internal static class JsonDeserializerDiagnostics
     public static readonly DiagnosticDescriptor InvalidMethod = new(
         id: "RDBJSON001",
         title: "Invalid [JsonDeserializer] method",
-        messageFormat: "Method '{0}' marked with [JsonDeserializer] must be a static partial method without a body that takes a single BlittableJsonReaderObject and returns a value, but {1}",
+        messageFormat: "Method '{0}' marked with [JsonDeserializer] must be a static partial method without a body that takes a BlittableJsonReaderObject and either returns a value or takes the object to fill, but {1}",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

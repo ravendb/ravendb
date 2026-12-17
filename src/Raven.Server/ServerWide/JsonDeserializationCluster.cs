@@ -49,7 +49,7 @@ using Raven.Client.Documents.Operations.SchemaValidation;
 
 namespace Raven.Server.ServerWide
 {
-    internal sealed partial class JsonDeserializationCluster : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationCluster
     {
         [JsonDeserializer]
         public static partial DetailedReplicationHubAccess DetailedReplicationHubAccess(BlittableJsonReaderObject json);

@@ -134,7 +134,7 @@ namespace Raven.Client.Documents.Subscriptions
         /// <summary>
         /// Subscription name as received from CreateSubscription
         /// </summary>
-        // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Local : It does not play nicely with JsonDeserializationBase.GenerateJsonDeserializationRoutine
+        // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Local : the generated JSON reader sets it
         public string SubscriptionName { get; internal set; }
 
         /// <summary>

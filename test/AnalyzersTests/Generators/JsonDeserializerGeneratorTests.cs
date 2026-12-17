@@ -136,6 +136,50 @@ namespace AnalyzersTests.Generators
         }
 
         [RavenFact(RavenTestCategory.Core)]
+        public void Fill_methods_set_the_members_of_the_object_they_are_given()
+        {
+            const string source = """
+                using System.Collections.Generic;
+                using Sparrow.Json;
+
+                namespace App
+                {
+                    public class Entry
+                    {
+                        public string Tag { get; set; }
+                        public List<Note> Notes { get; set; }
+                    }
+
+                    public class Note
+                    {
+                        public string Text { get; set; }
+                    }
+
+                    internal sealed partial class Readers : JsonDeserializationBase
+                    {
+                        [JsonDeserializer]
+                        public static partial void FillEntry(BlittableJsonReaderObject json, Entry entry);
+
+                        public sealed partial class Nested
+                        {
+                            [JsonDeserializer]
+                            public static partial void FillEntry(BlittableJsonReaderObject json, Entry target);
+                        }
+                    }
+                }
+                """;
+
+            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains("entry.Tag = tag;", generated);
+            Assert.Contains("nameof(global::App.Entry.Notes), Read_Note);", generated);
+            Assert.Contains("nameof(global::App.Entry.Notes), global::App.Readers.Read_Note);", generated);
+            Assert.DoesNotContain("new global::App.Entry()", generated);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
         public void Private_setter_is_reported_with_the_type_that_declares_it()
         {
             const string source = """

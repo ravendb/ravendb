@@ -11,7 +11,7 @@ namespace Raven.Server.Smuggler.Documents.Data
     {
         internal DatabaseSmugglerOptionsServerSide()
         {
-            //Only for GenerateJsonDeserializationRoutine
+            // Only for the generated JSON reader
         }
 
         public DatabaseSmugglerOptionsServerSide(AuthorizationStatus authorizationStatus)

@@ -11,7 +11,8 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 
 /// <summary>
 /// Writes one {TopLevelType}.Readers.g.cs per type that holds [JsonDeserializer] methods: the bodies of those methods and
-/// a private reader for every other type they need.
+/// a private reader for every other type they need. A method that fills an object gets the member assignments of its
+/// type's reader, set on that object.
 /// </summary>
 internal static class JsonReaderEmitter
 {
@@ -44,6 +45,7 @@ internal static class JsonReaderEmitter
         private readonly Dictionary<string, RootModel> _firstRootReaching = new(StringComparer.Ordinal);
         private readonly Dictionary<string, RootModel> _owners = new(StringComparer.Ordinal);
         private readonly List<string> _withBody = new();
+        private readonly List<string> _filled = new();
         private readonly Dictionary<string, string> _methodNames = new(StringComparer.Ordinal);
         private readonly SortedDictionary<string, string> _stringDictionaryFields = new(StringComparer.Ordinal);
         private readonly HashSet<string> _takenNames = new(StringComparer.Ordinal);
@@ -80,8 +82,8 @@ internal static class JsonReaderEmitter
                 }
 
                 // The first method declared directly in the top-level type holds the reader of its type, the others call it.
-                if (root.ContainingTypes.Count == 1 && _owners.ContainsKey(root.ReturnTypeKey) == false)
-                    _owners[root.ReturnTypeKey] = root;
+                if (root.Fills == false && root.ContainingTypes.Count == 1 && _owners.ContainsKey(root.TypeKey) == false)
+                    _owners[root.TypeKey] = root;
             }
 
             FindReadersWithBody(valid);
@@ -92,20 +94,33 @@ internal static class JsonReaderEmitter
             context.AddSource(valid[0].HintName, _builder.ToString());
         }
 
-        // Every root's type gets a method body, and so does every converter that CreateEmpty<T> cannot stand in for.
+        // Every returned type gets a method body, and so does every converter that CreateEmpty<T> cannot stand in for.
+        // A filled type gets no reader of its own, only its members are written, so their converters need bodies too.
         private void FindReadersWithBody(List<RootModel> roots)
         {
             HashSet<string> seen = new(StringComparer.Ordinal);
             Queue<string> pending = new();
 
             foreach (RootModel root in roots)
-                Require(root.ReturnTypeKey);
+            {
+                if (root.Fills == false)
+                    Require(root.TypeKey);
+                else if (_filled.Contains(root.TypeKey) == false)
+                    _filled.Add(root.TypeKey);
+            }
+
+            foreach (string key in _filled)
+                RequireConverters(_readers[key]);
 
             while (pending.Count > 0)
+                RequireConverters(_readers[pending.Dequeue()]);
+
+            return;
+
+            void RequireConverters(ReaderModel reader)
             {
-                ReaderModel reader = _readers[pending.Dequeue()];
                 if (reader.Problems.Count > 0)
-                    continue;
+                    return;
 
                 foreach (MemberModel member in reader.Members)
                 {
@@ -121,8 +136,6 @@ internal static class JsonReaderEmitter
                     }
                 }
             }
-
-            return;
 
             void Require(string typeKey)
             {
@@ -168,7 +181,7 @@ internal static class JsonReaderEmitter
 
         private void ReportProblems()
         {
-            foreach (string key in _withBody)
+            foreach (string key in _withBody.Concat(_filled.Where(key => _withBody.Contains(key) == false)))
             {
                 foreach (ReaderProblem problem in _readers[key].Problems)
                 {
@@ -220,15 +233,19 @@ internal static class JsonReaderEmitter
             foreach (RootModel root in roots.Where(r => r.ContainingTypes.Count == 1))
             {
                 Separate();
-                string header = $"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({BlittableAlias} {root.ParameterName})";
-                if (ReferenceEquals(_owners[root.ReturnTypeKey], root))
+                if (root.Fills)
                 {
-                    Line(header);
-                    WriteBody(root.ReturnTypeKey, root.ParameterName);
+                    Line(Header(root));
+                    WriteFill(root, qualifier: string.Empty);
+                }
+                else if (ReferenceEquals(_owners[root.TypeKey], root))
+                {
+                    Line(Header(root));
+                    WriteBody(root.TypeKey, root.ParameterName);
                 }
                 else
                 {
-                    Line($"{header} => {_methodNames[root.ReturnTypeKey]}({root.ParameterName});");
+                    Line($"{Header(root)} => {_methodNames[root.TypeKey]}({root.ParameterName});");
                 }
             }
 
@@ -268,14 +285,48 @@ internal static class JsonReaderEmitter
                         Line();
                     separateInner = true;
 
-                    Line($"{root.Modifiers} static partial {Type(root.ReturnTypeKey)} {root.MethodName}({BlittableAlias} {root.ParameterName}) => " +
-                         $"{root.GroupKey}.{_methodNames[root.ReturnTypeKey]}({root.ParameterName});");
+                    if (root.Fills)
+                    {
+                        Line(Header(root));
+                        WriteFill(root, qualifier: root.GroupKey + ".");
+                    }
+                    else
+                    {
+                        Line($"{Header(root)} => {root.GroupKey}.{_methodNames[root.TypeKey]}({root.ParameterName});");
+                    }
                 }
 
                 WriteNestedTypes(inType, depth + 1, ref separateInner);
 
                 Close();
             }
+        }
+
+        private static string Header(RootModel root) => root.Fills
+            ? $"{root.Modifiers} static partial void {root.MethodName}({BlittableAlias} {root.ParameterName}, {Type(root.TypeKey)} {root.TargetName})"
+            : $"{root.Modifiers} static partial {Type(root.TypeKey)} {root.MethodName}({BlittableAlias} {root.ParameterName})";
+
+        // Sets the members on the object the caller passes, leaving PostDeserialization to the caller, which knows the object's own type.
+        private void WriteFill(RootModel root, string qualifier)
+        {
+            ReaderModel reader = _readers[root.TypeKey];
+            Open();
+
+            if (reader.Problems.Count > 0)
+                ThrowProblems(reader);
+            else if (reader.Kind == ReaderKind.FillFromBlittableJson)
+                Line($"((global::Sparrow.Json.IFillFromBlittableJson){root.TargetName}).FillFromBlittableJson({root.ParameterName});");
+            else
+                WriteMembers(reader, root.ParameterName, root.TargetName!, new HashSet<string>(StringComparer.Ordinal) { root.ParameterName, root.TargetName!, "nameof" }, qualifier);
+
+            Close();
+        }
+
+        // The build already fails with the diagnostics reported for these problems.
+        private void ThrowProblems(ReaderModel reader)
+        {
+            string message = $"Could not build json parser for {Readable(reader.TypeKey)}: {string.Join("; ", reader.Problems.Select(p => p.Message))}";
+            Line($"throw new global::System.NotSupportedException({SymbolDisplay.FormatLiteral(message, quote: true)});");
         }
 
         private void WriteBody(string typeKey, string parameter)
@@ -285,9 +336,7 @@ internal static class JsonReaderEmitter
 
             if (reader.Problems.Count > 0)
             {
-                // The build already fails with the diagnostics reported for these problems.
-                string message = $"Could not build json parser for {Readable(typeKey)}: {string.Join("; ", reader.Problems.Select(p => p.Message))}";
-                Line($"throw new global::System.NotSupportedException({SymbolDisplay.FormatLiteral(message, quote: true)});");
+                ThrowProblems(reader);
                 Close();
                 return;
             }
@@ -310,9 +359,20 @@ internal static class JsonReaderEmitter
                     return;
             }
 
-            HashSet<string> locals = new(StringComparer.Ordinal) { parameter, result, "nameof" };
             Line($"{type} {result} = new {type}();");
+            WriteMembers(reader, parameter, result, new HashSet<string>(StringComparer.Ordinal) { parameter, result, "nameof" }, qualifier: string.Empty);
 
+            if (reader.CallsPostDeserialization)
+                Line($"((global::Sparrow.Json.IPostJsonDeserialization){result}).PostDeserialization();");
+
+            Line($"return {result};");
+            Close();
+        }
+
+        // A method of a nested type reaches the readers and fields of the top-level type through the qualifier.
+        private void WriteMembers(ReaderModel reader, string parameter, string result, HashSet<string> locals, string qualifier)
+        {
+            string type = Type(reader.TypeKey);
             foreach (MemberModel member in reader.Members)
             {
                 // A base member that a derived member of the same name shadows is reached through a cast to its own type.
@@ -340,29 +400,23 @@ internal static class JsonReaderEmitter
                     }
                     default:
                     {
-                        IEnumerable<string> arguments = new[] { parameter, name }.Concat(member.Arguments.Select(Argument));
+                        IEnumerable<string> arguments = new[] { parameter, name }.Concat(member.Arguments.Select(a => Argument(a, qualifier)));
                         Line($"{target} = {Helpers}.{member.Helper}{typeArguments}({string.Join(", ", arguments)});");
                         break;
                     }
                 }
             }
-
-            if (reader.CallsPostDeserialization)
-                Line($"((global::Sparrow.Json.IPostJsonDeserialization){result}).PostDeserialization();");
-
-            Line($"return {result};");
-            Close();
         }
 
-        private string Argument(ArgumentModel argument)
+        private string Argument(ArgumentModel argument, string qualifier)
         {
             if (argument.Value == null)
                 return "null";
 
             return argument.Kind switch
             {
-                ArgumentKind.StringDictionaryAttribute => _stringDictionaryFields[argument.Value],
-                ArgumentKind.Converter => _methodNames.TryGetValue(argument.Value, out string? reader) ? reader : $"{Helpers}.CreateEmpty<{Type(argument.Value)}>",
+                ArgumentKind.StringDictionaryAttribute => qualifier + _stringDictionaryFields[argument.Value],
+                ArgumentKind.Converter => _methodNames.TryGetValue(argument.Value, out string? reader) ? qualifier + reader : $"{Helpers}.CreateEmpty<{Type(argument.Value)}>",
                 _ => Type(argument.Value)
             };
         }

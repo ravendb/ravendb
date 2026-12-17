@@ -94,7 +94,7 @@ using StudioConfiguration = Raven.Client.Documents.Operations.Configuration.Stud
 
 namespace Raven.Server.Json
 {
-    internal sealed partial class JsonDeserializationServer : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationServer
     {
 
         [JsonDeserializer]

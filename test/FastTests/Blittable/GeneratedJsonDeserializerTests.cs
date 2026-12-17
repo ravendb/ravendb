@@ -3,6 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Raven.Client.Documents.Operations.TimeSeries;
+using Raven.Client.Documents.Queries.TimeSeries;
+using Raven.Client.Documents.Session.TimeSeries;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Json;
 using Raven.Server.Rachis;
@@ -18,7 +21,7 @@ namespace FastTests.Blittable
 {
     /// <summary>
     /// The [JsonDeserializer] methods are written by Raven.SourceGenerators. They must read JSON exactly like the routines
-    /// JsonDeserializationBase.GenerateJsonDeserializationRoutine builds at runtime, so every one of them is compared with that routine.
+    /// <see cref="RuntimeJsonDeserializationRoutine"/> builds at runtime, so every one of them is compared with that routine.
     /// </summary>
     public class GeneratedJsonDeserializerTests(ITestOutputHelper output) : NoDisposalNeeded(output)
     {
@@ -32,8 +35,8 @@ namespace FastTests.Blittable
             typeof(JsonDeserializationRachis)
         ];
 
-        private static readonly MethodInfo GenerateRoutine = typeof(JsonDeserializationBase)
-            .GetMethod(nameof(JsonDeserializationBase.GenerateJsonDeserializationRoutine), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly MethodInfo GenerateRoutine = typeof(RuntimeJsonDeserializationRoutine)
+            .GetMethod(nameof(RuntimeJsonDeserializationRoutine.GenerateJsonDeserializationRoutine), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 
         private static IEnumerable<MethodInfo> GetDeserializerMethods(Type type)
         {
@@ -48,6 +51,49 @@ namespace FastTests.Blittable
                 foreach (MethodInfo method in GetDeserializerMethods(nested))
                     yield return method;
             }
+        }
+
+        private static (string Name, Type Type, Func<BlittableJsonReaderObject, object> Read) Reader(MethodInfo method)
+        {
+            string name = $"{method.DeclaringType.Name}.{method.Name}";
+            if (method.ReturnType != typeof(void))
+                return (name, method.ReturnType, json => method.Invoke(null, [json]));
+
+            // A fill method sets the members of an object its caller created, and leaves PostDeserialization to the caller.
+            Type type = method.GetParameters()[1].ParameterType;
+            return (name, type, json =>
+            {
+                object target = Activator.CreateInstance(type, nonPublic: true);
+                method.Invoke(null, [json, target]);
+                (target as IPostJsonDeserialization)?.PostDeserialization();
+                return target;
+            });
+        }
+
+        // Typed time series are read by methods written on top of the fill methods, for the user's own values class.
+        private static IEnumerable<(string Name, Type Type, Func<BlittableJsonReaderObject, object> Read)> TimeSeriesReaders()
+        {
+            yield return Entry<TimeSeriesEntry>();
+            yield return Entry<TimeSeriesEntry<SampleValues>>();
+            yield return Entry<TimeSeriesRollupEntry<SampleValues>>();
+            yield return Entry<TimeSeriesRangeAggregation>();
+            yield return Entry<TimeSeriesRangeAggregation<SampleValues>>();
+            yield return Range<TimeSeriesEntry>();
+            yield return Range<TimeSeriesEntry<SampleValues>>();
+            yield return Range<TimeSeriesRollupEntry<SampleValues>>();
+
+            static (string, Type, Func<BlittableJsonReaderObject, object>) Entry<T>() where T : ITimeSeriesQueryStreamEntry =>
+                ($"{nameof(JsonDeserializationClient.ReadTimeSeriesEntry)}<{typeof(T).Name}>", typeof(T), json => JsonDeserializationClient.ReadTimeSeriesEntry<T>(json));
+
+            static (string, Type, Func<BlittableJsonReaderObject, object>) Range<T>() where T : TimeSeriesEntry =>
+                ($"{nameof(JsonDeserializationClient.ReadTimeSeriesRangeResult)}<{typeof(T).Name}>", typeof(TimeSeriesRangeResult<T>), json => JsonDeserializationClient.ReadTimeSeriesRangeResult<T>(json));
+        }
+
+        // One value, so the one-element arrays of the samples map to it whether or not the entry is a rollup.
+        private sealed class SampleValues
+        {
+            [TimeSeriesValue(0)]
+            public double Value;
         }
 
         [RavenFact(RavenTestCategory.Core)]
@@ -79,16 +125,15 @@ namespace FastTests.Blittable
             {
                 List<string> failures = new();
 
-                foreach (MethodInfo method in methods)
+                foreach ((string name, Type type, Func<BlittableJsonReaderObject, object> read) in methods.Select(Reader).Concat(TimeSeriesReaders()))
                 {
-                    Type type = method.ReturnType;
                     DynamicJsonValue djv = sample ? CreateSample(type, 0, new HashSet<Type>()) : new DynamicJsonValue();
 
-                    using (BlittableJsonReaderObject json = context.ReadObject(djv, method.Name))
+                    using (BlittableJsonReaderObject json = context.ReadObject(djv, name))
                     {
-                        string failure = Compare(type, j => method.Invoke(null, [j]), json);
+                        string failure = Compare(type, read, json);
                         if (failure != null)
-                            failures.Add($"{method.DeclaringType.Name}.{method.Name}: {failure}");
+                            failures.Add($"{name}: {failure}");
                     }
                 }
 

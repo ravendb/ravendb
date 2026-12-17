@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using Raven.Client.Documents.AI;
 using Raven.Client.Documents.Attachments;
 using Raven.Client.Documents.Changes;
@@ -39,6 +38,7 @@ using Raven.Client.Documents.Operations.SchemaValidation;
 using Raven.Client.Documents.Operations.TimeSeries;
 using Raven.Client.Documents.Operations.TransactionsRecording;
 using Raven.Client.Documents.Queries;
+using Raven.Client.Documents.Queries.TimeSeries;
 using Raven.Client.Documents.Session.Operations;
 using Raven.Client.Documents.Session.TimeSeries;
 using Raven.Client.Documents.Smuggler;
@@ -60,7 +60,7 @@ using Sparrow.Json;
 
 namespace Raven.Client.Json.Serialization
 {
-    internal sealed partial class JsonDeserializationClient : JsonDeserializationBase
+    internal sealed partial class JsonDeserializationClient
     {
         [JsonDeserializer]
         public static partial IsDatabaseLoadedCommand.CommandResult IsDatabaseLoadedCommandResult(BlittableJsonReaderObject json);
@@ -466,12 +466,46 @@ namespace Raven.Client.Json.Serialization
         [JsonDeserializer]
         internal static partial TimeSeriesRangeResult<TimeSeriesEntry> TimeSeriesRangeResult(BlittableJsonReaderObject json);
 
-        // The values of typed time series are the user's own classes, so their readers are built at runtime and kept here.
-        internal static readonly ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>> CacheForTimeSeriesRangeResult =
-            new ConcurrentDictionary<Type, Func<BlittableJsonReaderObject, TimeSeriesRangeResult>>
+        // Typed time series are generic in the user's own values class. Every member of that type is ignored, so the entries are
+        // created as the type the caller asks for and filled as their base type, and PostDeserialization sets the values from them.
+
+        [JsonDeserializer]
+        private static partial void FillTimeSeriesEntry(BlittableJsonReaderObject json, TimeSeriesEntry entry);
+
+        [JsonDeserializer]
+        private static partial void FillTimeSeriesRangeAggregation(BlittableJsonReaderObject json, TimeSeriesRangeAggregation aggregation);
+
+        [JsonDeserializer]
+        private static partial void FillTimeSeriesRangeResult(BlittableJsonReaderObject json, TimeSeriesRangeResult result);
+
+        internal static TEntry ReadTimeSeriesEntry<TEntry>(BlittableJsonReaderObject json) where TEntry : ITimeSeriesQueryStreamEntry
+        {
+            // The callers cannot require new(), and the parameterless constructor of TimeSeriesRollupEntry<TValues> is internal.
+            TEntry entry = (TEntry)Activator.CreateInstance(typeof(TEntry), nonPublic: true);
+            switch (entry)
             {
-                [typeof(TimeSeriesEntry)] = TimeSeriesRangeResult
-            };
+                case TimeSeriesEntry timeSeriesEntry:
+                    FillTimeSeriesEntry(json, timeSeriesEntry);
+                    break;
+                case TimeSeriesRangeAggregation aggregation:
+                    FillTimeSeriesRangeAggregation(json, aggregation);
+                    break;
+                default:
+                    throw new NotSupportedException($"Cannot read '{typeof(TEntry)}': time series entries are read as a TimeSeriesEntry or a TimeSeriesRangeAggregation.");
+            }
+
+            (entry as IPostJsonDeserialization)?.PostDeserialization();
+            return entry;
+        }
+
+        internal static TimeSeriesRangeResult<TEntry> ReadTimeSeriesRangeResult<TEntry>(BlittableJsonReaderObject json) where TEntry : TimeSeriesEntry
+        {
+            TimeSeriesRangeResult<TEntry> result = new TimeSeriesRangeResult<TEntry>();
+            FillTimeSeriesRangeResult(json, result);
+            result.Entries = JsonDeserializationBase.ToArray(json, nameof(TimeSeriesRangeResult<TEntry>.Entries), ReadTimeSeriesEntry<TEntry>);
+            ((IPostJsonDeserialization)result).PostDeserialization();
+            return result;
+        }
 
         [JsonDeserializer]
         internal static partial GetRevisionsCountOperation.DocumentRevisionsCount DocumentRevisionsCount(BlittableJsonReaderObject json);

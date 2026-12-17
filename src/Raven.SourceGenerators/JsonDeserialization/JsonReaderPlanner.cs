@@ -14,9 +14,10 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 /// reachable from its return type.
 /// </summary>
 /// <remarks>
-/// The rules mirror Sparrow.Json.JsonDeserializationBase.GenerateJsonDeserializationRoutine and its GetValue method
-/// branch by branch, in the same order. Keep the two in step: the generated readers must behave exactly like the
-/// routines built at runtime.
+/// The rules mirror GenerateJsonDeserializationRoutine and its GetValue method, the routine JsonDeserializationBase used to
+/// build at runtime and FastTests.Blittable.RuntimeJsonDeserializationRoutine keeps, branch by branch, in the same order.
+/// FastTests.Blittable.GeneratedJsonDeserializerTests checks that the generated readers behave exactly like it, so a
+/// change of behavior belongs in both.
 /// </remarks>
 internal static class RootPlanner
 {
@@ -50,7 +51,12 @@ internal static class RootPlanner
         }
 
         ReaderPlanner planner = new(context.SemanticModel.Compilation, topLevel, token);
-        string returnTypeKey = planner.Plan(method.ReturnType);
+        bool fills = method.ReturnsVoid;
+        string typeKey = planner.Plan(fills ? method.Parameters[1].Type : method.ReturnType);
+
+        // The method fills an object the caller already created, which CreateFromBlittableJson cannot do: it creates its own.
+        if (fills && planner.Readers.First(r => r.TypeKey == typeKey).Kind == ReaderKind.CreateFromBlittableJson)
+            return Invalid(JsonDeserializerDiagnostics.InvalidMethod, method.Name, $"'{method.Parameters[1].Type.ToDisplayString()}' is created by its CreateFromBlittableJson method, so it cannot be filled");
 
         return new RootModel(
             groupKey,
@@ -61,7 +67,8 @@ internal static class RootPlanner
             Symbols.Escape(method.Name),
             Symbols.AccessibilityText(method.DeclaredAccessibility) + (syntax.Modifiers.Any(SyntaxKind.NewKeyword) ? " new" : string.Empty),
             Symbols.Escape(method.Parameters[0].Name),
-            returnTypeKey,
+            fills ? Symbols.Escape(method.Parameters[1].Name) : null,
+            typeKey,
             planner.Readers,
             location,
             EquatableArray<DiagnosticModel>.Empty);
@@ -70,7 +77,7 @@ internal static class RootPlanner
         {
             DiagnosticModel diagnostic = new(descriptor.Id, new EquatableArray<string>(arguments), location);
             return new RootModel(groupKey, hintName, @namespace, containingTypeModels, topLevelMemberNames, method.Name, "private",
-                "json", string.Empty, EquatableArray<ReaderModel>.Empty, location, new EquatableArray<DiagnosticModel>(new[] { diagnostic }));
+                "json", null, string.Empty, EquatableArray<ReaderModel>.Empty, location, new EquatableArray<DiagnosticModel>(new[] { diagnostic }));
         }
     }
 
@@ -84,14 +91,25 @@ internal static class RootPlanner
             return "it has a body";
         if (method.IsGenericMethod)
             return "it is generic";
+        if (method.Parameters.Length == 0 || method.Parameters[0].RefKind != RefKind.None || Symbols.IsBlittableObject(method.Parameters[0].Type) == false)
+            return "it does not take a BlittableJsonReaderObject first";
+
+        // void Fill(BlittableJsonReaderObject json, T target) sets the members of target.
         if (method.ReturnsVoid)
-            return "it returns void";
+        {
+            if (method.Parameters.Length != 2 || method.Parameters[1].RefKind != RefKind.None)
+                return "it returns void and does not take the object to fill as its second parameter";
+            if (method.Parameters[1].Type.TypeKind != TypeKind.Class)
+                return "the object it fills is not a class";
+            return null;
+        }
+
         if (method.ReturnsByRef || method.ReturnsByRefReadonly)
             return "it returns by reference";
         if (method.ReturnType.TypeKind is TypeKind.Error or TypeKind.TypeParameter)
             return "its return type is not a concrete type";
-        if (method.Parameters.Length != 1 || method.Parameters[0].RefKind != RefKind.None || Symbols.IsBlittableObject(method.Parameters[0].Type) == false)
-            return "it does not take a single BlittableJsonReaderObject";
+        if (method.Parameters.Length != 1)
+            return "it returns a value and takes more than the BlittableJsonReaderObject";
         return null;
     }
 
@@ -482,9 +500,15 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                 if (valueType.SpecialType is SpecialType.System_Int64 or SpecialType.System_Double)
                     return Assign("ToDictionaryOfPrimitive", new[] { valueDisplay }, DictionaryAttribute());
 
-                // ToDictionary does not call the converter for BlittableJsonReaderObject values, nor for Dictionary<,> values
-                // which it reads on its own, so GetValue's converter for them is never used.
-                ArgumentModel converter = Symbols.IsBlittableObject(valueType) || (valueType is INamedTypeSymbol valueDictionary && Symbols.IsGeneric(valueDictionary, "Dictionary`2"))
+                // ToDictionary throws for Dictionary<,> values: the runtime routine called it with the wrong number of arguments.
+                if (valueType is INamedTypeSymbol valueDictionary && Symbols.IsGeneric(valueDictionary, "Dictionary`2"))
+                {
+                    problems.Add(Unsupported($"'{member.Name}' is a dictionary of dictionaries, which JsonDeserializationBase.ToDictionary cannot read"));
+                    return null;
+                }
+
+                // ToDictionary does not call the converter for BlittableJsonReaderObject values, so GetValue's converter for them is never used.
+                ArgumentModel converter = Symbols.IsBlittableObject(valueType)
                     ? new ArgumentModel(ArgumentKind.Converter, null)
                     : Converter(valueType);
                 return Assign("ToDictionary", new[] { keyDisplay, valueDisplay }, DictionaryAttribute(), converter);

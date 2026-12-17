@@ -25,13 +25,6 @@ namespace FastTests.Blittable.BlittableJsonWriterTests
         }
 
         [RavenFact(RavenTestCategory.Core)]
-        public void Generating_DictionaryDeserializationRoutine_should_work()
-        {
-            Func<BlittableJsonReaderObject, Dictionary<string, long>> deserializationFunc = JsonDeserializationBase.GenerateJsonDeserializationRoutine<Dictionary<string, long>>();
-            Assert.NotNull(deserializationFunc);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
         public async Task FunctionalityTest()
         {
             var str = GenerateSimpleEntityForFunctionalityTest();
