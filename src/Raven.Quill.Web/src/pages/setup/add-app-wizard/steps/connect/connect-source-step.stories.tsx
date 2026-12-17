@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { defaultApiMocks, mockHandlers } from "@/mocks/default-mocks";
 import { setupMocks } from "@/mocks/setup-mocks";
+import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import { AppWizardAtStep } from "@/pages/setup/add-app-wizard/stories/app-wizard-at-step";
 
 const meta = {
@@ -25,6 +26,55 @@ export const Default: Story = {
 
         expect(canvas.getByLabelText(/port/i)).toHaveValue(1433);
         expect(canvas.getByLabelText(/host/i)).toHaveValue("localhost");
+    },
+};
+
+export const Oracle: Story = {
+    render: () => <AppWizardAtStep initialStep="externalConnection" />,
+    // Oracle asks for a service name instead of a database, has no SSL choice, and writes one Data Source,
+    // which the details read back.
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+
+        await userEvent.click(canvas.getByRole("button", { name: /oracle/i }));
+
+        expect(canvas.getByLabelText(/port/i)).toHaveValue(1521);
+        expect(canvas.getByLabelText(/service name/i)).toHaveValue("acme_shop");
+        expect(canvas.queryByText(/ssl\/tls/i)).not.toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("tab", { name: /connection string/i }));
+
+        const connectionString = canvas.getByRole("textbox", { name: /connection string/i });
+        expect(connectionString).toHaveValue("Data Source=localhost:1521/acme_shop;User Id=admin;Password=secret");
+
+        await userEvent.clear(connectionString);
+        await userEvent.type(connectionString, "Data Source=db.example.com:1522/SALES;User Id=C##RAVEN_CDC");
+        await userEvent.click(canvas.getByRole("tab", { name: /connection details/i }));
+
+        expect(canvas.getByLabelText(/host/i)).toHaveValue("db.example.com");
+        expect(canvas.getByLabelText(/port/i)).toHaveValue(1522);
+        expect(canvas.getByLabelText(/service name/i)).toHaveValue("SALES");
+        expect(canvas.getByLabelText(/username/i)).toHaveValue("C##RAVEN_CDC");
+    },
+};
+
+export const ProviderChangeClearsSchemas: Story = {
+    tags: ["test-only"],
+    render: () => (
+        <AppWizardAtStep
+            initialStep="externalConnection"
+            seedStore={() => useSetupWizardStore.setState({ discoverSchemas: ["sales"], connectKey: "discovered" })}
+        />
+    ),
+    // Schemas typed for one database type do not carry over to another, so Oracle discovers every schema.
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+
+        await userEvent.click(canvas.getByRole("button", { name: /postgresql/i }));
+        expect(useSetupWizardStore.getState()).toMatchObject({ discoverSchemas: ["sales"], connectKey: "discovered" });
+
+        await userEvent.click(canvas.getByRole("button", { name: /oracle/i }));
+        expect(useSetupWizardStore.getState()).toMatchObject({ discoverSchemas: [], connectKey: null });
     },
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CdcSinkEmbeddedTableConfig, CdcSinkTableConfig } from "@/api/generated/server-api";
-import { parseConfigFile, parseConfigTables } from "@/pages/setup/add-app-wizard/config-io";
+import { collectConfigSchemas, parseConfigFile, parseConfigTables } from "@/pages/setup/add-app-wizard/config-io";
 
 function configFile(config: unknown) {
     return new File([JSON.stringify(config)], "Quill-app-config.json", { type: "application/json" });
@@ -55,6 +55,7 @@ describe("parseConfigFile provider", () => {
         expect(error).toContain("Npgsql");
         expect(error).toContain("SqlClient");
         expect(error).toContain("MySqlConnectorFactory");
+        expect(error).toContain("OracleClient");
         // the ADO factory names are unguessable from a UI that calls the same thing PostgreSQL
         expect(error).toContain("PostgreSQL");
     });
@@ -65,6 +66,29 @@ describe("parseConfigFile provider", () => {
         ).catch((e: Error) => e.message);
 
         expect(error).toContain("Npgsql");
+    });
+});
+
+describe("collectConfigSchemas", () => {
+    it("names each schema the config uses", () => {
+        const tables = [rootTable("Customers"), { ...rootTable("Orders"), sourceTableSchema: "sales" }];
+
+        expect(collectConfigSchemas("Npgsql", tables)).toEqual(["public", "sales"]);
+    });
+
+    it("leaves Oracle to read every schema, as it did when the app was made", () => {
+        expect(collectConfigSchemas("OracleClient", [{ ...rootTable("Employees"), sourceTableSchema: "HR" }])).toEqual(
+            [],
+        );
+    });
+});
+
+describe("parseConfigFile Oracle", () => {
+    it("accepts an Oracle configuration under the provider name the wizard exports", async () => {
+        const connectionString = "Data Source=localhost:1521/ORCLPDB1;User Id=C##RAVEN_CDC;Password=secret";
+        const config = await parseConfigFile(configFile(validConfig({ provider: "OracleClient", connectionString })));
+
+        expect(config).toMatchObject({ provider: "OracleClient", connectionString });
     });
 });
 
