@@ -259,9 +259,8 @@ export function builtAgentPlanEntries(): Record<string, AiAgentPlanEntry> {
                 query("GetMyOrders", "Lists the customer's orders.", `from "Orders" where Company == $customerId`),
                 query("ListProducts", "Lists products of the catalog.", `from "Products" select Name, PricePerUnit`),
             ]),
-            errors: [],
+            errors: {},
             version: 3,
-            status: "Registered",
         },
     };
 }
@@ -330,14 +329,13 @@ function buildAgentSteps(name: string, scenario: ProposedScenario): TurnStep[] {
         ...(refusedTool
             ? [
                   (): AiAgentPlannerFrame => {
-                      state.entries[name].errors = [
-                          { tool: refusedTool.name, error: REFUSED_TOOL_ERROR, query: refusedTool },
-                      ];
+                      const tool = refusedTool.name ?? "";
+                      state.entries[name].errors = { [tool]: { tool, error: REFUSED_TOOL_ERROR, query: refusedTool } };
 
                       return {
                           type: "rejectedTool",
                           agent: name,
-                          tool: refusedTool.name,
+                          tool,
                           error: REFUSED_TOOL_ERROR,
                           query: refusedTool,
                       };
@@ -363,11 +361,11 @@ function askAgentSteps(name: string, prompt: string): TurnStep[] {
     const scenario = entry.scenario ?? null;
     const current = entry.config?.queries ?? [];
 
-    if (/fix/i.test(prompt) && entry.errors?.length) {
+    if (/fix/i.test(prompt) && Object.keys(entry.errors ?? {}).length > 0) {
         return [
             () => ({ type: "note", text: "Rewriting the refused tool with the fields Products has." }),
             () => {
-                state.entries[name].errors = [];
+                state.entries[name].errors = {};
 
                 return registerAgent(name, scenario, [...current, FIXED_CATALOG_TOOL]);
             },
@@ -411,7 +409,7 @@ function registerAgent(
     const config = createAgentConfig(name, scenario, tools);
 
     state.hasPlan = true;
-    state.entries[name] = { scenario, config, errors: entry?.errors ?? [], version, status: "Registered" };
+    state.entries[name] = { scenario, config, errors: entry?.errors ?? {}, version };
 
     return { type: "agent", agent: name, version, config };
 }

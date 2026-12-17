@@ -47,6 +47,12 @@ public sealed class MigrationTurns
             turn.Stop();
     }
 
+    public void StopAll(string slug)
+    {
+        foreach (var turn in Running(slug).Values)
+            turn.Stop();
+    }
+
     private static Turn Refuse(Turn turn, MigrationService.Refusal refusal)
     {
         turn.Dispose();

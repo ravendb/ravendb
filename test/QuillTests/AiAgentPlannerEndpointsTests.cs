@@ -152,6 +152,38 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
     }
 
     [RavenFact(RavenTestCategory.Quill)]
+    public async Task Agent_start_with_the_name_of_an_agent_the_app_already_has_is_400_and_does_not_reach_the_planner()
+    {
+        var planner = StubPlannerHandler.Replying(MigrationSamples.Done(PlanId + "/agent/Client loans/1", PlanId));
+        await using var host = await NewPlannerHostAsync(planner);
+        var app = await NewAppAsync(host);
+        await SetPlanIdsAsync(host, app.Slug, PlanId);
+        await app.ProvisionAgentAsync(new AiAgentConfiguration { Name = "Client loans", SystemPrompt = "Made by hand.", ConnectionStringName = host.ConnectionStringName });
+
+        var resp = await host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/agent/start"), new { agent = "client LOANS", scenario = ClientLoans });
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        Assert.Contains("the app already has an agent named 'Client loans'", await resp.Content.ReadAsStringAsync());
+        Assert.Null(planner.LastPath);
+    }
+
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task Agent_start_with_the_name_of_an_agent_this_plan_saved_reaches_the_planner()
+    {
+        var planner = StubPlannerHandler.Replying(MigrationSamples.Done(PlanId + "/agent/Client loans/1", PlanId));
+        await using var host = await NewPlannerHostAsync(planner);
+        var app = await NewAppAsync(host);
+        await SetPlanIdsAsync(host, app.Slug, PlanId);
+        await SetSavedVersionsAsync(host, app.Slug);
+        await app.ProvisionAgentAsync(new AiAgentConfiguration { Name = "Client loans", SystemPrompt = "Saved by this plan.", ConnectionStringName = host.ConnectionStringName });
+
+        var resp = await host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/agent/start"), new { agent = "Client loans", scenario = ClientLoans });
+
+        Assert.Equal(["done"], (await ReadFramesAsync(resp)).Select(f => (string?)f["type"]));
+        Assert.Equal(MigrationSamples.ServerPath(nameof(AiAssistantHandler.AiAgentPlannerAgentStart)), planner.LastPath);
+    }
+
+    [RavenFact(RavenTestCategory.Quill)]
     public async Task An_agent_start_the_api_refuses_reaches_the_browser_as_an_error_frame_with_the_apis_messages()
     {
         const string refusal =
@@ -212,7 +244,7 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
     public async Task Plan_get_answers_the_apis_plan_in_camel_case()
     {
         const string plan =
-            """{"Plan":{"Id":"ai-agent-planner/22222222-2222-2222-2222-222222222222/plan","Slug":"fineract","Entries":{"Client loans":{"Scenario":{"Title":"Client loans","Description":"A client asks about their own loans.","UsedBy":"Clients signed in to our banking app","ExampleQuestions":["Which loans do I have?"],"Collections":["Loans"],"ActsAs":"Clients","DataReach":"A client sees only their own loans."},"Config":{"Identifier":null,"Name":"Client loans","ConnectionStringName":null,"SystemPrompt":"You help one client.","SampleObject":"{\"reply\":\"\"}","OutputSchema":null,"Queries":[{"Name":"loansOfClient","Description":"The loans of the client.","Query":"from Loans where Client = $clientId limit 10","ParametersSampleObject":"{}","ParametersSchema":null,"Options":null}],"Actions":[],"SubAgents":[],"Parameters":[{"SendToModel":false,"Name":"clientId","Description":"The client.","Policy":0,"Type":0}],"ChatTrimming":{"Tokens":{"SummarizationTaskBeginningPrompt":null,"SummarizationTaskEndPrompt":null,"ResultPrefix":null,"MaxTokensBeforeSummarization":null,"MaxTokensAfterSummarization":null},"History":null},"MaxModelIterationsPerCall":null,"Disabled":false},"Errors":[{"Tool":"loanTransactionsOfClient","Error":"1:96 Expected end of query but got: order","Query":{"Name":"loanTransactionsOfClient","Description":null,"Query":"from LoanTransactions order","ParametersSampleObject":null,"ParametersSchema":null,"Options":null}}],"Version":9,"Status":"Registered"}}},"Proposal":{"Scenarios":[{"Title":"Client loans","Description":null,"UsedBy":"Clients","ExampleQuestions":[],"Collections":["Loans"],"ActsAs":null,"DataReach":"Own loans."}]}}""";
+            """{"Plan":{"Id":"ai-agent-planner/22222222-2222-2222-2222-222222222222/plan","Slug":"fineract","Entries":{"Client loans":{"Scenario":{"Title":"Client loans","Description":"A client asks about their own loans.","UsedBy":"Clients signed in to our banking app","ExampleQuestions":["Which loans do I have?"],"Collections":["Loans"],"ActsAs":"Clients","DataReach":"A client sees only their own loans."},"Config":{"Identifier":null,"Name":"Client loans","ConnectionStringName":null,"SystemPrompt":"You help one client.","SampleObject":"{\"reply\":\"\"}","OutputSchema":null,"Queries":[{"Name":"loansOfClient","Description":"The loans of the client.","Query":"from Loans where Client = $clientId limit 10","ParametersSampleObject":"{}","ParametersSchema":null,"Options":null}],"Actions":[],"SubAgents":[],"Parameters":[{"SendToModel":false,"Name":"clientId","Description":"The client.","Policy":0,"Type":0}],"ChatTrimming":{"Tokens":{"SummarizationTaskBeginningPrompt":null,"SummarizationTaskEndPrompt":null,"ResultPrefix":null,"MaxTokensBeforeSummarization":null,"MaxTokensAfterSummarization":null},"History":null},"MaxModelIterationsPerCall":null,"Disabled":false},"Errors":{"loanTransactionsOfClient":{"Tool":"loanTransactionsOfClient","Error":"1:96 Expected end of query but got: order","Query":{"Name":"loanTransactionsOfClient","Description":null,"Query":"from LoanTransactions order","ParametersSampleObject":null,"ParametersSchema":null,"Options":null}}},"ConversationId":"ai-agent-planner/22222222-2222-2222-2222-222222222222/agent/Client loans/7","Version":9}}},"Proposal":{"Scenarios":[{"Title":"Client loans","Description":null,"UsedBy":"Clients","ExampleQuestions":[],"Collections":["Loans"],"ActsAs":null,"DataReach":"Own loans."}]}}""";
         var planner = new StubPlannerHandler(HttpStatusCode.OK, plan);
         await using var host = await NewPlannerHostAsync(planner);
         var app = await NewAppAsync(host);
@@ -224,12 +256,12 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
         var answer = JsonNode.Parse(await resp.Content.ReadAsStringAsync())!;
         Assert.Equal(PlanId + "/plan", (string?)answer["plan"]!["id"]);
         var entry = answer["plan"]!["entries"]!["Client loans"]!;
-        Assert.Equal("Registered", (string?)entry["status"]);
+        Assert.Null(entry["status"]);
         Assert.Equal(9, (int)entry["version"]!);
         Assert.Equal("Clients", (string?)entry["scenario"]!["actsAs"]);
         Assert.Equal("from Loans where Client = $clientId limit 10", (string?)entry["config"]!["queries"]![0]!["query"]);
         Assert.False((bool)entry["config"]!["parameters"]![0]!["sendToModel"]!);
-        Assert.Equal("loanTransactionsOfClient", (string?)entry["errors"]![0]!["tool"]);
+        Assert.Equal("from LoanTransactions order", (string?)entry["errors"]!["loanTransactionsOfClient"]!["query"]!["query"]);
         Assert.Equal("Client loans", (string?)answer["proposal"]!["scenarios"]![0]!["title"]);
 
         Assert.Equal(MigrationSamples.ServerPath(nameof(AiAssistantHandler.AiAgentPlannerPlanGet)), planner.LastPath);
@@ -310,8 +342,7 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
     {
         await using var host = await NewPlannerHostAsync(PlanOf(
             Entry("Client loans", "You help one client.", version: 9, action: "notify"),
-            Entry("Not built", "", version: 1),
-            Entry("Old guide", "You guide.", version: 2, status: "Removed")));
+            Entry("Not built", "", version: 1)));
         var app = await NewAppAsync(host);
         await SetPlanIdsAsync(host, app.Slug, PlanId);
 
@@ -359,6 +390,39 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
         var saved = await SavedAgentsAsync(app);
         Assert.Equal(2, saved.Count);
         Assert.Equal("Made by hand.", saved.Single(agent => agent.Name == "Product guide").SystemPrompt);
+    }
+
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task The_context_of_the_next_proposal_carries_the_agents_of_the_app_with_the_description_each_was_saved_from()
+    {
+        var planner = PlanOf(Entry("Client loans", "You help one client.", version: 9, description: "A client asks about their own loans."));
+        await using var host = await NewPlannerHostAsync(planner);
+        var app = await NewAppAsync(host);
+        await SetPlanIdsAsync(host, app.Slug, PlanId);
+        await ApplyAsync(host, app.Slug);
+        await app.ProvisionAgentAsync(new AiAgentConfiguration { Name = "Old bot", SystemPrompt = "Made by hand.", ConnectionStringName = host.ConnectionStringName });
+
+        await host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/proposal/start"), new { });
+
+        var agents = JsonNode.Parse(SentContextJson(planner.LastBody))!["ExistingAgents"]!.AsObject();
+        Assert.Equal(2, agents.Count);
+        Assert.Equal("A client asks about their own loans.", (string?)agents["Client loans"]);
+        Assert.Equal("", (string?)agents["Old bot"]);
+    }
+
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task A_deleted_agent_loses_the_description_it_was_saved_with()
+    {
+        await using var host = await NewPlannerHostAsync(PlanOf(Entry("Client loans", "From the plan.", version: 9, description: "A client asks about their own loans.")));
+        var app = await NewAppAsync(host);
+        await SetPlanIdsAsync(host, app.Slug, PlanId);
+
+        var saved = Assert.Single(await ApplyAsync(host, app.Slug));
+        var descriptions = (await AppLookup.LoadAppAsync(host.Config, app.Slug, CancellationToken.None))!.AiAgentDescriptions!;
+        await app.DeleteAgentAsync((string)saved!["agentId"]!);
+
+        Assert.Equal("A client asks about their own loans.", descriptions["Client loans"]);
+        Assert.Empty((await AppLookup.LoadAppAsync(host.Config, app.Slug, CancellationToken.None))!.AiAgentDescriptions!);
     }
 
     [RavenFact(RavenTestCategory.Quill)]
@@ -571,6 +635,28 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
         Assert.Equal(HttpStatusCode.BadRequest, ask.StatusCode);
     }
 
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task Discard_stops_every_running_turn_of_the_app_and_clears_the_plan_id()
+    {
+        var planner = new GatedPlannerHandler(MigrationSamples.Sse(MigrationSamples.Done(PlanId + "/proposal", PlanId)));
+        await using var host = await NewPlannerHostAsync(planner);
+        var app = await NewAppAsync(host);
+        await SetPlanIdsAsync(host, app.Slug, PlanId);
+
+        var proposal = host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/proposal/ask"), new { prompt = "others" });
+        var loans = host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/agent/ask"), new { agent = "Client loans", prompt = "more" });
+        var guide = host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/agent/ask"), new { agent = "Product guide", prompt = "more" });
+        await planner.WaitForArrivalsAsync(3);
+
+        var discard = await host.Client.PostAsJsonAsync(QuillRoutes.AiAgentPlanner(app.Slug, "/plan/discard"), new { });
+
+        Assert.Equal(HttpStatusCode.NoContent, discard.StatusCode);
+        Assert.Equal("The turn was stopped.", (string?)Assert.Single(await ReadFramesAsync(await proposal))["message"]);
+        Assert.Equal("The turn was stopped.", (string?)Assert.Single(await ReadFramesAsync(await loans))["message"]);
+        Assert.Equal("The turn was stopped.", (string?)Assert.Single(await ReadFramesAsync(await guide))["message"]);
+        Assert.Null(await LoadPlanIdAsync(host, app.Slug));
+    }
+
     private Task<QuillHost> NewPlannerHostAsync(HttpMessageHandler planner, AiHelperStatus consent = AiHelperStatus.Success) =>
         NewHostAsync(configureServices: services =>
         {
@@ -605,9 +691,11 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
         }));
 
     private static KeyValuePair<string, object> Entry(
-        string name, string instructions, int version, string status = "Registered", string? connectionString = null, string? action = null, string? configName = null) =>
+        string name, string instructions, int version, string? connectionString = null, string? action = null, string? configName = null,
+        string? description = null) =>
         new(name, new
         {
+            Scenario = new { Title = name, Description = description, ExampleQuestions = Array.Empty<string>(), Collections = Array.Empty<string>() },
             Config = new
             {
                 Name = configName ?? name,
@@ -615,9 +703,8 @@ public class AiAgentPlannerEndpointsTests(ITestOutputHelper output) : QuillTestB
                 ConnectionStringName = connectionString,
                 Actions = action is null ? [] : new object[] { new { Name = action, Description = "Tells the team.", ParametersSampleObject = "{}" } }
             },
-            Errors = Array.Empty<object>(),
-            Version = version,
-            Status = status
+            Errors = new Dictionary<string, object>(),
+            Version = version
         });
 
     private static CdcSinkConfiguration CdcWithDefaultSchemaAndDisabledTable()

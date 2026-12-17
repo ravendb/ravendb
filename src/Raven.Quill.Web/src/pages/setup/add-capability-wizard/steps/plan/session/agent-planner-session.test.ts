@@ -51,7 +51,7 @@ function builtAgent(name: string, config: AiAgentConfiguration = {}): AgentPlanE
 
 function planWith(entry: AgentPlanEntry): AiAgentPlanGetResponse {
     return {
-        plan: { id: "plan/1", slug: "shop", entries: { [entry.name]: entry } },
+        plan: { id: "plan/1", slug: "shop", entries: { [entry.name]: { ...entry, errors: {} } } },
         proposal: null,
     };
 }

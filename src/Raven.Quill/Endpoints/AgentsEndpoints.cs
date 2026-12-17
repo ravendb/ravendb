@@ -209,6 +209,13 @@ public static class AgentsEndpoints
             await session.SaveChangesAsync(ct);
         }
 
+        if (app.AiAgentDescriptions?.Remove(agent.Name) == true)
+        {
+            using var session = store.OpenAsyncSession();
+            session.Advanced.Patch<App, Dictionary<string, string>?>(AppLookup.DocumentIdFor(slug), saved => saved.AiAgentDescriptions, app.AiAgentDescriptions);
+            await session.SaveChangesAsync(ct);
+        }
+
         if (logger.IsInfoEnabled)
             logger.Info($"Deleted agent slug={app.Slug} agentId={agent.Identifier}");
         if (logger.AuditEnabled)

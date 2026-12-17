@@ -19,4 +19,6 @@ internal sealed class App
     public string? AiAgentPlanId { get; set; }
 
     public Dictionary<string, int>? AiAgentAppliedVersions { get; set; }
+
+    public Dictionary<string, string>? AiAgentDescriptions { get; set; }
 }

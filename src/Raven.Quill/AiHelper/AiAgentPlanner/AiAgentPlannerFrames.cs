@@ -46,7 +46,8 @@ public sealed class RejectedToolFrame : IAiAgentPlannerFrame
 {
     [Required]
     public string Agent { get; set; } = string.Empty;
-    public string? Tool { get; set; }
+    [Required]
+    public string Tool { get; set; } = string.Empty;
     [Required]
     public string Error { get; set; } = string.Empty;
     public AiAgentToolQuery? Query { get; set; }

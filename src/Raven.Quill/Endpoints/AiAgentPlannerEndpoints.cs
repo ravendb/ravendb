@@ -43,6 +43,7 @@ public static class AiAgentPlannerEndpoints
             .WithDescription(
                 "Adds an agent to the plan under the given name and lets the agent creator build it from the scenario. " +
                 "A name the plan already has, or a scenario with a missing answer, ends the stream with an error frame. " +
+                "400 for a name another agent of the app has. " +
                 "The turn finishes even if the browser leaves. 409 while the agent's turn or a save of the plan runs.")
             .Accepts<AiAgentPlannerAgentStartRequest>("application/json")
             .Produces<IAiAgentPlannerFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
@@ -83,8 +84,8 @@ public static class AiAgentPlannerEndpoints
         group.MapPost("/plan/discard", PlanDiscardAsync)
             .WithName("aiAgentPlanner.planDiscard")
             .WithDescription(
-                "Forgets the AI Agent plan of an app, so the planner starts over instead of reopening it. " +
-                "Agents the app already has stay. 204 also when the app has no plan.")
+                "Stops every running turn of the AI Agent planner for the app and forgets its plan, so the planner starts over " +
+                "instead of reopening it. Agents the app already has stay. 204 also when the app has no plan.")
             .Produces(StatusCodes.Status204NoContent);
         group.MapPost("/apply", ApplyAsync)
             .WithName("aiAgentPlanner.apply")

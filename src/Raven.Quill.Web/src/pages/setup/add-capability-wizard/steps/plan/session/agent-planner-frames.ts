@@ -179,18 +179,16 @@ export function applyStoredAgentPlan(
     { plan, proposal }: AiAgentPlanGetResponse,
 ): Partial<AgentPlannerState> {
     const entries = Object.fromEntries(
-        Object.entries(plan.entries ?? {})
-            .filter(([, entry]) => entry.status !== "Removed")
-            .map(([name, entry]): [string, AgentPlanEntry] => [
+        Object.entries(plan.entries ?? {}).map(([name, entry]): [string, AgentPlanEntry] => [
+            name,
+            {
                 name,
-                {
-                    name,
-                    scenario: entry.scenario ?? null,
-                    config: entry.config ?? {},
-                    errors: entry.errors ?? [],
-                    version: entry.version ?? 1,
-                },
-            ]),
+                scenario: entry.scenario ?? null,
+                config: entry.config ?? {},
+                errors: Object.values(entry.errors ?? {}),
+                version: entry.version ?? 1,
+            },
+        ]),
     );
 
     for (const local of Object.values(state.entries)) {

@@ -34,11 +34,9 @@ public sealed class AiAgentPlanEntry
 
     public AiAgentConfiguration? Config { get; set; }
 
-    public AiAgentToolError[] Errors { get; set; } = [];
+    public Dictionary<string, AiAgentToolError> Errors { get; set; } = new();
 
     public int Version { get; set; }
-
-    public AiAgentPlanEntryStatus Status { get; set; }
 }
 
 public sealed class AiAgentToolError
@@ -48,12 +46,6 @@ public sealed class AiAgentToolError
     public string? Error { get; set; }
 
     public AiAgentToolQuery? Query { get; set; }
-}
-
-public enum AiAgentPlanEntryStatus
-{
-    Registered,
-    Removed
 }
 
 public sealed record AiAgentPlannerPlanSaveRequest(AiAgentPlanChange[] Changes);

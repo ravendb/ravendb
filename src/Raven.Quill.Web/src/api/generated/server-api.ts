@@ -684,7 +684,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Adds an agent to the plan under the given name and lets the agent creator build it from the scenario. A name the plan already has, or a scenario with a missing answer, ends the stream with an error frame. The turn finishes even if the browser leaves. 409 while the agent's turn or a save of the plan runs. */
+        /** @description Adds an agent to the plan under the given name and lets the agent creator build it from the scenario. A name the plan already has, or a scenario with a missing answer, ends the stream with an error frame. 400 for a name another agent of the app has. The turn finishes even if the browser leaves. 409 while the agent's turn or a save of the plan runs. */
         post: operations["aiAgentPlanner.agentStart"];
         delete?: never;
         options?: never;
@@ -769,7 +769,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Forgets the AI Agent plan of an app, so the planner starts over instead of reopening it. Agents the app already has stay. 204 also when the app has no plan. */
+        /** @description Stops every running turn of the AI Agent planner for the app and forgets its plan, so the planner starts over instead of reopening it. Agents the app already has stay. 204 also when the app has no plan. */
         post: operations["aiAgentPlanner.planDiscard"];
         delete?: never;
         options?: never;
@@ -1416,13 +1416,12 @@ export interface components {
         AiAgentPlanEntry: {
             scenario?: null | components["schemas"]["ProposedScenario"];
             config?: null | components["schemas"]["AiAgentConfiguration"];
-            errors?: components["schemas"]["AiAgentToolError"][];
+            errors?: {
+                [key: string]: components["schemas"]["AiAgentToolError"];
+            };
             /** Format: int32 */
             version?: number;
-            status?: components["schemas"]["AiAgentPlanEntryStatus"];
         };
-        /** @enum {unknown} */
-        AiAgentPlanEntryStatus: "Registered" | "Removed";
         AiAgentPlanGetResponse: {
             plan: components["schemas"]["AiAgentPlanDocument"];
             proposal: null | components["schemas"]["AiAgentProposal"];
@@ -1496,7 +1495,7 @@ export interface components {
             /** @enum {string} */
             type: "rejectedTool";
             agent: string;
-            tool?: null | string;
+            tool: string;
             error: string;
             query?: null | components["schemas"]["AiAgentToolQuery"];
         };
@@ -5939,7 +5938,6 @@ export type AiAgentPlanChange = components["schemas"]["AiAgentPlanChange"];
 export type AiAgentPlanChangeKind = components["schemas"]["AiAgentPlanChangeKind"];
 export type AiAgentPlanDocument = components["schemas"]["AiAgentPlanDocument"];
 export type AiAgentPlanEntry = components["schemas"]["AiAgentPlanEntry"];
-export type AiAgentPlanEntryStatus = components["schemas"]["AiAgentPlanEntryStatus"];
 export type AiAgentPlanGetResponse = components["schemas"]["AiAgentPlanGetResponse"];
 export type AiAgentPlanIssue = components["schemas"]["AiAgentPlanIssue"];
 export type AiAgentPlannerAgentAskRequest = components["schemas"]["AiAgentPlannerAgentAskRequest"];
