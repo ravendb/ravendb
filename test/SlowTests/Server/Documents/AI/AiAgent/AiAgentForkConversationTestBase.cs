@@ -483,9 +483,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
-        /// Freezes the tree as it stands, without running a turn. The client API for this was dropped -
-        /// a turn with SnapshotEachTurn is how a point is taken - but a test that builds a state by hand
-        /// still needs to freeze exactly that state.
+        /// Makes a revision of the tree as it stands, without running a turn. The client API for this was
+        /// dropped - a turn with SnapshotEachTurn is how a point is taken - but a test that builds a state
+        /// by hand still needs a revision of exactly that state.
         /// </summary>
         protected static async Task<string> TakeASnapshotAsync(DocumentDatabase database, string conversationId)
         {
@@ -516,20 +516,33 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
-        /// The same, and then writes the point onto the last message the way a turn does, so the
-        /// conversation offers it to a caller that names a message rather than a token.
+        /// Makes a revision of the tree as it stands and asks a question carrying that point, the way a turn does.
+        /// Returns the number to pass to a fork or a rewind.
         /// </summary>
-        protected static async Task<string> TakeASnapshotTheConversationOffersAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
+        protected static async Task<long> AQuestionAskedWhereTheStateStandsAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
         {
             var snapshotToken = await TakeASnapshotAsync(database, conversationId);
 
             using var session = store.OpenSession();
             var conversation = session.Load<JObject>(conversationId);
             var messages = (JArray)conversation["Messages"];
-            ((JObject)messages[^1])["snapshotToken"] = snapshotToken;
+
+            var seq = conversation[nameof(ConversationDocument.LastMessageSeq)]?.Value<long>() ?? messages.Count;
+            seq++;
+
+            messages.Add(new JObject
+            {
+                ["role"] = "user",
+                ["content"] = "a question asked where the state stands",
+                ["seq"] = seq,
+                ["date"] = DateTime.UtcNow,
+                ["snapshotToken"] = snapshotToken
+            });
+
+            conversation[nameof(ConversationDocument.LastMessageSeq)] = seq;
             session.SaveChanges();
 
-            return snapshotToken;
+            return seq;
         }
 
         protected static void AssertExactMessageCount(AiConversationMessagesResult result, int expectedTurnCount, string description)

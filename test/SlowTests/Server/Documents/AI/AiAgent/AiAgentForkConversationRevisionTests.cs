@@ -70,6 +70,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
+            // the copy is taken where turn 3 was asked, so it holds the first two
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
@@ -106,13 +109,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             // two more turns on the original, and MinimumRevisionsToKeep: 2 evicts the revision its point names
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 5", snapshotEachTurn: true);
 
             // CanRewindToHere only says a point is named, not that its revision is still there
             Assert.True((await GetDetailedMessagesAsync(store, "forked/1")).Messages
@@ -144,13 +148,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "forked/1", "turn 2");
 
             // the original moves on, so what the copy puts back is genuinely different content and
             // the write cannot be deduplicated away
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 4", snapshotEachTurn: true);
 
             var revisions = CountRevisions(store, "chats/1");
 

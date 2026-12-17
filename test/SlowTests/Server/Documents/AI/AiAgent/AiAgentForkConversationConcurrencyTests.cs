@@ -26,8 +26,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var msgsA = await GetDetailedMessagesAsync(store, "fork-a");
             var msgsB = await GetDetailedMessagesAsync(store, "fork-b");
-            AssertExactMessageCount(msgsA, 2, "fork-a from the snapshot turn 2 left");
-            AssertExactMessageCount(msgsB, 2, "fork-b from the same snapshot");
+            AssertExactMessageCount(msgsA, 1, "fork-a stands where turn 2 was asked");
+            AssertExactMessageCount(msgsB, 1, "fork-b stands at the same point");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -50,7 +50,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "same-target");
 
             var msgs = await GetDetailedMessagesAsync(store, "same-target");
-            AssertExactMessageCount(msgs, 2, "both forks restore the same snapshot");
+            AssertExactMessageCount(msgs, 1, "both forks restore the same point");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -95,7 +95,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forkedMessages = await GetDetailedMessagesAsync(store, "forked/1");
             var originalMessages = await GetDetailedMessagesAsync(store, "chats/1");
 
-            AssertExactMessageCount(forkedMessages, 2, "fork from the snapshot turn 2 left");
+            AssertExactMessageCount(forkedMessages, 2, "the copy stands where turn 3 was asked");
             AssertExactMessageCount(originalMessages, 4, "original after 4 turns");
         }
 
@@ -146,7 +146,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotEmpty(forkedMessages.Messages);
 
             AssertExactMessageCount(originalMessages, 3, "original after 3 turns");
-            AssertExactMessageCount(forkedMessages, 3, "forked with 2 restored + 1 new turn");
+            AssertExactMessageCount(forkedMessages, 2, "the copy: one restored turn and one of its own");
         }
     }
 }

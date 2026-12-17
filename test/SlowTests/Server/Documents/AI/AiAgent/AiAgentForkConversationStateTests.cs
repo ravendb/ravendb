@@ -24,7 +24,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -44,7 +44,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             InjectOpenActionCallWithSubConversation(store, "chats/1",
                 "call_sub", "SubAgentTool", "{}", "chats/1/SubAgent/hash123");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
 

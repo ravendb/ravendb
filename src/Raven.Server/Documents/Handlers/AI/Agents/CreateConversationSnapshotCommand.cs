@@ -25,9 +25,9 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     public string SnapshotToken { get; private set; }
 
     /// <summary>
-    /// The conversation has nothing stored to freeze, so the turn being written is its first.
+    /// The conversation has no stored version to make a revision of, so the turn being written is its first.
     /// </summary>
-    public bool NothingToFreeze { get; private set; }
+    public bool NothingToSnapshot { get; private set; }
 
     public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
     {
@@ -51,7 +51,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
         if (rootDocument == null)
         {
-            NothingToFreeze = true;
+            NothingToSnapshot = true;
             return 0;
         }
 
@@ -103,8 +103,8 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             if (revisions.ContainsKey(subId) || string.Equals(subId, rootConversationId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            // SubConversationIds is an ordinary field: anything may be named there, and freezing it
-            // would write a revision to a document the conversation does not own
+            // SubConversationIds is an ordinary field: anything may be named there, and a revision of it
+            // would be written to a document the conversation does not own
             if (subId.Length <= rootConversationId.Length ||
                 subId.StartsWith(rootConversationId, StringComparison.OrdinalIgnoreCase) == false ||
                 subId[rootConversationId.Length] != '/')

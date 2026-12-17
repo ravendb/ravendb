@@ -14,8 +14,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 internal static class ConversationPoints
 {
     /// <summary>
-    /// The point on a conversation's first question: nothing stood before it to freeze, so coming back
-    /// to it leaves the conversation at its opening.
+    /// The point on a conversation.s first question: nothing stood before it, so coming back to it
+    /// leaves the conversation at its opening.
     /// </summary>
     internal const string TheOpening = "";
 

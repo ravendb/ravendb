@@ -26,7 +26,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
 
             // Take a snapshot after history docs have been created
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -57,7 +57,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
@@ -91,7 +91,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkA = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "fork-a");
             Assert.Equal("fork-a", forkA.ConversationId);
@@ -121,7 +121,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             // Verify that truncation actually produced history documents
             var historyIds = GetLinkedConversations(store, "chats/1");

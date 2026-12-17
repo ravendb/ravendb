@@ -27,10 +27,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: false);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "from-snapshot");
             Assert.Equal("from-snapshot", forkResult.ConversationId);
@@ -81,8 +81,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub2");
 
-            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
-            var token = ParseToken(store, snapshotToken);
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
+            var token = ParseToken(store, PointsOf(store, "chats/1").Last());
 
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub1");
             Assert.Contains(token.Revisions, r => r.Id == "chats/1/sub2");
@@ -211,7 +211,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var changeVector = GetChangeVector(store, "companies/1");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             // the snapshot neither wrote to it nor gave it a history
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
@@ -236,7 +236,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // a sub-conversation expires on its own while the root is given a new expiration every turn
             DeleteDocument(store, "chats/1/sub1");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var fork = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", fork.ConversationId);

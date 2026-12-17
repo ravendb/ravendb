@@ -5,6 +5,7 @@ using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
+using Raven.Server.Utils;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
@@ -22,7 +23,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly DocumentDatabase _database;
         private readonly AiAgentConfiguration _configuration;
         private readonly long? _thePointGoesOnMessage;
-        private CreateConversationSnapshotCommand _snapshot;
 
         public MergedBatchCommand Attachments { get; set; }
 
@@ -69,29 +69,68 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// Freezes what the conversation was before this turn and names that state on the question the turn
-        /// answers: coming back to the question is coming back to the state in which it was asked. Runs before
-        /// anything of this turn is written, which is what makes the revision the state before it.
+        /// Makes a revision of the conversation and its sub-conversations as they were before this turn, and
+        /// names that state on the question the turn answers: coming back to the question is coming back to
+        /// the state in which it was asked. Runs before anything of this turn is written, which is what makes
+        /// the revision the state before it.
         /// </summary>
-        /// <returns>The version the turn must be written against, which freezing moves.</returns>
+        /// <returns>The version the turn must be written against, which making the revision moves.</returns>
         private LazyStringValue PutThePointOnTheQuestion(DocumentsOperationContext context)
         {
             if (_thePointGoesOnMessage.HasValue == false)
                 return _expectedChangeVector;
 
-            // freezing writes the conversation itself when it marks it as having revisions, so the version
-            // the turn was built on is compared here and the write below has nothing left to compare
+            // the first revision of a document writes the document itself, to mark it as having revisions,
+            // so the version the turn was built on is compared here and not by the write below
             VerifyTheConversationStandsWhereTheTurnLeftIt(context);
 
-            _snapshot = new CreateConversationSnapshotCommand(_database, _conversation.Id);
-            _snapshot.ExecuteDirectly(context);
+            var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id);
+            snapshotCommand.ExecuteDirectly(context);
 
             // nothing stood before the first turn, so the state its question comes back to is the opening
-            var point = _snapshot.NothingToFreeze ? ConversationPoints.TheOpening : _snapshot.SnapshotToken;
-            if (point != null && TheQuestion() is { } question)
+            var point = snapshotCommand.NothingToSnapshot ? ConversationPoints.TheOpening : snapshotCommand.SnapshotToken;
+            if (point != null)
+                PutThePointWhereTheQuestionIs(context, point);
+
+            return null;
+        }
+
+        private void PutThePointWhereTheQuestionIs(DocumentsOperationContext context, string point)
+        {
+            if (TheQuestionAmong(_conversation.Messages) is { } question)
             {
-                question.Modifications ??= new DynamicJsonValue(question);
-                question.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = point;
+                Mark(question, point);
+                return;
+            }
+
+            // trimming runs before the turn is written and can take the question into history with it
+            for (int i = 0; i < (_historyDocs?.Count ?? 0); i++)
+            {
+                if (_historyDocs[i].TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) == false)
+                    continue;
+
+                if (TheQuestionAmong(messages) is not { } moved)
+                    continue;
+
+                Mark(moved, point);
+                _historyDocs[i] = context.ReadObject(_historyDocs[i], "conversation-history");
+                return;
+            }
+        }
+
+        private static void Mark(BlittableJsonReaderObject question, string point)
+        {
+            question.Modifications ??= new DynamicJsonValue(question);
+            question.Modifications[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = point;
+        }
+
+        private BlittableJsonReaderObject TheQuestionAmong(BlittableJsonReaderArray messages)
+        {
+            for (int i = messages.Length - 1; i >= 0; i--)
+            {
+                if (messages[i] is BlittableJsonReaderObject message &&
+                    TheNumberOf(message, out long seq) && seq == _thePointGoesOnMessage.Value)
+                    return message;
             }
 
             return null;
@@ -105,7 +144,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             var stored = _database.DocumentsStorage.GetDocumentOrTombstone(context, _conversation.Id, DocumentFields.ChangeVector);
             var actual = stored.Document?.ChangeVector ?? stored.Tombstone?.ChangeVector ?? string.Empty;
 
-            if (string.Equals(actual, _expectedChangeVector, StringComparison.Ordinal))
+            // the same comparison Put makes: only the version part of a change vector decides
+            if (ChangeVector.CompareVersion(actual, _expectedChangeVector, context) == 0)
                 return;
 
             throw new ConcurrencyException(
@@ -117,16 +157,12 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             };
         }
 
-        /// <summary>
-        /// Trimming runs before the turn is written and can take the question with it, leaving the point
-        /// nothing to sit on; the turn is then written without one.
-        /// </summary>
-        private BlittableJsonReaderObject TheQuestion()
+        private BlittableJsonReaderObject TheQuestionAmong(ConversationDocument.MessagesList messages)
         {
-            for (int i = _conversation.Messages.Count - 1; i >= 0; i--)
+            for (int i = messages.Count - 1; i >= 0; i--)
             {
-                if (TheNumberOf(_conversation.Messages[i], out long seq) && seq == _thePointGoesOnMessage.Value)
-                    return _conversation.Messages[i];
+                if (TheNumberOf(messages[i], out long seq) && seq == _thePointGoesOnMessage.Value)
+                    return messages[i];
             }
 
             return null;

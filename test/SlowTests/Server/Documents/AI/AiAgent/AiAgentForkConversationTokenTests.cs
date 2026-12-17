@@ -57,7 +57,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            var snapshotToken = await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
+            var snapshotToken = PointsOf(store, "chats/1").Last();
 
             // the conversation ID, then 32 characters per revision: the root and its sub-conversation
             Assert.StartsWith("chats/1.", snapshotToken);
@@ -115,7 +116,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             // a question asked after the point is what names it
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
@@ -285,7 +286,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
@@ -368,7 +369,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             var seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");

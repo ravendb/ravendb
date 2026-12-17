@@ -25,7 +25,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -75,7 +75,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
 
             var forked = GetDocumentAsJObject(store, "forked/1");
@@ -120,7 +120,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/A");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
@@ -146,7 +146,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/1");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
             var lastQuestion = await TheLastQuestionAsync(store, "chats/1");
             var ex = await Assert.ThrowsAsync<BadRequestException>(() =>

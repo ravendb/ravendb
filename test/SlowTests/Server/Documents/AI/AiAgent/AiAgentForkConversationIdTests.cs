@@ -51,7 +51,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var messages = await GetDetailedMessagesAsync(store, "chats/existing");
             Assert.NotNull(messages);
             Assert.NotEmpty(messages.Messages);
-            AssertExactMessageCount(messages, 2, "overwritten with the fork from the snapshot turn 2 left");
+            AssertExactMessageCount(messages, 1, "overwritten with the copy, which stands where turn 2 was asked");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -65,7 +65,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             CreateSubConversationDoc(store, "chats/42", "chats/42/Search/abc");
 
-            await TakeASnapshotTheConversationOffersAsync(store, database, "chats/42");
+            await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/42");
 
             var forkResult = await store.AI.ForkConversationAsync("chats/42", await TheLastQuestionAsync(store, "chats/42"), "copies/fork-1");
             Assert.Equal("copies/fork-1", forkResult.ConversationId);
@@ -91,7 +91,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "chats/existing");
 
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
-            AssertExactMessageCount(after, 2, "the fork replaced what was there");
+            AssertExactMessageCount(after, 1, "the fork replaced what was there");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -132,7 +132,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             foreach (var id in new[] { "chats/1", "chats/2" })
             {
                 var messages = await GetDetailedMessagesAsync(store, id);
-                AssertExactMessageCount(messages, 2, $"{id}: the snapshot is of the state turn 2 left");
+                AssertExactMessageCount(messages, 1, $"{id}: the copy stands where turn 2 was asked");
             }
         }
 
@@ -151,7 +151,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.EndsWith($"-{database.ServerStore.NodeTag}", forkResult.ConversationId);
 
             var messages = await GetDetailedMessagesAsync(store, forkResult.ConversationId);
-            AssertExactMessageCount(messages, 2, "the snapshot is of the state turn 2 left");
+            AssertExactMessageCount(messages, 1, "the copy stands where turn 2 was asked");
         }
     }
 }
