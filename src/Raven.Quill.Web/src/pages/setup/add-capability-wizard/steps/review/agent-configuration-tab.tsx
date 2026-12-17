@@ -3,7 +3,6 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { InputGroupAddon } from "@/components/shadcn/ui/input-group";
 import { FormInput } from "@/components/form/form-input";
 import { GenerateFromNameButton } from "@/components/form/generate-from-name-button";
-import { FormTextarea } from "@/components/form/form-textarea";
 import {
     toAgentIdentifier,
     type AgentFormData,
@@ -12,14 +11,10 @@ import { useCapabilityWizardStore } from "@/pages/setup/add-capability-wizard/ca
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
 import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
 import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
+import { AgentSystemPromptField } from "@/pages/setup/add-capability-wizard/steps/review/agent-system-prompt-field";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
 import { SectionHeader } from "@/components/section-header";
-
-export const SYSTEM_PROMPT_PLACEHOLDER =
-    "Describe the agent's purpose and capabilities. " +
-    "E.g.: You are a customer support assistant for an e-commerce platform, " +
-    "capable of answering questions about products and orders.";
 
 export function AgentConfigurationTab() {
     const { control, getValues, setValue } = useFormContext<AgentFormData>();
@@ -76,14 +71,7 @@ export function AgentConfigurationTab() {
                             }
                         />
                         <AgentMaxModelIterationsField />
-                        <FormTextarea
-                            control={control}
-                            name="review.systemPrompt"
-                            label="System prompt"
-                            placeholder={SYSTEM_PROMPT_PLACEHOLDER}
-                            rows={7}
-                            description="Defines the agent's role and capabilities, guiding the LLM's responses throughout the conversation."
-                        />
+                        <AgentSystemPromptField />
                     </div>
                 </ConfigurationSection>
 

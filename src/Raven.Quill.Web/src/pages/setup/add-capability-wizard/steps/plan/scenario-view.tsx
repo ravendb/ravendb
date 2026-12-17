@@ -24,7 +24,7 @@ import { Heading, Text } from "@/components/typography";
 import { cn } from "@/lib/utils";
 import { useBuildBlockReason } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-context";
 import { AgentPlannerUnsavedBar } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-unsaved-bar";
-import { startAgent } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
+import { canStartTurn, startAgent } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
 import {
     PLAN_VIEW,
     toDraftKey,
@@ -147,6 +147,10 @@ function ScenarioQuestions({
         }
 
         const answers = form.getValues();
+
+        if (!canStartTurn(answers.name.trim())) {
+            return;
+        }
 
         if (scenarioKey === null) {
             saveScenarioDraft(null, createScenarioDraft(null));

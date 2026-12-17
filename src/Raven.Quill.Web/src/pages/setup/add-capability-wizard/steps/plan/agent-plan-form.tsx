@@ -5,7 +5,6 @@ import { z } from "zod";
 import type { AiAgentPlanIssue } from "@/api/generated/server-api";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { FormErrorIcon } from "@/components/form/form-error-icon";
-import { FormTextarea } from "@/components/form/form-textarea";
 import {
     buildActionBindings,
     suggestionToAgentConfiguration,
@@ -22,7 +21,7 @@ import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/p
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
 import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
 import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
-import { SYSTEM_PROMPT_PLACEHOLDER } from "@/pages/setup/add-capability-wizard/steps/review/agent-configuration-tab";
+import { AgentSystemPromptField } from "@/pages/setup/add-capability-wizard/steps/review/agent-system-prompt-field";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
 import { PlannerProblems } from "@/pages/setup/planner/planner-problems";
@@ -61,12 +60,12 @@ const ISSUE_FIELDS = new Set([
 
 /**
  * Starts from the staged edit or the plan, so it must be mounted again when the plan's version of the agent
- * changes or the edits are discarded. Every change is staged, so the plan's Save plan sends it.
+ * changes or the edits are discarded. Every change is staged, so the plan's Save plan sends it. It checks every
+ * field when it mounts, so a Save plan blocked by its errors mounts it again to show them all.
  */
 export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; isDisabled: boolean }) {
     const stageEdit = useAgentPlannerStore((state) => state.stageEdit);
     const issues = useAgentPlannerStore((state) => state.saveIssues[entry.name]);
-    const validationRequestCount = useAgentPlannerStore((state) => state.validationRequestCount);
     const [built] = useState(() =>
         suggestionToAgentConfiguration(entry.config, useAgentPlannerStore.getState().actionBindings[entry.name] ?? {}),
     );
@@ -98,7 +97,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                 }
             }
         });
-    }, [form, issues, validationRequestCount]);
+    }, [form, issues]);
 
     const setSectionOpen = (section: SectionId) => (isOpen: boolean) =>
         setOpenSections((sections) => ({ ...sections, [section]: isOpen }));
@@ -117,14 +116,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                 >
                     <div className="flex flex-col gap-5 rounded-lg border bg-card p-4">
                         <AgentMaxModelIterationsField />
-                        <FormTextarea
-                            control={form.control}
-                            name="review.systemPrompt"
-                            label="System prompt"
-                            placeholder={SYSTEM_PROMPT_PLACEHOLDER}
-                            rows={7}
-                            description="Defines the agent's role and capabilities, guiding the LLM's responses throughout the conversation."
-                        />
+                        <AgentSystemPromptField />
                     </div>
                 </CollapsibleSection>
                 <CollapsibleSection

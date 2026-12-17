@@ -1,4 +1,5 @@
 import { ArrowRight, RotateCcw } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/shadcn/ui/button";
 import { formatCount } from "@/lib/format";
 import {
@@ -13,19 +14,25 @@ import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
 import { getChatPhase, getLatestReply, getPendingQuestions } from "@/pages/setup/planner/session/planner-turns";
 
 export function PlanStatus() {
-    const state = useAgentPlannerStore();
-    const openScenarios = selectOpenScenarios(state);
+    const openScenarios = useAgentPlannerStore(useShallow(selectOpenScenarios));
+    const agents = useAgentPlannerStore(useShallow(selectRegisteredEntries));
+    const workingAgents = useAgentPlannerStore(
+        useShallow((state) => selectWorkingChats(state).filter((chatId) => chatId !== null)),
+    );
+    const proposalChat = useAgentPlannerStore((state) => state.proposalChat);
+    const hasProposedScenarios = useAgentPlannerStore((state) => state.scenarios !== null);
+    const hasPlan = useAgentPlannerStore((state) => state.hasPlan);
+    const showView = useAgentPlannerStore((state) => state.showView);
+    const setChatOpen = useAgentPlannerStore((state) => state.setChatOpen);
     const nextScenario = openScenarios.at(0);
-    const agents = selectRegisteredEntries(state);
-    const workingAgents = selectWorkingChats(state).filter((chatId) => chatId !== null);
-    const proposalPhase = getChatPhase(state.proposalChat);
-    const proposalReply = getLatestReply(state.proposalChat.turns);
+    const proposalPhase = getChatPhase(proposalChat);
+    const proposalReply = getLatestReply(proposalChat.turns);
     const openScenario = (labelStart: string, isPrimary: boolean) =>
         nextScenario && (
             <Button
                 variant={isPrimary ? "default" : "outline"}
                 size="sm"
-                onClick={() => state.showView({ type: "scenario", key: nextScenario.title ?? "" })}
+                onClick={() => showView({ type: "scenario", key: nextScenario.title ?? "" })}
             >
                 {labelStart}
                 {nextScenario.title}
@@ -33,7 +40,7 @@ export function PlanStatus() {
             </Button>
         );
 
-    if (proposalPhase === "working" && state.scenarios === null) {
+    if (proposalPhase === "working" && !hasProposedScenarios) {
         return null;
     }
 
@@ -58,7 +65,7 @@ export function PlanStatus() {
     }
 
     if (proposalPhase === "awaitingAnswers") {
-        const questionCount = getPendingQuestions(state.proposalChat).length;
+        const questionCount = getPendingQuestions(proposalChat).length;
 
         return (
             <PlannerStatusLine
@@ -68,7 +75,7 @@ export function PlanStatus() {
                 }
                 text="Answer them in the chat."
                 action={
-                    <Button size="sm" onClick={() => state.setChatOpen(true)}>
+                    <Button size="sm" onClick={() => setChatOpen(true)}>
                         Answer in the chat
                         <ArrowRight data-icon="inline-end" />
                     </Button>
@@ -91,7 +98,7 @@ export function PlanStatus() {
         );
     }
 
-    if (!state.hasPlan) {
+    if (!hasPlan) {
         return (
             <PlannerStatusLine
                 tone="idle"

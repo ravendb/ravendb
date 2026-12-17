@@ -22,7 +22,7 @@ export function ColumnPickerMenu({ children, className, onKeyDown, ...rest }: Co
     return (
         <div
             className={cn(
-                "absolute top-[calc(100%+2px)] left-0 z-50 flex w-max min-w-60 overflow-hidden rounded-lg bg-popover text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10",
+                "absolute top-[calc(100%+2px)] left-0 z-50 flex w-max min-w-60 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10",
                 className,
             )}
             onKeyDown={handleKeyDown}
@@ -61,7 +61,7 @@ export function ColumnPickerColumn({ label, values, currentValue, onPick }: Colu
                             aria-pressed={value === currentValue}
                             onClick={() => onPick(value)}
                         >
-                            {value}
+                            <Text as="span">{value}</Text>
                         </button>
                     </li>
                 ))}

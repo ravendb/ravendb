@@ -80,6 +80,16 @@ describe("openAgentPlanner", () => {
         expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: false, entries: {} });
     });
 
+    it("forgets the earlier plan even when one of its turns cannot be stopped", async () => {
+        aiAgentPlanner.planGet.mockResolvedValue(planWith(builtAgent("Orders")));
+        aiAgentPlanner.stop.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Network error"));
+        aiAgentPlanner.planDiscard.mockResolvedValue(undefined);
+
+        await openAgentPlanner("shop");
+
+        expect(aiAgentPlanner.planDiscard).toHaveBeenCalledWith("shop");
+    });
+
     it("keeps the plan this run of the wizard already has", async () => {
         useAgentPlannerStore.setState({ slug: "shop", hasPlan: true, entries: { Orders: builtAgent("Orders") } });
 

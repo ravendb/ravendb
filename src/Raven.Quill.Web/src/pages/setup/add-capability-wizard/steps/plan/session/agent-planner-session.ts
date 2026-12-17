@@ -319,10 +319,10 @@ function selectAgentsToStop(state: AgentPlannerState): string[] {
 
 /**
  * A turn left running would refuse the next proposal or build of the same agent, and a proposal turn still ending
- * would write its plan id back.
+ * would write its plan id back. Most of these turns no longer run, so one failed stop must not keep the plan.
  */
 async function stopTurnsAndDiscardPlan(slug: string, agents: string[]) {
-    await Promise.all([null, ...agents].map((chatId) => stopOnServer(slug, chatId)));
+    await Promise.allSettled([null, ...agents].map((chatId) => stopOnServer(slug, chatId)));
     await api.services.aiAgentPlanner.planDiscard(slug);
 }
 

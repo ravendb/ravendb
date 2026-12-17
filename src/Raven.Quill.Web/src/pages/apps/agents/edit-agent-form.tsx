@@ -19,7 +19,6 @@ import { Spinner } from "@/components/shadcn/ui/spinner";
 import { FormCombobox } from "@/components/form/form-combobox";
 import { FormErrorIcon } from "@/components/form/form-error-icon";
 import { FormInput } from "@/components/form/form-input";
-import { FormTextarea } from "@/components/form/form-textarea";
 import { useFormUnsavedChanges } from "@/components/form/unsaved-changes/use-unsaved-changes";
 import { appRoutes } from "@/lib/app-routes";
 import { invalidateAgentQueries } from "@/lib/query-invalidation";
@@ -31,8 +30,8 @@ import {
 import { editAgentSchema } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import { AgentActionsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-actions-section";
 import { AgentChatTrimmingSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-chat-trimming-section";
-import { SYSTEM_PROMPT_PLACEHOLDER } from "@/pages/setup/add-capability-wizard/steps/review/agent-configuration-tab";
 import { AgentMaxModelIterationsField } from "@/pages/setup/add-capability-wizard/steps/review/agent-max-model-iterations-field";
+import { AgentSystemPromptField } from "@/pages/setup/add-capability-wizard/steps/review/agent-system-prompt-field";
 import { AgentParametersSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-parameters-section";
 import { AgentQueryToolsSection } from "@/pages/setup/add-capability-wizard/steps/review/agent-query-tools-section";
 import { ReviewTestAgentButton } from "@/pages/setup/add-capability-wizard/steps/review/test-agent-sheet";
@@ -181,14 +180,7 @@ export function EditAgentForm({ slug, agentId, config, actionBindings, connectio
                                 }
                             />
                             <AgentMaxModelIterationsField />
-                            <FormTextarea
-                                control={form.control}
-                                name="review.systemPrompt"
-                                label="System prompt"
-                                placeholder={SYSTEM_PROMPT_PLACEHOLDER}
-                                rows={7}
-                                description="Defines the agent's role and capabilities, guiding the LLM's responses throughout the conversation."
-                            />
+                            <AgentSystemPromptField />
                         </div>
                     </CollapsibleSection>
 

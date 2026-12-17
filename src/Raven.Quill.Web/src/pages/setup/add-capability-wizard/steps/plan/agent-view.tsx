@@ -63,7 +63,9 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
     const isRemoved = useAgentPlannerStore((state) => state.removals.includes(entry.name));
     const isWorking = useAgentPlannerStore((state) => selectIsChatWorking(state, entry.name));
     const isBuilding = useAgentPlannerStore((state) => selectIsBuilding(state, entry.name));
-    const formKey = useAgentPlannerStore((state) => `${state.discardCount}-${entry.version}`);
+    const formKey = useAgentPlannerStore(
+        (state) => `${state.discardCount}-${state.validationRequestCount}-${entry.version}`,
+    );
     const canEdit = useCanEditAgent(entry.name);
     const canSendMessage = useCanSendMessage(entry.name);
     const isBuilt = isAgentBuilt(entry) && !isBuilding;

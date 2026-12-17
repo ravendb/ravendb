@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useParams } from "react-router";
+import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/api";
 import { Alert, AlertDescription } from "@/components/shadcn/ui/alert";
 import { Spinner } from "@/components/shadcn/ui/spinner";
@@ -22,10 +23,10 @@ import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/
 import { isChatWorking } from "@/pages/setup/planner/session/planner-turns";
 
 export function PlanOverview() {
-    const state = useAgentPlannerStore();
-    const agents = selectRegisteredEntries(state);
-    const scenarios = selectOpenScenarios(state);
-    const isProposing = isChatWorking(state.proposalChat);
+    const agents = useAgentPlannerStore(useShallow(selectRegisteredEntries));
+    const scenarios = useAgentPlannerStore(useShallow(selectOpenScenarios));
+    const isProposing = useAgentPlannerStore((state) => isChatWorking(state.proposalChat));
+    const hasProposedScenarios = useAgentPlannerStore((state) => state.scenarios !== null);
 
     return (
         <div className="mx-auto flex w-full max-w-280 flex-col gap-4 px-4 py-5 2xl:px-7">
@@ -60,7 +61,7 @@ export function PlanOverview() {
                     {scenarios.map((scenario, index) => (
                         <ScenarioCard key={scenario.title ?? `untitled-${index}`} scenario={scenario} />
                     ))}
-                    {isProposing && state.scenarios === null && <ScenarioSkeletons />}
+                    {isProposing && !hasProposedScenarios && <ScenarioSkeletons />}
                 </PlanSection>
             )}
 
