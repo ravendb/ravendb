@@ -56,7 +56,7 @@ namespace Tests.Infrastructure
             JsonDeserializationCluster.Commands.Add(nameof(TestCommand), ReadTestCommand);
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial TestCommand ReadTestCommand(BlittableJsonReaderObject json);
 
         public RachisConsensusTestBase(ITestOutputHelper output, [CallerFilePath] string sourceFile = "")

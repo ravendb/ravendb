@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Sparrow.Json
 {
-    /// <summary>The helpers that the readers written by Raven.SourceGenerators for [JsonDeserializer] methods call.</summary>
+    /// <summary>The helpers that the readers written by Raven.SourceGenerators for [BlittableJsonDeserializer] methods call.</summary>
     internal static class JsonDeserializationBase
     {
         internal static Dictionary<string, T> ToDictionaryOfPrimitive<T>(BlittableJsonReaderObject json, string name, JsonDeserializationStringDictionaryAttribute jsonDeserializationDictionaryAttribute)

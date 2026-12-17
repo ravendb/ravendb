@@ -9,7 +9,7 @@ namespace FastTests.Blittable
 {
     internal sealed partial class JsonDeserializationTest
     {
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SerializationDeserializationValidation.Values SerializationDeserializationValidation(BlittableJsonReaderObject json);
     }
 

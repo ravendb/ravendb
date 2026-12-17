@@ -468,7 +468,7 @@ public partial class RavenDB_14963 : RavenTestBase
         public int? ShardNumber { get; set; }
     }
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial RevisionsPreviewResults GetRevisionsPreviewResults(BlittableJsonReaderObject json);
 
     private class RevisionsPreviewResults

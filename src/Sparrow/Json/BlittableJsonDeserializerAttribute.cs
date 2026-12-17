@@ -5,18 +5,18 @@ namespace Sparrow.Json
     /// <summary>
     /// Marks a static partial method that reads an object from JSON. Raven.SourceGenerators writes its body:
     /// <code>
-    /// [JsonDeserializer]
+    /// [BlittableJsonDeserializer]
     /// public static partial ConflictSolver ConflictSolver(BlittableJsonReaderObject json);
     /// </code>
     /// A method that returns void sets the members of the object passed as its second parameter instead, which lets the caller
     /// create a more derived type. It does not call PostDeserialization: that is left to the caller.
     /// <code>
-    /// [JsonDeserializer]
+    /// [BlittableJsonDeserializer]
     /// private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesEntry entry);
     /// </code>
     /// </summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
-    internal sealed class JsonDeserializerAttribute : Attribute
+    internal sealed class BlittableJsonDeserializerAttribute : Attribute
     {
     }
 }

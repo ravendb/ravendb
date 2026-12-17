@@ -1726,7 +1726,7 @@ select f(u)
             public override bool IsReadRequest => true;
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial ResendListResult ReadResendListResult(BlittableJsonReaderObject json);
 
         internal class ResendListResult

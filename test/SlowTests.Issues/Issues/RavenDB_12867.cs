@@ -21,7 +21,7 @@ namespace SlowTests.Issues
         {
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial Container ReadContainer(BlittableJsonReaderObject json);
 
         private class Container

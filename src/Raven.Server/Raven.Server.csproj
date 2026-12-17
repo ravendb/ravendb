@@ -133,7 +133,7 @@
     <ProjectReference Include="..\Raven.Client\Raven.Client.csproj" />
     <ProjectReference Include="..\Sparrow.Server\Sparrow.Server.csproj" />
     <ProjectReference Include="..\Voron\Voron.csproj" />
-    <!-- Build time only: writes the bodies of [JsonDeserializer] methods. Not a runtime reference and not packed. -->
+    <!-- Build time only: writes the bodies of [BlittableJsonDeserializer] methods. Not a runtime reference and not packed. -->
     <ProjectReference Include="..\Raven.SourceGenerators\Raven.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>

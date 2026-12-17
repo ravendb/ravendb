@@ -249,7 +249,7 @@ namespace FastTests.Blittable.BlittableJsonWriterTests
             }
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial CharClass ReadCharClass(BlittableJsonReaderObject json);
 
         private class CharClass

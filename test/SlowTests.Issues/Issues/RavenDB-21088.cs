@@ -73,10 +73,10 @@ namespace SlowTests.Issues
             public StorageReport[] Environments;
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial StorageReport ReadStorageReport(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial AllEnvStorageReport ReadAllEnvStorageReport(BlittableJsonReaderObject json);
         private class GetReportCommand : RavenCommand<StorageReport>
         {

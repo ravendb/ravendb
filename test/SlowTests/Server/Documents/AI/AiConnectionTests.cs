@@ -125,7 +125,7 @@ namespace SlowTests.Server.Documents.AI
         {
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial AiConnectionTestResult ReadAiConnectionTestResult(BlittableJsonReaderObject json);
 
         internal class TestAiConnectionStringOperation : IMaintenanceOperation<AiConnectionTestResult>

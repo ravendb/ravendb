@@ -7,7 +7,7 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 // Everything the emitter needs, extracted from symbols in the transform step. These are plain records with no
 // symbols in them, so the incremental pipeline can compare them and skip emission when nothing changed.
 
-/// <summary>A static partial method marked with [JsonDeserializer].</summary>
+/// <summary>A static partial method marked with [BlittableJsonDeserializer].</summary>
 /// <param name="TargetName">For a method that fills an object instead of returning one, the parameter that takes the object.</param>
 /// <param name="TypeKey">The type the method reads: its return type, or the type of the object it fills.</param>
 internal sealed record RootModel(

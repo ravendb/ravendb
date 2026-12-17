@@ -68,7 +68,7 @@ namespace FastTests.Issues
             return ((Dictionary<TType, object>)dictionary).Comparer;
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial MyClass ReadMyClass(BlittableJsonReaderObject json);
 
         private class MyClass

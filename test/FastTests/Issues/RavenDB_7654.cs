@@ -57,7 +57,7 @@ namespace FastTests.Issues
             }
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial Test ReadTest(BlittableJsonReaderObject json);
 
         private class Test

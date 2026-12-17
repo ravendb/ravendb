@@ -53,7 +53,7 @@ public partial class GetMissingAttachmentsOperation : IOperation<MissingAttachme
         }
     }
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial MissingAttachmentsResult ReadMissingAttachmentsResult(BlittableJsonReaderObject json);
 }
 

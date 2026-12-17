@@ -3,22 +3,22 @@ using Microsoft.CodeAnalysis;
 
 namespace Raven.SourceGenerators.JsonDeserialization;
 
-internal static class JsonDeserializerDiagnostics
+internal static class BlittableJsonDeserializerDiagnostics
 {
     private const string Category = "JsonDeserialization";
 
     public static readonly DiagnosticDescriptor InvalidMethod = new(
         id: "RDBJSON001",
-        title: "Invalid [JsonDeserializer] method",
-        messageFormat: "Method '{0}' marked with [JsonDeserializer] must be a static partial method without a body that takes a BlittableJsonReaderObject and either returns a value or takes the object to fill, but {1}",
+        title: "Invalid [BlittableJsonDeserializer] method",
+        messageFormat: "Method '{0}' marked with [BlittableJsonDeserializer] must be a static partial method without a body that takes a BlittableJsonReaderObject and either returns a value or takes the object to fill, but {1}",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor InvalidContainingType = new(
         id: "RDBJSON002",
-        title: "Invalid type around a [JsonDeserializer] method",
-        messageFormat: "Type '{0}' contains a [JsonDeserializer] method, so it must be a non-generic partial class or struct",
+        title: "Invalid type around a [BlittableJsonDeserializer] method",
+        messageFormat: "Type '{0}' contains a [BlittableJsonDeserializer] method, so it must be a non-generic partial class or struct",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

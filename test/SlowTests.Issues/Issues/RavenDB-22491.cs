@@ -84,7 +84,7 @@ public partial class RavenDB_22491 : RavenTestBase
         public string Name { get; set; }
     }
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial RevisionSizeDetails ToResults(BlittableJsonReaderObject json);
 
     private class GetRevisionsSizeOperation : IMaintenanceOperation<RevisionSizeDetails>

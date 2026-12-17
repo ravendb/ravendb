@@ -59,7 +59,7 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             Assert.Equal("Danielle", name);
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial GenAiTestScriptResult DeserializeToTestEtlScriptResult(BlittableJsonReaderObject json);
 
         private class TestCreateGenAiContextOperation : IMaintenanceOperation<GenAiTestScriptResult>

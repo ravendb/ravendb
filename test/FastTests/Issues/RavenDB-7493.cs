@@ -25,7 +25,7 @@ namespace FastTests.Issues
             public List<string> ListOfStrings = new List<string>();
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial Foo ReadFoo(BlittableJsonReaderObject json);
 
         [RavenFact(RavenTestCategory.Core)]

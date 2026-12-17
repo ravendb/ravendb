@@ -1017,7 +1017,7 @@ public class Program
         }
     }
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial GenerateCodeAiAgentsResponse GetGenerateCodeAiAgentsResponse(BlittableJsonReaderObject json);
 
     private class GenerateCodeAiAgentsResponse

@@ -62,420 +62,420 @@ namespace Raven.Client.Json.Serialization
 {
     internal sealed partial class JsonDeserializationClient
     {
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial IsDatabaseLoadedCommand.CommandResult IsDatabaseLoadedCommandResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetConflictsResult.Conflict DocumentConflict(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetConflictsResult GetConflictsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetDocumentsResult GetDocumentsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ConditionalGetResult ConditionalGetResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PutResult PutResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AttachmentDetails AttachmentDetails(BlittableJsonReaderObject json);
       
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial RemoteAttachmentParameters RemoteAttachmentParameters(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AttachmentName AttachmentName(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial QueryResult QueryResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ChangesSupportedFeatures ChangesSupportedFeatures(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial Topology Topology(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ClusterTopologyResponse ClusterTopology(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial NodeInfo NodeInfo(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TcpConnectionHeaderMessage TcpConnectionHeaderMessage(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TcpConnectionHeaderResponse TcpConnectionHeaderResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial DatabasePutResult DatabasePutResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ModifyDatabaseTopologyResult ModifyDatabaseTopologyResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetLogsConfigurationResult GetLogsConfigurationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ModifyOngoingTaskResult ModifyOngoingTaskResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskSubscription GetOngoingTaskSubscriptionResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskPullReplicationAsSink OngoingTaskPullReplicationAsSinkResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskPullReplicationAsHub OngoingTaskPullReplicationAsHubResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PullReplicationDefinitionAndCurrentConnections PullReplicationDefinitionAndCurrentConnectionsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskReplication GetOngoingTaskReplicationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskRavenEtl GetOngoingTaskRavenEtlResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskOlapEtl GetOngoingTaskOlapEtlResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskElasticSearchEtl GetOngoingTaskElasticSearchEtlResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskQueueEtl GetOngoingTaskQueueEtlResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskSnowflakeEtl GetOngoingTaskSnowflakeEtlResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskBackup GetOngoingTaskBackupResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskSqlEtl GetOngoingTaskSqlEtlResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ModifySolverResult ModifySolverResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ModifyOrchestratorTopologyResult ModifyOrchestratorTopologyResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AddDatabaseShardResult AddDatabaseShardResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial DisableDatabaseToggleResult DisableResourceToggleResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial BlittableArrayResult BlittableArrayResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial BatchCommandResult BatchCommandResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial DatabaseStatistics GetStatisticsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial EssentialDatabaseStatistics GetEssentialDatabaseStatistics(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial DetailedDatabaseStatistics GetDetailedStatisticsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TimeSeriesStatistics GetTimeSeriesStatisticsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OperationIdResult OperationIdResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ReplayTxOperationResult GetReplayTrxOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial HiLoResult HiLoResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TcpConnectionInfo TcpConnectionInfo(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SubscriptionConnectionServerMessage SubscriptionNextObjectResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial CreateSubscriptionResult CreateSubscriptionResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial UpdateSubscriptionResult UpdateSubscriptionResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetSubscriptionsResult GetSubscriptionsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TermsQueryResult TermsQueryResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial IndexingStatus IndexingStatus(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetIndexesResponse GetIndexesResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetIndexNamesResponse GetIndexNamesResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetIndexStatisticsResponse GetIndexStatisticsResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PutIndexesResponse PutIndexesResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial IndexErrors IndexErrors(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PatchResult PatchResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial JsonPatchResult JsonPatchResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetCertificatesResponse GetCertificatesResponse(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetCertificatesMetadataResponse GetCertificatesMetadataResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial BuildNumber BuildNumber(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SubscriptionState SubscriptionState(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial CountersDetail CountersDetail(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TimeSeriesEntry TimeSeriesValue(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial TimeSeriesDetails TimeSeriesDetails(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetMultipleTimeSeriesRangesCommand.Response TimeSeriesRangesResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetMultipleTimeSeriesRangesCommand.RequestBody TimeSeriesRangesRequestBody(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ExceptionDispatcher.ExceptionSchema ExceptionSchema(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial DeleteDatabaseResult DeleteDatabaseResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureExpirationOperationResult ConfigureExpirationOperationResult(BlittableJsonReaderObject json);
      
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureRemoteAttachmentsOperationResult ConfigureRemoteAttachmentsOperationResult(BlittableJsonReaderObject json);
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial RemoteAttachmentsConfiguration RemoteAttachmentsConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureRevisionsBinCleanerOperationResult ConfigureRevisionsBinCleanerOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureDataArchivalOperationResult ConfigureDataArchivalOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureSchemaValidationOperationResult ConfigureSchemaValidationOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial StartValidateSchemaOperationResult StartValidateSchemaOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial DocumentCompressionConfigurationResult DocumentCompressionConfigurationOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureRevisionsForConflictsResult ConfigRevisionsOnConflictOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureRefreshOperationResult ConfigureRefreshOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial UpdatePeriodicBackupOperationResult ConfigurePeriodicBackupOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial StartBackupOperationResult BackupDatabaseNowResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetPeriodicBackupStatusOperationResult GetPeriodicBackupStatusOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetShardedPeriodicBackupStatusOperationResult GetShardedPeriodicBackupStatusOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PeriodicBackupStatus PeriodicBackupStatus(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureRevisionsOperationResult ConfigureRevisionsOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigureTimeSeriesOperationResult ConfigureTimeSeriesOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ExternalReplication ExternalReplication(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PullReplicationAsSink PullReplicationAsSink(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ReplicationHubAccess ReplicationHubAccess(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PullReplicationDefinition PullReplicationDefinition(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AddEtlOperationResult AddEtlOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AddEmbeddingsGenerationOperationResult AddEmbeddingsGenerationOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AddGenAiOperationResult AddGenAiOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AddQueueSinkOperationResult AddQueueSinkOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ReplicationHubAccessResult ReplicationHubAccessResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial UpdateEtlOperationResult UpdateEtlOperationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial UpdateQueueSinkOperationResult UpdateQueueSinkOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AddCdcSinkOperationResult AddCdcSinkOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial TestCdcSinkMappingResult TestCdcSinkMappingResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial TestCdcSinkMappingRequest TestCdcSinkMappingRequest(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CdcTestRequest CdcTestRequest(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CdcTestResult CdcTestResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CdcSinkSourceSchema CdcSinkSourceSchema(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CdcSinkSchemaRequest CdcSinkSchemaRequest(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial UpdateCdcSinkOperationResult UpdateCdcSinkOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CdcSinkProcessState CdcSinkProcessState(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial EtlProcessState EtlProcessState(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial QueueSinkProcessState QueueSinkProcessState(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PutConnectionStringResult PutConnectionStringResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial RemoveConnectionStringResult RemoveConnectionStringResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetConnectionStringsResult GetConnectionStringsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial SmugglerResult SmugglerResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ClientConfiguration ClientConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial StudioConfiguration StudioConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ServerWideStudioConfiguration ServerWideStudioConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PutServerWideBackupConfigurationResponse PutServerWideBackupConfigurationResponse(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ServerWideExternalReplicationResponse PutServerWideConfigurationResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial PutServerWideConnectionStringResult PutServerWideConnectionStringResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial RemoveServerWideConnectionStringResult RemoveServerWideConnectionStringResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetServerWideBackupConfigurationsResponse GetServerWideBackupConfigurationsResponse(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetServerWideExternalReplicationsResponse GetServerWideExternalReplicationsResponse(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetClientConfigurationOperation.Result ClientConfigurationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConflictSolver ConflictSolverConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial S3Settings S3Settings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GlacierSettings GlacierSettings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial AzureSettings AzureSettings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GoogleCloudSettings GoogleCloudSettings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial FtpSettings FtpSettings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ClaimDomainResult ClaimDomainResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ForceRenewResult ForceRenewResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial CounterBatch CounterBatch(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial IndexDefinition IndexDefinition(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial TimeSeriesIndexDefinition TimeSeriesIndexDefinition(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial TimeSeriesRangeResult<TimeSeriesEntry> TimeSeriesRangeResult(BlittableJsonReaderObject json);
 
         // Typed time series are generic in the user's own values class. Every member of that type is ignored, so the entries are
         // created as the type the caller asks for and filled as their base type, and PostDeserialization sets the values from them.
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesEntry entry);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesRangeAggregation aggregation);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesRangeResult result);
 
         internal static TEntry ReadTimeSeriesEntry<TEntry>(BlittableJsonReaderObject json) where TEntry : ITimeSeriesQueryStreamEntry
@@ -507,108 +507,108 @@ namespace Raven.Client.Json.Serialization
             return result;
         }
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial GetRevisionsCountOperation.DocumentRevisionsCount DocumentRevisionsCount(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial DatabaseSettings DatabaseSettings(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial SchemaValidationConfiguration SchemaValidationConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PutTrafficWatchConfigurationOperation.Parameters GetTrafficWatchConfigurationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         internal static partial ConfigurePostgreSqlOperationResult ConfigurePostgreSqlOperationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial PeriodicBackupConfiguration PeriodicBackupConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ElasticSearchEtlConfiguration ElasticSearchEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OlapEtlConfiguration OlapEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial QueueEtlConfiguration QueueEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial RavenEtlConfiguration RavenEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SqlEtlConfiguration SqlEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SnowflakeEtlConfiguration SnowflakeEtlConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial EmbeddingsGenerationConfiguration EmbeddingsGenerationConfiguration(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GenAiConfiguration AiGenConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial ElasticSearchConnectionString ElasticSearchConnectionString(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SqlConnectionString SqlConnectionString(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial RavenConnectionString RavenConnectionString(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial QueueConnectionString QueueConnectionString(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OlapConnectionString OlapConnectionString(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial SnowflakeConnectionString SnowflakeConnectionString(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiConnectionString AiConnectionString(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskQueueSink GetOngoingTaskQueueSinkResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial OngoingTaskCdcSink GetOngoingTaskCdcSinkResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial DeleteRevisionsOperation.Result DeleteRevisionsResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial EmbeddingsGeneration GetOngoingTaskEmbeddingsGenerationResult(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GenAi GetOngoingTaskGenAiResult(BlittableJsonReaderObject json);
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiAgentConfiguration AiAgentConfiguration(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial GetAiAgentsResponse GetAiAgentsResponse(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiAgentConfigurationResult AiAgentConfigurationResult(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiUsage AiUsage(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiAgentActionRequest ActionRequest(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiAgentActionResponse ActionResponse(BlittableJsonReaderObject json);
         
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiAgentArtificialActionResponse AiAgentArtificialAction(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiConversationCreationOptions ConversationCreationOptions(BlittableJsonReaderObject json);
 
-        [JsonDeserializer]
+        [BlittableJsonDeserializer]
         public static partial AiConversationMessagesResult AiConversationMessagesResult(BlittableJsonReaderObject json);
     }
 }

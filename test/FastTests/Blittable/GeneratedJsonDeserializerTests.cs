@@ -82,7 +82,7 @@ namespace FastTests.Blittable
         [RavenFact(RavenTestCategory.Core)]
         public void Cluster_commands_are_registered_under_the_names_of_their_types()
         {
-            // The readers are [JsonDeserializer] methods of JsonDeserializationCluster, so the test above already checks them.
+            // The readers are [BlittableJsonDeserializer] methods of JsonDeserializationCluster, so the test above already checks them.
             foreach ((string name, Func<BlittableJsonReaderObject, CommandBase> read) in JsonDeserializationCluster.Commands)
                 Assert.Equal(name, read.Method.ReturnType.Name);
         }
@@ -91,7 +91,7 @@ namespace FastTests.Blittable
         {
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
-                if (method.IsDefined(typeof(JsonDeserializerAttribute)))
+                if (method.IsDefined(typeof(BlittableJsonDeserializerAttribute)))
                     yield return method;
             }
 

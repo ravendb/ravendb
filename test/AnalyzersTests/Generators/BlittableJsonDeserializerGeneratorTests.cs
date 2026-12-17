@@ -13,11 +13,11 @@ using Xunit;
 namespace AnalyzersTests.Generators
 {
     /// <summary>
-    /// Covers what FastTests.Blittable.GeneratedJsonDeserializerTests cannot: the errors JsonDeserializerGenerator reports, which
+    /// Covers what FastTests.Blittable.GeneratedJsonDeserializerTests cannot: the errors BlittableJsonDeserializerGenerator reports, which
     /// RavenDB itself never triggers, and how much of its work Roslyn reuses after an edit. Whether the generated readers set
     /// every member is checked there.
     /// </summary>
-    public class JsonDeserializerGeneratorTests
+    public class BlittableJsonDeserializerGeneratorTests
     {
         // Stand-ins for the Sparrow types the generator looks for and the generated code calls. The real attribute and helpers
         // are internal to Sparrow, so a test compilation cannot use them.
@@ -25,7 +25,7 @@ namespace AnalyzersTests.Generators
             namespace Sparrow.Json
             {
                 [System.AttributeUsage(System.AttributeTargets.Method)]
-                internal sealed class JsonDeserializerAttribute : System.Attribute { }
+                internal sealed class BlittableJsonDeserializerAttribute : System.Attribute { }
 
                 internal sealed class BlittableJsonReaderObject
                 {
@@ -71,18 +71,18 @@ namespace AnalyzersTests.Generators
             {
                 internal sealed partial class Readers : JsonDeserializationBase
                 {
-                    [JsonDeserializer]
+                    [BlittableJsonDeserializer]
                     public static partial Order Order(BlittableJsonReaderObject json);
 
-                    [JsonDeserializer]
+                    [BlittableJsonDeserializer]
                     public static partial Line OrderLine(BlittableJsonReaderObject json);
 
-                    [JsonDeserializer]
+                    [BlittableJsonDeserializer]
                     internal static partial Line SameLine(BlittableJsonReaderObject json);
 
                     public sealed partial class Nested
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Address Address(BlittableJsonReaderObject json);
                     }
                 }
@@ -121,7 +121,7 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Pair Pair(BlittableJsonReaderObject json);
                     }
                 }
@@ -157,15 +157,15 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial void Fill(BlittableJsonReaderObject json, Entry entry);
 
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial void Fill(BlittableJsonReaderObject json, Note note);
 
                         public sealed partial class Nested
                         {
-                            [JsonDeserializer]
+                            [BlittableJsonDeserializer]
                             public static partial void Fill(BlittableJsonReaderObject json, Entry target);
                         }
                     }
@@ -202,7 +202,7 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Derived Derived(BlittableJsonReaderObject json);
                     }
                 }
@@ -230,7 +230,7 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Settings Settings(BlittableJsonReaderObject json);
                     }
                 }
@@ -262,7 +262,7 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Drawing Drawing(BlittableJsonReaderObject json);
                     }
                 }
@@ -289,7 +289,7 @@ namespace AnalyzersTests.Generators
 
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
-                        [JsonDeserializer]
+                        [BlittableJsonDeserializer]
                         public static partial Item Item(string json);
                     }
                 }
@@ -318,7 +318,7 @@ namespace AnalyzersTests.Generators
                     {
                         public sealed class Nested
                         {
-                            [JsonDeserializer]
+                            [BlittableJsonDeserializer]
                             public static partial Item Item(BlittableJsonReaderObject json);
                         }
                     }
@@ -364,7 +364,7 @@ namespace AnalyzersTests.Generators
         {
             CSharpCompilation compilation = Compile(sources.Select(source => Parse(source, path: string.Empty)).ToArray());
 
-            GeneratorDriver driver = CSharpGeneratorDriver.Create([new JsonDeserializerGenerator().AsSourceGenerator()], parseOptions: ParseOptions);
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new BlittableJsonDeserializerGenerator().AsSourceGenerator()], parseOptions: ParseOptions);
             driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
 
             string? generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
@@ -380,7 +380,7 @@ namespace AnalyzersTests.Generators
             CSharpCompilation compilation = Compile(typesTree, Parse(OrderReaders, "Readers.cs"), unrelatedTree);
 
             GeneratorDriver driver = CSharpGeneratorDriver.Create(
-                [new JsonDeserializerGenerator().AsSourceGenerator()],
+                [new BlittableJsonDeserializerGenerator().AsSourceGenerator()],
                 parseOptions: ParseOptions,
                 driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
 
@@ -396,7 +396,7 @@ namespace AnalyzersTests.Generators
             GeneratorDriverRunResult result = driver.RunGenerators(edited).GetRunResult();
 
             return new StepReasons(
-                Reasons(result.Results.SelectMany(r => r.TrackedSteps.Where(s => s.Key == JsonDeserializerGenerator.RootsStepName).SelectMany(s => s.Value))),
+                Reasons(result.Results.SelectMany(r => r.TrackedSteps.Where(s => s.Key == BlittableJsonDeserializerGenerator.RootsStepName).SelectMany(s => s.Value))),
                 Reasons(result.Results.SelectMany(r => r.TrackedOutputSteps.SelectMany(s => s.Value))));
         }
 
@@ -409,7 +409,7 @@ namespace AnalyzersTests.Generators
 
         private static CSharpCompilation Compile(params SyntaxTree[] trees) =>
             CSharpCompilation.Create(
-                "JsonDeserializerGeneratorTests",
+                "BlittableJsonDeserializerGeneratorTests",
                 [Parse(SparrowStubs, "Sparrow.cs"), .. trees],
                 References.Value,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

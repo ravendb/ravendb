@@ -10,7 +10,7 @@ using Raven.SourceGenerators.Shared;
 namespace Raven.SourceGenerators.JsonDeserialization;
 
 /// <summary>
-/// Turns one [JsonDeserializer] method into a <see cref="RootModel"/>: the method itself plus a reader for every type
+/// Turns one [BlittableJsonDeserializer] method into a <see cref="RootModel"/>: the method itself plus a reader for every type
 /// reachable from its return type.
 /// </summary>
 /// <remarks>
@@ -41,12 +41,12 @@ internal static class RootPlanner
 
         string? methodProblem = ValidateMethod(method, syntax);
         if (methodProblem != null)
-            return Invalid(JsonDeserializerDiagnostics.InvalidMethod, method.Name, methodProblem);
+            return Invalid(BlittableJsonDeserializerDiagnostics.InvalidMethod, method.Name, methodProblem);
 
         foreach (INamedTypeSymbol type in containingTypes)
         {
             if (IsPartialNonGenericClassOrStruct(type, token) == false)
-                return Invalid(JsonDeserializerDiagnostics.InvalidContainingType, type.ToDisplayString());
+                return Invalid(BlittableJsonDeserializerDiagnostics.InvalidContainingType, type.ToDisplayString());
         }
 
         ReaderPlanner planner = new(context.SemanticModel.Compilation, topLevel, token);
@@ -55,7 +55,7 @@ internal static class RootPlanner
 
         // The method fills an object the caller already created, which CreateFromBlittableJson cannot do: it creates its own.
         if (fills && planner.Readers.First(r => r.TypeKey == typeKey).Kind == ReaderKind.CreateFromBlittableJson)
-            return Invalid(JsonDeserializerDiagnostics.InvalidMethod, method.Name, $"'{method.Parameters[1].Type.ToDisplayString()}' is created by its CreateFromBlittableJson method, so it cannot be filled");
+            return Invalid(BlittableJsonDeserializerDiagnostics.InvalidMethod, method.Name, $"'{method.Parameters[1].Type.ToDisplayString()}' is created by its CreateFromBlittableJson method, so it cannot be filled");
 
         return new RootModel(
             groupKey,

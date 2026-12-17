@@ -763,10 +763,10 @@ for(const comment of this.Comments)
                ?? throw new FileNotFoundException($"Embedded resource not found: {resourceName}");
     }
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial Post ToPost(BlittableJsonReaderObject json);
 
-    [JsonDeserializer]
+    [BlittableJsonDeserializer]
     private static partial GenAiTestScriptResult DeserializeToTestEtlScriptResult(BlittableJsonReaderObject json);
 
     private class TestCreateGenAiContextOperation : IMaintenanceOperation<GenAiTestScriptResult>

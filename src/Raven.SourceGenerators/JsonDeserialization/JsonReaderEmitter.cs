@@ -10,14 +10,14 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Raven.SourceGenerators.JsonDeserialization;
 
 /// <summary>
-/// Writes one {TopLevelType}.Readers.g.cs per type that holds [JsonDeserializer] methods: the bodies of those methods and
+/// Writes one {TopLevelType}.Readers.g.cs per type that holds [BlittableJsonDeserializer] methods: the bodies of those methods and
 /// a private reader for every other type they need. A method that fills an object gets the member assignments of its
 /// type's reader, set on that object.
 /// </summary>
 internal static class JsonReaderEmitter
 {
     // Every generated file declares 'using BJRO = global::Sparrow.Json.BlittableJsonReaderObject;' and writes BJRO in its place.
-    // Anything else named BJRO that a [JsonDeserializer] method can see hides the alias, and the generated file then fails to compile.
+    // Anything else named BJRO that a [BlittableJsonDeserializer] method can see hides the alias, and the generated file then fails to compile.
     private const string Blittable = "global::Sparrow.Json.BlittableJsonReaderObject";
     private const string BlittableAlias = "BJRO";
     private static readonly Regex BlittableInTypeName = new(@"global::Sparrow\.Json\.BlittableJsonReaderObject(?!\w)");
@@ -58,7 +58,7 @@ internal static class JsonReaderEmitter
             foreach (RootModel root in roots)
             {
                 foreach (DiagnosticModel diagnostic in root.Diagnostics)
-                    context.ReportDiagnostic(Diagnostic.Create(JsonDeserializerDiagnostics.Get(diagnostic.DescriptorId), diagnostic.Location.ToLocation(), diagnostic.Arguments.ToArray<object>()));
+                    context.ReportDiagnostic(Diagnostic.Create(BlittableJsonDeserializerDiagnostics.Get(diagnostic.DescriptorId), diagnostic.Location.ToLocation(), diagnostic.Arguments.ToArray<object>()));
 
                 if (root.Diagnostics.Count == 0)
                     valid.Add(root);
@@ -186,8 +186,8 @@ internal static class JsonReaderEmitter
                 foreach (ReaderProblem problem in _readers[key].Problems)
                 {
                     DiagnosticDescriptor descriptor = problem.Kind == ProblemKind.Inaccessible
-                        ? JsonDeserializerDiagnostics.InaccessibleMember
-                        : JsonDeserializerDiagnostics.UnsupportedType;
+                        ? BlittableJsonDeserializerDiagnostics.InaccessibleMember
+                        : BlittableJsonDeserializerDiagnostics.UnsupportedType;
 
                     context.ReportDiagnostic(Diagnostic.Create(descriptor, _firstRootReaching[key].Location.ToLocation(), Readable(key), problem.Message));
                 }
