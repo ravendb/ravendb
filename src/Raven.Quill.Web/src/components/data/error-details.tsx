@@ -4,7 +4,7 @@ import { CopyableCode } from "@/components/data/copyable-code";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/shadcn/ui/collapsible";
 import { cn } from "@/lib/utils";
 
-export function ErrorDetails({ details }: { details: string }) {
+export function ErrorDetails({ details, className }: { details: string; className?: string }) {
     const [isOpen, setIsOpen] = useState(false);
 
     return (
@@ -20,7 +20,7 @@ export function ErrorDetails({ details }: { details: string }) {
                 <CopyableCode
                     code={details}
                     copyLabel="Copy the error details"
-                    className="max-h-64 overflow-y-auto rounded-md border-0 bg-destructive/5"
+                    className={cn("max-h-64 overflow-y-auto rounded-md border-0 bg-destructive/5", className)}
                 />
             </CollapsibleContent>
         </Collapsible>
