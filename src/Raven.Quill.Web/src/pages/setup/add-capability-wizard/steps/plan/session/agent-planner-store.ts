@@ -49,6 +49,7 @@ type AgentPlannerActions = {
     stageEdit: (agent: string, values: AgentConfigurationFormData | null) => void;
     toggleRemoval: (agent: string) => void;
     discardEdits: () => void;
+    requestValidation: () => void;
     setSaving: (isSaving: boolean) => void;
     receiveSave: (outcome: {
         isSaved: boolean;
@@ -77,6 +78,7 @@ export const initialAgentPlannerState: AgentPlannerState = {
     edits: {},
     removals: [],
     discardCount: 0,
+    validationRequestCount: 0,
     actionBindings: {},
     saveIssues: {},
     isSaving: false,
@@ -140,6 +142,8 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
 
     discardEdits: () =>
         set((state) => ({ edits: {}, removals: [], saveIssues: {}, discardCount: state.discardCount + 1 })),
+
+    requestValidation: () => set((state) => ({ validationRequestCount: state.validationRequestCount + 1 })),
 
     setSaving: (isSaving) => set({ isSaving }),
 

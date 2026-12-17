@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { type FieldPath, useFormContext, useWatch } from "react-hook-form";
 import { FormCardSwitch } from "@/components/form/form-card-switch";
-import { FormDurationInput } from "@/components/form/form-duration-input";
+import { FormDurationPicker } from "@/components/form/form-duration-picker";
 import { FormInput } from "@/components/form/form-input";
 import { FormTextarea } from "@/components/form/form-textarea";
 import { Button } from "@/components/shadcn/ui/button";
@@ -16,11 +16,19 @@ import {
 const DEFAULT_PROMPT_PLACEHOLDER = "Default prompt";
 
 export function AgentChatTrimmingSection({ className }: { className?: string }) {
-    const { control } = useFormContext<AgentFormData>();
+    const { control, getFieldState, trigger } = useFormContext<AgentFormData>();
     const [isHistoryEnabled, hasHistoryExpiration] = useWatch({
         control,
         name: ["review.chatTrimming.isHistoryEnabled", "review.chatTrimming.hasHistoryExpiration"],
     });
+
+    // An error that depends on another field is checked again when that field changes, but only while it shows,
+    // so a field the user has not reached yet gets its error when the form is saved.
+    function revalidateIfInvalid(name: FieldPath<AgentFormData>) {
+        if (getFieldState(name).invalid) {
+            void trigger(name);
+        }
+    }
 
     return (
         <div className={cn("flex flex-col gap-5 rounded-lg border bg-background p-4", className)}>
@@ -32,6 +40,7 @@ export function AgentChatTrimmingSection({ className }: { className?: string }) 
                     label="Max tokens before summarization"
                     placeholder={`${DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION} (default)`}
                     description="The agent summarizes the conversation when it uses more tokens than this."
+                    afterChange={() => revalidateIfInvalid("review.chatTrimming.maxTokensAfterSummarization")}
                 />
                 <FormInput
                     control={control}
@@ -39,7 +48,7 @@ export function AgentChatTrimmingSection({ className }: { className?: string }) 
                     type="number"
                     label="Max tokens after summarization"
                     placeholder={`${DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION} (default)`}
-                    description="The most tokens the conversation keeps after summarization. The oldest messages above this limit are removed."
+                    description="The maximum number of tokens to retain in the conversation after summarization. Messages exceeding this limit will be removed, starting from the oldest."
                 />
             </div>
 
@@ -49,6 +58,7 @@ export function AgentChatTrimmingSection({ className }: { className?: string }) 
                     name="review.chatTrimming.isHistoryEnabled"
                     title="Enable history"
                     description="Keep the original messages from before each summarization in the @conversations-history collection."
+                    afterChange={() => revalidateIfInvalid("review.chatTrimming.historyExpirationInSec")}
                 />
                 {isHistoryEnabled && (
                     <FormCardSwitch
@@ -56,15 +66,14 @@ export function AgentChatTrimmingSection({ className }: { className?: string }) 
                         name="review.chatTrimming.hasHistoryExpiration"
                         title="Set history expiration"
                         description="Delete the kept history after a set time. Without it, the history is kept until you delete it."
+                        afterChange={() => revalidateIfInvalid("review.chatTrimming.historyExpirationInSec")}
                     />
                 )}
                 {isHistoryEnabled && hasHistoryExpiration && (
-                    <FormDurationInput
+                    <FormDurationPicker
                         control={control}
                         name="review.chatTrimming.historyExpirationInSec"
                         label="History expiration"
-                        defaultUnit="days"
-                        placeholder="e.g. 30"
                     />
                 )}
             </div>

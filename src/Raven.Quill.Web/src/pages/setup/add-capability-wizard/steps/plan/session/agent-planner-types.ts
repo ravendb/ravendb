@@ -82,6 +82,8 @@ export type AgentPlannerState = {
     removals: string[];
     /** Goes up on every Discard, so the agent forms start over from the plan. */
     discardCount: number;
+    /** Goes up when Save plan finds an invalid agent, so its form shows the errors of fields not edited yet too. */
+    validationRequestCount: number;
     /** The webhooks of each agent's actions. They never go to the plan, only with Save agents. */
     actionBindings: Record<string, Record<string, WebhookBinding>>;
     saveIssues: Record<string, AiAgentPlanIssue[]>;

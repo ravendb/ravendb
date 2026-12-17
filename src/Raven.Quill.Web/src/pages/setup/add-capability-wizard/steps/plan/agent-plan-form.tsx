@@ -66,6 +66,7 @@ const ISSUE_FIELDS = new Set([
 export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; isDisabled: boolean }) {
     const stageEdit = useAgentPlannerStore((state) => state.stageEdit);
     const issues = useAgentPlannerStore((state) => state.saveIssues[entry.name]);
+    const validationRequestCount = useAgentPlannerStore((state) => state.validationRequestCount);
     const [built] = useState(() =>
         suggestionToAgentConfiguration(entry.config, useAgentPlannerStore.getState().actionBindings[entry.name] ?? {}),
     );
@@ -97,7 +98,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                 }
             }
         });
-    }, [form, issues]);
+    }, [form, issues, validationRequestCount]);
 
     const setSectionOpen = (section: SectionId) => (isOpen: boolean) =>
         setOpenSections((sections) => ({ ...sections, [section]: isOpen }));

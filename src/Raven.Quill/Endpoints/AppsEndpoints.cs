@@ -443,6 +443,13 @@ public static class AppsEndpoints
             return;
         }
 
+        if (AgentConfigValidator.TryPrepareChatTrimming(body.Configuration, out var trimmingErrors) == false)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await ctx.Response.WriteAsJsonAsync(new ApiErrorResponse(Errors: trimmingErrors.ToArray()), ct);
+            return;
+        }
+
         AiAgentRegistrar.EnsureDefaultOutputShape(body.Configuration);
 
         var streamField = string.IsNullOrWhiteSpace(body.StreamField)

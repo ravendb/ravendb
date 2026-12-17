@@ -1,5 +1,6 @@
 import type {
     AiAgentConfiguration,
+    AiAgentHistoryConfiguration,
     AiAgentParameter,
     AiAgentToolAction,
     AiAgentToolQuery,
@@ -167,10 +168,20 @@ function buildChatTrimmingPayload(trimming: AgentChatTrimmingFormData): AiAgentC
             summarizationTaskEndPrompt: toNullWhenBlank(trimming.summarizationTaskEndPrompt),
             resultPrefix: toNullWhenBlank(trimming.summaryPrefix),
         },
-        history: trimming.isHistoryEnabled
-            ? { historyExpirationInSec: trimming.hasHistoryExpiration ? trimming.historyExpirationInSec : null }
-            : undefined,
+        history: buildHistoryPayload(trimming),
     };
+}
+
+function buildHistoryPayload(trimming: AgentChatTrimmingFormData): AiAgentHistoryConfiguration | undefined {
+    if (!trimming.isHistoryEnabled) {
+        return undefined;
+    }
+
+    if (!trimming.hasHistoryExpiration) {
+        return { historyExpirationInSec: null };
+    }
+
+    return { historyExpirationInSec: trimming.historyExpirationInSec };
 }
 
 function toNullWhenBlank(text: string): string | null {

@@ -104,7 +104,7 @@ function isHttpUrl(value: string) {
 }
 
 // What an empty field falls back to: ConversationHandler.DefaultMaxModelIterationsPerCall in RavenDB,
-// and the token limits Quill's AgentConfigValidator fills in on save.
+// and the token limits Quill's AgentConfigValidator fills in on save and before a test run.
 export const DEFAULT_MAX_MODEL_ITERATIONS_PER_CALL = 16;
 export const DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION = 32 * 1024;
 export const DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION = 4 * 1024;
@@ -133,7 +133,8 @@ const agentChatTrimmingSchema = z
         const before = trimming.maxTokensBeforeSummarization ?? DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION;
         const after = trimming.maxTokensAfterSummarization ?? DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION;
 
-        if (after >= before) {
+        // A limit that is not a token count already has its own error, so comparing it would only add a second one
+        if (isTokenCount(before) && isTokenCount(after) && after >= before) {
             ctx.addIssue({
                 code: "custom",
                 message: `Must be smaller than the max tokens before summarization (${before})`,
@@ -163,6 +164,10 @@ const agentChatTrimmingSchema = z
             ctx.addIssue({ code: "custom", message: "Enter a shorter duration", path: ["historyExpirationInSec"] });
         }
     });
+
+function isTokenCount(value: number) {
+    return Number.isInteger(value) && value > 0;
+}
 
 export type ExistingAgent = Pick<AgentSummaryResponse, "agentId" | "name">;
 

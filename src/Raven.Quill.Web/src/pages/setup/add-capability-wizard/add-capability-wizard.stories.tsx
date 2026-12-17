@@ -344,6 +344,28 @@ export const EditAgentSettings: Story = {
     },
 };
 
+// Save plan shows the error of a field the operator turned on but has not filled in yet.
+export const SavePlanShowsErrorsOfFieldsNotEdited: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.click(await canvas.findByRole("switch", { name: /^Enable history/ }));
+        await userEvent.click(canvas.getByRole("switch", { name: /^Set history expiration/ }));
+        await canvas.findByLabelText("History expiration");
+        expect(canvas.queryByText("Enter how long to keep the history")).not.toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Save plan" }));
+
+        expect(await canvas.findAllByText("Enter how long to keep the history")).toHaveLength(2);
+        expect(canvas.getByText("You have 1 unsaved change")).toBeInTheDocument();
+    },
+};
+
 // One of the two agents is refused at Save agents; the channels step names it and offers channels for the other.
 export const SaveAgentsPartly: Story = {
     tags: ["test-only"],

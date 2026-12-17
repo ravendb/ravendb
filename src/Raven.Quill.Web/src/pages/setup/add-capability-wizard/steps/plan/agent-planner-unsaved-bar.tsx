@@ -21,6 +21,7 @@ export function AgentPlannerUnsavedBar() {
     const planIssues = useAgentPlannerStore((state) => state.saveIssues[WHOLE_PLAN_ISSUES]);
     const discardEdits = useAgentPlannerStore((state) => state.discardEdits);
     const showView = useAgentPlannerStore((state) => state.showView);
+    const requestValidation = useAgentPlannerStore((state) => state.requestValidation);
 
     if (unsavedCount === 0) {
         return null;
@@ -31,6 +32,7 @@ export function AgentPlannerUnsavedBar() {
 
         if (invalidAgent) {
             showView({ type: "agent", name: invalidAgent });
+            requestValidation();
             toast.error(`Fix the ${invalidAgent} agent before saving.`);
         }
     };

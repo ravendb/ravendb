@@ -17,11 +17,6 @@ interface TabFieldConfig {
     description: string;
 }
 
-const STRICT_MODE_HELP =
-    "In strict mode the arguments the model sends must match the schema exactly. " +
-    "The schema must follow the provider's strict rules, or the provider rejects the request. " +
-    'For example, OpenAI needs "additionalProperties": false on every object, with every property listed in "required".';
-
 export function SampleObjectAndSchemaTabs({
     sampleObject,
     schema,
@@ -95,7 +90,11 @@ function StrictModeSwitch({ name, hasWrittenSchema }: { name: FieldPath<AgentFor
                     <FieldLabel htmlFor={lockedSwitchId}>Strict mode (always on for a generated schema)</FieldLabel>
                 </Field>
             )}
-            <InfoHint content={STRICT_MODE_HELP} />
+            <InfoHint
+                content={
+                    'In strict mode the arguments the model sends must match the schema exactly. The schema must follow the provider\'s strict rules, or the provider rejects the request. For example, OpenAI needs "additionalProperties": false on every object, with every property listed in "required".'
+                }
+            />
         </div>
     );
 }
