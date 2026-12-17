@@ -41,21 +41,48 @@ namespace FastTests.Blittable
         }
 
         [RavenFact(RavenTestCategory.Memory)]
-        public void ClearingACachedSortReleasesOnlyOversizedBuffers()
+        public void SortingAWideObjectDoesNotAllocateAPositionPerProperty()
         {
-            int limit = 64 * 1024 / IntPtr.Size;
-            CachedProperties.CachedSort sort = new();
-            sort.Sorting.Capacity = limit;
-            sort.Sorting.Add(new CachedProperties.PropertyPosition(null, 0));
-            sort.Clear();
-            Assert.Empty(sort.Sorting);
-            Assert.Equal(limit, sort.Sorting.Capacity);
+            using JsonOperationContext context = JsonOperationContext.ShortTermSingleUse();
+            int width = 64 * 1024 / IntPtr.Size + 1;
+            FastList<AbstractBlittableJsonDocumentBuilder.PropertyTag> properties = new(width);
+            for (int i = width - 1; i >= 0; i--)
+            {
+                var name = context.CachedProperties.GetProperty(context.GetLazyString($"key/{i:D5}"));
+                properties.Add(new AbstractBlittableJsonDocumentBuilder.PropertyTag(name));
+            }
 
-            sort.Sorting.Capacity = limit + 1;
-            sort.Sorting.Add(new CachedProperties.PropertyPosition(null, 0));
-            sort.Clear();
-            Assert.Empty(sort.Sorting);
-            Assert.Equal(0, sort.Sorting.Capacity);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            context.CachedProperties.Sort(properties);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            // Even a single entry per name would exceed this allowance on both 32- and 64-bit processes.
+            Assert.True(allocated < 64 * 1024, $"Sorting {width} properties allocated {allocated} bytes");
+            Assert.Equal(width, properties.Count);
+            for (int i = 0; i < width; i++)
+                Assert.Equal(width - i - 1, properties[i].Property.PropertyId);
+        }
+
+        [RavenFact(RavenTestCategory.Memory)]
+        public void WideObjectsKeepTheLastDuplicateValueAndCanBeReadAgain()
+        {
+            using JsonOperationContext context = JsonOperationContext.ShortTermSingleUse();
+            const int width = 17000;
+            for (int round = 0; round < 2; round++)
+            {
+                DynamicJsonValue data = new();
+                for (int i = width - 1; i >= 0; i--)
+                    data["key/" + i] = i;
+                data["key/15"] = -1;
+                data["key/15"] = -2 - round;
+
+                using var doc = context.ReadObject(data, "duplicates");
+                Assert.Equal(width, doc.Count);
+                Assert.True(doc.TryGet("key/15", out int value));
+                Assert.Equal(-2 - round, value);
+                Assert.True(doc.TryGet("key/16", out int adjacent));
+                Assert.Equal(16, adjacent);
+            }
         }
 
         [RavenFact(RavenTestCategory.Memory)]
