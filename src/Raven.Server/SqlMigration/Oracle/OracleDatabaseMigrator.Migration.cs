@@ -2,8 +2,11 @@
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Oracle.ManagedDataAccess.Client;
+using Raven.Server.Documents.CdcSink;
 using Raven.Server.SqlMigration.Model;
 using Raven.Server.SqlMigration.Schema;
 using Sparrow.Json.Parsing;
@@ -19,17 +22,14 @@ namespace Raven.Server.SqlMigration.Oracle
         }
 
         /// <summary>
-        /// Oracle uses <c>:pN</c> parameter placeholders, but the shared
-        /// <see cref="GenericDatabaseMigrator.BuildSelectByPrimaryKeyQuery"/> emits <c>@pN</c>.
-        /// FetchRowsAsync was added for the CDC sink's preview endpoint, which already rejects
-        /// Oracle at the handler level (<c>CdcSinkSchemaDiscovery.IsSupportedFactoryName</c>).
-        /// Throw immediately here as a defensive guard so a future caller can't silently
-        /// produce SQL that Oracle cannot bind. If FetchRowsAsync ever needs to run on Oracle,
-        /// override <c>BuildSelectByPrimaryKeyQuery</c> / <c>BuildLimitedSelectQuery</c> with
-        /// Oracle-native syntax (<c>:pN</c> placeholders and <c>FETCH NEXT n ROWS ONLY</c>)
-        /// before removing this override.
+        /// The rows for the CDC Sink's mapping preview, read the way the CDC Sink's first copy reads them. The shared reader
+        /// in <see cref="GenericDatabaseMigrator"/> does not work on Oracle: its SQL uses
+        /// <c>LIMIT</c> and <c>@pN</c> placeholders, it learns the key types from <see cref="FindSchema"/>, which reads only
+        /// the tables the login owns (none, for a CDC login that reads other schemas' tables), and <c>GetValues</c> throws on a NUMBER of more than 28
+        /// digits. Here the names are quoted, the keys are bound as <c>:pN</c> with their types read from
+        /// <c>ALL_TAB_COLUMNS</c>, and each value is read like the first copy reads it, so the preview shows what the copy saves.
         /// </summary>
-        public override Task<MigratorRowFetchResult> FetchRowsAsync(
+        public override async Task<MigratorRowFetchResult> FetchRowsAsync(
             string tableSchema,
             string tableName,
             IReadOnlyList<string> primaryKeyColumns,
@@ -38,14 +38,99 @@ namespace Raven.Server.SqlMigration.Oracle
             int maxRows,
             CancellationToken ct)
         {
-            throw new NotSupportedException(
-                "FetchRowsAsync is not supported on Oracle. " +
-                "The shared row-fetch builder uses @pN parameter placeholders and dialect-specific " +
-                "row-limit syntax that Oracle does not accept. The CDC sink (the only production " +
-                "caller) already rejects Oracle at the handler level; if you need to enable this " +
-                "for Oracle, override BuildSelectByPrimaryKeyQuery / BuildLimitedSelectQuery to use " +
-                "Oracle-native syntax first.");
+            if (maxRows < 1)
+                throw new ArgumentOutOfRangeException(nameof(maxRows), $"{nameof(maxRows)} must be >= 1.");
+
+            if (mode == RowFetchMode.ByPrimaryKey)
+            {
+                if (primaryKeyColumns == null || primaryKeyColumns.Count == 0)
+                    throw new ArgumentException("Cannot fetch by primary key when the target table has no primary key columns configured.", nameof(primaryKeyColumns));
+                if (primaryKeyValues == null || primaryKeyValues.Count != primaryKeyColumns.Count)
+                    throw new ArgumentException($"Expected {primaryKeyColumns.Count} primary-key value(s), got {primaryKeyValues?.Count ?? 0}.", nameof(primaryKeyValues));
+            }
+
+            await using var connection = (OracleConnection)OpenConnection();
+
+            // the first copy's session: TIMESTAMP WITH LOCAL TIME ZONE comes back in UTC
+            await using (var session = connection.CreateCommand())
+            {
+                session.CommandText = "ALTER SESSION SET TIME_ZONE = 'UTC'";
+                await session.ExecuteNonQueryAsync(ct);
+            }
+
+            await using var cmd = connection.CreateCommand();
+            cmd.BindByName = true;
+
+            var table = QuoteTableForRowFetch(tableSchema, tableName);
+            switch (mode)
+            {
+                case RowFetchMode.First:
+                    var orderBy = new StringBuilder();
+                    if (primaryKeyColumns != null)
+                    {
+                        foreach (var column in primaryKeyColumns)
+                            orderBy.Append(orderBy.Length == 0 ? " ORDER BY " : ", ").Append(QuoteColumnForRowFetch(column));
+                    }
+
+                    cmd.CommandText = $"SELECT * FROM {table}{orderBy} FETCH FIRST {maxRows} ROWS ONLY";
+                    break;
+
+                case RowFetchMode.ByPrimaryKey:
+                    // number keys bound as numbers, the rest as text: the shared rule (ValueAsObject), with the types read
+                    // from the tables the login can read
+                    var typedTableSchema = await ReadTableColumnTypesAsync(connection, tableSchema, tableName, ct);
+                    var keyValues = primaryKeyValues.ToArray();
+                    var where = new StringBuilder();
+                    for (int i = 0; i < primaryKeyColumns.Count; i++)
+                    {
+                        cmd.Parameters.Add(new OracleParameter($"p{i}", ValueAsObject(typedTableSchema, primaryKeyColumns[i], keyValues, i) ?? DBNull.Value));
+                        where.Append(i == 0 ? " WHERE " : " AND ").Append(QuoteColumnForRowFetch(primaryKeyColumns[i])).Append(" = :p").Append(i);
+                    }
+
+                    // capped too, in case the configured key columns do not make a row unique
+                    cmd.CommandText = $"SELECT * FROM {table}{where} FETCH FIRST {maxRows} ROWS ONLY";
+                    break;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown row-fetch mode.");
+            }
+
+            await using var reader = (OracleDataReader)await cmd.ExecuteReaderAsync(ct);
+
+            var columnNames = new string[reader.FieldCount];
+            for (int i = 0; i < reader.FieldCount; i++)
+                columnNames[i] = reader.GetName(i);
+
+            var rows = new List<object[]>();
+            while (await reader.ReadAsync(ct))
+            {
+                var values = new object[reader.FieldCount];
+                for (int i = 0; i < values.Length; i++)
+                    values[i] = reader.IsDBNull(i) ? null : OracleCdcSinkProcess.ReadValue(reader, i);
+                rows.Add(values);
+            }
+
+            return new MigratorRowFetchResult { ColumnNames = columnNames, Rows = rows };
         }
+
+        private async Task<SqlTableSchema> ReadTableColumnTypesAsync(OracleConnection connection, string tableSchema, string tableName, CancellationToken ct)
+        {
+            var table = new SqlTableSchema(tableSchema, tableName, defaultQuery: null);
+            foreach (var column in await OracleSchemaQueries.FetchTableColumnsAsync(connection, tableSchema, tableName, ct))
+                table.Columns.Add(new TableColumn(MapColumnType(column.DataType), column.Name));
+
+            if (table.Columns.Count == 0)
+                throw new InvalidOperationException($"Table '{tableSchema}.{tableName}' was not found in the source database.");
+
+            return table;
+        }
+
+        // The preview's names, quoted as they are stored (the SQL import's QuoteTable and QuoteColumn keep them raw).
+        protected override string QuoteTableForRowFetch(string schema, string tableName) => $"{QuoteColumnForRowFetch(schema)}.{QuoteColumnForRowFetch(tableName)}";
+
+        protected override string QuoteColumnForRowFetch(string columnName) => RowFetchCommandBuilder.QuoteIdentifier(columnName);
+
+        private static readonly OracleCommandBuilder RowFetchCommandBuilder = new OracleCommandBuilder();
 
         protected override string QuoteColumn(string columnName)
         {

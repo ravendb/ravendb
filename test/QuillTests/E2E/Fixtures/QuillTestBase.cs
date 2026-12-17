@@ -102,7 +102,7 @@ public abstract class QuillTestBase : RavenTestBase
     }
 
 
-    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null)
+    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null, string provider = "Npgsql", string sourceConnectionString = "Host=localhost;Database=src")
     {
         var slug = "app-" + Guid.NewGuid().ToString("N");
         host ??= Host;
@@ -115,8 +115,8 @@ public abstract class QuillTestBase : RavenTestBase
         await session.StoreAsync(
             new WizardState
             {
-                Provider = "Npgsql",
-                SourceConnectionString = "Host=localhost;Database=src",
+                Provider = provider,
+                SourceConnectionString = sourceConnectionString,
                 LastMapConfiguration = cdc,
             },
             WizardState.DocumentIdFor(slug));

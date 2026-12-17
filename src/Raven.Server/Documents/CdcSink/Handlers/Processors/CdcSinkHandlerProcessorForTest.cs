@@ -106,7 +106,7 @@ internal sealed class CdcSinkHandlerProcessorForTest : AbstractCdcSinkHandlerPro
         }
 
         // DatabaseDriverDispatcher accepts a wider provider set than the CDC sink (it is shared
-        // with the SQL Migration feature, which supports Oracle). Mirror the gate that the schema
+        // with the SQL Migration feature, which also takes System.Data.SqlClient). Mirror the gate that the schema
         // and verify endpoints already apply so the test endpoint can't silently preview against a
         // provider the rest of the CDC sink would reject.
         if (CdcSinkSchemaDiscovery.IsSupportedFactoryName(connection.FactoryName) == false)
