@@ -470,13 +470,13 @@ namespace Raven.Client.Json.Serialization
         // created as the type the caller asks for and filled as their base type, and PostDeserialization sets the values from them.
 
         [JsonDeserializer]
-        private static partial void FillTimeSeriesEntry(BlittableJsonReaderObject json, TimeSeriesEntry entry);
+        private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesEntry entry);
 
         [JsonDeserializer]
-        private static partial void FillTimeSeriesRangeAggregation(BlittableJsonReaderObject json, TimeSeriesRangeAggregation aggregation);
+        private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesRangeAggregation aggregation);
 
         [JsonDeserializer]
-        private static partial void FillTimeSeriesRangeResult(BlittableJsonReaderObject json, TimeSeriesRangeResult result);
+        private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesRangeResult result);
 
         internal static TEntry ReadTimeSeriesEntry<TEntry>(BlittableJsonReaderObject json) where TEntry : ITimeSeriesQueryStreamEntry
         {
@@ -485,10 +485,10 @@ namespace Raven.Client.Json.Serialization
             switch (entry)
             {
                 case TimeSeriesEntry timeSeriesEntry:
-                    FillTimeSeriesEntry(json, timeSeriesEntry);
+                    Fill(json, timeSeriesEntry);
                     break;
                 case TimeSeriesRangeAggregation aggregation:
-                    FillTimeSeriesRangeAggregation(json, aggregation);
+                    Fill(json, aggregation);
                     break;
                 default:
                     throw new NotSupportedException($"Cannot read '{typeof(TEntry)}': time series entries are read as a TimeSeriesEntry or a TimeSeriesRangeAggregation.");
@@ -501,7 +501,7 @@ namespace Raven.Client.Json.Serialization
         internal static TimeSeriesRangeResult<TEntry> ReadTimeSeriesRangeResult<TEntry>(BlittableJsonReaderObject json) where TEntry : TimeSeriesEntry
         {
             TimeSeriesRangeResult<TEntry> result = new TimeSeriesRangeResult<TEntry>();
-            FillTimeSeriesRangeResult(json, result);
+            Fill(json, result);
             result.Entries = JsonDeserializationBase.ToArray(json, nameof(TimeSeriesRangeResult<TEntry>.Entries), ReadTimeSeriesEntry<TEntry>);
             ((IPostJsonDeserialization)result).PostDeserialization();
             return result;

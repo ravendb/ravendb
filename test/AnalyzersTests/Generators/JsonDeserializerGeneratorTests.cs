@@ -158,12 +158,15 @@ namespace AnalyzersTests.Generators
                     internal sealed partial class Readers : JsonDeserializationBase
                     {
                         [JsonDeserializer]
-                        public static partial void FillEntry(BlittableJsonReaderObject json, Entry entry);
+                        public static partial void Fill(BlittableJsonReaderObject json, Entry entry);
+
+                        [JsonDeserializer]
+                        public static partial void Fill(BlittableJsonReaderObject json, Note note);
 
                         public sealed partial class Nested
                         {
                             [JsonDeserializer]
-                            public static partial void FillEntry(BlittableJsonReaderObject json, Entry target);
+                            public static partial void Fill(BlittableJsonReaderObject json, Entry target);
                         }
                     }
                 }
@@ -174,6 +177,7 @@ namespace AnalyzersTests.Generators
             Assert.Empty(diagnostics);
             Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
             Assert.Contains("entry.Tag = tag;", generated);
+            Assert.Contains("note.Text = text;", generated);
             Assert.Contains("nameof(global::App.Entry.Notes), Read_Note);", generated);
             Assert.Contains("nameof(global::App.Entry.Notes), global::App.Readers.Read_Note);", generated);
             Assert.DoesNotContain("new global::App.Entry()", generated);

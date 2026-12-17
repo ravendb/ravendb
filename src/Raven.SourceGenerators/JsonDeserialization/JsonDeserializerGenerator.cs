@@ -11,7 +11,7 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 /// public static partial ConflictSolver ConflictSolver(BlittableJsonReaderObject json);
 ///
 /// [JsonDeserializer]
-/// private static partial void FillTimeSeriesEntry(BlittableJsonReaderObject json, TimeSeriesEntry entry);
+/// private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesEntry entry);
 /// </code>
 /// Each body reads the JSON with plain C#, calling the helpers of Sparrow.Json.JsonDeserializationBase.
 /// </summary>

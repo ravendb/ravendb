@@ -12,7 +12,7 @@ namespace Sparrow.Json
     /// create a more derived type. It does not call PostDeserialization: that is left to the caller.
     /// <code>
     /// [JsonDeserializer]
-    /// private static partial void FillTimeSeriesEntry(BlittableJsonReaderObject json, TimeSeriesEntry entry);
+    /// private static partial void Fill(BlittableJsonReaderObject json, TimeSeriesEntry entry);
     /// </code>
     /// </summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]

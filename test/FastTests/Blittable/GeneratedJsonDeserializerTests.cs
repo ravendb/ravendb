@@ -109,8 +109,9 @@ namespace FastTests.Blittable
                 return (name, method.ReturnType, json => method.Invoke(null, [json]));
 
             // A fill method sets the members of an object its caller created, and leaves PostDeserialization to the caller.
+            // Fill methods are overloads, so the name says which type is filled.
             Type type = method.GetParameters()[1].ParameterType;
-            return (name, type, json =>
+            return ($"{name}({type.Name})", type, json =>
             {
                 object target = Construct(type);
                 method.Invoke(null, [json, target]);
