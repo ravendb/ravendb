@@ -148,7 +148,7 @@ namespace Sparrow.Json
             }
         }
 
-        private sealed class PropertyPosition
+        internal sealed class PropertyPosition
         {
             public PropertyName Property;
             public int SortedPosition;
@@ -161,7 +161,7 @@ namespace Sparrow.Json
             }
         }
 
-        private sealed class CachedSort
+        internal sealed class CachedSort
         {
             public readonly FastList<PropertyPosition> Sorting = new FastList<PropertyPosition>();
             public int FinalCount;
@@ -175,6 +175,8 @@ namespace Sparrow.Json
             {
                 FinalCount = 0;
                 Sorting.Clear();
+                if (Sorting.Capacity > AbstractBlittableJsonDocumentBuilder.MaxRetainedPropertyBufferBytes / IntPtr.Size)
+                    Sorting.Capacity = 0;
             }
         }
 
