@@ -16,10 +16,10 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 ///
 /// <para>
 /// The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
-/// The server rewinds to the snapshot the turn before it left behind; with no earlier point the rewind
-/// is refused, unless the conversation still holds every message before the named one - then it is
-/// taken back to its opening, there being nothing to restore. A conversation created without
-/// <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps no points and is always refused.
+/// The server goes back to the state that question was asked in, which the question itself names;
+/// a conversation's first question names its opening, there being nothing before it to restore. A
+/// conversation created without <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps
+/// no points and is always refused.
 /// </para>
 ///
 /// <para>

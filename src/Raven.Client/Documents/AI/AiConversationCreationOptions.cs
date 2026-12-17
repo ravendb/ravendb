@@ -46,13 +46,14 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// A turn that cannot finish on its own - it is waiting on a tool the caller runs, or on a
-    /// sub-agent that is itself waiting - takes its point in the call that finishes it.
+    /// The point belongs to the question, and is taken before the model is asked: a turn the model
+    /// parks on a tool the caller has to run keeps it, and the call that finishes that turn adds
+    /// none of its own.
     /// </para>
     ///
     /// <para>
-    /// The snapshot is taken in the turn's own transaction, so a turn that is refused leaves no
-    /// point behind.
+    /// The point is taken in the turn's own transaction, so a turn that is refused leaves none
+    /// behind.
     /// </para>
     ///
     /// <para>
