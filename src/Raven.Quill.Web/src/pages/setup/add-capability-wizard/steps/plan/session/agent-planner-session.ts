@@ -109,19 +109,6 @@ export async function openAgentPlanner(slug: string) {
 const isCurrentTurn = (chatId: AgentChatId, controller: AbortController) =>
     selectAgentChat(getStore(), chatId).abortController === controller;
 
-/** Right after the terms are accepted on a new database, the first call can still be refused once. */
-async function* retryOnceUnauthorized(openStream: () => AsyncGenerator<AiAgentPlannerFrame>) {
-    try {
-        yield* openStream();
-    } catch (error) {
-        if (!isApiError(error) || error.status !== 401) {
-            throw error;
-        }
-
-        yield* openStream();
-    }
-}
-
 /** Resolves to the API error that refused the turn, if any. */
 async function runTurn(
     chatId: AgentChatId,
@@ -138,7 +125,7 @@ async function runTurn(
     getStore().beginTurn({ chatId, userTurn, controller, isOpening });
 
     const streamError = await receiveFrames(
-        () => retryOnceUnauthorized(() => stream(slug, controller.signal)),
+        () => stream(slug, controller.signal),
         () => isCurrentTurn(chatId, controller),
         (frame) => getStore().receiveFrame(chatId, frame),
     );
