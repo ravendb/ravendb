@@ -146,6 +146,7 @@ function BackupActivityView({ databaseName }: BackupActivityViewProps) {
                         )}
                         <ButtonWithSpinner
                             icon="refresh"
+                            className="rounded-pill"
                             isSpinning={isRefreshing}
                             disabled={isLoading}
                             aria-busy={isRefreshing}
