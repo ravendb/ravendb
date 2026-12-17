@@ -594,7 +594,7 @@ function TimelineSections({ parentKey, sections, range, scale, isCellClickable }
 
         return (
             <div key={section.id} role="group" aria-label={section.title} className="timeline-section">
-                <div className="timeline-section-title">{section.title}</div>
+                <div className="timeline-section-title md-label mb-0">{section.title}</div>
                 {rows}
             </div>
         );

@@ -370,8 +370,7 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
     }
 
     .timeline-label-note,
-    .timeline-label-muted,
-    .timeline-section-title {
+    .timeline-label-muted {
         color: colors.$text-muted-var;
     }
 
@@ -381,10 +380,7 @@ $row-hover-bg: color-mix(in srgb, colors.$text-color-var 8%, transparent);
     }
 
     .timeline-section-title {
-        padding: sizes.$gutter-xxxs sizes.$gutter-xs 0 sizes.$gutter;
-        font-size: bs5variables.$font-size-xs;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
+        padding: sizes.$gutter-xxxs sizes.$gutter-xs sizes.$gutter-xxxs sizes.$gutter;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
