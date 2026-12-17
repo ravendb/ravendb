@@ -103,15 +103,17 @@ public sealed class BackupHistory
             _ => OrderBy(items, item => getEntry(item).CreatedAt, Comparer<DateTime>.Default, query.Descending)
         };
 
-        return ordered
-            .ThenByDescending(item => getEntry(item).CreatedAt)
-            .ThenBy(getDatabaseName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(getTaskId)
-            .ThenBy(getShardNumber);
+        return ThenByTask(ordered.ThenByDescending(item => getEntry(item).CreatedAt), getDatabaseName, getTaskId, getShardNumber);
     }
 
     internal static IOrderedEnumerable<T> OrderBy<T, TKey>(IEnumerable<T> items, Func<T, TKey> getKey, IComparer<TKey> comparer, bool descending) =>
         descending ? items.OrderByDescending(getKey, comparer) : items.OrderBy(getKey, comparer);
+
+    internal static IOrderedEnumerable<T> ThenByTask<T>(IOrderedEnumerable<T> items, Func<T, string> getDatabaseName, Func<T, long> getTaskId, Func<T, int?> getShardNumber) =>
+        items
+            .ThenBy(getDatabaseName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(getTaskId)
+            .ThenBy(getShardNumber);
 
     public DynamicJsonValue ToJson() =>
         new()

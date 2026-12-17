@@ -1985,6 +1985,145 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldLoadAGroupThatStartedBeforeTheRangeOnlyWhenItIsOnThePageOfEverySort()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"a_{name}" });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"b_{name}" });
+
+        var to = DateTime.UtcNow.Date;
+        var from = to.AddDays(-7);
+        var fullBackup = from.AddDays(-1);
+
+        await StoreGroupAsync(firstStore.Database, taskId: 1, "Weekly", fullBackup, durationInMs: 1_000, firstIncrementalBackup: from.AddMinutes(1));
+        await StoreGroupAsync(secondStore.Database, taskId: 1, "Weekly", fullBackup, durationInMs: 1_000, firstIncrementalBackup: from.AddMinutes(1));
+        await StoreGroupAsync(secondStore.Database, taskId: 2, "Monthly", from.AddDays(-3), durationInMs: 3_000, firstIncrementalBackup: from.AddMinutes(2));
+
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 2, fullBackup, lastFullBackup: fullBackup, taskName: "Daily", durationInMs: 2_000);
+        await StoreHistoryEntryAsync(server, firstStore.Database, taskId: 2, from.AddMinutes(30), lastFullBackup: fullBackup, error: "RavenDB-19358 failed full backup",
+            taskName: "Daily", durationInMs: 500);
+        await StoreHistoryEntriesAsync(server, firstStore.Database, Enumerable.Range(1, 24).Select(hour => (2L, from.AddHours(hour).AddMinutes(3))), "Daily", durationInMs: 1_000,
+            isFull: false, lastFullBackup: fullBackup);
+
+        await StoreGroupAsync(firstStore.Database, taskId: 3, "Hourly", from.AddDays(2), durationInMs: 4_000, firstIncrementalBackup: from.AddDays(2).AddMinutes(4));
+
+        string[] databaseNames = [firstStore.Database, secondStore.Database];
+        Assert.Equal(
+        [
+            $"{firstStore.Database}/3/{from.AddDays(2):O}/True/24",
+            $"{firstStore.Database}/2/{from.AddMinutes(30):O}/True/0",
+            $"{firstStore.Database}/1/{fullBackup:O}/True/24",
+            $"{firstStore.Database}/2/{fullBackup:O}/True/24",
+            $"{secondStore.Database}/1/{fullBackup:O}/True/24",
+            $"{secondStore.Database}/2/{from.AddDays(-3):O}/True/24"
+        ], ReadHistoryPage(server, databaseNames, allDatabases: false, new BackupHistoryQuery { From = from, To = to }).History.Groups.Select(DescribeGroup));
+
+        foreach (var sortBy in Enum.GetValues<BackupHistorySortBy>())
+        {
+            foreach (var descending in new[] { true, false })
+            {
+                foreach (var allDatabases in new[] { false, true })
+                {
+                    var allGroups = ReadHistoryPage(server, databaseNames, allDatabases, Query(start: 0, pageSize: int.MaxValue, countTotal: true)).History.Groups
+                        .Select(DescribeGroup)
+                        .ToList();
+                    Assert.Equal(6, allGroups.Count);
+
+                    for (var start = 0; start < allGroups.Count; start++)
+                    {
+                        var countedPage = ReadHistoryPage(server, databaseNames, allDatabases, Query(start, pageSize: 1, countTotal: true)).History;
+                        Assert.Equal([allGroups[start]], countedPage.Groups.Select(DescribeGroup));
+                        Assert.Equal(allGroups.Count, countedPage.TotalResults);
+
+                        var (page, loadedGroups) = ReadHistoryPage(server, databaseNames, allDatabases, Query(start, pageSize: 1, countTotal: false));
+                        Assert.Equal([allGroups[start]], page.Groups.Select(DescribeGroup));
+
+                        if (sortBy != BackupHistorySortBy.Database || start == 0)
+                        {
+                            Assert.True(loadedGroups == start + 1,
+                                $"Sorted by {sortBy} (descending: {descending}, all databases: {allDatabases}), the page of 1 group at {start} loaded {loadedGroups} groups");
+                        }
+                    }
+
+                    BackupHistoryQuery Query(int start, int pageSize, bool countTotal) =>
+                        new()
+                        {
+                            From = from, To = to, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = sortBy, Descending = descending, Start = start, PageSize = pageSize,
+                            CountTotal = countTotal
+                        };
+                }
+            }
+        }
+
+        async Task StoreGroupAsync(string databaseName, long taskId, string taskName, DateTime fullBackupAt, long durationInMs, DateTime firstIncrementalBackup)
+        {
+            await StoreHistoryEntryAsync(server, databaseName, taskId, fullBackupAt, lastFullBackup: fullBackupAt, taskName: taskName, durationInMs: durationInMs);
+            await StoreHistoryEntriesAsync(server, databaseName, Enumerable.Range(0, 24).Select(hour => (taskId, firstIncrementalBackup.AddHours(hour))), taskName,
+                durationInMs: 1_000, isFull: false, lastFullBackup: fullBackupAt);
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_GroupedPageShouldReadOnlyTheGroupsOnThePage()
+    {
+        const int databasesCount = 10;
+        const int incrementalsPerGroup = 7 * 24;
+        var stores = Enumerable.Range(0, databasesCount).Select(_ => GetDocumentStore()).ToList();
+        try
+        {
+            var to = DateTime.UtcNow.Date;
+            var from = to.AddDays(-7);
+            var fullBackupAt = from.AddDays(-1);
+
+            foreach (var store in stores)
+            {
+                await StoreHistoryEntryAsync(Server, store.Database, 1, fullBackupAt, lastFullBackup: fullBackupAt, isFull: true);
+                var updates = Enumerable.Range(0, incrementalsPerGroup)
+                    .Select(hour => new BackupHistoryUpdate(store.Database, 1,
+                        CreateHistoryEntry(Server, 1, from.AddHours(hour).AddMinutes(1), fullBackupAt, isFull: false, error: null, "RavenDB-19358", durationInMs: 1_000,
+                            skipped: false, BackupTrigger.Scheduled), Result: null))
+                    .ToList();
+                await Server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand(updates));
+            }
+
+            var failures = new List<string>();
+            foreach (var allDatabases in new[] { false, true })
+            {
+                var query = new BackupHistoryQuery
+                {
+                    From = from, To = to, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupHistorySortBy.Date, Descending = true, Start = 0, PageSize = 1,
+                    CountTotal = false
+                };
+
+                using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+                using (context.OpenReadTransaction())
+                {
+                    var databaseRecords = stores.Select(store => Server.ServerStore.Cluster.ReadRawDatabaseRecord(context, store.Database)).ToList();
+                    try
+                    {
+                        var history = BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases, query);
+                        var loadedIncrementals = history.Groups.Sum(group => group.IncrementalBackupsCount);
+                        if (history.Groups.Count > 1)
+                            failures.Add($"allDatabases={allDatabases}: a page of 1 group loaded {history.Groups.Count} groups with {loadedIncrementals:N0} incremental runs");
+                    }
+                    finally
+                    {
+                        foreach (var databaseRecord in databaseRecords)
+                            databaseRecord.Dispose();
+                    }
+                }
+            }
+
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally
+        {
+            foreach (var store in stores)
+                store.Dispose();
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldFilterSortAndReturnEveryFieldFromTheColumnsOfTheRow()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
@@ -4024,14 +4163,15 @@ public class BackupHistoryTests : ClusterTestBase
         return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
     }
 
-    private static async Task StoreHistoryEntriesAsync(RavenServer server, string databaseName, IEnumerable<(long TaskId, DateTime CreatedAt)> runs, string taskName, long durationInMs)
+    private static async Task StoreHistoryEntriesAsync(RavenServer server, string databaseName, IEnumerable<(long TaskId, DateTime CreatedAt)> runs, string taskName, long durationInMs,
+        bool isFull = true, DateTime? lastFullBackup = null)
     {
         foreach (var chunk in runs.Chunk(1_000))
         {
             var updates = chunk
                 .Select(run => new BackupHistoryUpdate(databaseName, run.TaskId,
-                    CreateHistoryEntry(server, run.TaskId, run.CreatedAt, lastFullBackup: run.CreatedAt, isFull: true, error: null, taskName, durationInMs, skipped: false,
-                        BackupTrigger.Scheduled), Result: null))
+                    CreateHistoryEntry(server, run.TaskId, run.CreatedAt, lastFullBackup: lastFullBackup ?? run.CreatedAt, isFull, error: null, taskName, durationInMs,
+                        skipped: false, BackupTrigger.Scheduled), Result: null))
                 .ToList();
 
             await server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand(updates));
@@ -4114,6 +4254,28 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    private static (BackupHistory History, int LoadedGroups) ReadHistoryPage(RavenServer server, IEnumerable<string> databaseNames, bool allDatabases, BackupHistoryQuery query)
+    {
+        using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            var databaseRecords = databaseNames.Select(name => server.ServerStore.Cluster.ReadRawDatabaseRecord(context, name)).ToList();
+            try
+            {
+                var history = BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases, query);
+                var loadedGroups = history.Groups.Count;
+                history.SortAndPage(query);
+
+                return (history, loadedGroups);
+            }
+            finally
+            {
+                foreach (var databaseRecord in databaseRecords)
+                    databaseRecord.Dispose();
+            }
+        }
+    }
+
     private static async Task<BlittableJsonReaderObject> GetTimelineJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
     {
         using var response = await PostToEndpointAsync(store, "history/timeline", databases, query);
@@ -4174,6 +4336,9 @@ public class BackupHistoryTests : ClusterTestBase
 
     private static string DescribeGroup(BlittableJsonReaderObject group) =>
         $"{GetString(group, "DatabaseName")}/{GetLong(group, "TaskId")}/{GetString(GetObject(group, "FullBackup"), "CreatedAt")}/{GetBool(group, "FullBackupInHistory")}/{GetLong(group, "IncrementalBackupsCount")}";
+
+    private static string DescribeGroup(BackupGroup group) =>
+        $"{group.DatabaseName}/{group.TaskId}/{group.FullBackup.CreatedAt:O}/{group.FullBackupInHistory}/{group.IncrementalBackupsCount}";
 
     private static BlittableJsonReaderObject GetObject(BlittableJsonReaderObject json, string name)
     {
