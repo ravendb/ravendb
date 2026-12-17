@@ -52,6 +52,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(messages);
             Assert.NotEmpty(messages.Messages);
             AssertExactMessageCount(messages, 1, "overwritten with the copy, which stands where turn 2 was asked");
+            Assert.Contains(messages.Messages, m => m.Content?.Contains("conversation 1 turn 1") == true);
+            Assert.DoesNotContain(messages.Messages, m => m.Content?.Contains("different conversation") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -92,6 +94,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var after = await GetDetailedMessagesAsync(store, "chats/existing");
             AssertExactMessageCount(after, 1, "the fork replaced what was there");
+            Assert.Contains(after.Messages, m => m.Content?.Contains("conversation 1 turn 1") == true);
+            Assert.DoesNotContain(after.Messages, m => m.Content?.Contains("different conversation") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]

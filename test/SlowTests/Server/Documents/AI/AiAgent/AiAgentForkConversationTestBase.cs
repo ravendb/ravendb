@@ -594,6 +594,28 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return false;
         }
 
+        /// <summary>
+        /// Whether a history document of the conversation holds the named question with a point on it.
+        /// A question trimmed away in its own turn can only be come back to if the point went with it.
+        /// </summary>
+        protected bool HistoryHoldsThePointOf(IDocumentStore store, string conversationId, string question)
+        {
+            foreach (var historyId in GetLinkedConversations(store, conversationId))
+            {
+                var messages = GetDocumentAsJObject(store, historyId)?[nameof(ConversationDocument.Messages)] as JArray;
+                if (messages == null)
+                    continue;
+
+                foreach (var message in messages.Children<JObject>())
+                {
+                    if (message["content"]?.ToString()?.Contains(question) == true && message["snapshotToken"] != null)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
         protected HashSet<string> GetSubConversationIds(IDocumentStore store, string conversationId)
         {
             using var session = store.OpenSession();

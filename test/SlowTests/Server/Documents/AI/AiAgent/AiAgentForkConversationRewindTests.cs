@@ -242,9 +242,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 DetailLevel = AiConversationDetailLevel.Full
             });
 
-            // the live document kept nothing, yet the question and its point are still there to be read
+            // the live document kept nothing, and the point went into history with its question
             Assert.Empty(PointsOf(store, "chats/1"));
-            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 1"));
+            Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"));
 
             Assert.True(transcript.SnapshotEachTurn);
             Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.User);

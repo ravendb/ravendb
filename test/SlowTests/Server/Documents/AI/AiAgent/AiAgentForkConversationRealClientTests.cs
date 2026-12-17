@@ -70,6 +70,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var transcript = await store.AI.GetConversationMessagesAsync(chat.Id);
             Assert.Equal(3, transcript.Messages.Count(m => m.Role == AiMessageRole.User));
             Assert.True(transcript.SnapshotEachTurn);
+
+            // one point per question, and the conversation comes back to the one it offers
+            Assert.Equal(3, PointsOf(store, chat.Id).Count);
+
+            var secondQuestion = transcript.Messages.Where(m => m.Role == AiMessageRole.User).ElementAt(1).Seq;
+            await chat.RewindAsync(secondQuestion);
+            Assert.Single((await store.AI.GetConversationMessagesAsync(chat.Id)).Messages.Where(m => m.Role == AiMessageRole.User));
         }
 
         [RavenMultiplatformTheory(RavenTestCategory.Ai, RavenArchitecture.AllX64)]

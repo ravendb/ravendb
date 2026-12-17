@@ -68,9 +68,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var forkResult = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.Equal("forked/1", forkResult.ConversationId);
 
+            var inherited = PointsOf(store, "forked/1");
+
             var result = await RunTurnAsync(database, "forked/1", "new direction", snapshotEachTurn: false);
             Assert.NotNull(result.Response);
-            Assert.NotEmpty(PointsOf(store, "forked/1"));
+
+            // the copy was created with the flag, so its own turn keeps a point although it did not ask for one
+            Assert.Equal(inherited.Count + 1, PointsOf(store, "forked/1").Count);
+            Assert.StartsWith("forked/1.", PointsOf(store, "forked/1").Last());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -114,6 +119,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var sub = await GetDetailedMessagesAsync(store, "chats/1/Search/abc");
             Assert.Contains(sub.Messages, m => m.Role == AiMessageRole.User);
             Assert.False(sub.SnapshotEachTurn);
+            Assert.Empty(PointsOf(store, "chats/1/Search/abc"));
         }
     }
 }
