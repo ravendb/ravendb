@@ -50,9 +50,10 @@ namespace Raven.Server.Documents.PeriodicBackup.Retention
         protected override GetBackupFolderFilesResult GetBackupFilesInFolder(string folder, DateTime startDateOfRetentionRange)
         {
             // backups are ordered in lexicographical order
-            // if the "directory" was created manually it will appear before the first file
+            // a folder created manually (e.g. in the Cloud Console) has a placeholder object named "{folder}/",
+            // which appears before the first file
             var files = _client.ListObjectsPage(folder, pageSize: 2);
-            var firstFile = files.Files.FirstOrDefault();
+            var firstFile = files.Files.FirstOrDefault(x => x.EndsWith(Delimiter, StringComparison.Ordinal) == false);
             if (firstFile == null)
                 return null; // folder is empty
 
