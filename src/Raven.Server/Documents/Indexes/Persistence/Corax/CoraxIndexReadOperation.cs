@@ -164,6 +164,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
         {
             private QueryTimingsScope _timingsScope;
             private Dictionary<string, CoraxHighlightingTermIndex> _terms;
+            private HashSet<int> _highlightedWords;
 
             public QueryTimingsScope TimingsScope => _timingsScope;
             public Dictionary<string, CoraxHighlightingTermIndex> Terms => _terms;
@@ -172,6 +173,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
             {
                 _timingsScope = scope?.For(nameof(QueryTimingsScope.Names.Highlightings), start: false);
                 _terms = new Dictionary<string, CoraxHighlightingTermIndex>();
+                _highlightedWords = new HashSet<int>();
             }
 
             public void Setup(IndexQueryServerSide query, DocumentsOperationContext context)
@@ -183,26 +185,12 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         string[] nls;
                         switch (term.Value.Values)
                         {
-                            case string s:
-                                nls = [s.TrimEnd('*').TrimStart('*')];
-                                break;
-                            case List<string> ls:
-                                nls = new string[ls.Count];
-                                for (int i = 0; i < ls.Count; i++)
-                                    nls[i] = ls[i].TrimEnd('*').TrimStart('*');
-                                break;
-                            case Tuple<string, string> t2:
-                                nls = [t2.Item1.TrimEnd('*').TrimStart('*'), t2.Item2.TrimEnd('*').TrimStart('*')];
-                                break;
-                            case string[] as1:
-                                nls = new string[as1.Length];
-                                for (int i = 0; i < as1.Length; i++)
-                                    nls[i] = as1[i].TrimEnd('*').TrimStart('*');
-                                break;
-                            case List<(string Term, bool Exact)> termsWithExact: // In query
-                                nls = new string[termsWithExact.Count];
-                                for (int i = 0; i < termsWithExact.Count; i++)
-                                    nls[i] = termsWithExact[i].Term.TrimEnd('*').TrimStart('*');
+                            case IEnumerable<string> values:
+                                // ProcessHighlightings finds a value ignoring case, so 'moon' and 'MOON*' are one value, and a value that compares as empty
+                                // ('', or only characters the comparison ignores, like a soft hyphen) would match everywhere, even past the end of the text
+                                nls = values.Select(v => v.Trim('*').Trim())
+                                    .Where(v => string.Equals(v, string.Empty, StringComparison.InvariantCultureIgnoreCase) == false)
+                                    .Distinct(StringComparer.InvariantCultureIgnoreCase).ToArray();
                                 break;
                             case null:
                                 continue;
@@ -318,11 +306,11 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
 
                                 if (entryReader.IsList)
                                 {
-                                    maxFragments -= ProcessHighlightings(current, fieldDescription, fieldValue, fragments, maxFragments);
+                                    maxFragments -= ProcessHighlightings(current, fieldDescription, fieldValue, fragments, maxFragments, _highlightedWords);
                                     continue;
                                 }
 
-                                ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount);
+                                ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount, _highlightedWords);
                             }
 
                             if (isDirectlyFromIndex == false)
@@ -337,12 +325,12 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         if (property.Token == BlittableJsonToken.String)
                         {
                             var fieldValue = ((LazyStringValue)property.Value).ToString(CultureInfo.InvariantCulture);
-                            ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount);
+                            ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount, _highlightedWords);
                         }
                         else if (property.Token == BlittableJsonToken.CompressedString)
                         {
                             var fieldValue = ((LazyCompressedStringValue)property.Value).ToString();
-                            ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount);
+                            ProcessHighlightings(current, fieldDescription, fieldValue, fragments, current.FragmentCount, _highlightedWords);
                         }
                         else if ((property.Token & ~BlittableJsonToken.PositionMask) == BlittableJsonToken.StartArray)
                         {
@@ -351,7 +339,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                             foreach (var item in ((BlittableJsonReaderArray)property.Value).Items)
                             {
                                 var fieldValue = item.ToString();
-                                maxFragments -= ProcessHighlightings(current, fieldDescription, fieldValue, fragments, maxFragments);
+                                maxFragments -= ProcessHighlightings(current, fieldDescription, fieldValue, fragments, maxFragments, _highlightedWords);
                             }
                         }
                         else
@@ -1044,9 +1032,11 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                     queryTime, token);
         }
 
-        private static int ProcessHighlightings(HighlightingField current, CoraxHighlightingTermIndex highlightingTerm, ReadOnlySpan<char> fieldFragment, List<string> fragments, int maxFragmentCount)
+        private static int ProcessHighlightings(HighlightingField current, CoraxHighlightingTermIndex highlightingTerm, ReadOnlySpan<char> fieldFragment, List<string> fragments, int maxFragmentCount,
+            HashSet<int> highlightedWords)
         {
             int totalFragments = 0;
+            highlightedWords.Clear(); // a word is highlighted once, even when more than one value is found in it
 
             // For each potential token we are looking for, and for each token that we need to find... we will test every analyzed token
             // and decide if we create a highlightings fragment for it or not.
@@ -1089,6 +1079,12 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         tokenEnd = fieldFragment.Length - index;
 
                     tokenEnd += index; // Adjusting to absolute positioning
+
+                    if (highlightedWords.Add(tokenStart) == false)
+                    {
+                        currentIndex = Math.Max(tokenEnd, index + 1);
+                        continue;
+                    }
 
                     int expectedFragmentRestEnd = Math.Min(current.FragmentLength - tokenEnd, fieldFragment.Length);
                     string fragment;

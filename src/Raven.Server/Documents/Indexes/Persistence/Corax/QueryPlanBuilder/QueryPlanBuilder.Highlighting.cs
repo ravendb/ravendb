@@ -34,15 +34,19 @@ internal static partial class QueryPlanBuilder
         if (clause.FieldName == null)
             return; // can happen if we have a method, etc
 
-        if (highlightingTerms.TryGetValue(clause.FieldName, out var existingTerm))
-        {
-            existingTerm.Values ??= GetHighlightingValues(clause, exec, queryExec);
-            return;
-        }
+        if (exec.IsNegated || exec.IsSentinel || exec.ClauseType is ClauseType.GreaterThan or ClauseType.GreaterThanOrEqual or ClauseType.LessThan
+                or ClauseType.LessThanOrEqual or ClauseType.Between)
+            return; // not highlighted: the excluded side of a negation, a clause resolved to all or nothing (a false when()) and a range bound, which is not a word of the text
 
         var values = GetHighlightingValues(clause, exec, queryExec);
         if (values == null)
             return; // exists(), spatial, vector and = null have no text to highlight
+
+        if (highlightingTerms.TryGetValue(clause.FieldName, out var existingTerm))
+        {
+            (existingTerm.Values as List<string>)?.AddRange(values); // a string[] is the list Setup already made on an earlier pass of this query
+            return;
+        }
 
         var term = new CoraxHighlightingTermIndex
         {
@@ -63,15 +67,8 @@ internal static partial class QueryPlanBuilder
             highlightingTerms[term.DynamicFieldName] = term;
     }
 
-    private static object GetHighlightingValues(ClauseInfo clause, ClauseExecution exec, QueryExecution queryExec)
+    private static List<string> GetHighlightingValues(ClauseInfo clause, ClauseExecution exec, QueryExecution queryExec)
     {
-        if (clause.ClauseType == ClauseType.Between)
-        {
-            var low = FormatValueFromPlan(exec.PackedParamValue, queryExec, exec.PackedParamValue.Param1);
-            var high = FormatValueFromPlan(exec.PackedParamValue, queryExec, exec.PackedParamValue.Param2);
-            return low == null || high == null ? low ?? high : new List<string> { low, high }; // an open bound formats as null
-        }
-
         if (clause.ClauseType is ClauseType.In or ClauseType.AllIn)
         {
             if (exec.InTermCount == 0)
@@ -87,6 +84,7 @@ internal static partial class QueryPlanBuilder
             return terms;
         }
 
-        return FormatValueFromPlan(exec.PackedParamValue, queryExec, exec.PackedParamValue.Param1);
+        var value = FormatValueFromPlan(exec.PackedParamValue, queryExec, exec.PackedParamValue.Param1);
+        return value == null ? null : [value];
     }
 }
