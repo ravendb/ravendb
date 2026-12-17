@@ -1,4 +1,4 @@
-import { Bot, Database, TriangleAlert, Users, Webhook, CircleX } from "lucide-react";
+import { Bot, Database, TriangleAlert, Users, Webhook, CircleX, type LucideIcon } from "lucide-react";
 import type { AiAgentToolQuery } from "@/api/generated/server-api";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Heading, Text } from "@/components/typography";
@@ -15,7 +15,8 @@ type DataRead = { label: string; isScoped: boolean };
 
 export function SaveAgentsSummary({ agents, skipped }: { agents: AgentPlanEntry[]; skipped: AgentPlanEntry[] }) {
     return (
-        <div className="flex flex-col gap-3">
+        // Names come from the plan and can be one long word, so any text may break inside a word.
+        <div className="flex flex-col gap-3 wrap-anywhere">
             <ul aria-label="Agents to save" className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
                 {agents.map((entry) => (
                     <SaveAgentItem key={entry.name} entry={entry} />
@@ -52,10 +53,12 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                     <Heading as="h3" variant="subsection">
                         {entry.name}
                     </Heading>
-                    <Text as="span" variant="muted" className="flex flex-wrap items-center gap-x-1.5">
-                        <Users className="size-3 shrink-0" aria-hidden="true" />
-                        {entry.scenario?.usedBy && <span>For {entry.scenario.usedBy},</span>}
-                        <span>acts as {actsAs ?? "nobody"}</span>
+                    <Text as="span" variant="muted" className="flex items-start gap-1.5">
+                        <Users className="mt-1 size-3 shrink-0" aria-hidden="true" />
+                        <span>
+                            {entry.scenario?.usedBy && `For ${entry.scenario.usedBy}, `}
+                            acts as {actsAs ?? "nobody"}
+                        </span>
                     </Text>
                 </div>
                 <Badge variant="outline">{summary}</Badge>
@@ -63,23 +66,19 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
             {(reads.length > 0 || actions.length > 0) && (
                 <ul className="flex flex-col gap-1">
                     {reads.map((read) => (
-                        <DataRow key={read.label} label={read.label}>
+                        <SummaryRow key={read.label} icon={Database} label={read.label}>
                             {read.isScoped && actsAs ? "Filtered by the person it acts as" : "All documents"}
-                        </DataRow>
+                        </SummaryRow>
                     ))}
                     {isReadingRelatedDocuments && (
-                        <DataRow label="Related documents">The documents its tools load or include</DataRow>
+                        <SummaryRow icon={Database} label="Related documents">
+                            The documents its tools load or include
+                        </SummaryRow>
                     )}
                     {actions.map((action) => (
-                        <li key={action.name} className="flex items-center gap-2">
-                            <Webhook className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <Text as="span" variant="label">
-                                {action.name}
-                            </Text>
-                            <Text as="span" variant="muted">
-                                Calls a webhook
-                            </Text>
-                        </li>
+                        <SummaryRow key={action.name} icon={Webhook} label={action.name ?? ""}>
+                            Calls a webhook
+                        </SummaryRow>
                     ))}
                 </ul>
             )}
@@ -100,16 +99,18 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
     );
 }
 
-function DataRow({ label, children }: { label: string; children: string }) {
+function SummaryRow({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: string }) {
     return (
-        <li className="flex items-center gap-2">
-            <Database className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <Text as="span" variant="label">
-                {label}
-            </Text>
-            <Text as="span" variant="muted">
-                {children}
-            </Text>
+        <li className="flex items-start gap-2">
+            <Icon className="mt-0.75 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <Text as="span" variant="label">
+                    {label}
+                </Text>
+                <Text as="span" variant="muted">
+                    {children}
+                </Text>
+            </div>
         </li>
     );
 }

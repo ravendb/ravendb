@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArrowRight, PenLine } from "lucide-react";
+import { ArrowRight, CircleX, PenLine } from "lucide-react";
 import type { ProposedScenario } from "@/api/generated/server-api";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
@@ -14,6 +14,7 @@ import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/sc
 import {
     countTools,
     isAgentBuilt,
+    selectApplyFailure,
     selectIsBuilding,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
@@ -23,6 +24,7 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
     const showView = useAgentPlannerStore((state) => state.showView);
     const toggleRemoval = useAgentPlannerStore((state) => state.toggleRemoval);
     const isRemoved = useAgentPlannerStore((state) => state.removals.includes(entry.name));
+    const applyFailure = useAgentPlannerStore((state) => selectApplyFailure(state, entry.name));
     const canEdit = useCanEditAgent(entry.name);
     const titleId = useId();
 
@@ -66,6 +68,12 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
             <Text className="text-text-soft">
                 {isRemoved ? "Save plan removes this agent." : formatCount(countTools(entry.config), "query tool")}
             </Text>
+            {applyFailure && !isRemoved && (
+                <Text className="flex items-start gap-2 wrap-anywhere text-badge-destructive-fg">
+                    <CircleX className="mt-0.75 size-3.5 shrink-0" aria-hidden="true" />
+                    Not saved: {applyFailure.reason}
+                </Text>
+            )}
         </article>
     );
 }

@@ -16,6 +16,7 @@ import {
     updateAgentChat,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import type {
+    AgentApplyFailure,
     AgentChatId,
     AgentPlannerState,
     AgentPlannerView,
@@ -57,6 +58,7 @@ type AgentPlannerActions = {
         actionBindings: Record<string, Record<string, WebhookBinding>>;
     }) => void;
     setApplying: (isApplying: boolean) => void;
+    setApplyFailures: (applyFailures: Record<string, AgentApplyFailure>) => void;
     setStartingOver: (isStartingOver: boolean) => void;
     showView: (view: AgentPlannerView) => void;
     setChatOpen: (isOpen: boolean) => void;
@@ -81,6 +83,7 @@ export const initialAgentPlannerState: AgentPlannerState = {
     validationRequestCount: 0,
     actionBindings: {},
     saveIssues: {},
+    applyFailures: {},
     isSaving: false,
     isApplying: false,
     isStartingOver: false,
@@ -161,6 +164,8 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
         ),
 
     setApplying: (isApplying) => set({ isApplying }),
+
+    setApplyFailures: (applyFailures) => set({ applyFailures }),
 
     setStartingOver: (isStartingOver) => set({ isStartingOver }),
 

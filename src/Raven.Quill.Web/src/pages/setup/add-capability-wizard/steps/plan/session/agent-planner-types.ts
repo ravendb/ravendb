@@ -34,6 +34,9 @@ export type AgentChat = {
     draft: string;
 };
 
+/** Why Save agents could not save an agent, and which version of the agent it tried. */
+export type AgentApplyFailure = { reason: string; version: number };
+
 export type AgentPlanEntry = {
     name: string;
     scenario: ProposedScenario | null;
@@ -87,6 +90,8 @@ export type AgentPlannerState = {
     /** The webhooks of each agent's actions. They never go to the plan, only with Save agents. */
     actionBindings: Record<string, Record<string, WebhookBinding>>;
     saveIssues: Record<string, AiAgentPlanIssue[]>;
+    /** The agents the last Save agents could not save. */
+    applyFailures: Record<string, AgentApplyFailure>;
     isSaving: boolean;
     isApplying: boolean;
     isStartingOver: boolean;

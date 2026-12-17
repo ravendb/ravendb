@@ -6,6 +6,7 @@ import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
 import { Spinner } from "@/components/shadcn/ui/spinner";
 import { Heading, Text } from "@/components/typography";
+import { upperFirst } from "@/lib/format";
 import {
     useAgentPlannerWorkspace,
     useCanEditAgent,
@@ -20,6 +21,7 @@ import {
     getScopeParameters,
     isAgentBuilt,
     isToolScoped,
+    selectApplyFailure,
     selectIsBuilding,
     selectIsChatWorking,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
@@ -29,7 +31,10 @@ import {
     PLAN_VIEW,
     useAgentPlannerStore,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
-import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
+import type {
+    AgentApplyFailure,
+    AgentPlanEntry,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import { createScenarioDraft } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { PlannerBreadcrumb } from "@/pages/setup/planner/planner-breadcrumb";
 import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
@@ -63,13 +68,14 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
     const isRemoved = useAgentPlannerStore((state) => state.removals.includes(entry.name));
     const isWorking = useAgentPlannerStore((state) => selectIsChatWorking(state, entry.name));
     const isBuilding = useAgentPlannerStore((state) => selectIsBuilding(state, entry.name));
+    const applyFailure = useAgentPlannerStore((state) => selectApplyFailure(state, entry.name));
     const formKey = useAgentPlannerStore(
         (state) => `${state.discardCount}-${state.validationRequestCount}-${entry.version}`,
     );
     const canEdit = useCanEditAgent(entry.name);
     const canSendMessage = useCanSendMessage(entry.name);
     const isBuilt = isAgentBuilt(entry) && !isBuilding;
-    const canFix = isBuilt && entry.errors.length > 0;
+    const canFix = isBuilt && (entry.errors.length > 0 || applyFailure !== null);
 
     const askAboutIt = () => {
         setChatOpen(true);
@@ -91,7 +97,7 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
                             <Button
                                 variant="outline"
                                 disabled={!canSendMessage}
-                                onClick={() => void askPlanner(entry.name, FIX_PROMPT)}
+                                onClick={() => void askPlanner(entry.name, composeFixPrompt(entry, applyFailure))}
                             >
                                 <Sparkles data-icon="inline-start" className="text-primary-strong" />
                                 Fix it
@@ -110,6 +116,13 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
                 }
             />
             {isWorking && <PlannerEditsDisabledNote />}
+            {applyFailure && !isRemoved && (
+                <PlannerStatusLine
+                    tone="problem"
+                    title="This agent was not saved"
+                    text={`${toSentence(applyFailure.reason)} Change it below or select Fix it, then save the agents again.`}
+                />
+            )}
             {isRemoved && (
                 <Alert variant="warning" role="note">
                     <Trash2 aria-hidden="true" />
@@ -125,6 +138,22 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
             )}
         </>
     );
+}
+
+function composeFixPrompt(entry: AgentPlanEntry, applyFailure: AgentApplyFailure | null): string {
+    if (!applyFailure) {
+        return FIX_PROMPT;
+    }
+
+    const saveFix = `Save agents could not save this agent to the app: ${toSentence(applyFailure.reason)} Change the agent so it can be saved.`;
+
+    return entry.errors.length > 0 ? `${FIX_PROMPT} ${saveFix}` : saveFix;
+}
+
+function toSentence(text: string): string {
+    const sentence = upperFirst(text.trim());
+
+    return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
 function UnregisteredAgent({ name, scenario }: { name: string; scenario: ProposedScenario | null }) {

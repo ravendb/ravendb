@@ -6,6 +6,7 @@ import type {
 } from "@/api/generated/server-api";
 import { selectAgentChat } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import type {
+    AgentApplyFailure,
     AgentChatId,
     AgentPlanEntry,
     AgentPlannerState,
@@ -158,6 +159,24 @@ export function selectShownChatId(state: AgentPlannerState): AgentChatId {
     }
 
     return view.name in state.entries || view.name in state.agentChats ? view.name : null;
+}
+
+/** A failure is about the version Save agents tried, so a changed agent no longer shows it. */
+export function selectApplyFailure(
+    state: Pick<AgentPlannerState, "applyFailures" | "entries">,
+    agent: string,
+): AgentApplyFailure | null {
+    const failure = state.applyFailures[agent];
+
+    if (!failure || failure.version !== state.entries[agent]?.version) {
+        return null;
+    }
+
+    return failure;
+}
+
+export function selectApplyFailedAgents(state: Pick<AgentPlannerState, "applyFailures" | "entries">): string[] {
+    return Object.keys(state.applyFailures).filter((agent) => selectApplyFailure(state, agent) !== null);
 }
 
 /** The reasons the server gave for an agent that Save agents did not save. */

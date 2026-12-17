@@ -20,6 +20,7 @@ import {
     type AgentConfigurationFormData,
 } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import {
+    describeNotSaved,
     selectBuiltAgents,
     selectHasUnsavedEdits,
     selectHasSession,
@@ -30,6 +31,7 @@ import {
 import { selectAgentChat } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type {
+    AgentApplyFailure,
     AgentChatId,
     AgentPlannerState,
     AgentPromptTurn,
@@ -484,7 +486,18 @@ export async function applyPlan(connectionStringName: string): Promise<AiAgentPl
     store.setApplying(true);
 
     try {
-        return await api.services.aiAgentPlanner.apply(slug, { connectionStringName, actionBindings });
+        const response = await api.services.aiAgentPlanner.apply(slug, { connectionStringName, actionBindings });
+        const entries = getStore().entries;
+        const failures = response.agents
+            .filter((agent) => agent.status === "Failed")
+            .map((agent): [string, AgentApplyFailure] => [
+                agent.agent,
+                { reason: describeNotSaved(agent), version: entries[agent.agent]?.version ?? 0 },
+            ]);
+
+        getStore().setApplyFailures(Object.fromEntries(failures));
+
+        return response;
     } finally {
         getStore().setApplying(false);
     }

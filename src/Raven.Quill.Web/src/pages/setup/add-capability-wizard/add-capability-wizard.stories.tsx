@@ -366,37 +366,120 @@ export const SavePlanShowsErrorsOfFieldsNotEdited: Story = {
     },
 };
 
-// One of the two agents is refused at Save agents; the channels step names it and offers channels for the other.
+function seedPlanWithRefusedAgent() {
+    seedPlan({
+        ...FAST_PLANNER,
+        scenarios: sampleAgentScenarios,
+        entries: {
+            ...builtAgentPlanEntries(),
+            "Sales assistant": {
+                scenario: null,
+                config: sampleAgentConfiguration,
+                errors: [],
+                version: 1,
+                status: "Registered",
+            },
+        },
+        failingAgents: ["Sales assistant"],
+    });
+}
+
+async function saveTwoAgentsWithOneRefused(canvasElement: HTMLElement) {
+    const canvas = within(canvasElement);
+    const saveAgents = await canvas.findByRole("button", { name: "Save agents" });
+
+    await waitFor(() => expect(saveAgents).toBeEnabled());
+    await userEvent.click(saveAgents);
+    const dialog = await screen.findByRole("alertdialog", { name: "Save 2 agents to your app?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save 2 agents" }));
+
+    await canvas.findByText("Sales assistant was not saved", undefined, { timeout: 5000 });
+}
+
+// One of the two agents is refused at Save agents, so the step stays open and marks it.
+export const SaveAgentsRefused: Story = {
+    beforeEach: seedPlanWithRefusedAgent,
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: ({ canvasElement }) => saveTwoAgentsWithOneRefused(canvasElement),
+};
+
+// Once the refused agent is removed from the plan, Save agents saves the other one and moves on to its channels.
 export const SaveAgentsPartly: Story = {
     tags: ["test-only"],
+    beforeEach: seedPlanWithRefusedAgent,
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+
+        await saveTwoAgentsWithOneRefused(canvasElement);
+        const card = await canvas.findByRole("article", { name: "Sales assistant" });
+        expect(
+            within(card).getByText("Not saved: Another agent of this app already has this name."),
+        ).toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Open Sales assistant" }));
+        await canvas.findByText("This agent was not saved");
+        expect(canvas.getByRole("button", { name: "Fix it" })).toBeEnabled();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Back to plan" }));
+        const cardAgain = await canvas.findByRole("article", { name: "Sales assistant" });
+        await userEvent.click(within(cardAgain).getByRole("button", { name: "Remove" }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Save plan" }));
+        await waitFor(() => expect(canvas.getByRole("button", { name: "Save agents" })).toBeEnabled());
+        await userEvent.click(canvas.getByRole("button", { name: "Save agents" }));
+        const retry = await screen.findByRole("alertdialog", { name: "Save 1 agent to your app?" });
+        await userEvent.click(within(retry).getByRole("button", { name: "Save 1 agent" }));
+
+        await canvas.findByRole("heading", { name: "1 agent saved" }, { timeout: 5000 });
+    },
+};
+
+const LONG_AGENT_NAME = "Order history, returns and refunds assistant for business customers in the EMEA region";
+
+// Names from the plan can be long, or one long word, and the confirmation still reads well.
+export const SaveAgentsLongNames: Story = {
     beforeEach: () =>
         seedPlan({
             ...FAST_PLANNER,
             scenarios: sampleAgentScenarios,
             entries: {
-                ...builtAgentPlanEntries(),
-                "Sales assistant": {
-                    scenario: null,
-                    config: sampleAgentConfiguration,
+                [LONG_AGENT_NAME]: {
+                    scenario: {
+                        ...sampleAgentScenarios[0],
+                        title: LONG_AGENT_NAME,
+                        usedBy: "Purchasing managers of business customers who signed in with a company account",
+                        actsAs: "BusinessCustomerPurchasingManagers",
+                    },
+                    config: {
+                        ...sampleAgentConfiguration,
+                        name: LONG_AGENT_NAME,
+                        queries: [
+                            {
+                                name: "GetMyOrders",
+                                description: "Lists the orders of the customer.",
+                                query: `from "BusinessCustomerOrderHistoryArchiveForTheEmeaRegion" where Company == $customerId include Lines[].Product`,
+                            },
+                            {
+                                name: "ListRefunds",
+                                description: "Lists the refunds of the customer.",
+                                query: `from "Refunds" where Company == $customerId`,
+                            },
+                        ],
+                    },
                     errors: [],
                     version: 1,
                     status: "Registered",
                 },
             },
-            failingAgents: ["Sales assistant"],
         }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
-
         const saveAgents = await canvas.findByRole("button", { name: "Save agents" });
+
         await waitFor(() => expect(saveAgents).toBeEnabled());
         await userEvent.click(saveAgents);
-        const dialog = await screen.findByRole("alertdialog", { name: "Save 2 agents to your app?" });
-        await userEvent.click(within(dialog).getByRole("button", { name: "Save 2 agents" }));
-
-        await canvas.findByRole("heading", { name: "1 of 2 agents saved" }, { timeout: 5000 });
-        expect(canvas.getByText("Not saved: Sales assistant")).toBeInTheDocument();
+        await screen.findByRole("alertdialog", { name: "Save 1 agent to your app?" });
     },
 };
 

@@ -11,7 +11,7 @@ import {
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
-import { ConfirmDialog, type ConfirmVariant } from "@/components/shadcn/ui/confirm-dialog";
+import { ConfirmDialog, type ConfirmSize, type ConfirmVariant } from "@/components/shadcn/ui/confirm-dialog";
 import { Progress } from "@/components/shadcn/ui/progress";
 import { Spinner } from "@/components/shadcn/ui/spinner";
 import { useUnsavedChanges } from "@/components/form/unsaved-changes/use-unsaved-changes";
@@ -48,6 +48,7 @@ export type WizardConfirmNext = {
     content?: ReactNode;
     /** Warning by default: most confirmations hold back a step that loses work. */
     variant?: ConfirmVariant;
+    size?: ConfirmSize;
     confirmLabel?: ReactNode;
     /** Runs only once Next passed its checks and `beforeNext`, right before the wizard moves on or completes. */
     onConfirm?: () => void;
@@ -377,6 +378,7 @@ export function FormWizard<StepId extends string, Values extends FieldValues>({
                     {currentStep.confirmNext && (
                         <ConfirmDialog
                             variant={currentStep.confirmNext.variant ?? "warning"}
+                            size={currentStep.confirmNext.size}
                             open={isConfirmingNext}
                             onOpenChange={setIsConfirmingNext}
                             title={currentStep.confirmNext.title}

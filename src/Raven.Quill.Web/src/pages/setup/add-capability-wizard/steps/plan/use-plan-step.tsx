@@ -4,6 +4,7 @@ import { useParams } from "react-router";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import type { WizardBack, WizardConfirmNext } from "@/components/form/wizard/form-wizard";
+import { WizardHandledError } from "@/components/form/wizard/wizard-step-error";
 import { invalidateAgentQueries } from "@/lib/query-invalidation";
 import { formatCount, joinList } from "@/lib/format";
 import type { AgentFormData } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
@@ -47,11 +48,34 @@ export function usePlanStep(): PlanStepOptions {
     const skipped = entries.filter((entry) => !isAgentBuilt(entry));
     const agentCount = formatCount(agents.length, "agent");
 
+    const showNotSaved = (failed: string[], saved: string[]) => {
+        const { view } = useAgentPlannerStore.getState();
+
+        if (view.type !== "agent" || !failed.includes(view.name)) {
+            showView(PLAN_VIEW);
+        }
+
+        toast.error(
+            failed.length === 1 ? `Agent "${failed[0]}" was not saved` : `${failed.length} agents were not saved`,
+            { description: saved.length > 0 ? `Saved: ${joinList(saved)}.` : undefined },
+        );
+    };
+
     const beforeNext = async () => {
         const response = await applyPlan(getValues("connection.connectionStringName"));
         const saved = response.agents.filter((agent) => agent.status === "Saved" && agent.agentId);
+        const failed = response.agents.filter((agent) => agent.status === "Failed");
 
         void invalidateAgentQueries(queryClient, slug);
+
+        if (failed.length > 0) {
+            showNotSaved(
+                failed.map((agent) => agent.agent),
+                saved.map((agent) => agent.agent),
+            );
+            // The planner shows each failure on its agent, where the operator fixes it and saves again.
+            throw new WizardHandledError(failed);
+        }
 
         if (saved.length === 0) {
             const reasons = response.agents.map((agent) => `${agent.agent}: ${describeNotSaved(agent)}`);
@@ -70,6 +94,7 @@ export function usePlanStep(): PlanStepOptions {
         confirmNext: {
             isRequired: true,
             variant: "primary",
+            size: "lg",
             title: `Save ${agentCount} to your app?`,
             description:
                 agents.length === 1

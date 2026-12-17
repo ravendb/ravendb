@@ -4,6 +4,7 @@ import { Button } from "@/components/shadcn/ui/button";
 import { formatCount } from "@/lib/format";
 import {
     isAgentBuilt,
+    selectApplyFailedAgents,
     selectOpenScenarios,
     selectRegisteredEntries,
     selectWorkingChats,
@@ -19,6 +20,7 @@ export function PlanStatus() {
     const workingAgents = useAgentPlannerStore(
         useShallow((state) => selectWorkingChats(state).filter((chatId) => chatId !== null)),
     );
+    const failedAgents = useAgentPlannerStore(useShallow(selectApplyFailedAgents));
     const proposalChat = useAgentPlannerStore((state) => state.proposalChat);
     const hasProposedScenarios = useAgentPlannerStore((state) => state.scenarios !== null);
     const hasPlan = useAgentPlannerStore((state) => state.hasPlan);
@@ -79,6 +81,34 @@ export function PlanStatus() {
                         Answer in the chat
                         <ArrowRight data-icon="inline-end" />
                     </Button>
+                }
+            />
+        );
+    }
+
+    if (failedAgents.length > 0) {
+        const [firstFailed] = failedAgents;
+
+        return (
+            <PlannerStatusLine
+                tone="problem"
+                title={
+                    failedAgents.length === 1
+                        ? `${firstFailed} was not saved`
+                        : `${failedAgents.length} agents were not saved`
+                }
+                text={`Open ${failedAgents.length === 1 ? "it" : "each one"} to see why. Fix it yourself or ask the agent creator, then save the agents again.`}
+                action={
+                    failedAgents.length === 1 && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => showView({ type: "agent", name: firstFailed })}
+                        >
+                            Open {firstFailed}
+                            <ArrowRight data-icon="inline-end" />
+                        </Button>
+                    )
                 }
             />
         );
