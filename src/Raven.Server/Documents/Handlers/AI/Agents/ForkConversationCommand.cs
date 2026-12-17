@@ -203,8 +203,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     /// <summary>
     /// The state before the named message was never stored, so it is taken from the source's live
-    /// document, which has to hold it whole - checked again here, since the caller checked it on the
-    /// version it read and a turn can have committed since.
+    /// document, which has to hold it whole.
     /// </summary>
     private long TakeTheOpeningFromTheSource(DocumentsOperationContext context, string targetId)
     {
@@ -216,13 +215,14 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         if (conversation.Messages.Count == 0)
             throw new BadRequestException($"Conversation '{_sourceConversationId}' has no messages, so there is no opening to restore.");
 
-        // the opening is rebuilt from the live document, so a turn that committed since can have
-        // left nothing to come back to
+        // the opening is not stored anywhere: it is what is left of the live document once the questions
+        // are cut away, so trimming that took those messages away takes the way back with them
         if (conversation.OnlyTheOpeningComesBefore(_rewindFromSeq) == false)
         {
-            throw new ConcurrencyException(
-                $"Conversation '{_sourceConversationId}' changed and no longer holds what came before message {_rewindFromSeq}. " +
-                "Read it again and name a point from the version you have.");
+            throw new BadRequestException(
+                $"Conversation '{_sourceConversationId}' no longer holds what came before message {_rewindFromSeq}: " +
+                "the messages it opened with were trimmed away, and its opening cannot be rebuilt. " +
+                "Name a later question instead.");
         }
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase),

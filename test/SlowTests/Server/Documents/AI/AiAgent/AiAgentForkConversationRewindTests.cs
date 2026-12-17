@@ -1199,7 +1199,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B48_ACutAgainstAConversationThatChangedUnderIt_IsRefusedInsideTheTransaction()
+        public async Task B48_ACutToAnOpeningTheConversationNoLongerHolds_IsRefusedInsideTheTransaction()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1213,13 +1213,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             for (int i = 1; i <= 3; i++)
                 await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent);
 
-            // the endpoint checks this against the version it read; the command is what the turn that
-            // commits in between has to be stopped by
+            // the endpoint resolves the point on the version it read, and the command is what refuses
+            // a cut the live document can no longer carry out - whether trimming or a turn took it away
             var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
             var cmd = new ForkConversationCommand(database, "chats/1", "chats/1", new List<SnapshotRevisionEntry>(),
                 expectedChangeVector: null, rewindFromSeq: question.Seq);
 
-            await Assert.ThrowsAsync<ConcurrencyException>(() => database.TxMerger.Enqueue(cmd));
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => database.TxMerger.Enqueue(cmd));
+            Assert.Contains("no longer holds", ex.Message);
 
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
         }
