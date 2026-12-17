@@ -31,7 +31,7 @@ internal sealed record RootModel(
 /// <summary>One type declaration around a root method, outermost first.</summary>
 internal sealed record ContainingTypeModel(string Keyword, string Name);
 
-/// <summary>How to read one type: what the runtime routine, FastTests.Blittable.RuntimeJsonDeserializationRoutine, builds for it.</summary>
+/// <summary>How to read one type.</summary>
 internal sealed record ReaderModel(
     string TypeKey,
     string ShortName,
@@ -53,10 +53,10 @@ internal sealed record ReaderProblem(ProblemKind Kind, string Message);
 
 internal enum ProblemKind
 {
-    /// <summary>GenerateJsonDeserializationRoutine cannot build this either.</summary>
+    /// <summary>The type or member cannot be read from JSON.</summary>
     Unsupported,
 
-    /// <summary>Expression trees ignore accessibility, generated C# cannot.</summary>
+    /// <summary>The generated code cannot reach the type or member from the class that holds the reader.</summary>
     Inaccessible
 }
 

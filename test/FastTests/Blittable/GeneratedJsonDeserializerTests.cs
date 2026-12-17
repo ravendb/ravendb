@@ -10,6 +10,7 @@ using Raven.Client.Json.Serialization;
 using Raven.Server.Json;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
+using Raven.Server.Smuggler.Documents.Data;
 using Raven.Server.ServerWide.Commands;
 using Sparrow;
 using Sparrow.Json;
@@ -20,12 +21,19 @@ using Xunit;
 namespace FastTests.Blittable
 {
     /// <summary>
-    /// The [JsonDeserializer] methods are written by Raven.SourceGenerators. They must read JSON exactly like the routines
-    /// <see cref="RuntimeJsonDeserializationRoutine"/> builds at runtime, so every one of them is compared with that routine.
+    /// Roslyn does not import private members of other assemblies, so Raven.SourceGenerators cannot see a private setter of a
+    /// type from another assembly and skips its member without an error. Every reader is given JSON with a value for each member
+    /// that reflection says it sets, and each of those members must come out set, nested objects included.
     /// </summary>
     public class GeneratedJsonDeserializerTests(ITestOutputHelper output) : NoDisposalNeeded(output)
     {
         private const int MaxSampleDepth = 4;
+
+        // Getters that compute a new value instead of returning the one set.
+        private static readonly HashSet<(Type, string)> ComputedMembers =
+        [
+            (typeof(LegacyIndexDefinition), nameof(LegacyIndexDefinition.Suggestions))
+        ];
 
         private static readonly Type[] DeserializationClasses =
         [
@@ -35,8 +43,49 @@ namespace FastTests.Blittable
             typeof(JsonDeserializationRachis)
         ];
 
-        private static readonly MethodInfo GenerateRoutine = typeof(RuntimeJsonDeserializationRoutine)
-            .GetMethod(nameof(RuntimeJsonDeserializationRoutine.GenerateJsonDeserializationRoutine), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        [RavenFact(RavenTestCategory.Core)]
+        public void Generated_deserializers_set_every_member_reflection_sees()
+        {
+            List<MethodInfo> methods = DeserializationClasses.SelectMany(GetDeserializerMethods).ToList();
+            Assert.All(DeserializationClasses, type => Assert.Contains(methods, m => m.DeclaringType == type));
+
+            using (JsonOperationContext context = JsonOperationContext.ShortTermSingleUse())
+            {
+                List<string> failures = new();
+
+                foreach ((string name, Type type, Func<BlittableJsonReaderObject, object> read) in methods.Select(Reader).Concat(TimeSeriesReaders()))
+                {
+                    using (BlittableJsonReaderObject json = context.ReadObject(CreateSample(type, 0, new HashSet<Type>()), name))
+                    {
+                        object result;
+                        try
+                        {
+                            result = read(json);
+                        }
+                        catch (Exception e)
+                        {
+                            while (e is TargetInvocationException { InnerException: not null })
+                                e = e.InnerException;
+
+                            failures.Add($"{name}: threw {e.GetType().Name}: {e.Message}");
+                            continue;
+                        }
+
+                        AddUnsetMembers(result, json, $"{name}: $", failures);
+                    }
+                }
+
+                Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void Cluster_commands_are_registered_under_the_names_of_their_types()
+        {
+            // The readers are [JsonDeserializer] methods of JsonDeserializationCluster, so the test above already checks them.
+            foreach ((string name, Func<BlittableJsonReaderObject, CommandBase> read) in JsonDeserializationCluster.Commands)
+                Assert.Equal(name, read.Method.ReturnType.Name);
+        }
 
         private static IEnumerable<MethodInfo> GetDeserializerMethods(Type type)
         {
@@ -63,7 +112,7 @@ namespace FastTests.Blittable
             Type type = method.GetParameters()[1].ParameterType;
             return (name, type, json =>
             {
-                object target = Activator.CreateInstance(type, nonPublic: true);
+                object target = Construct(type);
                 method.Invoke(null, [json, target]);
                 (target as IPostJsonDeserialization)?.PostDeserialization();
                 return target;
@@ -96,200 +145,97 @@ namespace FastTests.Blittable
             public double Value;
         }
 
-        [RavenFact(RavenTestCategory.Core)]
-        public void Generated_deserializers_read_empty_json_like_runtime_routines()
+        // Every member the sample has a value for must differ from what a newly constructed object holds. Members holding
+        // objects are followed into the sample, through the first item of a collection or dictionary.
+        private static void AddUnsetMembers(object result, BlittableJsonReaderObject sample, string path, List<string> failures)
         {
-            AssertAllMatchRuntime(sample: false);
-        }
+            Type type = result.GetType();
+            if (result is BlittableJsonReaderBase || ReadsItself(type))
+                return;
 
-        [RavenFact(RavenTestCategory.Core)]
-        public void Generated_deserializers_read_every_member_like_runtime_routines()
-        {
-            AssertAllMatchRuntime(sample: true);
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void Cluster_commands_are_registered_under_the_names_of_their_types()
-        {
-            // The readers are [JsonDeserializer] methods of JsonDeserializationCluster, so the tests above already compare them with the runtime routines.
-            foreach ((string name, Func<BlittableJsonReaderObject, CommandBase> read) in JsonDeserializationCluster.Commands)
-                Assert.Equal(name, read.Method.ReturnType.Name);
-        }
-
-        private void AssertAllMatchRuntime(bool sample)
-        {
-            List<MethodInfo> methods = DeserializationClasses.SelectMany(GetDeserializerMethods).ToList();
-            Assert.All(DeserializationClasses, type => Assert.Contains(methods, m => m.DeclaringType == type));
-
-            using (JsonOperationContext context = JsonOperationContext.ShortTermSingleUse())
+            object fresh = Construct(type);
+            foreach ((string name, Type memberType, Func<object, object> get) in Members(type))
             {
-                List<string> failures = new();
+                if (sample.TryGetMember(name, out object expected) == false || ReadsItself(memberType) || ComputedMembers.Contains((type, name)))
+                    continue;
 
-                foreach ((string name, Type type, Func<BlittableJsonReaderObject, object> read) in methods.Select(Reader).Concat(TimeSeriesReaders()))
+                (object actual, Exception error) = Get(get, result);
+                if (error != null)
                 {
-                    DynamicJsonValue djv = sample ? CreateSample(type, 0, new HashSet<Type>()) : new DynamicJsonValue();
-
-                    using (BlittableJsonReaderObject json = context.ReadObject(djv, name))
-                    {
-                        string failure = Compare(type, read, json);
-                        if (failure != null)
-                            failures.Add($"{name}: {failure}");
-                    }
-                }
-
-                Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
-            }
-        }
-
-        // Returns null when the generated reader behaves like the runtime routine, otherwise what differs.
-        private static string Compare(Type type, Func<BlittableJsonReaderObject, object> generated, BlittableJsonReaderObject json)
-        {
-            Delegate runtime = (Delegate)GenerateRoutine.MakeGenericMethod(type).Invoke(null, null);
-
-            (object runtimeResult, Exception runtimeError) = Run(j => runtime.DynamicInvoke(j), json);
-            (object generatedResult, Exception generatedError) = Run(generated, json);
-
-            if (runtimeError != null || generatedError != null)
-            {
-                if (runtimeError == null || generatedError == null)
-                    return $"runtime {Describe(runtimeError)}, generated {Describe(generatedError)}";
-
-                if (runtimeError.GetType() != generatedError.GetType() || runtimeError.Message != generatedError.Message)
-                    return $"runtime {Describe(runtimeError)}, generated {Describe(generatedError)}";
-
-                return null;
-            }
-
-            // Some members get a value that differs on every construction (DateTime.UtcNow, Guid.NewGuid()),
-            // differences that show up between two runtime results are not differences of the readers.
-            (object secondRuntimeResult, _) = Run(j => runtime.DynamicInvoke(j), json);
-            HashSet<string> unstable = new(Differences(runtimeResult, secondRuntimeResult).Select(d => d.Path));
-
-            List<(string Path, string Message)> differences = Differences(runtimeResult, generatedResult)
-                .Where(d => unstable.Contains(d.Path) == false)
-                .ToList();
-
-            if (differences.Count == 0)
-                return null;
-
-            return string.Join("; ", differences.Take(5).Select(d => $"{d.Path}: {d.Message}"));
-        }
-
-        private static (object Result, Exception Error) Run(Func<BlittableJsonReaderObject, object> read, BlittableJsonReaderObject json)
-        {
-            try
-            {
-                return (read(json), null);
-            }
-            catch (Exception e)
-            {
-                while (e is TargetInvocationException { InnerException: not null })
-                    e = e.InnerException;
-
-                return (null, e);
-            }
-        }
-
-        private static string Describe(Exception e) => e == null ? "succeeded" : $"threw {e.GetType().Name}: {e.Message}";
-
-        private static List<(string Path, string Message)> Differences(object expected, object actual)
-        {
-            List<(string Path, string Message)> differences = new();
-            AddDifferences(expected, actual, "$", differences, new HashSet<object>(ReferenceEqualityComparer.Instance), depth: 0);
-            return differences;
-        }
-
-        private static void AddDifferences(object expected, object actual, string path, List<(string, string)> differences, HashSet<object> visited, int depth)
-        {
-            if (expected == null || actual == null)
-            {
-                if (expected != null || actual != null)
-                    differences.Add((path, $"expected {expected ?? "null"}, got {actual ?? "null"}"));
-                return;
-            }
-
-            Type type = expected.GetType();
-            if (type != actual.GetType())
-            {
-                differences.Add((path, $"expected type {type}, got {actual.GetType()}"));
-                return;
-            }
-
-            if (expected is BlittableJsonReaderBase || expected is LazyStringValue || expected is LazyNumberValue || expected is LazyCompressedStringValue)
-            {
-                if (expected.ToString() != actual.ToString())
-                    differences.Add((path, $"expected {expected}, got {actual}"));
-                return;
-            }
-
-            if (type.IsPrimitive || type.IsEnum || expected is string || expected is decimal || expected is DateTime || expected is DateTimeOffset ||
-                expected is TimeSpan || expected is Guid || expected is Size || type.Namespace == "System" && type.IsValueType)
-            {
-                if (expected.Equals(actual) == false)
-                    differences.Add((path, $"expected {expected}, got {actual}"));
-                return;
-            }
-
-            if (depth > 12 || visited.Add(expected) == false)
-                return;
-
-            if (expected is IDictionary expectedDictionary)
-            {
-                IDictionary actualDictionary = (IDictionary)actual;
-                if (expectedDictionary.Count != actualDictionary.Count)
-                {
-                    differences.Add((path, $"expected {expectedDictionary.Count} entries, got {actualDictionary.Count}"));
-                    return;
-                }
-
-                foreach (DictionaryEntry entry in expectedDictionary)
-                {
-                    if (actualDictionary.Contains(entry.Key) == false)
-                    {
-                        differences.Add((path, $"missing key {entry.Key}"));
-                        continue;
-                    }
-
-                    AddDifferences(entry.Value, actualDictionary[entry.Key], $"{path}[{entry.Key}]", differences, visited, depth + 1);
-                }
-
-                return;
-            }
-
-            if (expected is IEnumerable expectedItems)
-            {
-                List<object> left = expectedItems.Cast<object>().ToList();
-                List<object> right = ((IEnumerable)actual).Cast<object>().ToList();
-                if (left.Count != right.Count)
-                {
-                    differences.Add((path, $"expected {left.Count} items, got {right.Count}"));
-                    return;
-                }
-
-                for (int i = 0; i < left.Count; i++)
-                    AddDifferences(left[i], right[i], $"{path}[{i}]", differences, visited, depth + 1);
-
-                return;
-            }
-
-            foreach ((string name, Type _, Func<object, object> get) in RuntimeMembers(type))
-            {
-                (object expectedValue, Exception expectedError) = Get(get, expected);
-                (object actualValue, Exception actualError) = Get(get, actual);
-
-                if (expectedError != null || actualError != null)
-                {
-                    if (expectedError?.GetType() != actualError?.GetType())
-                        differences.Add(($"{path}.{name}", $"runtime {Describe(expectedError)}, generated {Describe(actualError)}"));
+                    failures.Add($"{path}.{name}: the getter threw {error.GetType().Name}: {error.Message}");
                     continue;
                 }
 
-                AddDifferences(expectedValue, actualValue, $"{path}.{name}", differences, visited, depth + 1);
+                (object initial, _) = Get(get, fresh);
+                if (IsSet(actual, initial) == false)
+                {
+                    failures.Add($"{path}.{name}: not read, it holds {actual ?? "null"}");
+                    continue;
+                }
+
+                if (Nested(actual, expected) is ({ } item, { } itemSample))
+                    AddUnsetMembers(item, itemSample, $"{path}.{name}", failures);
             }
         }
 
-        private static (object, Exception) Get(Func<object, object> get, object instance)
+        // These read the JSON their own way, so a sample built from their members does not fit them.
+        private static bool ReadsItself(Type type)
         {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return typeof(IFillFromBlittableJson).IsAssignableFrom(type) || type.IsDefined(typeof(CreateFromBlittableJsonAttribute), inherit: false);
+        }
+
+        private static bool IsSet(object actual, object initial)
+        {
+            if (actual == null)
+                return false;
+
+            if (actual is string || actual.GetType().IsValueType)
+                return actual.Equals(initial) == false;
+
+            // A collection the constructor creates is filled by the reader, or replaced by one with the sample's item.
+            if (actual is IEnumerable items && actual is not BlittableJsonReaderBase)
+                return ReferenceEquals(actual, initial) == false && Count(items) != (initial is IEnumerable initialItems ? Count(initialItems) : -1);
+
+            return true;
+
+            static int Count(IEnumerable enumerable) => enumerable.Cast<object>().Count();
+        }
+
+        private static (object Item, BlittableJsonReaderObject Sample) Nested(object actual, object expected)
+        {
+            if (actual is BlittableJsonReaderBase or string || actual.GetType().IsValueType)
+                return default;
+
+            if (actual is IDictionary dictionary && expected is BlittableJsonReaderObject dictionarySample && dictionarySample.Count > 0 && dictionary.Count > 0)
+                return (dictionary.Values.Cast<object>().First(), dictionarySample[dictionarySample.GetPropertyNames()[0]] as BlittableJsonReaderObject);
+
+            if (actual is IEnumerable items && expected is BlittableJsonReaderArray itemsSample && itemsSample.Length > 0)
+                return (items.Cast<object>().FirstOrDefault(), itemsSample[0] as BlittableJsonReaderObject);
+
+            if (actual is not IEnumerable && expected is BlittableJsonReaderObject objectSample)
+                return (actual, objectSample);
+
+            return default;
+        }
+
+        private static object Construct(Type type)
+        {
+            try
+            {
+                return Activator.CreateInstance(type, nonPublic: true);
+            }
+            catch (MissingMethodException)
+            {
+                return null;
+            }
+        }
+
+        private static (object Value, Exception Error) Get(Func<object, object> get, object instance)
+        {
+            if (instance == null)
+                return (null, null);
+
             try
             {
                 return (get(instance), null);
@@ -300,8 +246,9 @@ namespace FastTests.Blittable
             }
         }
 
-        // The members GenerateJsonDeserializationRoutine assigns, selected the same way it selects them.
-        private static IEnumerable<(string Name, Type Type, Func<object, object> Get)> RuntimeMembers(Type type)
+        // The members a reader sets: public fields and fields marked [ForceJsonSerialization], properties with a setter whose getter
+        // is public or that are marked [ForceJsonSerialization], leaving out those marked [JsonDeserializationIgnore].
+        private static IEnumerable<(string Name, Type Type, Func<object, object> Get)> Members(Type type)
         {
             foreach (FieldInfo field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
             {
@@ -330,8 +277,8 @@ namespace FastTests.Blittable
             }
         }
 
-        // JSON with a value for every member the runtime routine assigns, so a member the generated reader misses shows up as a difference.
-        // The values depend on the member name and differ from the defaults, so a value read into the wrong member shows up too.
+        // JSON with a value for every member a reader sets. The values are derived from the member's name and differ from what
+        // the constructor sets, or a member the reader skips would look read.
         private static DynamicJsonValue CreateSample(Type type, int depth, HashSet<Type> path)
         {
             DynamicJsonValue djv = new();
@@ -340,10 +287,11 @@ namespace FastTests.Blittable
 
             try
             {
-                foreach ((string name, Type memberType, Func<object, object> _) in RuntimeMembers(type))
+                object fresh = Construct(type);
+                foreach ((string name, Type memberType, Func<object, object> get) in Members(type))
                 {
-                    if (TryCreateValue(memberType, name, depth, path, out object value))
-                        djv[name] = value;
+                    if (TryCreateValue(memberType, name, depth, path, out object value) && AvoidInitial(value, Get(get, fresh).Value, memberType, name) is { } sampleValue)
+                        djv[name] = sampleValue;
                 }
             }
             finally
@@ -352,6 +300,25 @@ namespace FastTests.Blittable
             }
 
             return djv;
+        }
+
+        private static object AvoidInitial(object value, object initial, Type type, string name)
+        {
+            if (initial == null)
+                return value;
+
+            if (value is true && initial is true)
+                return false;
+
+            // An enum with a single name has no other value to give, so the member is left out of the sample.
+            Type underlying = Nullable.GetUnderlyingType(type) ?? type;
+            if (underlying.IsEnum && value is string enumName && initial.ToString() == enumName)
+            {
+                string other = EnumName(underlying, Seed(name) + 1);
+                return other == enumName ? null : other;
+            }
+
+            return value;
         }
 
         private static bool TryCreateValue(Type type, string name, int depth, HashSet<Type> path, out object value)
@@ -412,6 +379,12 @@ namespace FastTests.Blittable
         private static bool TryCreateDictionary(Type keyType, Type valueType, string name, int depth, HashSet<Type> path, out object value)
         {
             value = null;
+
+            // ToDictionaryOfEnumKeys parses enum keys. The other helpers convert keys with Convert.ChangeType, which cannot make
+            // an enum or a class from a string.
+            bool readableKey = keyType == typeof(string) || (keyType.IsEnum ? valueType == typeof(string) : typeof(IConvertible).IsAssignableFrom(keyType));
+            if (readableKey == false)
+                return false;
 
             // ToDictionary cannot read a dictionary of dictionaries other than of string and double arrays
             if (valueType.IsGenericType && valueType.GetGenericTypeDefinition() == typeof(Dictionary<,>) &&

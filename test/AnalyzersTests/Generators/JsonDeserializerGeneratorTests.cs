@@ -14,8 +14,8 @@ namespace AnalyzersTests.Generators
 {
     /// <summary>
     /// Covers what FastTests.Blittable.GeneratedJsonDeserializerTests cannot: the errors JsonDeserializerGenerator reports, which
-    /// RavenDB itself never triggers, and how much of its work Roslyn reuses after an edit. Whether the generated readers read
-    /// JSON like the runtime routines is checked there.
+    /// RavenDB itself never triggers, and how much of its work Roslyn reuses after an edit. Whether the generated readers set
+    /// every member is checked there.
     /// </summary>
     public class JsonDeserializerGeneratorTests
     {

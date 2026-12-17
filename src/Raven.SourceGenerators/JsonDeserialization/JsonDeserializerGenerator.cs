@@ -13,8 +13,7 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 /// [JsonDeserializer]
 /// private static partial void FillTimeSeriesEntry(BlittableJsonReaderObject json, TimeSeriesEntry entry);
 /// </code>
-/// Each body reads the JSON the same way the routine JsonDeserializationBase used to build at runtime with expression trees
-/// does, with plain C#. That routine is kept in FastTests as RuntimeJsonDeserializationRoutine, the reference the readers are tested against.
+/// Each body reads the JSON with plain C#, calling the helpers of Sparrow.Json.JsonDeserializationBase.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class JsonDeserializerGenerator : IIncrementalGenerator

@@ -3,8 +3,7 @@ using System;
 namespace Sparrow.Json
 {
     /// <summary>
-    /// Marks a static partial method that reads an object from JSON. Raven.SourceGenerators writes its body, reading the JSON
-    /// the same way the routine JsonDeserializationBase used to build at runtime did (FastTests.Blittable.RuntimeJsonDeserializationRoutine):
+    /// Marks a static partial method that reads an object from JSON. Raven.SourceGenerators writes its body:
     /// <code>
     /// [JsonDeserializer]
     /// public static partial ConflictSolver ConflictSolver(BlittableJsonReaderObject json);

@@ -14,10 +14,9 @@ namespace Raven.SourceGenerators.JsonDeserialization;
 /// reachable from its return type.
 /// </summary>
 /// <remarks>
-/// The rules mirror GenerateJsonDeserializationRoutine and its GetValue method, the routine JsonDeserializationBase used to
-/// build at runtime and FastTests.Blittable.RuntimeJsonDeserializationRoutine keeps, branch by branch, in the same order.
-/// FastTests.Blittable.GeneratedJsonDeserializerTests checks that the generated readers behave exactly like it, so a
-/// change of behavior belongs in both.
+/// Members are selected the way reflection lists them (see ReaderPlanner.SelectMembers): the readers replace ones built with
+/// reflection at runtime, and FastTests.Blittable.GeneratedJsonDeserializerTests uses reflection to check that every reader
+/// sets every member it should.
 /// </remarks>
 internal static class RootPlanner
 {
@@ -132,8 +131,8 @@ internal static class RootPlanner
 /// <remarks>
 /// Roslyn does not import private members of referenced assemblies. A private setter of a type from another assembly
 /// (a Raven.Client type read by Raven.Server) looks like no setter at all, so its property is skipped without an error,
-/// while the runtime routine sets it. FastTests.Blittable.GeneratedJsonDeserializerTests compares every generated reader
-/// with the runtime routine, which is what catches such a member: make its setter internal.
+/// while reflection sees the setter. FastTests.Blittable.GeneratedJsonDeserializerTests gives every member reflection sees a
+/// value and checks the reader set it, which is what catches such a member: make its setter internal.
 /// </remarks>
 internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol within, CancellationToken token)
 {
@@ -142,7 +141,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
 
     public EquatableArray<ReaderModel> Readers => EquatableArray.From(_order.Select(key => _readers[key]!));
 
-    /// <summary>Plans the reader of <paramref name="type"/> (GetConverterFromCache) and returns its key.</summary>
+    /// <summary>Plans the reader of <paramref name="type"/>, once per type, and returns its key.</summary>
     public string Plan(ITypeSymbol type)
     {
         string key = Symbols.Display(type);
@@ -158,7 +157,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
         return key;
     }
 
-    // GenerateJsonDeserializationRoutine<T>
+    // A type is read by its own CreateFromBlittableJson method, by IFillFromBlittableJson, or member by member.
     private ReaderModel BuildReader(ITypeSymbol type, string key)
     {
         List<ReaderProblem> problems = new();
@@ -281,8 +280,10 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
     }
 
     // typeof(T).GetFields(Public | NonPublic | Instance) then typeof(T).GetProperties(Static | Public | NonPublic | Instance),
-    // filtered as GenerateJsonDeserializationRoutine filters them. Reflection returns the type's own members first, then
-    // its bases', leaving out private members of bases and members a more derived type hides by name and signature.
+    // keeping public fields and fields marked [ForceJsonSerialization], and properties with a setter whose getter is public or
+    // that are marked [ForceJsonSerialization], none of them marked [JsonDeserializationIgnore]. Reflection returns the type's
+    // own members first, then its bases', leaving out private members of bases and members a more derived type hides by name
+    // and signature.
     private List<(ISymbol Member, ITypeSymbol Type, bool Shadowed)> SelectMembers(INamedTypeSymbol type, List<ReaderProblem> problems)
     {
         List<INamedTypeSymbol> levels = new();
@@ -390,7 +391,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
     {
         Visible,
 
-        /// <summary>Reflection leaves the member out, the routine built at runtime does not set it.</summary>
+        /// <summary>Reflection leaves the member out, so it is not read.</summary>
         Hidden,
 
         /// <summary>Reflection returns the member, but a derived member with the same name hides it from C# by name.</summary>
@@ -400,7 +401,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
     // Reflection hides a field or property of a base type when a more derived type declares one of the same kind, name and
     // signature, or overrides it. The signature is the declared one, before type arguments are substituted:
     // TimeSeriesRangeResult<TValues>.Entries (TValues[]) does not hide TimeSeriesRangeResult.Entries (TimeSeriesEntry[]),
-    // even in TimeSeriesRangeResult<TimeSeriesEntry>, so the runtime routine sets both.
+    // even in TimeSeriesRangeResult<TimeSeriesEntry>, so both are read.
     private static MemberVisibility Visibility(List<INamedTypeSymbol> levels, int depth, ISymbol member)
     {
         bool shadowed = false;
@@ -427,7 +428,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
             symbol is IFieldSymbol field ? field.OriginalDefinition.Type : ((IPropertySymbol)symbol).OriginalDefinition.Type;
     }
 
-    // JsonDeserializationBase.GetValue
+    // How a member of this type is read: the first rule that fits picks the JsonDeserializationBase helper.
     private MemberModel? PlanMember(ISymbol member, ITypeSymbol propertyType, List<ReaderProblem> problems)
     {
         string name = Symbols.Escape(member.Name);
@@ -500,14 +501,14 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
                 if (valueType.SpecialType is SpecialType.System_Int64 or SpecialType.System_Double)
                     return Assign("ToDictionaryOfPrimitive", new[] { valueDisplay }, DictionaryAttribute());
 
-                // ToDictionary throws for Dictionary<,> values: the runtime routine called it with the wrong number of arguments.
+                // ToDictionary throws for Dictionary<,> values.
                 if (valueType is INamedTypeSymbol valueDictionary && Symbols.IsGeneric(valueDictionary, "Dictionary`2"))
                 {
                     problems.Add(Unsupported($"'{member.Name}' is a dictionary of dictionaries, which JsonDeserializationBase.ToDictionary cannot read"));
                     return null;
                 }
 
-                // ToDictionary does not call the converter for BlittableJsonReaderObject values, so GetValue's converter for them is never used.
+                // ToDictionary does not call the converter for BlittableJsonReaderObject values, so none is passed.
                 ArgumentModel converter = Symbols.IsBlittableObject(valueType)
                     ? new ArgumentModel(ArgumentKind.Converter, null)
                     : Converter(valueType);
@@ -587,7 +588,7 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
             generic ? new EquatableArray<string>([propertyDisplay]) : EquatableArray<string>.Empty, EquatableArray<ArgumentModel>.Empty);
     }
 
-    // The GetValue branches for dictionary values that call helpers returning Dictionary<string, ...>.
+    // The dictionary values read by helpers returning Dictionary<string, ...>.
     private static string? StringKeyedDictionaryHelper(ITypeSymbol valueType)
     {
         if (Symbols.IsDictionaryOfStringTo(valueType, SpecialType.System_String))
@@ -649,7 +650,7 @@ internal static class Symbols
     public static ITypeSymbol UnwrapNullable(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
 
-    // The types GetValue reads with BlittableJsonReaderObject.TryGet.
+    // The types read with BlittableJsonReaderObject.TryGet.
     public static bool IsScalar(ITypeSymbol type)
     {
         switch (type.SpecialType)
