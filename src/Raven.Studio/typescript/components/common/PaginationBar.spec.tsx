@@ -43,10 +43,18 @@ describe("PaginationBar", () => {
         }
     });
 
-    it("shows the last item with a plus while more items exist and the total is unknown", () => {
-        const { screen } = rtlRender(<PaginationBar.UnknownTotal />);
+    it("shows the last item with a plus and only the current page while more items exist and the total is unknown", async () => {
+        const { screen, fireClick } = rtlRender(<PaginationBar.UnknownTotal initialPage={2} />);
 
-        expect(screen.getByText("1-10 of 10+")).toBeInTheDocument();
+        expect(screen.getByText("11-20 of 20+")).toBeInTheDocument();
+        expect(screen.getByText("Page 2")).toBeInTheDocument();
+        expect(screen.queryByRole("spinbutton", { name: "Page" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Last page" })).not.toBeInTheDocument();
+
+        await fireClick(screen.getByRole("button", { name: "Next page" }));
+
+        expect(screen.getByText("21-30 of 30+")).toBeInTheDocument();
+        expect(screen.getByText("Page 3")).toBeInTheDocument();
     });
 
     it("shows the exact total on the last page when the total is unknown", () => {

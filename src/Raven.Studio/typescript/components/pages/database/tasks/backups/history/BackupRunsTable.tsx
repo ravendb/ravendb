@@ -75,6 +75,7 @@ export function BackupRunsTable({
             };
         },
         onResult: (result) => setUnreachableNodes(result.unreachableNodes),
+        onReset: () => setUnreachableNodes([]),
         reloadDependencies: [serverQuery, sort, refreshKey],
     });
 
