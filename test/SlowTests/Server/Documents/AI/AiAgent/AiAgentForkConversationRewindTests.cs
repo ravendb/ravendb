@@ -1469,6 +1469,27 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B63_AForkOrARewindThatNamesNoQuestion_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            // messages are numbered from 1, so a zero is a caller that sent no number at all
+            var refusedCopy = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.ForkConversationAsync("chats/1", seq: 0, "copy/1"));
+            Assert.Contains("numbered from 1", refusedCopy.Message);
+            Assert.False(DocumentExists(store, "copy/1"));
+
+            var refusedRewind = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", seq: 0, GetChangeVector(store, "chats/1")));
+            Assert.Contains("numbered from 1", refusedRewind.Message);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "the conversation is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B60_AForkOfAConversationThatIsNotThere_SaysSo()
         {
             using var store = GetDocumentStore();

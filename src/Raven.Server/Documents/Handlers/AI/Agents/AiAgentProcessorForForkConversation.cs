@@ -5,6 +5,7 @@ using Raven.Client;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Processors;
+using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
@@ -20,14 +21,14 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
     {
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         {
-            var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "fork-conversation");
+            var json = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "fork-conversation");
+            var body = JsonDeserializationServer.ForkConversationRequestBody(json);
+            body.Validate(theTargetMustBeTheSource: false);
 
-            body.TryGet(nameof(ForkConversationRequestBody.SourceConversationId), out string sourceConversationId);
-            body.TryGet(nameof(ForkConversationRequestBody.NewConversationId), out string newConversationId);
-            body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
-
-            if (body.TryGet(nameof(ForkConversationRequestBody.Seq), out long seq) == false)
-                throw new BadRequestException("A fork names the question the copy is taken at; none was given.");
+            var sourceConversationId = body.SourceConversationId;
+            var newConversationId = body.NewConversationId;
+            var expectedChangeVector = body.ExpectedChangeVector;
+            var seq = body.Seq;
 
             ConversationPoints.Point point;
 

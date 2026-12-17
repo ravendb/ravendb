@@ -5,6 +5,7 @@ using Raven.Client;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.Processors;
+using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
@@ -24,11 +25,13 @@ internal sealed class AiAgentProcessorForRewindConversation : AbstractDatabaseHa
     {
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         {
-            var body = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "rewind-conversation");
+            var json = await context.ReadForMemoryAsync(RequestHandler.RequestBodyStream(), "rewind-conversation");
+            var body = JsonDeserializationServer.ForkConversationRequestBody(json);
+            body.Validate(theTargetMustBeTheSource: true);
 
-            body.TryGet(nameof(ForkConversationRequestBody.SourceConversationId), out string conversationId);
-            body.TryGet(nameof(ForkConversationRequestBody.Seq), out long seq);
-            body.TryGet(nameof(ForkConversationRequestBody.ExpectedChangeVector), out string expectedChangeVector);
+            var conversationId = body.SourceConversationId;
+            var expectedChangeVector = body.ExpectedChangeVector;
+            var seq = body.Seq;
 
             ConversationPoints.Point point;
 
