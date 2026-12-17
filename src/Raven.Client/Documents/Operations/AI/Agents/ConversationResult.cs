@@ -36,7 +36,6 @@ public class ConversationResult<TAnswer>
     public List<AiAgentActionRequest> ActionRequests { get; set; }
     internal int ToolsIterations { get; set; }
 
-
     internal static ConversationResult<TAnswer> Convert(BlittableJsonReaderObject response, DocumentConventions conventions)
     {
         response.TryGet(nameof(TotalUsage), out BlittableJsonReaderObject totalUsage);

@@ -6,9 +6,9 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 public sealed class AiForkConversationResult
 {
     /// <summary>
-    /// When the server generated the ID (because <c>newConversationId</c> was <c>null</c>,
-    /// or ended with <c>"/"</c> or <c>"|"</c>), this contains the server-assigned ID.
-    /// Otherwise, this is the same as the <c>newConversationId</c> that was passed.
+    /// The id of the copy, always settled: a request that asked the server to choose one - by naming
+    /// nothing, or an id ending in <c>"/"</c> or <c>"|"</c> - gets the id it chose, and any other
+    /// request gets back the id it named.
     /// </summary>
     public string ConversationId { get; set; }
 
