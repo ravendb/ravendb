@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { Button } from "@/components/shadcn/ui/button";
 import { Separator } from "@/components/shadcn/ui/separator";
-import { Text } from "@/components/typography";
+import { Heading, Text } from "@/components/typography";
 
 type ConfigItemCardProps = {
     isExpanded: boolean;
-    // Title of the expanded editor, e.g. "Configure parameter".
-    editTitle: string;
+    name: string;
+    titlePlaceholder: string;
     // Collapsed one-line summary of the item.
     summary: ReactNode;
     onToggleExpanded: (isExpanded: boolean) => void;
@@ -19,7 +19,8 @@ type ConfigItemCardProps = {
 // agent configuration editor (same interaction as Studio's EditAiAgent items).
 export function ConfigItemCard({
     isExpanded,
-    editTitle,
+    name,
+    titlePlaceholder,
     summary,
     onToggleExpanded,
     onRemove,
@@ -43,17 +44,19 @@ export function ConfigItemCard({
 
     if (!isExpanded) {
         return (
-            <div className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2">
-                <div className="min-w-0 flex-1">{summary}</div>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-background px-3 py-2">
+                <div>{summary}</div>
                 {actions}
             </div>
         );
     }
 
     return (
-        <div className="grid gap-3 rounded-md border bg-background p-3">
+        <div className="grid grid-cols-1 gap-3 rounded-md border bg-background p-3">
             <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold">{editTitle}</span>
+                <Heading as="h3" variant="label" className="truncate" title={name}>
+                    {name || titlePlaceholder}
+                </Heading>
                 {actions}
             </div>
             <Separator />
