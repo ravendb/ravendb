@@ -113,6 +113,19 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Equal(value, bind.Parameters[0]);
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData(new byte[] { 1 }, PgFormat.Binary, true)]
+        [InlineData(new byte[] { 0 }, PgFormat.Binary, false)]
+        [InlineData(new byte[] { (byte)'t' }, PgFormat.Text, true)]
+        [InlineData(new byte[] { (byte)'T', (byte)'R', (byte)'U', (byte)'E' }, PgFormat.Text, true)]
+        [InlineData(new byte[] { (byte)'1' }, PgFormat.Text, true)]
+        [InlineData(new byte[] { (byte)'f' }, PgFormat.Text, false)]
+        [InlineData(new byte[] { (byte)'o', (byte)'f', (byte)'f' }, PgFormat.Text, false)]
+        public void Bool_parameter_decodes_its_value(byte[] buffer, PgFormat format, bool expected)
+        {
+            Assert.Equal(expected, PgBool.Default.FromBytes(buffer, format));
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql)]
         public async Task Bind_handles_null_parameter()
         {
