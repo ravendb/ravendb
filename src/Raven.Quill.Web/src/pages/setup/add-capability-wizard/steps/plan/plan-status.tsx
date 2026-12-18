@@ -10,7 +10,11 @@ import {
     selectWorkingChats,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { startProposal } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
-import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
+import {
+    toDraftKey,
+    useAgentPlannerStore,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
+import { toAnsweredScenario } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
 import { getChatPhase, getLatestReply, getPendingQuestions } from "@/pages/setup/planner/session/planner-turns";
 
@@ -27,6 +31,9 @@ export function PlanStatus() {
     const showView = useAgentPlannerStore((state) => state.showView);
     const setChatOpen = useAgentPlannerStore((state) => state.setChatOpen);
     const nextScenario = openScenarios.at(0);
+    const nextScenarioDraft = useAgentPlannerStore((state) =>
+        nextScenario?.title ? state.drafts[toDraftKey(nextScenario.title)] : undefined,
+    );
     const proposalPhase = getChatPhase(proposalChat);
     const proposalReply = getLatestReply(proposalChat.turns);
     const openScenario = (labelStart: string, isPrimary: boolean) =>
@@ -37,7 +44,7 @@ export function PlanStatus() {
                 onClick={() => showView({ type: "scenario", key: nextScenario.title ?? "" })}
             >
                 {labelStart}
-                {nextScenario.title}
+                {toAnsweredScenario(nextScenario, nextScenarioDraft).title}
                 <ArrowRight data-icon="inline-end" />
             </Button>
         );

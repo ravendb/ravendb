@@ -39,7 +39,8 @@ export type ToolScope = { isUnscoped: boolean; label: string; description: strin
 
 /**
  * Says only whether the query text contains a scope parameter, never how the query uses it: a guess at what the
- * query returns can be wrong, so the operator reads the query. A tool of an agent that acts as nobody has no scope.
+ * query returns can be wrong, so the operator reads the query. A tool of an agent that acts as no particular person
+ * has no scope.
  */
 export function describeToolScope({ actsAs, scopeParameters }: AgentScope, query: string): ToolScope | null {
     if (scopeParameters.length === 0) {
@@ -81,7 +82,7 @@ function containsQueryParameter(query: string, name: string): boolean {
 
 export function describeActsAs(actsAs: string | null | undefined): string {
     if (!actsAs) {
-        return "Nobody. The agent only reads data everyone may see.";
+        return "No particular person. Every user of the agent sees the same data.";
     }
 
     return `${actsAs}. Your backend passes the id of that person's document, for example ${actsAs}/5.`;

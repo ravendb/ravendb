@@ -69,7 +69,12 @@ export const sampleAgentScenarios: ProposedScenario[] = [
         title: "Product questions",
         description: "Helps visitors find products in the catalog.",
         usedBy: "Visitors of the shop",
-        exampleQuestions: ["Do you have running shoes in size 42?", "Which products are on sale?"],
+        exampleQuestions: [
+            "Do you have running shoes in size 42?",
+            "Which products are on sale?",
+            "What is the difference between these two jackets?",
+            "Which colors does this backpack come in?",
+        ],
         collections: ["Products", "Categories"],
         actsAs: null,
         dataReach: "The product catalog: names, categories, prices and stock. Never show cost prices or suppliers.",

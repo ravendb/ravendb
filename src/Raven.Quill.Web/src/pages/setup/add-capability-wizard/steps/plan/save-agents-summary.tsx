@@ -1,6 +1,20 @@
-import type { ReactNode } from "react";
-import { Bot, CircleX, Database, IdCard, TriangleAlert, Users, Webhook, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import {
+    Bot,
+    CircleX,
+    Database,
+    IdCard,
+    Minus,
+    Plus,
+    TriangleAlert,
+    Users,
+    Webhook,
+    type LucideIcon,
+} from "lucide-react";
+import { CopyableCode } from "@/components/data/copyable-code";
 import { Badge } from "@/components/shadcn/ui/badge";
+import { Button } from "@/components/shadcn/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/shadcn/ui/collapsible";
 import { TooltipProvider } from "@/components/shadcn/ui/tooltip";
 import { Heading, Text } from "@/components/typography";
 import { formatCount, joinList } from "@/lib/format";
@@ -67,7 +81,7 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                         )}
                         <Fact icon={IdCard} label="Acts as">
                             <Text as="span" variant="muted">
-                                {agentScope.actsAs ?? "Nobody"}
+                                {agentScope.actsAs ?? "No particular person"}
                             </Text>
                         </Fact>
                     </div>
@@ -77,9 +91,9 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
             {(tools.length > 0 || actions.length > 0) && (
                 <ul className="flex flex-col gap-2.5 px-4 py-3">
                     {tools.map((tool) => (
-                        <SummaryRow key={tool.name} icon={Database} label={tool.name ?? ""}>
+                        <ToolRow key={tool.name} name={tool.name ?? ""} query={tool.query ?? ""}>
                             <ToolScopeBadge agentScope={agentScope} query={tool.query ?? ""} />
-                        </SummaryRow>
+                        </ToolRow>
                     ))}
                     {actions.map((action) => (
                         <SummaryRow key={action.name} icon={Webhook} label={action.name ?? ""}>
@@ -108,6 +122,39 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                     )}
                 </div>
             )}
+        </li>
+    );
+}
+
+/** The operator reads the query to check that it shows no private data, so it opens right in the dialog. */
+function ToolRow({ name, query, children }: { name: string; query: string; children: ReactNode }) {
+    const [isOpen, setIsOpen] = useState(false);
+
+    return (
+        <li>
+            <Collapsible open={isOpen} onOpenChange={setIsOpen} className="flex flex-col gap-1.5">
+                <div className="flex items-start gap-2">
+                    <Database className="mt-0.75 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                        <Text as="span" variant="label">
+                            {name}
+                        </Text>
+                        {children}
+                    </div>
+                    <CollapsibleTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`${isOpen ? "Hide" : "Show"} the query of ${name}`}
+                        >
+                            {isOpen ? <Minus /> : <Plus />}
+                        </Button>
+                    </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent className="pl-5.5">
+                    <CopyableCode code={query} copyLabel={`Copy the query of ${name}`} language="sql" />
+                </CollapsibleContent>
+            </Collapsible>
         </li>
     );
 }

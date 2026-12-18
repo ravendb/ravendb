@@ -5,17 +5,28 @@ import type {
     ScenarioDraft,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 
-export const SCENARIO_QUESTION_COUNT = 4;
-
 const ANSWER_FIRST = "Answer the question first.";
 
-/** The checks against the plan that the server makes before it starts a build. Only the server checks the app's agents. */
+/** The name the server refused to build an agent under, and why. */
+export type NameRefusal = { name: string; reason: string };
+
+/** The server compares names without case. */
+export function isRefusedName(name: string, refusal: NameRefusal | null): boolean {
+    return refusal !== null && name.trim().toLowerCase() === refusal.name.trim().toLowerCase();
+}
+
+/**
+ * The checks against the plan that the server makes before it starts a build. Only the server checks the app's agents,
+ * so a name it refused stays refused here.
+ */
 export function createScenarioAnswersSchema({
     planAgentNames,
     isOwnScenario,
+    refusal,
 }: {
     planAgentNames: string[];
     isOwnScenario: boolean;
+    refusal: NameRefusal | null;
 }) {
     const takenInPlan = new Set(planAgentNames.map((name) => name.trim().toLowerCase()));
 
@@ -25,29 +36,30 @@ export function createScenarioAnswersSchema({
             .trim()
             .min(1, "Give the agent a name.")
             .refine((name) => !/[/|]/.test(name), "The name of an agent cannot contain '/' or '|'.")
-            .refine(
-                (name) => !takenInPlan.has(name.toLowerCase()),
-                "Another agent in this plan already has this name.",
-            ),
+            .refine((name) => !takenInPlan.has(name.toLowerCase()), "Another agent in this plan already has this name.")
+            .refine((name) => !isRefusedName(name, refusal), refusal?.reason),
         description: isOwnScenario ? z.string().trim().min(1, "Describe the agent.") : z.string(),
         usedBy: z.string().trim().min(1, ANSWER_FIRST),
         actsAs: z
             .object({ kind: z.enum(["collection", "nobody", ""]), collection: z.string() })
             .refine(
                 (actsAs) => actsAs.kind === "nobody" || (actsAs.kind === "collection" && actsAs.collection !== ""),
-                "Pick a collection, or Nobody.",
+                "Pick a collection, or choose No particular person.",
             ),
         dataReach: z.string().trim().min(1, ANSWER_FIRST),
     });
 }
 
-/** The fields of each question, in their order. */
+/** The field each question asks for, in their order. */
 export const SCENARIO_QUESTION_FIELDS = [
-    ["name", "description"],
-    ["usedBy"],
-    ["actsAs"],
-    ["dataReach"],
-] as const satisfies readonly (readonly (keyof ScenarioAnswers)[])[];
+    "name",
+    "description",
+    "usedBy",
+    "actsAs",
+    "dataReach",
+] as const satisfies readonly (keyof ScenarioAnswers)[];
+
+export const SCENARIO_QUESTION_COUNT = SCENARIO_QUESTION_FIELDS.length;
 
 /** A suggested scenario comes with its answers filled in and confirmed; the operator's own starts empty. */
 export function createScenarioDraft(scenario: ProposedScenario | null): ScenarioDraft {
@@ -88,4 +100,13 @@ export function toProposedScenario(answers: ScenarioAnswers, suggested: Proposed
         actsAs: answers.actsAs.kind === "collection" ? answers.actsAs.collection : null,
         dataReach: answers.dataReach.trim(),
     };
+}
+
+/** A suggested scenario as the operator answered it, so the plan shows the name they gave it before it is built. */
+export function toAnsweredScenario(scenario: ProposedScenario, draft: ScenarioDraft | undefined): ProposedScenario {
+    if (!draft) {
+        return scenario;
+    }
+
+    return { ...toProposedScenario(draft.answers, scenario), title: draft.answers.name.trim() || scenario.title };
 }

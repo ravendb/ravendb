@@ -8,6 +8,7 @@ function validateName(name: string) {
     const schema = createScenarioAnswersSchema({
         planAgentNames: ["Order status"],
         isOwnScenario: false,
+        refusal: { name: "Sales assistant", reason: "the app already has an agent named 'Sales assistant'" },
     });
     const answers = {
         ...createScenarioDraft(null).answers,
@@ -23,6 +24,10 @@ function validateName(name: string) {
 describe("createScenarioAnswersSchema", () => {
     it("refuses the name of another agent in the plan, in any case", () => {
         expect(validateName("order STATUS")).toEqual(["Another agent in this plan already has this name."]);
+    });
+
+    it("refuses again a name the server refused, in any case", () => {
+        expect(validateName(" sales ASSISTANT ")).toEqual(["the app already has an agent named 'Sales assistant'"]);
     });
 
     it("accepts a new name", () => {

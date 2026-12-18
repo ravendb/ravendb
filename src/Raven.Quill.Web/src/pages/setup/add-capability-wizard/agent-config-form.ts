@@ -45,7 +45,7 @@ export function emptyAgentParameter(): AgentParameterFormData {
         description: "",
         policy: "Default",
         isSendToModel: true,
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -59,7 +59,7 @@ export function emptyAgentQueryTool(): AgentQueryToolFormData {
         isStrict: true,
         allowModelQueries: "Default",
         addToInitialContext: "Default",
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -73,7 +73,7 @@ export function emptyAgentAction(): AgentActionFormData {
         url: "",
         secret: "",
         maxResponseSize: null,
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -84,7 +84,7 @@ function toFormParameter(parameter: AiAgentParameter): AgentParameterFormData {
         description: parameter.description ?? "",
         policy: parameter.policy === "ForbidModelGeneration" ? "ForbidModelGeneration" : "Default",
         isSendToModel: parameter.sendToModel ?? true,
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
 }
 
@@ -124,7 +124,7 @@ function toFormQueryTool(query: AiAgentToolQuery): AgentQueryToolFormData {
         isStrict: toFormIsStrict(query.parametersSchema, query.strict),
         allowModelQueries: toTriState(query.options?.allowModelQueries),
         addToInitialContext: toTriState(query.options?.addToInitialContext),
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
 }
 
@@ -138,7 +138,7 @@ function toFormAction(action: AiAgentToolAction, binding: WebhookBinding | undef
         url: binding?.url ?? "",
         secret: binding?.secret ?? "",
         maxResponseSize: binding?.maxResponseSize ?? null,
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
 }
 

@@ -97,6 +97,11 @@ export function toDraftKey(key: ScenarioKey): string {
     return key ?? "";
 }
 
+/** A suggested scenario goes by the name the operator confirmed for it. */
+export function selectScenarioName(state: AgentPlannerState, key: string): string {
+    return state.drafts[toDraftKey(key)]?.answers.name.trim() || key;
+}
+
 export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActions>((set, get) => ({
     ...initialAgentPlannerState,
 

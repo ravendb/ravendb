@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArrowRight, CircleX, PenLine } from "lucide-react";
+import { ArrowRight, CircleX, PenLine, SearchCode } from "lucide-react";
 import type { ProposedScenario } from "@/api/generated/server-api";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
@@ -11,7 +11,7 @@ import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCanEditAgent } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-context";
 import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
-import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
+import { CodeChips, Fact, ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
 import {
     countTools,
     describeToolScope,
@@ -20,8 +20,12 @@ import {
     selectIsBuilding,
     type AgentScope,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
-import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
+import {
+    toDraftKey,
+    useAgentPlannerStore,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
+import { toAnsweredScenario } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 
 export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
     const showView = useAgentPlannerStore((state) => state.showView);
@@ -69,9 +73,11 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
                 </div>
             </div>
             {entry.scenario && <ScenarioFacts scenario={entry.scenario} />}
-            <Text className="text-text-soft">
-                {isRemoved ? "Save plan removes this agent." : formatCount(countTools(entry.config), "query tool")}
-            </Text>
+            {isRemoved ? (
+                <Text className="text-text-soft">Save plan removes this agent.</Text>
+            ) : (
+                <AgentTools entry={entry} />
+            )}
             {applyFailure && !isRemoved && (
                 <Text className="flex items-start gap-2 wrap-anywhere text-badge-destructive-fg">
                     <CircleX className="mt-0.75 size-3.5 shrink-0" aria-hidden="true" />
@@ -79,6 +85,20 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
                 </Text>
             )}
         </article>
+    );
+}
+
+function AgentTools({ entry }: { entry: AgentPlanEntry }) {
+    const toolNames = (entry.config.queries ?? []).map((tool) => tool.name ?? "");
+
+    if (toolNames.length === 0) {
+        return <Text className="text-text-soft">{formatCount(countTools(entry.config), "query tool")}</Text>;
+    }
+
+    return (
+        <Fact icon={SearchCode} label={formatCount(toolNames.length, "query tool")}>
+            <CodeChips values={toolNames} />
+        </Fact>
     );
 }
 
@@ -124,26 +144,29 @@ export function ToolScopeBadge({ agentScope, query }: { agentScope: AgentScope; 
 
 export function ScenarioCard({ scenario }: { scenario: ProposedScenario }) {
     const showView = useAgentPlannerStore((state) => state.showView);
-    const title = scenario.title ?? "";
+    const draft = useAgentPlannerStore((state) =>
+        scenario.title ? state.drafts[toDraftKey(scenario.title)] : undefined,
+    );
+    const answered = toAnsweredScenario(scenario, draft);
     const titleId = useId();
 
     return (
         <article aria-labelledby={titleId} className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-4">
             <div className="mb-0.5 flex items-start gap-3">
                 <Heading as="h4" variant="subsection" id={titleId} className="min-w-0 flex-1">
-                    {title}
+                    {answered.title}
                 </Heading>
                 <Button
                     variant="outline"
                     size="sm"
                     aria-describedby={titleId}
-                    onClick={() => showView({ type: "scenario", key: title })}
+                    onClick={() => showView({ type: "scenario", key: scenario.title ?? "" })}
                 >
                     Open
                     <ArrowRight data-icon="inline-end" />
                 </Button>
             </div>
-            <ScenarioFacts scenario={scenario} />
+            <ScenarioFacts scenario={answered} />
         </article>
     );
 }

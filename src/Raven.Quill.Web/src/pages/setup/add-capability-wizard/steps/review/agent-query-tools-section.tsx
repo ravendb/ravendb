@@ -81,7 +81,7 @@ function QueryToolItem({
     remove: () => void;
     renderBadges?: (tool: AgentQueryToolFormData) => ReactNode;
 }) {
-    const { control, setValue } = useFormContext<AgentFormData>();
+    const { control } = useFormContext<AgentFormData>();
     const tool = useWatch({ control, name: `review.queries.${index}` });
 
     if (!tool) {
@@ -90,7 +90,8 @@ function QueryToolItem({
 
     return (
         <ConfigItemCard
-            isExpanded={tool.isExpanded}
+            isInitiallyExpanded={tool.isInitiallyExpanded}
+            path={`review.queries.${index}`}
             editTitle="Configure query tool"
             summary={
                 <>
@@ -107,7 +108,6 @@ function QueryToolItem({
                     )}
                 </>
             }
-            onToggleExpanded={(isExpanded) => setValue(`review.queries.${index}.isExpanded`, isExpanded)}
             onRemove={remove}
         >
             <FormInput

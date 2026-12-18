@@ -27,6 +27,7 @@ import { AgentPlannerUnsavedBar } from "@/pages/setup/add-capability-wizard/step
 import { canStartTurn, startAgent } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
 import {
     PLAN_VIEW,
+    selectScenarioName,
     toDraftKey,
     useAgentPlannerStore,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
@@ -38,6 +39,8 @@ import type {
 import {
     createScenarioAnswersSchema,
     createScenarioDraft,
+    isRefusedName,
+    type NameRefusal,
     SCENARIO_QUESTION_COUNT,
     SCENARIO_QUESTION_FIELDS,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
@@ -45,7 +48,8 @@ import { PlannerBreadcrumb } from "@/pages/setup/planner/planner-breadcrumb";
 import { PlannerBuildButton } from "@/pages/setup/planner/planner-build-button";
 
 const QUESTION_TITLES = [
-    "Name and description",
+    "Agent name",
+    "Agent description",
     "Who uses the agent?",
     "As whom does it act?",
     "Which data may it reach, and what must it never show or do?",
@@ -56,7 +60,10 @@ export function ScenarioView({ scenarioKey }: { scenarioKey: ScenarioKey }) {
     const suggested = useAgentPlannerStore(
         (state) => state.scenarios?.find((scenario) => scenario.title === scenarioKey) ?? null,
     );
-    const title = scenarioKey ?? "Describe your own agent";
+    const scenarioName = useAgentPlannerStore((state) =>
+        scenarioKey === null ? null : selectScenarioName(state, scenarioKey),
+    );
+    const title = scenarioName ?? "Describe your own agent";
 
     return (
         <div className="mx-auto flex w-full max-w-280 flex-col gap-4 px-4 py-5 2xl:px-7">
@@ -95,11 +102,19 @@ function ScenarioQuestions({
     const buildBlockReason = useBuildBlockReason();
     const [initialDraft] = useState(() => savedDraft ?? createScenarioDraft(suggested));
     const [confirmedCount, setConfirmedCount] = useState(initialDraft.confirmedCount);
+    const [confirmedAnswers, setConfirmedAnswers] = useState(initialDraft.answers);
+    const [nameRefusal] = useState<NameRefusal | null>(() =>
+        initialDraft.refusal?.isNameTaken
+            ? { name: initialDraft.answers.name, reason: initialDraft.refusal.reason }
+            : null,
+    );
     const [openStep, setOpenStep] = useState(() => getInitialOpenStep(initialDraft));
+    const [stepToFocus, setStepToFocus] = useState<number | null>(null);
     const [refusalErrors] = useState<FieldErrors<ScenarioAnswers> | undefined>(() =>
-        initialDraft.refusal ? { name: { type: "server", message: initialDraft.refusal } } : undefined,
+        initialDraft.refusal ? { name: { type: "server", message: initialDraft.refusal.reason } } : undefined,
     );
     const form = useForm<ScenarioAnswers>({
+        mode: "onChange",
         defaultValues: initialDraft.answers,
         errors: refusalErrors,
         resolver: (values, context, options) => {
@@ -107,35 +122,117 @@ function ScenarioQuestions({
             const schema = createScenarioAnswersSchema({
                 planAgentNames: [...Object.keys(entries), ...Object.keys(pendingScenarios)],
                 isOwnScenario: suggested === null,
+                refusal: nameRefusal,
             });
 
             return zodResolver(schema)(values, context, options);
         },
     });
 
-    const confirmStep = async (step: number) => {
-        const isValid = await form.trigger([...SCENARIO_QUESTION_FIELDS[step]]);
+    /** The draft keeps the refusal while the name is the refused one, so the name question opens with it again. */
+    const acceptAnswer = (step: number, nextConfirmedCount: number) => {
+        const field = SCENARIO_QUESTION_FIELDS[step];
+        const answers = form.getValues();
+
+        setConfirmedAnswers((confirmed) => ({ ...confirmed, [field]: answers[field] }));
+        saveScenarioDraft(scenarioKey, {
+            answers,
+            confirmedCount: nextConfirmedCount,
+            refusal: isRefusedName(answers.name, nameRefusal) ? initialDraft.refusal : undefined,
+        });
+    };
+
+    const confirmStep = async (step: number, getNextStep: (nextConfirmedCount: number) => number | null) => {
+        const isValid = await form.trigger(SCENARIO_QUESTION_FIELDS[step]);
 
         if (!isValid) {
             return;
         }
 
         const nextConfirmedCount = Math.max(confirmedCount, step + 1);
+        const nextStep = getNextStep(nextConfirmedCount);
         setConfirmedCount(nextConfirmedCount);
-        setOpenStep(nextConfirmedCount < SCENARIO_QUESTION_COUNT ? nextConfirmedCount : null);
-        saveScenarioDraft(scenarioKey, { answers: form.getValues(), confirmedCount: nextConfirmedCount });
+        acceptAnswer(step, nextConfirmedCount);
+        setOpenStep(nextStep);
+        setStepToFocus(nextStep === null ? step : null);
     };
 
-    /** A suggested scenario starts confirmed without a check, so its answers can still fail one at Build. */
-    const openFirstInvalidStep = () => {
-        const step = SCENARIO_QUESTION_FIELDS.findIndex((fields) =>
-            fields.some((field) => form.getFieldState(field).invalid),
+    const goToNextStep = (step: number) =>
+        confirmStep(step, () => (step + 1 < SCENARIO_QUESTION_COUNT ? step + 1 : null));
+
+    /** Save leaves the other answers as they are, so only a question that still waits for an answer opens. */
+    const saveStep = (step: number) =>
+        confirmStep(step, (nextConfirmedCount) =>
+            nextConfirmedCount < SCENARIO_QUESTION_COUNT ? nextConfirmedCount : null,
         );
 
-        if (step >= 0) {
-            setConfirmedCount((count) => Math.min(count, step));
-            setOpenStep(step);
+    /** A name the server refused is no answer to go back to. */
+    const canRevert = (step: number) =>
+        step < confirmedCount &&
+        !(SCENARIO_QUESTION_FIELDS[step] === "name" && isRefusedName(confirmedAnswers.name, nameRefusal));
+
+    const revertStep = (step: number) => {
+        const field = SCENARIO_QUESTION_FIELDS[step];
+
+        form.setValue(field, confirmedAnswers[field]);
+        form.clearErrors(field);
+    };
+
+    /**
+     * A closed answer shows as confirmed, so the answer left open goes back to what was confirmed. With nothing to go
+     * back to, it must pass its check and is confirmed as typed.
+     */
+    const closeOpenAnswer = async () => {
+        if (openStep === null || openStep >= confirmedCount) {
+            return true;
         }
+
+        if (canRevert(openStep)) {
+            revertStep(openStep);
+            return true;
+        }
+
+        const isValid = await form.trigger(SCENARIO_QUESTION_FIELDS[openStep]);
+
+        if (isValid) {
+            acceptAnswer(openStep, confirmedCount);
+        }
+
+        return isValid;
+    };
+
+    const openQuestion = async (step: number) => {
+        if (!(await closeOpenAnswer())) {
+            return;
+        }
+
+        setOpenStep(step);
+        setStepToFocus(null);
+    };
+
+    /**
+     * A suggested scenario starts confirmed without a check, so its answers can still fail one at Build. An open
+     * answer was confirmed before it was changed, so it keeps its check. Build took the open answer as given, so a
+     * valid one is confirmed when another question opens.
+     */
+    const openFirstInvalidStep = () => {
+        const step = SCENARIO_QUESTION_FIELDS.findIndex((field) => form.getFieldState(field).invalid);
+
+        if (step < 0) {
+            return;
+        }
+
+        if (step !== openStep) {
+            const nextConfirmedCount = Math.min(confirmedCount, step);
+            setConfirmedCount(nextConfirmedCount);
+
+            if (openStep !== null && !form.getFieldState(SCENARIO_QUESTION_FIELDS[openStep]).invalid) {
+                acceptAnswer(openStep, nextConfirmedCount);
+            }
+        }
+
+        setOpenStep(step);
+        setStepToFocus(null);
     };
 
     const build = async () => {
@@ -159,7 +256,7 @@ function ScenarioQuestions({
         await startAgent(answers, suggested);
     };
 
-    const canBuild = confirmedCount === SCENARIO_QUESTION_COUNT && openStep === null;
+    const canBuild = confirmedCount === SCENARIO_QUESTION_COUNT;
 
     return (
         <FormProvider {...form}>
@@ -172,8 +269,11 @@ function ScenarioQuestions({
                             title={questionTitle}
                             isOpen={openStep === step}
                             isConfirmed={step < confirmedCount}
-                            onChange={() => setOpenStep(step)}
-                            onNext={() => void confirmStep(step)}
+                            canSave={step < confirmedCount && step + 1 < SCENARIO_QUESTION_COUNT}
+                            shouldFocusChange={stepToFocus === step}
+                            onOpen={() => void openQuestion(step)}
+                            onSave={() => void saveStep(step)}
+                            onNext={() => void goToNextStep(step)}
                         >
                             <QuestionFields step={step} isOwnScenario={suggested === null} />
                         </QuestionStep>
@@ -208,7 +308,10 @@ function QuestionStep({
     title,
     isOpen,
     isConfirmed,
-    onChange,
+    canSave,
+    shouldFocusChange,
+    onOpen,
+    onSave,
     onNext,
     children,
 }: {
@@ -216,7 +319,10 @@ function QuestionStep({
     title: string;
     isOpen: boolean;
     isConfirmed: boolean;
-    onChange: () => void;
+    canSave: boolean;
+    shouldFocusChange: boolean;
+    onOpen: () => void;
+    onSave: () => void;
     onNext: () => void;
     children: ReactNode;
 }) {
@@ -232,7 +338,12 @@ function QuestionStep({
                 {isOpen ? (
                     <>
                         {children}
-                        <div className="flex justify-end">
+                        <div className="flex justify-end gap-2">
+                            {canSave && (
+                                <Button variant="outline" size="sm" onClick={onSave}>
+                                    Save
+                                </Button>
+                            )}
                             <Button size="sm" onClick={onNext}>
                                 Next
                             </Button>
@@ -252,7 +363,13 @@ function QuestionStep({
                             {isConfirmed && <QuestionSummary step={step} />}
                         </div>
                         {isConfirmed && (
-                            <Button variant="outline" size="sm" aria-describedby={titleId} onClick={onChange}>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                aria-describedby={titleId}
+                                autoFocus={shouldFocusChange}
+                                onClick={onOpen}
+                            >
                                 Change
                             </Button>
                         )}
@@ -290,20 +407,25 @@ function QuestionSummary({ step }: { step: number }) {
 
     switch (step) {
         case 0:
-            return (
-                <>
-                    <Text as="span">{answers.name}</Text>
-                    {answers.description && (
-                        <Text as="span" variant="muted" className="line-clamp-2">
-                            {answers.description}
-                        </Text>
-                    )}
-                </>
-            );
+            return <Text as="span">{answers.name}</Text>;
         case 1:
-            return <Text as="span">{answers.usedBy}</Text>;
+            return answers.description.trim() ? (
+                <Text as="span" className="line-clamp-2">
+                    {answers.description}
+                </Text>
+            ) : (
+                <Text as="span" variant="muted">
+                    No description
+                </Text>
+            );
         case 2:
-            return <Text as="span">{answers.actsAs.kind === "nobody" ? "Nobody" : answers.actsAs.collection}</Text>;
+            return <Text as="span">{answers.usedBy}</Text>;
+        case 3:
+            return (
+                <Text as="span">
+                    {answers.actsAs.kind === "nobody" ? "No particular person" : answers.actsAs.collection}
+                </Text>
+            );
         default:
             return <Text as="span">{answers.dataReach}</Text>;
     }
@@ -315,45 +437,46 @@ function QuestionFields({ step, isOwnScenario }: { step: number; isOwnScenario: 
     switch (step) {
         case 0:
             return (
-                <FieldSet>
-                    <FieldLegend>{QUESTION_TITLES[0]}</FieldLegend>
-                    <FormInput
-                        control={control}
-                        name="name"
-                        label="Agent name"
-                        placeholder="e.g. Customer Service Agent"
-                        autoComplete="off"
-                        autoFocus
-                    />
-                    <FormTextarea
-                        control={control}
-                        name="description"
-                        label={isOwnScenario ? "Description" : "Description (optional)"}
-                        placeholder="e.g. Help customers track their orders and answer questions about products."
-                        description="In your own words. It adds only what the questions did not cover."
-                        rows={3}
-                    />
-                </FieldSet>
+                <FormInput
+                    control={control}
+                    name="name"
+                    label={QUESTION_TITLES[0]}
+                    placeholder="e.g. Customer Service Agent"
+                    autoComplete="off"
+                    autoFocus
+                />
             );
         case 1:
+            return (
+                <FormTextarea
+                    control={control}
+                    name="description"
+                    label={isOwnScenario ? QUESTION_TITLES[1] : `${QUESTION_TITLES[1]} (optional)`}
+                    placeholder="e.g. Help customers track their orders and answer questions about products."
+                    description="In your own words. It adds only what the questions did not cover."
+                    rows={3}
+                    autoFocus
+                />
+            );
+        case 2:
             return (
                 <FormInput
                     control={control}
                     name="usedBy"
-                    label={QUESTION_TITLES[1]}
+                    label={QUESTION_TITLES[2]}
                     placeholder="e.g. Marketing department"
                     autoComplete="off"
                     autoFocus
                 />
             );
-        case 2:
+        case 3:
             return <ActsAsField />;
         default:
             return (
                 <FormTextarea
                     control={control}
                     name="dataReach"
-                    label={QUESTION_TITLES[3]}
+                    label={QUESTION_TITLES[4]}
                     placeholder="e.g. A customer sees only their own orders. Never show cost prices."
                     rows={3}
                     autoFocus
@@ -379,7 +502,7 @@ function ActsAsField() {
 
                 return (
                     <FieldSet>
-                        <FieldLegend>{QUESTION_TITLES[2]}</FieldLegend>
+                        <FieldLegend>{QUESTION_TITLES[3]}</FieldLegend>
                         <RadioGroup
                             value={field.value.kind}
                             onValueChange={(kind) =>
@@ -393,6 +516,7 @@ function ActsAsField() {
                                             id="acts-as-collection"
                                             value="collection"
                                             aria-describedby="acts-as-collection-hint"
+                                            autoFocus={field.value.kind === "collection"}
                                         />
                                         <Label htmlFor="acts-as-collection">A person in a collection</Label>
                                     </div>
@@ -424,9 +548,13 @@ function ActsAsField() {
                                     {`Your backend passes the id of that person's document when a conversation starts: the collection name and the primary key, for example ${example}/5.`}
                                 </FieldDescription>
                                 <div className="flex items-center gap-2">
-                                    <RadioGroupItem id="acts-as-nobody" value="nobody" />
+                                    <RadioGroupItem
+                                        id="acts-as-nobody"
+                                        value="nobody"
+                                        autoFocus={field.value.kind === "nobody"}
+                                    />
                                     <Label htmlFor="acts-as-nobody">
-                                        Nobody: the agent only reads data everyone may see
+                                        No particular person: every user of the agent sees the same data
                                     </Label>
                                 </div>
                             </div>

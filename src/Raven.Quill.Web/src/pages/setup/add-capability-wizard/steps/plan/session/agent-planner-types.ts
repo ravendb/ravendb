@@ -45,7 +45,7 @@ export type AgentPlanEntry = {
     version: number;
 };
 
-/** The answers to the four questions an agent is built from. */
+/** The answers to the questions an agent is built from. */
 export type ScenarioAnswers = {
     name: string;
     description: string;
@@ -58,8 +58,14 @@ export type ScenarioDraft = {
     answers: ScenarioAnswers;
     /** How many of the questions, in their order, the operator confirmed. */
     confirmedCount: number;
-    /** Why the server refused to build an agent from these answers, such as a name the app already has. */
-    refusal?: string;
+    refusal?: ScenarioRefusal;
+};
+
+/** Why the server refused to build an agent from a scenario's answers. */
+export type ScenarioRefusal = {
+    reason: string;
+    /** The app already has an agent of that name, so the server refuses the name until it is changed. */
+    isNameTaken: boolean;
 };
 
 /** The suggested scenario's title, or null for the agent the operator describes in their own words. */

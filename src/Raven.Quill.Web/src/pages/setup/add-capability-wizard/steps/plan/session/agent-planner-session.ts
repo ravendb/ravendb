@@ -35,6 +35,7 @@ import type {
     AgentChatId,
     AgentPromptTurn,
     ScenarioAnswers,
+    ScenarioRefusal,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import {
     SCENARIO_QUESTION_COUNT,
@@ -206,16 +207,25 @@ export async function startAgent(answers: ScenarioAnswers, suggested: ProposedSc
     );
 
     if (refusal) {
-        returnRefusedAnswers(name, answers, suggested, refusal.message);
+        returnRefusedAnswers(name, answers, suggested, {
+            reason: refusal.message,
+            isNameTaken: isNameTakenRefusal(refusal),
+        });
     }
 }
+
+/**
+ * Of the refusals agent/start answers with 400, the planner view can only meet the name another agent of the app has.
+ * A busy plan, a missing consent and an unreachable AI service answer with other codes and can be tried again.
+ */
+const isNameTakenRefusal = (refusal: ApiError) => refusal.status === 400;
 
 /** A refused start never added the agent to the plan, so its answers go back to their form with the reason. */
 function returnRefusedAnswers(
     name: string,
     answers: ScenarioAnswers,
     suggested: ProposedScenario | null,
-    refusal: string,
+    refusal: ScenarioRefusal,
 ) {
     const store = getStore();
     const key = suggested?.title ?? null;

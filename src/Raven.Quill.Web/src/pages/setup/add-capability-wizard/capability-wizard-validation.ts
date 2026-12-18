@@ -33,8 +33,8 @@ const agentParameterSchema = z.object({
     description: z.string(),
     policy: z.enum(AGENT_PARAMETER_POLICIES),
     isSendToModel: z.boolean(),
-    // UI-only flag driving the expanded/collapsed card state; stripped before the API call.
-    isExpanded: z.boolean(),
+    // UI-only: whether the card starts expanded; stripped before the API call.
+    isInitiallyExpanded: z.boolean(),
 });
 
 // Parameters stay optional: parameterless queries are valid, and the provision payload
@@ -52,7 +52,7 @@ const agentQueryToolSchema = z.object({
     isStrict: z.boolean(),
     allowModelQueries: z.enum(QUERY_TOOL_OPTION_CHOICES),
     addToInitialContext: z.enum(QUERY_TOOL_OPTION_CHOICES),
-    isExpanded: z.boolean(),
+    isInitiallyExpanded: z.boolean(),
 });
 
 // An action the LLM can trigger, together with the webhook Quill calls for it. The two are
@@ -81,7 +81,7 @@ const agentActionSchema = z
             .min(MIN_ACTION_RESPONSE_BYTES, `Cap must be at least ${MIN_ACTION_RESPONSE_BYTES} bytes`)
             .max(MAX_ACTION_RESPONSE_BYTES, `Cap must be at most ${MAX_ACTION_RESPONSE_BYTES} bytes`)
             .nullable(),
-        isExpanded: z.boolean(),
+        isInitiallyExpanded: z.boolean(),
     })
     .superRefine((action, ctx) => {
         // the server takes the schema and ignores the sample object when both are set, so it rejects the pair

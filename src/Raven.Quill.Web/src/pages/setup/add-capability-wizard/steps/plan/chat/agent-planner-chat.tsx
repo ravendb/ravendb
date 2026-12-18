@@ -19,10 +19,13 @@ import {
     sendDraft,
     stopTurn,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
-import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
+import {
+    selectScenarioName,
+    useAgentPlannerStore,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type {
     AgentChatId,
-    AgentPlannerView,
+    AgentPlannerState,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import { PlannerAnswersBubble, PlannerTextBubble } from "@/pages/setup/planner/chat/planner-bubbles";
 import { PlannerChatBottom } from "@/pages/setup/planner/chat/planner-chat-bottom";
@@ -34,10 +37,9 @@ import { getChatPhase, getLatestReply, getPendingQuestions } from "@/pages/setup
 /** Switching to another chat never stops the one left. */
 export function AgentPlannerChat() {
     const chatId = useAgentPlannerStore(selectShownChatId);
-    const view = useAgentPlannerStore((state) => state.view);
     const setChatOpen = useAgentPlannerStore((state) => state.setChatOpen);
     const status = useChatStatus(chatId);
-    const waitingTitle = getWaitingTitle(view, chatId);
+    const waitingTitle = useAgentPlannerStore((state) => selectWaitingTitle(state, chatId));
 
     return (
         <PlannerChatPanel
@@ -60,12 +62,14 @@ export function AgentPlannerChat() {
     );
 }
 
-function getWaitingTitle(view: AgentPlannerView, chatId: AgentChatId) {
+function selectWaitingTitle(state: AgentPlannerState, chatId: AgentChatId) {
+    const { view } = state;
+
     if (chatId !== null || view.type !== "scenario") {
         return null;
     }
 
-    return view.key ?? "new agent";
+    return view.key === null ? "new agent" : selectScenarioName(state, view.key);
 }
 
 function useChatStatus(chatId: AgentChatId): string {

@@ -63,7 +63,7 @@ export function AgentParametersSection({ className }: { className?: string }) {
 }
 
 function ParameterItem({ index, remove }: { index: number; remove: () => void }) {
-    const { control, setValue } = useFormContext<AgentFormData>();
+    const { control } = useFormContext<AgentFormData>();
     const parameter = useWatch({ control, name: `review.parameters.${index}` });
 
     if (!parameter) {
@@ -72,7 +72,8 @@ function ParameterItem({ index, remove }: { index: number; remove: () => void })
 
     return (
         <ConfigItemCard
-            isExpanded={parameter.isExpanded}
+            isInitiallyExpanded={parameter.isInitiallyExpanded}
+            path={`review.parameters.${index}`}
             editTitle="Configure parameter"
             summary={
                 <>
@@ -94,7 +95,6 @@ function ParameterItem({ index, remove }: { index: number; remove: () => void })
                     )}
                 </>
             }
-            onToggleExpanded={(isExpanded) => setValue(`review.parameters.${index}.isExpanded`, isExpanded)}
             onRemove={remove}
         >
             <div className="grid gap-4 sm:grid-cols-2">

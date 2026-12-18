@@ -1,60 +1,76 @@
-import { Fragment, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Database, MessageSquare, Users, type LucideIcon } from "lucide-react";
 import type { ProposedScenario } from "@/api/generated/server-api";
+import { ExpandableList } from "@/components/data/expandable-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/shadcn/ui/tooltip";
 import { Text } from "@/components/typography";
 import { cn } from "@/lib/utils";
 
+const COLLAPSED_QUESTION_COUNT = 2;
+
 export function ScenarioFacts({ scenario }: { scenario: ProposedScenario }) {
     return (
         <>
-            {(scenario.usedBy || scenario.exampleQuestions.length > 0) && (
-                <div className="flex flex-wrap items-start gap-x-5 gap-y-1.5">
-                    {scenario.usedBy && (
-                        <Fact icon={Users} label="For" className="shrink-0">
-                            <Text as="span" className="text-text-soft">
-                                {scenario.usedBy}
-                            </Text>
-                        </Fact>
-                    )}
-                    {scenario.exampleQuestions.length > 0 && (
-                        <Fact icon={MessageSquare} label="People ask" className="flex-[1_1_16rem]">
-                            <Text as="span">
-                                <Text as="span" variant="muted">
-                                    e.g.{" "}
-                                </Text>
-                                {scenario.exampleQuestions.map((question, index) => (
-                                    <Fragment key={question}>
-                                        {index > 0 && (
-                                            <Text as="span" variant="muted">
-                                                {" or "}
-                                            </Text>
-                                        )}
-                                        {question}
-                                    </Fragment>
-                                ))}
-                            </Text>
-                        </Fact>
-                    )}
-                </div>
+            {scenario.usedBy && (
+                <Fact icon={Users} label="For">
+                    <Text as="span" className="text-text-soft">
+                        {scenario.usedBy}
+                    </Text>
+                </Fact>
+            )}
+            {scenario.exampleQuestions.length > 0 && (
+                <Fact icon={MessageSquare} label="People ask">
+                    <ExampleQuestions questions={scenario.exampleQuestions} />
+                </Fact>
             )}
             {scenario.collections.length > 0 && (
                 <Fact icon={Database} label="Collections">
-                    <span className="flex flex-wrap gap-1.5">
-                        {scenario.collections.map((collection) => (
-                            <Text
-                                key={collection}
-                                as="span"
-                                variant="code"
-                                className="inline-flex h-5.5 items-center rounded-md border bg-muted px-2"
-                            >
-                                {collection}
-                            </Text>
-                        ))}
-                    </span>
+                    <CodeChips values={scenario.collections} />
                 </Fact>
             )}
         </>
+    );
+}
+
+export function CodeChips({ values }: { values: string[] }) {
+    return (
+        <span className="flex flex-wrap gap-1.5">
+            {values.map((value) => (
+                <Text
+                    key={value}
+                    as="span"
+                    variant="code"
+                    className="inline-flex h-5.5 items-center rounded-md border bg-muted px-2"
+                >
+                    {value}
+                </Text>
+            ))}
+        </span>
+    );
+}
+
+export function ExampleQuestions({ questions }: { questions: string[] }) {
+    const [isExpanded, setIsExpanded] = useState(false);
+
+    return (
+        <ExpandableList
+            className="flex flex-col gap-1"
+            itemsCount={questions.length}
+            collapsedItemsCount={COLLAPSED_QUESTION_COUNT}
+            isExpanded={isExpanded}
+            setIsExpanded={setIsExpanded}
+            toggleAlign="start"
+        >
+            {({ visibleCount }) => (
+                <ul className="flex list-disc flex-col gap-0.5 pl-4 marker:text-muted-foreground">
+                    {questions.slice(0, visibleCount).map((question) => (
+                        <li key={question}>
+                            <Text as="span">{question}</Text>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </ExpandableList>
     );
 }
 

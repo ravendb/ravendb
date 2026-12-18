@@ -17,6 +17,7 @@ import { AgentPlannerUnsavedBar } from "@/pages/setup/add-capability-wizard/step
 import { AgentBadges, ToolScopeBadge } from "@/pages/setup/add-capability-wizard/steps/plan/plan-cards";
 import { PlanSection } from "@/pages/setup/add-capability-wizard/steps/plan/plan-section";
 import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
+import { ExampleQuestions } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
 import {
     describeActsAs,
     getAgentScope,
@@ -265,9 +266,18 @@ function AgentSummary({ scenario, errors }: { scenario: ProposedScenario | null;
             {scenario && (
                 <>
                     <SummaryRow label="Scenario">
-                        <Text as="span" className="text-text-soft">
-                            {describeScenario(scenario)}
-                        </Text>
+                        {scenario.exampleQuestions.length > 0 ? (
+                            <>
+                                <Text as="span" className="text-text-soft">
+                                    {scenario.title}. People ask:
+                                </Text>
+                                <ExampleQuestions questions={scenario.exampleQuestions} />
+                            </>
+                        ) : (
+                            <Text as="span" className="text-text-soft">
+                                Described by you.
+                            </Text>
+                        )}
                     </SummaryRow>
                     <SummaryRow label="Answers">
                         <Text as="span" className="text-text-soft">
@@ -293,16 +303,6 @@ function AgentSummary({ scenario, errors }: { scenario: ProposedScenario | null;
             )}
         </dl>
     );
-}
-
-function describeScenario(scenario: ProposedScenario): string {
-    if (scenario.exampleQuestions.length === 0) {
-        return "Described by you.";
-    }
-
-    const questions = scenario.exampleQuestions.map((question) => `“${question}”`).join(", ");
-
-    return `${scenario.title}. People ask: ${questions}`;
 }
 
 function SummaryRow({ label, children }: { label: string; children: ReactNode }) {

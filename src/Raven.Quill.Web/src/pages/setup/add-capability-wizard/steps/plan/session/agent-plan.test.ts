@@ -41,7 +41,7 @@ describe("describeToolScope", () => {
         );
     });
 
-    it("gives no scope to a tool of an agent that acts as nobody", () => {
+    it("gives no scope to a tool of an agent that acts as no particular person", () => {
         expect(describeToolScope({ actsAs: null, scopeParameters: [] }, "from Products")).toBeNull();
     });
 });

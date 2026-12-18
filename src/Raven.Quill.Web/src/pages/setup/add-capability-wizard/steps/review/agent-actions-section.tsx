@@ -50,7 +50,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
 }
 
 function ActionItem({ index, remove }: { index: number; remove: () => void }) {
-    const { control, setValue } = useFormContext<AgentFormData>();
+    const { control } = useFormContext<AgentFormData>();
     const action = useWatch({ control, name: `review.actions.${index}` });
 
     if (!action) {
@@ -59,7 +59,8 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
 
     return (
         <ConfigItemCard
-            isExpanded={action.isExpanded}
+            isInitiallyExpanded={action.isInitiallyExpanded}
+            path={`review.actions.${index}`}
             editTitle="Configure action"
             summary={
                 <>
@@ -73,7 +74,6 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
                     )}
                 </>
             }
-            onToggleExpanded={(isExpanded) => setValue(`review.actions.${index}.isExpanded`, isExpanded)}
             onRemove={remove}
         >
             <FormInput
