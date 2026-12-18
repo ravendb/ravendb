@@ -691,6 +691,47 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Contains("GROUP BY on a computed expression over \"OrderedAt\"", error.Message);
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [InlineData("SELECT \"Name\", \"json\" FROM \"Companies\"", "Name,json")]
+        [InlineData("SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"", "Name,json")]
+        [InlineData("select \"$Table\".\"id\" as \"id\", \"$Table\".\"Name\" as \"Name\", \"$Table\".\"json\" as \"json\" from \"public\".\"Companies\" \"$Table\"", "id,Name,json")]
+        public async Task Json_column_next_to_fields_carries_the_remaining_document_fields(string sql, string expectedColumns)
+        {
+            using var store = GetDocumentStore();
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new Company { Name = "A", City = "X" }, "companies/1");
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (columns, rows) = await Run(sql, database);
+
+            Assert.Equal(expectedColumns, string.Join(",", columns));
+            var row = Assert.Single(rows);
+            Assert.Equal("A", row[columns.IndexOf("Name")]);
+            Assert.Equal("{\"City\":\"X\"}", row[columns.IndexOf("json")]);
+            if (columns.Contains("id"))
+                Assert.Equal("companies/1", row[columns.IndexOf("id")]);
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Name\" AS \"n\", \"json\" FROM \"Companies\"")]
+        [InlineData("SELECT \"Address\".\"City\", \"json\" FROM \"Companies\"")]
+        [InlineData("SELECT 1 AS \"c\", \"Name\", \"json\" FROM \"Companies\"")]
+        [InlineData("SELECT DISTINCT \"Name\", \"json\" FROM \"Companies\"")]
+        [InlineData("SELECT \"Name\", \"Name\", \"json\" FROM \"Companies\"")]
+        public void Json_column_next_to_a_renamed_nested_or_computed_column_does_not_translate(string sql)
+        {
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), out _));
+        }
+
+        private sealed class Company
+        {
+            public string Name { get; set; }
+            public string City { get; set; }
+        }
+
         private static async Task SeedWithNulls(IDocumentStore store)
         {
             using (var session = store.OpenAsyncSession())

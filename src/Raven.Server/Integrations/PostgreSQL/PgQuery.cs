@@ -63,10 +63,10 @@ namespace Raven.Server.Integrations.PostgreSQL
                 if (PgSqlToRqlTranslator.TryParseScalarCount(queryText, documentDatabase, out var countRql, out var countShape))
                     return new PgScalarCountQuery(countRql, parametersDataTypes, documentDatabase, countShape);
 
-                if (PgSqlToRqlTranslator.TryParse(queryText, parametersDataTypes, documentDatabase, out var rql, out var hasExplicitProjection, out var includeJsonColumn))
+                if (PgSqlToRqlTranslator.TryParse(queryText, parametersDataTypes, documentDatabase, out var rql, out var hasExplicitProjection, out var documentColumns))
                 {
                     return hasExplicitProjection
-                        ? new PgSqlTranslatedRqlQuery(rql, parametersDataTypes, documentDatabase, includeJsonColumn: includeJsonColumn)
+                        ? new PgSqlTranslatedRqlQuery(rql, parametersDataTypes, documentDatabase, documentColumns: documentColumns)
                         : new RqlQuery(rql, parametersDataTypes, documentDatabase);
                 }
 

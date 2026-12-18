@@ -82,11 +82,11 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         public static bool TryParse(string sql, int[] parameterTypes, DocumentDatabase documentDatabase, out string rql, out bool hasExplicitProjection)
             => TryParse(sql, parameterTypes, documentDatabase, out rql, out hasExplicitProjection, out _);
 
-        public static bool TryParse(string sql, int[] parameterTypes, DocumentDatabase documentDatabase, out string rql, out bool hasExplicitProjection, out bool includeJsonColumn)
+        public static bool TryParse(string sql, int[] parameterTypes, DocumentDatabase documentDatabase, out string rql, out bool hasExplicitProjection, out IReadOnlyList<string> documentColumns)
         {
             rql = null;
             hasExplicitProjection = false;
-            includeJsonColumn = false;
+            documentColumns = null;
 
             if (Logger.IsDebugEnabled)
                 Logger.Debug($"{nameof(PgSqlToRqlTranslator)}.{nameof(TryParse)} invoked with SQL: {sql}");
@@ -116,9 +116,11 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (stmt?.Stmt?.SelectStmt == null)
                     throw new NotSupportedException("Only SELECT statements are supported.");
 
-                hasExplicitProjection = HasExplicitProjection(stmt.Stmt.SelectStmt);
-                includeJsonColumn = ProjectionIncludesJsonColumn(stmt.Stmt.SelectStmt);
-                rql = TranslateSelectStatement(stmt.Stmt.SelectStmt, documentDatabase);
+                var selectStmt = stmt.Stmt.SelectStmt;
+                hasExplicitProjection = HasExplicitProjection(selectStmt);
+                rql = TranslateSelectStatement(selectStmt, documentDatabase);
+                if (ProjectionIncludesJsonColumn(selectStmt))
+                    documentColumns = BuildDocumentColumns(selectStmt.TargetList, selectStmt.FromClause[0].RangeVar?.Alias?.Aliasname);
                 return LogSuccess(sql, rql);
             }
             catch (NotSupportedException ex)
@@ -1036,6 +1038,15 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 throw ScalarAggregateWithoutGroupBy();
             }
 
+            if (ProjectionIncludesJsonColumn(selectStmt))
+            {
+                if (isDistinct)
+                    throw UnsupportedDistinct();
+
+                BuildDocumentColumns(targets, fromAlias);
+                return null;
+            }
+
             var (projectionFields, projectionAliases, aliasToField) = BuildColumnProjections(targets, fromAlias);
             if (isDistinct && projectionFields.Length != 1)
                 throw UnsupportedDistinct();
@@ -1090,6 +1101,53 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return false;
         }
 
+        private static List<string> BuildDocumentColumns(IReadOnlyList<Node> targetList, string fromAlias)
+        {
+            var columns = new List<string>(targetList.Count);
+            for (int i = 0; i < targetList.Count; i++)
+            {
+                var resTarget = targetList[i].ResTarget;
+                var column = PgSqlAstHelpers.UnwrapTextCastOfColumn(resTarget?.Val);
+                var field = column?.ColumnRef == null ? null : ExtractFieldName(column, fromAlias);
+                if (string.IsNullOrWhiteSpace(field) || field.Contains('.'))
+                    throw new NotSupportedException("The json column is supported only next to top-level document fields, id and json");
+
+                var alias = string.IsNullOrWhiteSpace(resTarget.Name) ? null : resTarget.Name;
+                string name;
+                if (PgSyntheticColumns.IsJsonColumn(field))
+                {
+                    if (i != targetList.Count - 1 || (alias != null && PgSyntheticColumns.IsJsonColumn(alias) == false))
+                        throw new NotSupportedException("The json column is supported only as the last SELECT item, under its own name");
+
+                    if (columns.Count == 0)
+                        throw new NotSupportedException("The json column is supported only next to at least one document field");
+
+                    name = PgSyntheticColumns.Json;
+                }
+                else if (PgSyntheticColumns.IsDocumentIdColumn(field))
+                {
+                    if (alias != null && PgSyntheticColumns.IsDocumentIdColumn(alias) == false)
+                        throw new NotSupportedException("The id column is supported next to the json column only under its own name");
+
+                    name = PgSyntheticColumns.DocumentId;
+                }
+                else
+                {
+                    if (alias != null && string.Equals(alias, field, StringComparison.Ordinal) == false)
+                        throw new NotSupportedException($"A document field next to the json column is supported only under its own name (\"{field}\")");
+
+                    name = field;
+                }
+
+                if (columns.Contains(name))
+                    throw new NotSupportedException($"The column \"{name}\" is selected more than once next to the json column");
+
+                columns.Add(name);
+            }
+
+            return columns;
+        }
+
         // Returns parallel arrays: projectionFields are the RQL expressions, projectionAliases
         // are the SQL `AS <alias>` names (defaulting to the field expression itself when the
         // SQL projection had no explicit alias). QueryData.Fields/Projections renders
@@ -1110,17 +1168,6 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     throw UnsupportedSelectProjection();
 
                 var fieldName = TranslateSelectTargetValue(val, fromAlias);
-                if (fieldName == null)
-                {
-                    if (i != targetList.Count - 1 || (string.IsNullOrWhiteSpace(resTarget.Name) == false && PgSyntheticColumns.IsJsonColumn(resTarget.Name) == false))
-                        throw new NotSupportedException("The json column is supported only as the last SELECT item, under its own name");
-
-                    if (projectionFields.Count == 0)
-                        throw new NotSupportedException("The json column is supported only next to at least one document field");
-
-                    continue; // e.g. PowerBI pseudo-column json()
-                }
-
                 projectionFields.Add(fieldName);
 
                 // Use the SQL `AS <alias>` when explicit; otherwise the field expression itself
@@ -1162,13 +1209,6 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 var fieldName = ExtractFieldName(val, fromAlias);
                 if (string.IsNullOrWhiteSpace(fieldName))
                     throw new NotSupportedException("Unsupported column reference in SELECT projection");
-
-                // Synthetic columns: `json` (or legacy `json()`) is metadata-blob, emitted by
-                // the RQL row writer separately so we drop it from the projection. `id` (or
-                // legacy `id()`) maps to RQL's id() function call regardless of which surface
-                // name the client used.
-                if (PgSyntheticColumns.IsJsonColumn(fieldName))
-                    return null;
 
                 if (PgSyntheticColumns.IsDocumentIdColumn(fieldName))
                     return "id()";

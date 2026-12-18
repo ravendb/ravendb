@@ -128,12 +128,13 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
-        public void ProjectionSelectingJson_SetsIncludeJsonFlag()
+        public void ProjectionSelectingJson_FetchesWholeDocumentsAndReportsTheColumns()
         {
             var sql = "SELECT CAST(\"t\".\"Name\" AS TEXT) AS \"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"";
             Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
-                sql, Array.Empty<int>(), null, out _, out _, out var includeJson));
-            Assert.True(includeJson);
+                sql, Array.Empty<int>(), null, out var rql, out _, out var documentColumns));
+            Assert.Equal("from 'Companies'", rql);
+            Assert.Equal(new[] { "Name", "json" }, documentColumns);
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]
