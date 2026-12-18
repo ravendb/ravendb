@@ -1,20 +1,7 @@
-import { useState, type ReactNode } from "react";
-import {
-    Bot,
-    CircleX,
-    Database,
-    IdCard,
-    Minus,
-    Plus,
-    TriangleAlert,
-    Users,
-    Webhook,
-    type LucideIcon,
-} from "lucide-react";
-import { CopyableCode } from "@/components/data/copyable-code";
+import type { ReactNode } from "react";
+import { Bot, CircleX, Database, IdCard, TriangleAlert, Users, Webhook, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/shadcn/ui/badge";
-import { Button } from "@/components/shadcn/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/shadcn/ui/collapsible";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/shadcn/ui/hover-card";
 import { TooltipProvider } from "@/components/shadcn/ui/tooltip";
 import { Heading, Text } from "@/components/typography";
 import { formatCount, joinList } from "@/lib/format";
@@ -51,12 +38,6 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
         .filter((tool) => describeToolScope(agentScope, tool.query ?? "")?.isUnscoped)
         .map((tool) => tool.name ?? "");
     const failedTools = entry.errors.map((error) => error.tool ?? "a tool");
-    const toolCount = tools.length;
-    const actions = entry.config.actions ?? [];
-    const summary = [
-        formatCount(toolCount, "query tool"),
-        ...(actions.length > 0 ? [formatCount(actions.length, "action")] : []),
-    ].join(", ");
 
     return (
         <li className="flex flex-col divide-y rounded-xl border bg-card">
@@ -86,24 +67,8 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                         </Fact>
                     </div>
                 </div>
-                <Badge variant="outline">{summary}</Badge>
+                <AgentToolsBadge entry={entry} />
             </div>
-            {(tools.length > 0 || actions.length > 0) && (
-                <ul className="flex flex-col gap-2.5 px-4 py-3">
-                    {tools.map((tool) => (
-                        <ToolRow key={tool.name} name={tool.name ?? ""} query={tool.query ?? ""}>
-                            <ToolScopeBadge agentScope={agentScope} query={tool.query ?? ""} />
-                        </ToolRow>
-                    ))}
-                    {actions.map((action) => (
-                        <SummaryRow key={action.name} icon={Webhook} label={action.name ?? ""}>
-                            <Text as="span" variant="muted">
-                                Calls a webhook
-                            </Text>
-                        </SummaryRow>
-                    ))}
-                </ul>
-            )}
             {(unscopedTools.length > 0 || failedTools.length > 0) && (
                 <div className="flex flex-col gap-1.5 px-4 py-3">
                     {unscopedTools.length > 0 && (
@@ -126,36 +91,44 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
     );
 }
 
-/** The operator reads the query to check that it shows no private data, so it opens right in the dialog. */
-function ToolRow({ name, query, children }: { name: string; query: string; children: ReactNode }) {
-    const [isOpen, setIsOpen] = useState(false);
+/** The count opens the list of the agent's tools, each with what its query uses. */
+function AgentToolsBadge({ entry }: { entry: AgentPlanEntry }) {
+    const agentScope = getAgentScope(entry);
+    const tools = entry.config.queries ?? [];
+    const actions = entry.config.actions ?? [];
+    const summary = [
+        formatCount(tools.length, "query tool"),
+        ...(actions.length > 0 ? [formatCount(actions.length, "action")] : []),
+    ].join(", ");
+
+    if (tools.length === 0 && actions.length === 0) {
+        return <Badge variant="outline">{summary}</Badge>;
+    }
 
     return (
-        <li>
-            <Collapsible open={isOpen} onOpenChange={setIsOpen} className="flex flex-col gap-1.5">
-                <div className="flex items-start gap-2">
-                    <Database className="mt-0.75 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                        <Text as="span" variant="label">
-                            {name}
-                        </Text>
-                        {children}
-                    </div>
-                    <CollapsibleTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`${isOpen ? "Hide" : "Show"} the query of ${name}`}
-                        >
-                            {isOpen ? <Minus /> : <Plus />}
-                        </Button>
-                    </CollapsibleTrigger>
-                </div>
-                <CollapsibleContent className="pl-5.5">
-                    <CopyableCode code={query} copyLabel={`Copy the query of ${name}`} language="sql" />
-                </CollapsibleContent>
-            </Collapsible>
-        </li>
+        <HoverCard openDelay={200}>
+            <HoverCardTrigger asChild>
+                <Badge variant="outline" tabIndex={0} className="cursor-default">
+                    {summary}
+                </Badge>
+            </HoverCardTrigger>
+            <HoverCardContent side="bottom" align="end" className="w-auto max-w-sm min-w-64 px-3 py-2.5">
+                <ul aria-label={`Tools of ${entry.name}`} className="flex flex-col gap-2">
+                    {tools.map((tool) => (
+                        <SummaryRow key={tool.name} icon={Database} label={tool.name ?? ""}>
+                            <ToolScopeBadge agentScope={agentScope} query={tool.query ?? ""} />
+                        </SummaryRow>
+                    ))}
+                    {actions.map((action) => (
+                        <SummaryRow key={action.name} icon={Webhook} label={action.name ?? ""}>
+                            <Text as="span" variant="muted">
+                                Calls a webhook
+                            </Text>
+                        </SummaryRow>
+                    ))}
+                </ul>
+            </HoverCardContent>
+        </HoverCard>
     );
 }
 

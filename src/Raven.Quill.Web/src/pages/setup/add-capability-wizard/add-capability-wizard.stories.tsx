@@ -541,7 +541,7 @@ export const PlannerFlow: Story = {
         await userEvent.click(canvas.getByRole("button", { name: "Save agents" }));
 
         const dialog = await screen.findByRole("alertdialog", { name: "Save 1 agent to your app?" });
-        expect(within(dialog).getByText("Uses $customerId")).toBeInTheDocument();
+        expect(within(dialog).getByText(/query tools?$/)).toBeInTheDocument();
         await userEvent.click(within(dialog).getByRole("button", { name: "Save 1 agent" }));
 
         await canvas.findByRole("heading", { name: "1 agent saved" }, { timeout: 5000 });
@@ -789,9 +789,15 @@ export const SaveAgentsConfirm: Story = {
         ).toBeInTheDocument();
         expect(within(dialog).getByText(/Not saved: ListProductsInStock/)).toBeInTheDocument();
 
-        await userEvent.click(within(dialog).getByRole("button", { name: "Show the query of GetMyOrders" }));
-        expect(within(dialog).getByRole("button", { name: "Copy the query of GetMyOrders" })).toBeInTheDocument();
-        expect(within(dialog).getByText("$customerId")).toBeInTheDocument();
+        expect(within(dialog).queryByText("GetMyOrders")).not.toBeInTheDocument();
+
+        const [ordersToolCount] = within(dialog).getAllByText("2 query tools");
+        await userEvent.hover(ordersToolCount);
+        const ordersTools = await screen.findByRole("list", { name: `Tools of ${ORDERS_SCENARIO}` });
+        expect(within(ordersTools).getByText("GetMyOrders")).toBeInTheDocument();
+        expect(within(ordersTools).getByText("Uses $customerId")).toBeInTheDocument();
+        expect(within(ordersTools).getByText("Unscoped")).toBeInTheDocument();
+        expect(within(ordersTools).queryByText(/from "Orders"/)).not.toBeInTheDocument();
     },
 };
 
