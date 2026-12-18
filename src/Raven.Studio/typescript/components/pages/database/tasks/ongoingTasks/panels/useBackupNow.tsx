@@ -1,4 +1,5 @@
 import React from "react";
+import { once } from "lodash";
 import backupNowPeriodicCommand from "commands/database/tasks/backupNowPeriodicCommand";
 import notificationCenter from "common/notifications/notificationCenter";
 import activeDatabaseTracker = require("common/shell/activeDatabaseTracker");
@@ -52,14 +53,7 @@ export function useBackupNow({ taskId, taskName, onStarted }: UseBackupNowProps)
     }
 
     function watchShardedBackup(operationId: number, isFullBackup: boolean) {
-        let isDetailsOpen = false;
-
-        const openDetailsOnce = () => {
-            if (!isDetailsOpen) {
-                isDetailsOpen = true;
-                openOperationDetails(operationId);
-            }
-        };
+        const openDetailsOnce = once(() => openOperationDetails(operationId));
 
         notificationCenter.instance
             .monitorOperation(activeDatabaseTracker.default.database(), operationId, openDetailsOnce)
