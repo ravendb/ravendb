@@ -43,14 +43,6 @@ public sealed class BackupDecisionTracker
 
     private long _summaryVersion;
 
-    private long _failedCount;
-
-    private long _completedCount;
-
-    private BackupDecisionLogSummary.Outcome _latestFailure;
-
-    private BackupDecisionLogSummary.Outcome _latestCompletion;
-
     private DateTime _runnerStartTime;
 
     private DateTime? _serverHeldUntil;
@@ -65,7 +57,7 @@ public sealed class BackupDecisionTracker
     internal void Start()
     {
         _runnerStartTime = DateTime.UtcNow;
-        _runner.ConcurrentBackups.RunningBackupsChanged += _ => OnRunningBackupsChanged();
+        _runner.ConcurrentBackups.RunningBackupsChanged += _ => OnSummaryChanged();
     }
 
     internal static string GetCancelReasonText(string cancelReason)
@@ -88,7 +80,7 @@ public sealed class BackupDecisionTracker
         lock (_decisionEtagLock)
         {
             _serverHeldUntil = heldUntil;
-            decision = _serverDecisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag);
+            decision = _serverDecisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag, out _);
             isNewDecision = decision.Count == 1;
         }
 
@@ -104,15 +96,11 @@ public sealed class BackupDecisionTracker
 
         lock (_decisionEtagLock)
         {
-            var decision = decisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag);
+            var decision = decisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag, out var outcomesChanged);
             isNewDecision = decision.Count == 1;
 
-            if (category is BackupDecisionCategory.Completed or BackupDecisionCategory.Failed)
-            {
-                OnBackupOutcome(backupState, decision);
-                _summaryVersion++;
-                TaskExecutor.CompleteAndReplace(ref _changed);
-            }
+            if (outcomesChanged)
+                OnSummaryChanged();
         }
 
         if (isNewDecision && backupState.Logger.IsInfoEnabled)
@@ -183,30 +171,27 @@ public sealed class BackupDecisionTracker
         }
     }
 
-    private void OnBackupOutcome(DatabaseBackupState backupState, BackupDecision decision)
+    private static void AddTaskOutcomes(BackupDecisionLogSummary.OutcomeSummary total, DatabaseBackupState backupState, BackupDecisionLog.OutcomeSnapshot outcomes, BackupDecisionCategory category)
     {
-        var outcome = new BackupDecisionLogSummary.Outcome
-        {
-            Database = backupState.OriginalDatabaseName,
-            TaskId = backupState.Configuration.TaskId,
-            TaskName = backupState.Configuration.Name,
-            Time = decision.LastTime,
-            Error = decision.Category == BackupDecisionCategory.Failed ? decision.Reason : null
-        };
+        if (outcomes.Count == 0)
+            return;
 
-        if (decision.Category == BackupDecisionCategory.Failed)
+        total.Count += outcomes.Count;
+
+        if (total.Latest == null || outcomes.LastTime > total.Latest.Time)
         {
-            _failedCount++;
-            _latestFailure = outcome;
-        }
-        else
-        {
-            _completedCount++;
-            _latestCompletion = outcome;
+            total.Latest = new BackupDecisionLogSummary.Outcome
+            {
+                Database = backupState.OriginalDatabaseName,
+                TaskId = backupState.Configuration.TaskId,
+                TaskName = backupState.Configuration.Name,
+                Time = outcomes.LastTime,
+                Error = category == BackupDecisionCategory.Failed ? outcomes.Reason : null
+            };
         }
     }
 
-    private void OnRunningBackupsChanged()
+    private void OnSummaryChanged()
     {
         lock (_decisionEtagLock)
         {
@@ -260,6 +245,10 @@ public sealed class BackupDecisionTracker
                     });
                 }
 
+                backupState.GetOutcomes(out var failed, out var completed);
+                AddTaskOutcomes(details.Summary.Failed, backupState, failed, BackupDecisionCategory.Failed);
+                AddTaskOutcomes(details.Summary.Completed, backupState, completed, BackupDecisionCategory.Completed);
+
                 if (filter.MatchesTask(backupState.OriginalDatabaseName, taskId) == false)
                     continue;
 
@@ -299,14 +288,6 @@ public sealed class BackupDecisionTracker
         summary.Running.DatabasesBackingUp = counter.CurrentNumberOfRunningBackups;
         summary.Running.Max = counter.MaxNumberOfConcurrentBackups;
         summary.Running.WaitingForSlot = scheduleSummary.Running.WaitingForSlot;
-
-        lock (_decisionEtagLock)
-        {
-            summary.Failed.Count = _failedCount;
-            summary.Failed.Latest = _latestFailure;
-            summary.Completed.Count = _completedCount;
-            summary.Completed.Latest = _latestCompletion;
-        }
 
         return summary;
     }
