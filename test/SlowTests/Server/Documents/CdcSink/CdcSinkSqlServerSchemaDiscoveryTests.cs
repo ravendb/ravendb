@@ -2,8 +2,10 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Data.SqlClient;
 using Raven.Client.Documents.Operations.CdcSink;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
+using Raven.Client.Documents.Operations.ETL.SQL;
 using Raven.Server.Documents.CdcSink.Schema;
 using Raven.Server.SqlMigration;
 using Tests.Infrastructure;
@@ -195,6 +197,56 @@ namespace SlowTests.Server.Documents.CdcSink
             Assert.Equal("s2", fkB.ReferencedSchema);
             Assert.Equal("parent_b", fkB.ReferencedTable);
             Assert.Equal(new[] { "id_b" }, fkB.ReferencedColumns);
+        }
+
+        [RavenFact(RavenTestCategory.Sinks, MsSqlRequired = true)]
+        public async Task SourceVerification_DbOwnerWithoutViewServerState_Succeeds()
+        {
+            // A db_owner-only login (a common CDC setup) is denied sys.dm_server_services. The SQL Agent
+            // check must treat that as "can't check" instead of failing the whole source verification.
+            using var teardown = WithSqlDatabase(MigrationProvider.MsSQL, out var connectionString, out _, dataSet: null, includeData: false);
+
+            using (var connection = new SqlConnection(connectionString))
+            {
+                connection.Open();
+                using var cmd = new SqlCommand("SELECT CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS int)", connection);
+                if ((int)cmd.ExecuteScalar() == 1)
+                    Assert.Skip("The SQL Server allows Windows logins only, so a SQL login without VIEW SERVER STATE cannot be created.");
+            }
+
+            ExecuteMsSql(connectionString, "CREATE TABLE orders (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100));");
+
+            var login = "cdc_dbowner_" + Guid.NewGuid().ToString("N")[..8];
+            var password = Guid.NewGuid().ToString("N") + "aA1!";
+            ExecuteMsSql(connectionString, $"CREATE LOGIN [{login}] WITH PASSWORD = N'{password}', CHECK_POLICY = OFF;");
+            try
+            {
+                ExecuteMsSql(connectionString, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE db_owner ADD MEMBER [{login}];");
+
+                var dbOwnerConnectionString = new SqlConnectionStringBuilder(connectionString)
+                {
+                    IntegratedSecurity = false,
+                    UserID = login,
+                    Password = password,
+                    Pooling = false
+                }.ConnectionString;
+
+                using var store = GetDocumentStore();
+                var result = await store.Maintenance.SendAsync(new GetCdcSinkSchemaOperation(new SqlConnectionString
+                {
+                    FactoryName = "Microsoft.Data.SqlClient",
+                    ConnectionString = dbOwnerConnectionString
+                }));
+
+                Assert.Empty(result.Errors);
+                Assert.True(result.Success);
+                Assert.True(result.HasPermissionToSetup);
+                Assert.Equal("orders", Assert.Single(result.Tables).SourceTableName);
+            }
+            finally
+            {
+                ExecuteMsSql(connectionString, $"DROP LOGIN [{login}];");
+            }
         }
     }
 }
