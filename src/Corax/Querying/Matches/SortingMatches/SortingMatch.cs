@@ -248,7 +248,7 @@ public unsafe partial struct SortingMatch<TInner> : IQueryMatch
     private static void SortByRandom(ref SortingMatch<TInner> match, Span<long> results)
     {
         var random = new Random(match._orderMetadata.RandomSeed);
-        var take = Math.Min(match._take, results.Length);
+        var take = match._take < 0 ? results.Length : Math.Min(match._take, results.Length);
         while (match._results.Count < take)
         {
             int index = random.Next(match._results.Count, results.Length);
