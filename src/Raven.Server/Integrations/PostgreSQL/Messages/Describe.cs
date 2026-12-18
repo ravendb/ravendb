@@ -40,10 +40,18 @@ namespace Raven.Server.Integrations.PostgreSQL.Messages
         protected override async Task HandleMessage(PgTransaction transaction, MessageBuilder messageBuilder, PipeWriter writer, CancellationToken token)
         {
             if (transaction.State == TransactionState.Idle)
-                throw new PgErrorException(PgErrorCodes.NoActiveSqlTransaction,
-                    "Describe message was received when no transaction is taking place.");
+            {
+                if (PgObjectType != PgObjectType.PreparedStatement
+                    || transaction.TryActivateNamedStatement(ObjectName) == false)
+                {
+                    throw new PgErrorException(PgErrorCodes.NoActiveSqlTransaction,
+                        "Describe message was received when no transaction is taking place.");
+                }
+            }
 
-            var (schema, parameterDataTypes) = await transaction.Describe();
+            var (schema, parameterDataTypes) = PgObjectType == PgObjectType.PreparedStatement && string.IsNullOrEmpty(ObjectName) == false
+                ? await transaction.DescribeNamedStatement(ObjectName)
+                : await transaction.Describe();
 
             if (PgObjectType == PgObjectType.PreparedStatement)
             {

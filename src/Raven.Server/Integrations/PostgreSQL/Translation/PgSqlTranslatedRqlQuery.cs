@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Raven.Server.Documents;
 using Raven.Server.Integrations.PostgreSQL.Messages;
 using Raven.Server.Integrations.PostgreSQL.PowerBI;
+using Raven.Server.Integrations.PostgreSQL.Types;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
@@ -17,20 +19,34 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
     internal sealed class PgSqlTranslatedRqlQuery : RqlQuery
     {
         private readonly IReadOnlyList<ConstProjection> _constProjections;
+        private readonly IReadOnlyList<string> _documentColumns;
 
-        public PgSqlTranslatedRqlQuery(string queryString, int[] parametersDataTypes, DocumentDatabase documentDatabase, int? limit = null, IReadOnlyList<ConstProjection> constProjections = null)
+        public PgSqlTranslatedRqlQuery(string queryString, int[] parametersDataTypes, DocumentDatabase documentDatabase, int? limit = null, IReadOnlyList<ConstProjection> constProjections = null, IReadOnlyList<string> documentColumns = null)
             : base(queryString, parametersDataTypes, documentDatabase, limit)
         {
             _constProjections = constProjections is { Count: > 0 } ? constProjections : null;
+            _documentColumns = documentColumns;
         }
 
-        protected override bool IncludeDocumentIdColumn => false;
+        protected override bool IncludeDocumentIdColumn => _documentColumns?.Contains(PgSyntheticColumns.DocumentId) == true;
 
-        protected override bool IncludePowerBIJsonColumn => false;
+        protected override bool IncludeJsonColumn => _documentColumns != null;
 
         protected override async Task<ICollection<PgColumn>> GenerateSchema()
         {
             await base.GenerateSchema();
+
+            if (_documentColumns != null && Columns.Count > 0)
+            {
+                var discovered = new Dictionary<string, PgColumn>(Columns);
+                Columns.Clear();
+                foreach (var name in _documentColumns)
+                {
+                    var index = (short)Columns.Count;
+                    var pgType = discovered.TryGetValue(name, out var column) ? column.PgType : PgText.Default;
+                    Columns[name] = new PgColumn(name, index, pgType, GetResultsFormat(index));
+                }
+            }
 
             if (_constProjections != null)
             {
@@ -40,7 +56,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                         continue;
                     if (Columns.ContainsKey(cp.ColumnName))
                         continue;
-                    Columns[cp.ColumnName] = new PgColumn(cp.ColumnName, (short)Columns.Count, cp.PgType, GetDefaultResultsFormat());
+                    Columns[cp.ColumnName] = new PgColumn(cp.ColumnName, (short)Columns.Count, cp.PgType, GetResultsFormat((short)Columns.Count));
                 }
             }
 

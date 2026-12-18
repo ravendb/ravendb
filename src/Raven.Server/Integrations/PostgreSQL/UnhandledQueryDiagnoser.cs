@@ -80,6 +80,12 @@ namespace Raven.Server.Integrations.PostgreSQL
                 return true;
             }
 
+            if (TryGetSumOverGroupKey(outer, depth: 0, out var summedKey))
+            {
+                message = $"sum(\"{summedKey}\") over the GROUP BY key \"{summedKey}\" is not supported. RavenDB's map-reduce resolves an aggregate over a grouping column to the key itself, so the query would return each key's value instead of its sum. Group by a different column, or compute the sum client-side as the key multiplied by count(*).";
+                return true;
+            }
+
             if (HasCountOverColumn(outer))
             {
                 message = "count(<column>) is not supported — only count(*). PostgreSQL counts the non-NULL values of the named column, while RavenDB's count() returns the group's total row count and ignores the argument, so the two disagree for every document that is missing the field. Use count(*) for the row count, or compute the non-null count client-side.";
@@ -91,12 +97,6 @@ namespace Raven.Server.Integrations.PostgreSQL
             if (HasDistinctFromPredicate(outer))
             {
                 message = "IS DISTINCT FROM / IS NOT DISTINCT FROM (and NULLIF used as a predicate) are not supported. PostgreSQL builds them from a plain `=` operator that differs only in how it treats NULL, and RavenDB does not distinguish a stored null from a missing field, so neither form can be translated without changing which documents match. Combine `=` / `!=` with an explicit `IS NULL` / `IS NOT NULL` check, or run the query as RQL.";
-                return true;
-            }
-
-            if (TryGetUnsupportedSortModifier(outer, out var sortModifier))
-            {
-                message = $"ORDER BY ... {sortModifier} is not supported. RavenDB orders missing and null values by its own rule, which is not guaranteed to match PostgreSQL's, and RQL cannot express a per-key null placement or a sort driven by an operator — so the clause is rejected rather than silently sorted a different way. Drop the clause if the default ordering will do, or sort the rows client-side.";
                 return true;
             }
 
@@ -116,9 +116,16 @@ namespace Raven.Server.Integrations.PostgreSQL
             if (TryDiagnoseLike(outer, out message))
                 return true;
 
+            if (TryGetExpressionGroupKey(outer, out var groupKeyColumn))
+            {
+                var over = groupKeyColumn == null ? "" : $" over \"{groupKeyColumn}\"";
+                message = $"GROUP BY on a computed expression{over} has no RQL form. RavenDB's map-reduce groups by the values stored in the documents, so every GROUP BY key has to be a plain column. BI tools such as Tableau send such an expression for YEAR, QUARTER, MONTH and the other date parts, for truncated dates and for calculated fields. Store the value you group by (for example the order year) as its own document field and group by that column.";
+                return true;
+            }
+
             if (outer.HavingClause != null)
             {
-                message = "SQL HAVING is not supported. RavenDB filters aggregated groups with a post-reduction predicate the bridge doesn't translate yet — fetch the grouped rows without HAVING and apply the threshold client-side.";
+                message = "HAVING translates to RavenDB's post-reduction group filter, which compares the count(*) and sum(<column>) aggregates listed in the SELECT clause, and the GROUP BY keys, using =, <>, <, <=, >, >=, IN and BETWEEN. Add the aggregate you filter on to the SELECT list and express the condition in that form, or run the query as RQL.";
                 return true;
             }
 
@@ -130,8 +137,18 @@ namespace Raven.Server.Integrations.PostgreSQL
                 return true;
             }
 
+            if (TryGetUnsupportedSortModifier(outer, out var sortModifier))
+            {
+                message = sortModifier == NullsPlacementModifier
+                    ? "ORDER BY ... NULLS FIRST / NULLS LAST translates only where it matches RavenDB's own null ordering: NULLS FIRST on an ascending text column, NULLS LAST on a descending text column, and any placement on a count(*) or sum(<column>) aggregate. Numeric columns and the opposite placements have no RQL form, so the clause is rejected rather than silently sorted a different way. Drop the clause, or use the placement RavenDB applies."
+                    : $"ORDER BY ... {sortModifier} is not supported. RQL cannot express a sort driven by an operator, so the clause is rejected rather than silently sorted a different way. Drop the clause if the default ordering will do, or sort the rows client-side.";
+                return true;
+            }
+
             return false;
         }
+
+        private const string NullsPlacementModifier = "NULLS FIRST / NULLS LAST";
 
         // Reports the first LIKE / ILIKE whose pattern shape has no correct RQL form. Supported shapes
         // return false so a query that failed for an unrelated reason keeps its own diagnosis.
@@ -549,13 +566,59 @@ namespace Raven.Server.Integrations.PostgreSQL
                     continue;
 
                 if (sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
-                    modifier = "NULLS FIRST / NULLS LAST";
+                    modifier = NullsPlacementModifier;
                 else if (sortBy.SortbyDir == SortByDir.SortbyUsing)
                     modifier = "USING <operator>";
                 else
                     continue;
 
                 return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryGetSumOverGroupKey(SelectStmt selectStmt, int depth, out string column)
+        {
+            column = null;
+            if (selectStmt == null || depth >= MaxJoinSearchDepth)
+                return false;
+
+            if (selectStmt.GroupClause is { Count: > 0 } groupClause && selectStmt.TargetList is { Count: > 0 } targets)
+            {
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var node in groupClause)
+                {
+                    var key = node;
+                    if (key?.AConst?.Ival is { } ordinal && ordinal.Ival >= 1 && ordinal.Ival <= targets.Count)
+                        key = targets[ordinal.Ival - 1]?.ResTarget?.Val;
+
+                    if (key != null && PgSqlAstHelpers.UnwrapTextCastOfColumn(key).ColumnRef?.Fields is { Count: > 0 } keyFields && keyFields[^1]?.String?.Sval is { } keyName)
+                        keys.Add(keyName);
+                }
+
+                foreach (var t in targets)
+                {
+                    var funcCall = t?.ResTarget?.Val?.FuncCall;
+                    var name = funcCall?.Funcname is { Count: > 0 } funcName ? funcName[^1]?.String?.Sval : null;
+                    if (string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) == false || funcCall.Args is not { Count: 1 } args)
+                        continue;
+
+                    if (args[0]?.ColumnRef?.Fields is { Count: > 0 } fields && fields[^1]?.String?.Sval is { } field && keys.Contains(field))
+                    {
+                        column = field;
+                        return true;
+                    }
+                }
+            }
+
+            if (selectStmt.FromClause == null)
+                return false;
+
+            foreach (var item in selectStmt.FromClause)
+            {
+                if (item?.RangeSubselect?.Subquery?.SelectStmt is { } inner && TryGetSumOverGroupKey(inner, depth + 1, out column))
+                    return true;
             }
 
             return false;
@@ -652,6 +715,63 @@ namespace Raven.Server.Integrations.PostgreSQL
                     return false;
             }
             return true;
+        }
+
+        private static bool TryGetExpressionGroupKey(SelectStmt selectStmt, out string column)
+        {
+            column = null;
+
+            if (selectStmt.GroupClause is not { Count: > 0 } groupClause)
+                return false;
+
+            foreach (var node in groupClause)
+            {
+                var key = node;
+                if (key?.AConst?.Ival is { } ordinal && selectStmt.TargetList is { } targets && ordinal.Ival >= 1 && ordinal.Ival <= targets.Count)
+                    key = targets[ordinal.Ival - 1]?.ResTarget?.Val;
+
+                if (key == null || PgSqlAstHelpers.UnwrapTextCastOfColumn(key).ColumnRef != null)
+                    continue;
+
+                column = FindFirstColumnName(key, depth: 0);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string FindFirstColumnName(Node node, int depth)
+        {
+            if (node == null || depth > MaxJoinSearchDepth)
+                return null;
+
+            if (node.ColumnRef?.Fields is { Count: > 0 } fields)
+                return fields[^1]?.String?.Sval;
+
+            var children = new List<Node>();
+            if (node.FuncCall?.Args is { } args)
+                children.AddRange(args);
+            if (node.TypeCast?.Arg is { } castArg)
+                children.Add(castArg);
+            if (node.AExpr is { } aExpr)
+                children.AddRange(new[] { aExpr.Lexpr, aExpr.Rexpr });
+            if (node.CaseExpr is { } caseExpr)
+            {
+                children.Add(caseExpr.Arg);
+                foreach (var when in caseExpr.Args)
+                    children.AddRange(new[] { when?.CaseWhen?.Expr, when?.CaseWhen?.Result });
+                children.Add(caseExpr.Defresult);
+            }
+            if (node.CoalesceExpr?.Args is { } coalesceArgs)
+                children.AddRange(coalesceArgs);
+
+            foreach (var child in children)
+            {
+                if (FindFirstColumnName(child, depth + 1) is { } name)
+                    return name;
+            }
+
+            return null;
         }
 
         private static bool IsAggregateFunctionName(string name)

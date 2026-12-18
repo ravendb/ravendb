@@ -452,17 +452,12 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
             if (TryGetSimplePublicRangeVarSelect(queryText, out var selectStmt) == false)
                 return false;
 
-            if (PgSqlToRqlTranslator.TryParse(queryText, parametersDataTypes, documentDatabase, out var rql) == false)
+            if (PgSqlToRqlTranslator.TryParse(queryText, parametersDataTypes, documentDatabase, out var rql, out _, out var documentColumns) == false)
                 return false;
 
-            // Route to PowerBIRqlQuery only when the shape wants the synthetic id/json columns
-            // (see WantsPowerBISyntheticColumns); otherwise PgSqlTranslatedRqlQuery keeps the
-            // RowDescription column-for-column.
-            var wantsSyntheticColumns = WantsPowerBISyntheticColumns(selectStmt);
-
-            pgQuery = wantsSyntheticColumns
+            pgQuery = documentColumns == null && WantsPowerBISyntheticColumns(selectStmt)
                 ? new PowerBIRqlQuery(rql, parametersDataTypes, documentDatabase, replaces: null, limit: null)
-                : new PgSqlTranslatedRqlQuery(rql, parametersDataTypes, documentDatabase);
+                : new PgSqlTranslatedRqlQuery(rql, parametersDataTypes, documentDatabase, documentColumns: documentColumns);
             return true;
         }
 
