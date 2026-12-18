@@ -49,6 +49,7 @@ using Raven.Server.Documents.Indexes.Analysis;
 using Raven.Server.Documents.Indexes.Sorting;
 using Raven.Server.Documents.Operations;
 using Raven.Server.Documents.PeriodicBackup;
+using Raven.Server.Documents.PeriodicBackup.Restore;
 using Raven.Server.Documents.TcpHandlers;
 using Raven.Server.Exceptions;
 using Raven.Server.Integrations.PostgreSQL.Commands;
@@ -1127,6 +1128,23 @@ namespace Raven.Server.ServerWide
                 if (_engine.StateMachine.Read(context, Constants.Configuration.ClientId, out long clientConfigEtag) != null)
                     LastClientConfigurationIndex = clientConfigEtag;
             }
+
+            Task.Run(async () =>
+                {
+                    try
+                    {
+                        await RestoreUtils.DeleteDatabasesOfInterruptedRestoresAsync(this);
+                    }
+                    catch (Exception e)
+                    {
+                        if (ServerShutdown.IsCancellationRequested)
+                            return;
+
+                        if (Logger.IsOperationsEnabled)
+                            Logger.Operations("Failed to delete the databases of interrupted restores", e);
+                    }
+                },
+                ServerShutdown);
 
             _clusterMaintenanceSetupTask = PoolOfThreads.GlobalRavenThreadPool.LongRunning(x =>
                 ClusterMaintenanceSetupTask(), null, ThreadNames.ForClusterMaintenanceSetupTask("Cluster Maintenance Setup Task"));

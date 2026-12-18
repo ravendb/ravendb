@@ -42,8 +42,9 @@ namespace Raven.Server.Documents.PeriodicBackup.Restore
 
         public async Task<List<string>> GetFilesForRestore()
         {
-            var prefix = string.IsNullOrEmpty(_remoteFolderName) ? "" : _remoteFolderName.TrimEnd('/');
-            var allObjects = await _client.ListObjectsAsync(prefix, delimiter: null);
+            // take only the files directly inside the backup folder, not the ones in its sub-folders (RavenDB-22550)
+            var prefix = string.IsNullOrEmpty(_remoteFolderName) ? "" : _remoteFolderName.TrimEnd('/') + "/";
+            var allObjects = await _client.ListObjectsAsync(prefix, delimiter: "/");
             var result = new List<string>();
             foreach (var obj in allObjects)
             {

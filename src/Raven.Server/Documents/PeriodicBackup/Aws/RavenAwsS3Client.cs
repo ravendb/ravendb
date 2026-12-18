@@ -228,7 +228,8 @@ namespace Raven.Server.Documents.PeriodicBackup.Aws
                 }
                 else
                 {
-                    if (response.KeyCount > 0)
+                    // with a delimiter, KeyCount also counts the common prefixes, so S3Objects can be null even when KeyCount > 0
+                    if (response.S3Objects != null)
                     {
                         result.FileInfoDetails = response
                             .S3Objects
