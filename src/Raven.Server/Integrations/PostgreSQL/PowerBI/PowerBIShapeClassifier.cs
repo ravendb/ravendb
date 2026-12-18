@@ -22,9 +22,12 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
 
             foreach (var agg in aggregates)
             {
-                if (string.IsNullOrWhiteSpace(agg.FunctionName) ||
-                    string.IsNullOrWhiteSpace(agg.FieldName) ||
+                if (agg.Translatable == false ||
+                    string.IsNullOrWhiteSpace(agg.FunctionName) ||
                     string.IsNullOrWhiteSpace(agg.OutputColumn))
+                    return false;
+
+                if (string.IsNullOrWhiteSpace(agg.FieldName) && string.Equals(agg.FunctionName, "count", StringComparison.OrdinalIgnoreCase) == false)
                     return false;
 
                 if (IsSupportedGroupedAggregateFunction(agg.FunctionName) == false)

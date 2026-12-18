@@ -57,6 +57,38 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
             Assert.Contains("over the GROUP BY key \"Freight\"", error.Message);
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql | RavenTestCategory.PowerBi, LicenseRequired = true)]
+        [InlineData("select \"_\".\"Company\", \"_\".\"a0\" from (select \"rows\".\"Company\" as \"Company\", count(1) as \"a0\" from (from Orders) \"rows\" group by \"Company\") \"_\" limit 1000")]
+        [InlineData("select \"_\".\"Company\", \"_\".\"a0\" from (select \"rows\".\"Company\" as \"Company\", count(*) as \"a0\" from (select \"Company\" from \"public\".\"Orders\" \"$Table\") \"rows\" group by \"Company\") \"_\" where not \"_\".\"a0\" is null limit 1000001")]
+        [InlineData("select \"_\".\"Freight\", \"_\".\"a0\" from (select \"rows\".\"Freight\" as \"Freight\", count(1) as \"a0\" from (from Orders) \"rows\" group by \"Freight\") \"_\" limit 1000")]
+        public async Task Count_of_rows_returns_the_count_per_key(string sql)
+        {
+            using var store = GetDocumentStore();
+            await Seed(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (type, rows) = await RunWarm(sql, store, database);
+
+            Assert.Equal(nameof(PowerBIDirectQuery), type);
+            Assert.Equal(sql.Contains("\"Freight\" as \"Freight\"") ? "1/2,3/4" : "big/4,small/2", Format(rows));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql | RavenTestCategory.PowerBi, LicenseRequired = true)]
+        [InlineData("count(distinct \"rows\".\"Freight\")")]
+        [InlineData("sum(\"rows\".\"Freight\") filter (where \"rows\".\"Freight\" > 1)")]
+        [InlineData("sum(1)")]
+        [InlineData("count(null)")]
+        public async Task Aggregate_without_an_exact_rql_form_returns_a_pg_error(string aggregate)
+        {
+            using var store = GetDocumentStore();
+            await Seed(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var sql = $"select \"_\".\"Company\", \"_\".\"a0\" from (select \"rows\".\"Company\" as \"Company\", {aggregate} as \"a0\" from (select \"Company\", \"Freight\" from \"public\".\"Orders\" \"$Table\") \"rows\" group by \"Company\") \"_\" limit 1000";
+
+            Assert.Throws<PgErrorException>(() => PgQuery.CreateInstance(sql, Array.Empty<int>(), database, session: null));
+        }
+
         private static async Task Seed(IDocumentStore store)
         {
             using var session = store.OpenAsyncSession();
