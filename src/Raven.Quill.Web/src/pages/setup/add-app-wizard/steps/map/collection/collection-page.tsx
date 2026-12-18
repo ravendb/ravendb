@@ -159,7 +159,11 @@ function CollectionActions({ collection }: { collection: PlanCollection }) {
                 </Button>
             )}
             <Button variant="outline" disabled={!canEdit} onClick={toggleRemoval}>
-                {isRemoving ? <Undo2 data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}
+                {isRemoving ? (
+                    <Undo2 data-icon="inline-start" />
+                ) : (
+                    <Trash2 data-icon="inline-start" className="text-destructive" />
+                )}
                 {isRemoving ? "Keep in the plan" : "Remove"}
             </Button>
         </div>

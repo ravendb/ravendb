@@ -111,7 +111,11 @@ function PlannedAgent({ entry }: { entry: AgentPlanEntry }) {
                         )}
                         <PlannedAgentTestButton entry={entry} size="default" />
                         <Button variant="outline" disabled={!canEdit} onClick={() => toggleRemoval(entry.name)}>
-                            {isRemoved ? <Undo2 data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}
+                            {isRemoved ? (
+                                <Undo2 data-icon="inline-start" />
+                            ) : (
+                                <Trash2 data-icon="inline-start" className="text-destructive" />
+                            )}
                             {isRemoved ? "Keep in the plan" : "Remove"}
                         </Button>
                     </>

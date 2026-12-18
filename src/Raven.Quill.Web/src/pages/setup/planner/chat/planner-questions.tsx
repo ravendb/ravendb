@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent, type Ref } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, type FieldErrors } from "react-hook-form";
-import { ArrowRight, ChevronLeft, ChevronRight, Sparkle, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { FormRadioList } from "@/components/form/form-radio-list";
 import { FormTextarea } from "@/components/form/form-textarea";
 import { Button } from "@/components/shadcn/ui/button";
@@ -99,7 +99,6 @@ export function PlannerQuestions({
             onKeyDown={pickByNumber}
         >
             <div className="flex items-center gap-2">
-                <Sparkle className="size-3 shrink-0 text-primary-strong" aria-hidden="true" />
                 <Text variant="muted" as="span">
                     {questions.length === 1 ? `${asker} has a question` : `${asker} has ${questions.length} questions`}
                 </Text>
@@ -214,7 +213,6 @@ export function PlannerQuestionsReminder({
 }) {
     return (
         <div className="flex flex-wrap items-center gap-x-2 px-1">
-            <Sparkle className="size-3 shrink-0 text-primary-strong" aria-hidden="true" />
             <Text variant="muted" as="span">
                 {questionCount === 1
                     ? `${asker} still has a question.`

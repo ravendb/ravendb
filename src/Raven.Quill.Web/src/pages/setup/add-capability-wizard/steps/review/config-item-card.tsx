@@ -55,8 +55,8 @@ export function ConfigItemCard({
                         paths={[path]}
                         onError={() => setIsExpanded(true)}
                     />
-                    <Button variant="destructive" size="icon-sm" aria-label="Remove" onClick={onRemove}>
-                        <Trash2 />
+                    <Button variant="ghost" size="icon-sm" aria-label="Remove" onClick={onRemove}>
+                        <Trash2 className="text-destructive" />
                     </Button>
                     <Button
                         variant="ghost"

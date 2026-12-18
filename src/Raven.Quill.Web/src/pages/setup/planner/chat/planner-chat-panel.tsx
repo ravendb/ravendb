@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PanelRightClose, Sparkle } from "lucide-react";
+import { PanelRightClose } from "lucide-react";
 import { Button } from "@/components/shadcn/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/shadcn/ui/tooltip";
 import { Heading, Text } from "@/components/typography";
@@ -19,13 +19,7 @@ export function PlannerChatPanel({
 }) {
     return (
         <aside aria-label="Chat" className="flex h-full min-h-0 flex-col bg-surface2">
-            <div className="flex min-h-13 items-center gap-2.5 border-b py-2 pr-2 pl-3.5">
-                <span
-                    aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-badge-default-bg text-primary-strong"
-                >
-                    <Sparkle className="size-3.5" />
-                </span>
+            <div className="flex min-h-13 items-center gap-2.5 border-b py-2 pr-2 pl-4">
                 <div className="flex min-w-0 flex-1 flex-col">
                     <Heading as="h2" variant="label" className="truncate">
                         {title}
