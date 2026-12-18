@@ -184,6 +184,101 @@ namespace AnalyzersTests.Generators
         }
 
         [RavenFact(RavenTestCategory.Core)]
+        public void Fill_methods_accept_types_a_reader_cannot_create()
+        {
+            const string source = """
+                using Sparrow.Json;
+
+                namespace App
+                {
+                    public abstract class Shape
+                    {
+                        public string Name { get; set; }
+                    }
+
+                    public class Point
+                    {
+                        public Point(string label)
+                        {
+                            Label = label;
+                        }
+
+                        public string Label { get; set; }
+                    }
+
+                    public class Secret
+                    {
+                        private Secret()
+                        {
+                        }
+
+                        public string Text { get; set; }
+                    }
+
+                    internal sealed partial class Readers : JsonDeserializationBase
+                    {
+                        [BlittableJsonDeserializer]
+                        public static partial void Fill(BlittableJsonReaderObject json, Shape shape);
+
+                        [BlittableJsonDeserializer]
+                        public static partial void Fill(BlittableJsonReaderObject json, Point point);
+
+                        [BlittableJsonDeserializer]
+                        public static partial void Fill(BlittableJsonReaderObject json, Secret secret);
+                    }
+                }
+                """;
+
+            (Compilation output, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains("shape.Name = name;", generated);
+            Assert.Contains("point.Label = label;", generated);
+            Assert.Contains("secret.Text = text;", generated);
+            Assert.DoesNotContain("NotSupportedException", generated);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
+        public void Abstract_type_that_is_also_filled_is_reported_where_it_is_created()
+        {
+            const string source = """
+                using System.Collections.Generic;
+                using Sparrow.Json;
+
+                namespace App
+                {
+                    public abstract class Shape
+                    {
+                        public string Name { get; set; }
+                    }
+
+                    public class Drawing
+                    {
+                        public List<Shape> Shapes { get; set; }
+                    }
+
+                    internal sealed partial class Readers : JsonDeserializationBase
+                    {
+                        [BlittableJsonDeserializer]
+                        public static partial void Fill(BlittableJsonReaderObject json, Shape shape);
+
+                        [BlittableJsonDeserializer]
+                        public static partial Drawing Drawing(BlittableJsonReaderObject json);
+                    }
+                }
+                """;
+
+            (_, ImmutableArray<Diagnostic> diagnostics, string? generated) = Run(source);
+
+            Diagnostic diagnostic = Assert.Single(diagnostics);
+            Assert.Equal("RDBJSON003", diagnostic.Id);
+            Assert.Contains("it is abstract", diagnostic.GetMessage());
+            Assert.Equal("Drawing", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+            Assert.Contains("shape.Name = name;", generated);
+        }
+
+        [RavenFact(RavenTestCategory.Core)]
         public void Private_setter_is_reported_with_the_type_that_declares_it()
         {
             const string source = """

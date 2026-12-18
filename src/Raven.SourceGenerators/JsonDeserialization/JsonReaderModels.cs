@@ -49,7 +49,11 @@ internal enum ReaderKind
     FillFromBlittableJson
 }
 
-internal sealed record ReaderProblem(ProblemKind Kind, string Message);
+/// <param name="Creation">
+/// Set when the problem is in creating the object, such as an abstract type or a missing constructor. A method that fills an
+/// object gets one the caller created, so it is not affected.
+/// </param>
+internal sealed record ReaderProblem(ProblemKind Kind, string Message, bool Creation = false);
 
 internal enum ProblemKind
 {

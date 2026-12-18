@@ -193,25 +193,19 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
             return Result();
         }
 
+        // The members are planned even when the type cannot be created: a method that fills an object of the type only sets them.
+        // The emitter reports these problems only where it creates the object.
         if (named.TypeKind == TypeKind.Class)
         {
-            if (named.IsAbstract)
-            {
-                problems.Add(Unsupported("it is abstract"));
-                return Result();
-            }
-
             IMethodSymbol? constructor = named.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
-            if (constructor == null)
-            {
-                problems.Add(Unsupported(named.DeclaringSyntaxReferences.IsEmpty
+            if (named.IsAbstract)
+                problems.Add(CannotCreate(Unsupported("it is abstract")));
+            else if (constructor == null)
+                problems.Add(CannotCreate(Unsupported(named.DeclaringSyntaxReferences.IsEmpty
                     ? "it has no parameterless constructor that is visible here, a private one in another assembly is not, make it internal"
-                    : "it has no parameterless constructor"));
-                return Result();
-            }
-
-            if (compilation.IsSymbolAccessibleWithin(constructor, within) == false)
-                problems.Add(Inaccessible($"the parameterless constructor of '{named.ToDisplayString()}' is not accessible, make it internal"));
+                    : "it has no parameterless constructor")));
+            else if (compilation.IsSymbolAccessibleWithin(constructor, within) == false)
+                problems.Add(CannotCreate(Inaccessible($"the parameterless constructor of '{named.ToDisplayString()}' is not accessible, make it internal")));
         }
 
         if (named.TypeKind == TypeKind.Enum)
@@ -613,6 +607,8 @@ internal sealed class ReaderPlanner(Compilation compilation, INamedTypeSymbol wi
     private static ReaderProblem Unsupported(string message) => new(ProblemKind.Unsupported, message);
 
     private static ReaderProblem Inaccessible(string message) => new(ProblemKind.Inaccessible, message);
+
+    private static ReaderProblem CannotCreate(ReaderProblem problem) => problem with { Creation = true };
 }
 
 internal static class Symbols

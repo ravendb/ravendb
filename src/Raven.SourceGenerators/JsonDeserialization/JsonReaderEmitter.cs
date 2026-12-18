@@ -43,6 +43,7 @@ internal static class JsonReaderEmitter
     {
         private readonly Dictionary<string, ReaderModel> _readers = new(StringComparer.Ordinal);
         private readonly Dictionary<string, RootModel> _firstRootReaching = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, RootModel> _firstRootCreating = new(StringComparer.Ordinal);
         private readonly Dictionary<string, RootModel> _owners = new(StringComparer.Ordinal);
         private readonly List<string> _withBody = new();
         private readonly List<string> _filled = new();
@@ -74,11 +75,16 @@ internal static class JsonReaderEmitter
             {
                 foreach (ReaderModel reader in root.Readers)
                 {
-                    if (_readers.ContainsKey(reader.TypeKey))
-                        continue;
+                    if (_readers.ContainsKey(reader.TypeKey) == false)
+                    {
+                        _readers[reader.TypeKey] = reader;
+                        _firstRootReaching[reader.TypeKey] = root;
+                    }
 
-                    _readers[reader.TypeKey] = reader;
-                    _firstRootReaching[reader.TypeKey] = root;
+                    // A method that fills an object creates none of its type, only of the types of its members.
+                    bool creates = root.Fills == false || reader.TypeKey != root.TypeKey;
+                    if (creates && _firstRootCreating.ContainsKey(reader.TypeKey) == false)
+                        _firstRootCreating[reader.TypeKey] = root;
                 }
 
                 // The first method declared directly in the top-level type holds the reader of its type, the others call it.
@@ -110,16 +116,19 @@ internal static class JsonReaderEmitter
             }
 
             foreach (string key in _filled)
-                RequireConverters(_readers[key]);
+                RequireConverters(FillProblems(_readers[key]).Any(), _readers[key]);
 
             while (pending.Count > 0)
-                RequireConverters(_readers[pending.Dequeue()]);
+            {
+                ReaderModel reader = _readers[pending.Dequeue()];
+                RequireConverters(reader.Problems.Count > 0, reader);
+            }
 
             return;
 
-            void RequireConverters(ReaderModel reader)
+            void RequireConverters(bool hasProblems, ReaderModel reader)
             {
-                if (reader.Problems.Count > 0)
+                if (hasProblems)
                     return;
 
                 foreach (MemberModel member in reader.Members)
@@ -179,17 +188,23 @@ internal static class JsonReaderEmitter
             return candidate;
         }
 
+        // A type that is only filled is never created here, so the problems in creating it do not count.
+        private static IEnumerable<ReaderProblem> FillProblems(ReaderModel reader) => reader.Problems.Where(p => p.Creation == false);
+
         private void ReportProblems()
         {
             foreach (string key in _withBody.Concat(_filled.Where(key => _withBody.Contains(key) == false)))
             {
-                foreach (ReaderProblem problem in _readers[key].Problems)
+                ReaderModel reader = _readers[key];
+                foreach (ReaderProblem problem in _withBody.Contains(key) ? reader.Problems : FillProblems(reader))
                 {
                     DiagnosticDescriptor descriptor = problem.Kind == ProblemKind.Inaccessible
                         ? BlittableJsonDeserializerDiagnostics.InaccessibleMember
                         : BlittableJsonDeserializerDiagnostics.UnsupportedType;
 
-                    context.ReportDiagnostic(Diagnostic.Create(descriptor, _firstRootReaching[key].Location.ToLocation(), Readable(key), problem.Message));
+                    // A filled type that holds itself, as a tree node does, is created by the method that fills it.
+                    RootModel root = problem.Creation && _firstRootCreating.TryGetValue(key, out RootModel? creating) ? creating : _firstRootReaching[key];
+                    context.ReportDiagnostic(Diagnostic.Create(descriptor, root.Location.ToLocation(), Readable(key), problem.Message));
                 }
             }
         }
@@ -310,10 +325,11 @@ internal static class JsonReaderEmitter
         private void WriteFill(RootModel root, string qualifier)
         {
             ReaderModel reader = _readers[root.TypeKey];
+            List<ReaderProblem> problems = FillProblems(reader).ToList();
             Open();
 
-            if (reader.Problems.Count > 0)
-                ThrowProblems(reader);
+            if (problems.Count > 0)
+                ThrowProblems(reader.TypeKey, problems);
             else if (reader.Kind == ReaderKind.FillFromBlittableJson)
                 Line($"((global::Sparrow.Json.IFillFromBlittableJson){root.TargetName}).FillFromBlittableJson({root.ParameterName});");
             else
@@ -323,9 +339,9 @@ internal static class JsonReaderEmitter
         }
 
         // The build already fails with the diagnostics reported for these problems.
-        private void ThrowProblems(ReaderModel reader)
+        private void ThrowProblems(string typeKey, IEnumerable<ReaderProblem> problems)
         {
-            string message = $"Could not build json parser for {Readable(reader.TypeKey)}: {string.Join("; ", reader.Problems.Select(p => p.Message))}";
+            string message = $"Could not build json parser for {Readable(typeKey)}: {string.Join("; ", problems.Select(p => p.Message))}";
             Line($"throw new global::System.NotSupportedException({SymbolDisplay.FormatLiteral(message, quote: true)});");
         }
 
@@ -336,7 +352,7 @@ internal static class JsonReaderEmitter
 
             if (reader.Problems.Count > 0)
             {
-                ThrowProblems(reader);
+                ThrowProblems(typeKey, reader.Problems);
                 Close();
                 return;
             }
