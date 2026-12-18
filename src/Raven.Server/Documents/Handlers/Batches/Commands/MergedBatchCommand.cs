@@ -437,6 +437,7 @@ public sealed class MergedBatchCommand : TransactionMergedCommand
                     // Note: here there is no point checking 'Before' or 'After' because if there were any changes then the forced revision is done from the PUT command....
 
                     var clonedDocData = existingDoc.Data.Clone(context);
+                    var changeVectorBeforeRevision = existingDoc.ChangeVector;
 
                     if (existingDoc.Flags.Contain(DocumentFlags.HasRevisions) == false)
                     {
@@ -477,7 +478,8 @@ public sealed class MergedBatchCommand : TransactionMergedCommand
                             [Constants.Documents.Metadata.Id] = existingDoc.Id.ToString(), //We must not return to handlers memory allocated by merger.
                             [Constants.Documents.Metadata.ChangeVector] = existingDoc.ChangeVector,
                             [Constants.Documents.Metadata.LastModified] = existingDoc.LastModified,
-                            [Constants.Documents.Metadata.Flags] = existingDoc.Flags
+                            [Constants.Documents.Metadata.Flags] = existingDoc.Flags,
+                            [nameof(Constants.Fields.CommandData.ChangeVectorBeforeRevision)] = changeVectorBeforeRevision
                         });
                     }
                     else
