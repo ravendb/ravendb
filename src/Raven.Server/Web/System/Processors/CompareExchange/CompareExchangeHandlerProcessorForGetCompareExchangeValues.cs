@@ -11,6 +11,8 @@ internal sealed class CompareExchangeHandlerProcessorForGetCompareExchangeValues
     {
     }
 
+    protected override long? GetMaxAtomicGuardIndex() => RequestHandler.Database.ClusterWideTransactionIndexWaiter.LastIndex;
+
     internal sealed class CompareExchangeListItem
     {
         public string Key { get; set; }
