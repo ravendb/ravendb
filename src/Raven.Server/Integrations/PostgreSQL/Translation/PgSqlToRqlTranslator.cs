@@ -7,6 +7,7 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 using PgSqlParser;
 using Raven.Client;
+using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Queries;
 using Raven.Client.Documents.Session;
 using Raven.Server.Documents;
@@ -309,7 +310,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
                 {
                     var sortTypeMap = isIndex ? null : TryBuildSortTypeMap(documentDatabase, relname, selectStmt.SortClause, fromAlias, aliasToField);
-                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, selectStmt.TargetList, sortTypeMap, aliasToField);
+                    TranslateOrderBy(q, selectStmt.SortClause, fromAlias, selectStmt.TargetList, HonorsExplicitNullsPlacement(isIndex ? null : documentDatabase), sortTypeMap, aliasToField);
                 }
             }
 
@@ -765,7 +766,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (selectStmt.SortClause is { Count: > 0 })
                 {
                     var distinctKeyOrderings = SampleFieldOrderingTypes(documentDatabase, collection, new HashSet<string>(groupFieldNames, StringComparer.Ordinal));
-                    TranslateOrderByForGroupBy(q, selectStmt.SortClause, targets, groupSet, projectedFields, distinctKeyOrderings, [], fromAlias);
+                    TranslateOrderByForGroupBy(q, selectStmt.SortClause, targets, groupSet, projectedFields, distinctKeyOrderings, [], HonorsExplicitNullsPlacement(documentDatabase), fromAlias);
                 }
                 return;
             }
@@ -802,7 +803,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (selectStmt.SortClause != null && selectStmt.SortClause.Count > 0)
             {
                 var keyOrderings = SampleFieldOrderingTypes(documentDatabase, collection, new HashSet<string>(groupFieldNames, StringComparer.Ordinal));
-                TranslateOrderByForGroupBy(q, selectStmt.SortClause, selectStmt.TargetList, groupKeys, projectedKeys, keyOrderings, aggregates, fromAlias);
+                TranslateOrderByForGroupBy(q, selectStmt.SortClause, selectStmt.TargetList, groupKeys, projectedKeys, keyOrderings, aggregates, HonorsExplicitNullsPlacement(documentDatabase), fromAlias);
             }
         }
 
@@ -925,6 +926,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             HashSet<string> projectedKeys,
             IReadOnlyDictionary<string, OrderingType> keyOrderings,
             IReadOnlyList<GroupByAggregate> aggregates,
+            bool explicitNullsPlacementHonored,
             string fromAlias = null)
         {
             foreach (var sortNode in sortClause)
@@ -977,7 +979,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 }
 
                 if (ordering == OrderingType.String)
-                    RejectNullsPlacementOtherThanRavenDbs(sortBy);
+                    RejectNullsPlacementOtherThanRavenDbs(sortBy, explicitNullsPlacementHonored);
 
                 if (sortBy.SortbyDir == SortByDir.SortbyDesc)
                     q.OrderByDescending(orderField, ordering);
@@ -1741,7 +1743,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 ? new PgBoundParameterReference((int)value.Raw)
                 : value.Raw;
 
-        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyList<Node> targetList, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
+        private static void TranslateOrderBy(AsyncDocumentQuery<JObject> q, Google.Protobuf.Collections.RepeatedField<Node> sortClause, string fromAlias, IReadOnlyList<Node> targetList, bool explicitNullsPlacementHonored, IReadOnlyDictionary<string, OrderingType> sortTypeMap = null, IReadOnlyDictionary<string, string> aliasToField = null)
         {
             // Fail the translation rather than silently dropping a sort key we can't map to a column -
             // a missing ORDER BY term returns mis-ordered rows with no error (caller falls through to the diagnoser).
@@ -1768,7 +1770,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     ordering = inferred;
 
                 if (ordering == OrderingType.String)
-                    RejectNullsPlacementOtherThanRavenDbs(sortBy);
+                    RejectNullsPlacementOtherThanRavenDbs(sortBy, explicitNullsPlacementHonored);
                 else if (sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last)
                     throw UnsupportedNullsPlacement();
 
@@ -1785,12 +1787,21 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 throw new NotSupportedException("Unsupported ORDER BY clause (ORDER BY ... USING is not supported)");
         }
 
-        private static void RejectNullsPlacementOtherThanRavenDbs(SortBy sortBy)
+        private static void RejectNullsPlacementOtherThanRavenDbs(SortBy sortBy, bool explicitNullsPlacementHonored)
         {
+            if (sortBy.SortbyNulls is not (SortByNulls.First or SortByNulls.Last))
+                return;
+
+            if (explicitNullsPlacementHonored == false)
+                throw new NotSupportedException("Unsupported ORDER BY clause (NULLS FIRST / NULLS LAST on text is supported only for collections queried with the Corax search engine)");
+
             var ravenDbPlacement = sortBy.SortbyDir == SortByDir.SortbyDesc ? SortByNulls.Last : SortByNulls.First;
-            if ((sortBy.SortbyNulls is SortByNulls.First or SortByNulls.Last) && sortBy.SortbyNulls != ravenDbPlacement)
+            if (sortBy.SortbyNulls != ravenDbPlacement)
                 throw UnsupportedNullsPlacement();
         }
+
+        private static bool HonorsExplicitNullsPlacement(DocumentDatabase documentDatabase) =>
+            documentDatabase?.Configuration.Indexing.AutoIndexingEngineType == SearchEngineType.Corax;
 
         private static NotSupportedException UnsupportedNullsPlacement() =>
             new("Unsupported ORDER BY clause (NULLS FIRST / NULLS LAST differs from RavenDB's null ordering)");

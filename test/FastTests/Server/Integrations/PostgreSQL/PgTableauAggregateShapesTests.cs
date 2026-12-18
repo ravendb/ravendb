@@ -598,11 +598,11 @@ namespace FastTests.Server.Integrations.PostgreSQL
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
-        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" ASC NULLS FIRST", "NULL,NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" DESC NULLS LAST", "c,b,a,NULL,NULL", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 ASC NULLS FIRST", "NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 DESC NULLS LAST", "c,b,a,NULL", SearchEngineMode = RavenSearchEngineMode.All)]
-        [RavenData("SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"s\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 ASC NULLS FIRST LIMIT 2", "b,NULL", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" ASC NULLS FIRST", "NULL,NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" DESC NULLS LAST", "c,b,a,NULL,NULL", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 ASC NULLS FIRST", "NULL,a,b,c", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 DESC NULLS LAST", "c,b,a,NULL", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"s\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 ASC NULLS FIRST LIMIT 2", "b,NULL", SearchEngineMode = RavenSearchEngineMode.Corax)]
         public async Task Null_placement_matching_ravendb_sorts_nulls_where_asked(Options options, string sql, string expected)
         {
             using var store = GetDocumentStore(options);
@@ -612,6 +612,42 @@ namespace FastTests.Server.Integrations.PostgreSQL
             var (_, rows) = await RunWarm(sql, store, database);
 
             Assert.Equal(expected, string.Join(",", rows.Select(r => r[0] ?? "NULL")));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" ASC NULLS FIRST", "NULL,3M,apple", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" DESC NULLS LAST", "apple,3M,NULL", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public async Task Null_placement_holds_for_text_starting_with_a_digit(Options options, string sql, string expected)
+        {
+            using var store = GetDocumentStore(options);
+            using (var session = store.OpenAsyncSession())
+            {
+                var companies = new[] { "3M", null, "apple" };
+                for (int i = 0; i < companies.Length; i++)
+                {
+                    var order = new NullableOrder { Company = companies[i] };
+                    await session.StoreAsync(order, "orders/" + (i + 1));
+                    session.Advanced.GetMetadataFor(order)["@collection"] = "Orders";
+                }
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (_, rows) = await RunWarm(sql, store, database);
+
+            Assert.Equal(expected, string.Join(",", rows.Select(r => r[0] ?? "NULL")));
+        }
+
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [RavenData("SELECT \"Company\" FROM \"public\".\"Orders\" ORDER BY \"Company\" ASC NULLS FIRST", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        [RavenData("SELECT \"Company\", COUNT(1) AS \"c\" FROM \"public\".\"Orders\" GROUP BY 1 ORDER BY 1 DESC NULLS LAST", SearchEngineMode = RavenSearchEngineMode.Lucene)]
+        public async Task Explicit_null_placement_on_text_under_lucene_does_not_translate(Options options, string sql)
+        {
+            using var store = GetDocumentStore(options);
+            await SeedWithNulls(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out _, out _));
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]

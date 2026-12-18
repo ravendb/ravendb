@@ -1109,21 +1109,20 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]
-        [InlineData(
-            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" ASC NULLS FIRST",
-            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" ASC")]
-        [InlineData(
-            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" DESC NULLS LAST",
-            "SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" DESC")]
-        [InlineData(
-            "SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"sum:Freight:ok\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 ASC NULLS FIRST LIMIT 5",
-            "SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"sum:Freight:ok\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC, 1 ASC LIMIT 5")]
-        [InlineData(
-            "SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC NULLS LAST",
-            "SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC")]
-        public void OrderByWithRavenDbsNullPlacement_TranslatesLikeThePlainSort(string withNulls, string plain)
+        [InlineData("SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" ASC NULLS FIRST")]
+        [InlineData("SELECT \"Company\" FROM \"Orders\" ORDER BY \"Company\" DESC NULLS LAST")]
+        [InlineData("SELECT CAST(\"Orders\".\"Company\" AS TEXT) AS \"Company\", SUM(\"Orders\".\"Freight\") AS \"sum:Freight:ok\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1 ASC NULLS FIRST LIMIT 5")]
+        public void OrderByTextWithNullPlacementWithoutADatabase_IsRejected(string sql)
         {
-            Assert.Equal(Translate(plain), Translate(withNulls));
+            AssertRejected(sql);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void OrderByAnAggregateWithNullPlacement_TranslatesLikeThePlainSort()
+        {
+            Assert.Equal(
+                Translate("SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC"),
+                Translate("SELECT \"Company\", COUNT(*) AS \"c\" FROM \"Orders\" GROUP BY \"Company\" ORDER BY COUNT(*) ASC NULLS LAST"));
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]
