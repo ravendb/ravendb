@@ -15,14 +15,16 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax;
 internal sealed class VectorChunkHighlightingCapture
 {
     public readonly string FieldName;
+    public readonly string Path;
     public readonly string TaskId;
     public readonly List<byte[]> QueryVectors;
 
     public float MinimumSimilarity { get; private set; }
 
-    public VectorChunkHighlightingCapture(string fieldName, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
+    public VectorChunkHighlightingCapture(string fieldName, string path, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
     {
         FieldName = fieldName;
+        Path = path;
         TaskId = taskId;
         MinimumSimilarity = minimumSimilarity;
         QueryVectors = queryVectors;
@@ -93,6 +95,9 @@ internal static class CoraxVectorChunkHighlighter
         if (embeddingDocument.Data.TryGet(capture.TaskId, out BlittableJsonReaderObject taskObject) == false || taskObject == null)
             return null; // this task produced no embeddings for the document
 
+        if (taskObject.TryGetMember(capture.Path, out object chunksOfPath) == false || chunksOfPath is not BlittableJsonReaderArray chunkHashes)
+            return null; // this task produced no embeddings for the highlighted field
+
         if (taskObject.TryGet(EmbeddingsHelper.ChunkTextPropertyName, out BlittableJsonReaderObject chunkTextByHash) == false || chunkTextByHash == null)
             return null; // chunk text was not stored (StoreChunkText disabled, or data predates the feature)
 
@@ -111,16 +116,13 @@ internal static class CoraxVectorChunkHighlighter
         int capacity = highlighting.FragmentCount > 0 ? highlighting.FragmentCount : int.MaxValue;
 
         // Text field is a map of chunk hash -> chunk text, vector data stored as attachment
-        BlittableJsonReaderObject.PropertyDetails property = default;
-        for (int i = 0; i < chunkTextByHash.Count; i++)
+        for (int i = 0; i < chunkHashes.Length; i++)
         {
-            chunkTextByHash.GetPropertyByIndex(i, ref property);
-            string hash = property.Name?.ToString();
+            string hash = chunkHashes.GetStringByIndex(i);
             if (hash == null)
                 continue;
 
-            string text = property.Value?.ToString();
-            if (text == null)
+            if (chunkTextByHash.TryGet(hash, out string text) == false || text == null)
                 continue; // no text stored for this chunk
 
             Attachment attachment = attachmentsStorage.GetAttachment(context, embeddingDocumentId, hash, AttachmentType.Document, changeVector: null);

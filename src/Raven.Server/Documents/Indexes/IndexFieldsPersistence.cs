@@ -24,6 +24,9 @@ namespace Raven.Server.Documents.Indexes
 
         private Dictionary<string, string> _embeddingsGenerationTaskIdentifiers;
         private Dictionary<string, string> _embeddingsGenerationTaskIdentifiersToWrite;
+
+        private Dictionary<string, string> _embeddingsGenerationPaths;
+        private Dictionary<string, string> _embeddingsGenerationPathsToWrite;
         
         public IndexFieldsPersistence(Index index)
         {
@@ -44,6 +47,7 @@ namespace Raven.Server.Documents.Indexes
             _vectorFieldsDimensions = _index._indexStorage.ReadVectorDimensions();
             _vectorSourceEmbeddingType = _index._indexStorage.ReadIndexEmbeddingType();
             _embeddingsGenerationTaskIdentifiers = _index._indexStorage.ReadEmbeddingsGenerationTaskIdentifiers();
+            _embeddingsGenerationPaths = _index._indexStorage.ReadEmbeddingsGenerationPaths();
             
             foreach (var indexField in _index.Definition.IndexFields.Values)
             {
@@ -101,6 +105,11 @@ namespace Raven.Server.Documents.Indexes
             return _embeddingsGenerationTaskIdentifiers.TryGetValue(fieldName, out taskIdentifier);
         }
 
+        internal bool TryReadEmbeddingsGenerationPath(string fieldName, out string path)
+        {
+            return _embeddingsGenerationPaths.TryGetValue(fieldName, out path);
+        }
+
         internal void SetEmbeddingsGenerationTaskIdentifier(string fieldName, string taskIdentifier)
         {
             var isStoredOnDisk = _embeddingsGenerationTaskIdentifiers.TryGetValue(fieldName, out var diskStoredTaskIdentifier);
@@ -120,6 +129,21 @@ namespace Raven.Server.Documents.Indexes
             
             _embeddingsGenerationTaskIdentifiersToWrite ??= new Dictionary<string, string>();
             _embeddingsGenerationTaskIdentifiersToWrite.Add(fieldName, taskIdentifier);
+        }
+
+        internal void SetEmbeddingsGenerationPath(string fieldName, string path)
+        {
+            if ((_embeddingsGenerationPathsToWrite != null && _embeddingsGenerationPathsToWrite.TryGetValue(fieldName, out var storedPath))
+                || _embeddingsGenerationPaths.TryGetValue(fieldName, out storedPath))
+            {
+                if (storedPath == null || storedPath == path)
+                    return;
+
+                path = null;
+            }
+
+            _embeddingsGenerationPathsToWrite ??= new Dictionary<string, string>();
+            _embeddingsGenerationPathsToWrite[fieldName] = path;
         }
 
         internal void SetVectorSourceEmbeddingType(string fieldName, VectorEmbeddingType embeddingType)
@@ -173,7 +197,7 @@ namespace Raven.Server.Documents.Indexes
         internal void Persist(TransactionOperationContext indexContext)
         {
             if (_timeFieldsToWrite == null && _vectorFieldsDimensionsToWrite == null && _vectorSourceEmbeddingTypeToWrite == null
-                && _embeddingsGenerationTaskIdentifiersToWrite == null)
+                && _embeddingsGenerationTaskIdentifiersToWrite == null && _embeddingsGenerationPathsToWrite == null)
                 return;
             
             if (_timeFieldsToWrite != null)
@@ -187,6 +211,9 @@ namespace Raven.Server.Documents.Indexes
             
             if (_embeddingsGenerationTaskIdentifiersToWrite != null)
                 IndexStorage.WriteEmbeddingsGenerationTaskIdentifiers(indexContext.Transaction, _embeddingsGenerationTaskIdentifiersToWrite);
+
+            if (_embeddingsGenerationPathsToWrite != null)
+                IndexStorage.WriteEmbeddingsGenerationPaths(indexContext.Transaction, _embeddingsGenerationPathsToWrite);
 
             indexContext.Transaction.InnerTransaction.LowLevelTransaction.BeforeCommitFinalization += _ =>
             {
@@ -228,6 +255,16 @@ namespace Raven.Server.Documents.Indexes
 
                     _embeddingsGenerationTaskIdentifiers = embeddingsGenerationTaskIdentifiers;
                     _embeddingsGenerationTaskIdentifiersToWrite = null;
+                }
+
+                if (_embeddingsGenerationPathsToWrite != null)
+                {
+                    var embeddingsGenerationPaths = new Dictionary<string, string>(_embeddingsGenerationPaths);
+                    foreach (var fieldPath in _embeddingsGenerationPathsToWrite)
+                        embeddingsGenerationPaths[fieldPath.Key] = fieldPath.Value;
+
+                    _embeddingsGenerationPaths = embeddingsGenerationPaths;
+                    _embeddingsGenerationPathsToWrite = null;
                 }
             };
         }

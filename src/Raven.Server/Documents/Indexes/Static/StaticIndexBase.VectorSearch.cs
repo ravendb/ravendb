@@ -536,7 +536,7 @@ public partial class AbstractStaticIndexBase
         return value is null or DynamicNullObject or DynamicJsNull or JsNull;
     }
 
-    public static object LoadVectorJs(string fieldName, string path, string embeddingGeneratorTaskIdentifier, object embeddingSourceDocumentId, string embeddingSourceDocumentCollectionName, out IndexField vectorField)
+    public static object LoadVectorJs(string fieldName, string path, string embeddingGeneratorTaskIdentifier, object embeddingSourceDocumentId, string embeddingSourceDocumentCollectionName, bool isPathConstant, out IndexField vectorField)
     {
         if (IsDictionaryTrainingPhase(CurrentIndexingScope.Current))
         {
@@ -545,7 +545,7 @@ public partial class AbstractStaticIndexBase
         }
 
         //todo
-        var vectors = ProcessLoadVector(fieldName, path, embeddingGeneratorTaskIdentifier, GetStringFromObject(embeddingSourceDocumentId), embeddingSourceDocumentCollectionName, out vectorField);
+        var vectors = ProcessLoadVector(fieldName, path, embeddingGeneratorTaskIdentifier, GetStringFromObject(embeddingSourceDocumentId), embeddingSourceDocumentCollectionName, isPathConstant, out vectorField);
 
         // for js indexes we've no choice than create dynamic field, in such cases let's assume it is single. 
         if (vectorField == null)
@@ -559,17 +559,17 @@ public partial class AbstractStaticIndexBase
             : vectors;
     }
     
-    public object LoadVector(string fieldName, string path, string embeddingGeneratorTaskIdentifier, object embeddingSourceDocumentId = null, string embeddingSourceDocumentCollectionName = null)
+    public object LoadVector(string fieldName, bool isPathConstant, string path, string embeddingGeneratorTaskIdentifier, object embeddingSourceDocumentId = null, string embeddingSourceDocumentCollectionName = null)
     {
-        return LoadVectorBase(fieldName, path, embeddingGeneratorTaskIdentifier, GetStringFromObject(embeddingSourceDocumentId), embeddingSourceDocumentCollectionName);
+        return LoadVectorBase(fieldName, path, embeddingGeneratorTaskIdentifier, GetStringFromObject(embeddingSourceDocumentId), embeddingSourceDocumentCollectionName, isPathConstant);
     }
     
-    public static object LoadVectorBase(string fieldName, string path, string embeddingGeneratorTaskIdentifier, string embeddingSourceDocumentId, string embeddingSourceDocumentCollection)
+    public static object LoadVectorBase(string fieldName, string path, string embeddingGeneratorTaskIdentifier, string embeddingSourceDocumentId, string embeddingSourceDocumentCollection, bool isPathConstant)
     {
         if (IsDictionaryTrainingPhase(CurrentIndexingScope.Current))
             return null;
         
-        var vectors = ProcessLoadVector(fieldName, path, embeddingGeneratorTaskIdentifier,  embeddingSourceDocumentId, embeddingSourceDocumentCollection, out var vectorField);
+        var vectors = ProcessLoadVector(fieldName, path, embeddingGeneratorTaskIdentifier,  embeddingSourceDocumentId, embeddingSourceDocumentCollection, isPathConstant, out var vectorField);
 
         if (vectorField == null)
             return vectors;
@@ -579,10 +579,11 @@ public partial class AbstractStaticIndexBase
             : vectors;
     }
 
-    private static object ProcessLoadVector(string fieldName, string path, string embeddingGeneratorTaskIdentifier, string embeddingSourceDocumentId, string embeddingSourceDocumentCollection, out IndexField indexField)
+    private static object ProcessLoadVector(string fieldName, string path, string embeddingGeneratorTaskIdentifier, string embeddingSourceDocumentId, string embeddingSourceDocumentCollection, bool isPathConstant, out IndexField indexField)
     {
         var currentIndexingScope = CurrentIndexingScope.Current;
         currentIndexingScope.Index.IndexFieldsPersistence.SetEmbeddingsGenerationTaskIdentifier(fieldName, embeddingGeneratorTaskIdentifier);
+        currentIndexingScope.Index.IndexFieldsPersistence.SetEmbeddingsGenerationPath(fieldName, isPathConstant ? path : null);
         var embeddingDocument = LoadVectorDocument(embeddingSourceDocumentId, embeddingSourceDocumentCollection, out var embeddingDocumentId) as DynamicBlittableJson;
         
         // no related document
