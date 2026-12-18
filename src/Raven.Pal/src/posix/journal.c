@@ -59,6 +59,7 @@ rvn_open_journal_for_writes(const char *file_name, int32_t transaction_mode, int
         rc = FAIL_CALLOC;
         goto error_cleanup;
     }
+    jfh->fd = -1;
 
     jfh->delete_on_close = transaction_mode == JOURNAL_MODE_PURE_MEMORY;
 
@@ -70,7 +71,7 @@ rvn_open_journal_for_writes(const char *file_name, int32_t transaction_mode, int
         goto error_cleanup;
     }
 
-    jfh->fd = open(file_name, flags | O_WRONLY | O_CREAT, S_IWUSR | S_IRUSR);
+    jfh->fd = open(file_name, flags | O_WRONLY | O_CREAT | O_CLOEXEC, S_IWUSR | S_IRUSR);
 
     if (jfh->fd == -1)
     {
@@ -102,7 +103,15 @@ rvn_open_journal_for_writes(const char *file_name, int32_t transaction_mode, int
     else
     {
         *actual_size = fs.st_size;
-    }    
+    }
+
+    /* a new journal is a new directory entry; a journal deleted on close needs no sync */
+    if (fs.st_size == 0 && jfh->delete_on_close == false)
+    {
+        rc = _sync_directory_for(jfh->path, detailed_error_code);
+        if (rc != SUCCESS)
+            goto error_clean_With_error;
+    }
     return SUCCESS;
 
 error_cleanup:
@@ -232,7 +241,14 @@ rvn_truncate_journal(void *handle, int64_t size, int32_t *detailed_error_code)
     if(rc != SUCCESS)
         return rc;
 
-    return _sync_directory_for(jfh->path, detailed_error_code);
+    /* the size is file metadata: sync the file, the directory entry does not change */
+    if (_flush_file(jfh->fd) == -1)
+    {
+        rc = FAIL_SYNC_FILE;
+        goto error_cleanup;
+    }
+
+    return SUCCESS;
 
 error_cleanup:
     *detailed_error_code = errno;
