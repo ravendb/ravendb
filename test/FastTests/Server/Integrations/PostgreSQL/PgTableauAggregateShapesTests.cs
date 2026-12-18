@@ -211,6 +211,29 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Equal(new[] { ("Alpha", "Sea"), ("Gamma", "Sea"), ("Alpha", "Air"), ("Beta", "Air") }, rows.Select(r => (r[0], r[1])));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [InlineData("SELECT \"Orders\".\"Company\" AS \"Company\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1 ORDER BY 1 DESC", "Gamma,Beta,Alpha")]
+        [InlineData("SELECT \"Company\" FROM \"public\".\"Orders\" GROUP BY \"Company\" ORDER BY \"Company\" DESC LIMIT 2", "Gamma,Beta")]
+        [InlineData("SELECT \"Orders\".\"Company\" AS \"Company\", \"Orders\".\"ShipVia\" AS \"ShipVia\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY 1, 2 ORDER BY 2 DESC, 1 ASC", "Alpha/Sea,Gamma/Sea,Alpha/Air,Beta/Air")]
+        public async Task Group_by_without_aggregates_applies_the_order_by(string sql, string expected)
+        {
+            using var store = GetDocumentStore();
+            await Seed(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (_, rows) = await RunWarm(sql, store, database);
+
+            Assert.Equal(expected, string.Join(",", rows.Select(r => string.Join("/", r))));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Group_by_without_aggregates_ordered_by_an_unselected_key_does_not_translate()
+        {
+            Assert.False(PgSqlToRqlTranslator.TryParse(
+                "SELECT \"Company\" FROM \"public\".\"Orders\" GROUP BY \"Company\", \"ShipVia\" ORDER BY \"ShipVia\"",
+                Array.Empty<int>(), out _));
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql, LicenseRequired = true)]
         public async Task Text_cast_dimension_filtered_on_the_group_key_returns_the_filtered_sums()
         {

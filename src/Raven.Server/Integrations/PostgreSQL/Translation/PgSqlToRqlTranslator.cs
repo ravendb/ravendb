@@ -730,6 +730,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
                 var groupSet = new HashSet<string>(groupFieldNames, StringComparer.OrdinalIgnoreCase);
                 var projected = new List<string>(targets.Count);
+                var projectedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var t in targets)
                 {
                     var val = PgSqlAstHelpers.UnwrapTextCastOfColumn(t.ResTarget?.Val);
@@ -741,6 +742,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                         throw UnsupportedGroupBy();
 
                     projected.Add(BuildDistinctRowProjection(field, t.ResTarget?.Name));
+                    projectedFields.Add(field);
                 }
 
                 if (groupFieldNames.Count == 1)
@@ -758,6 +760,12 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                         : Array.Empty<string>();
                     q.GroupBy(firstKey, restKeys);
                     q.SelectFields<JObject>(projected.ToArray());
+                }
+
+                if (selectStmt.SortClause is { Count: > 0 })
+                {
+                    var distinctKeyOrderings = SampleFieldOrderingTypes(documentDatabase, collection, new HashSet<string>(groupFieldNames, StringComparer.Ordinal));
+                    TranslateOrderByForGroupBy(q, selectStmt.SortClause, targets, groupSet, projectedFields, distinctKeyOrderings, [], fromAlias);
                 }
                 return;
             }
