@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Api.Gax;
@@ -26,6 +27,8 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
         private readonly CancellationToken CancellationToken;
         private readonly string _bucketName;
         private readonly Progress _progress;
+
+        public readonly string RemoteFolderName;
 
         private const string ProjectIdPropertyName = "project_id";
 
@@ -59,6 +62,7 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
             }
 
             _bucketName = settings.BucketName;
+            RemoteFolderName = settings.RemoteFolderName;
             CancellationToken = cancellationToken ?? CancellationToken.None;
 
             _progress = progress;
@@ -198,6 +202,49 @@ namespace Raven.Server.Documents.PeriodicBackup.GoogleCloud
                 results.Add(result);
 
             return results;
+        }
+
+        /// <summary>
+        /// Lists a single page of objects. With a delimiter, the "folders" under the prefix are returned in <see cref="ListObjectsPageResult.Folders"/>,
+        /// which the object enumerator of <see cref="StorageClient.ListObjects"/> doesn't expose.
+        /// </summary>
+        internal ListObjectsPageResult ListObjectsPage(string prefix, string delimiter = null, int? pageSize = null, string pageToken = null, string startOffset = null)
+        {
+            var options = new ListObjectsOptions
+            {
+                Delimiter = delimiter,
+                PageSize = pageSize,
+                PageToken = pageToken,
+                StartOffset = startOffset
+            };
+
+            // AsRawResponses() fetches pages lazily, take only the first one
+            var page = _client.ListObjects(_bucketName, prefix, options).AsRawResponses().FirstOrDefault();
+
+            var result = new ListObjectsPageResult();
+            if (page == null)
+                return result;
+
+            if (page.Prefixes != null)
+                result.Folders.AddRange(page.Prefixes);
+
+            if (page.Items != null)
+            {
+                foreach (var item in page.Items)
+                    result.Files.Add(item.Name);
+            }
+
+            result.NextPageToken = string.IsNullOrEmpty(page.NextPageToken) ? null : page.NextPageToken;
+            return result;
+        }
+
+        internal sealed class ListObjectsPageResult
+        {
+            public List<string> Folders { get; } = new();
+
+            public List<string> Files { get; } = new();
+
+            public string NextPageToken { get; set; }
         }
 
         public async Task TestConnection()

@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations;
@@ -11,6 +14,8 @@ using Raven.Client.Exceptions;
 using Raven.Client.Util;
 using Raven.Server.Documents.PeriodicBackup;
 using Raven.Server.Documents.PeriodicBackup.Aws;
+using Raven.Server.Documents.PeriodicBackup.GoogleCloud;
+using Raven.Server.Documents.PeriodicBackup.Retention;
 using Raven.Tests.Core.Utils.Entities;
 using SlowTests.Server.Documents.PeriodicBackup.Restore;
 using Tests.Infrastructure;
@@ -120,6 +125,141 @@ namespace SlowTests.Server.Documents.PeriodicBackup
                             var folders = await holder.Client.ListBlobsAsync($"{holder.Client.RemoteFolderName}/", delimiter: "/", listFolders: true);
                             return folders.List.Count();
                         }, timeout: 120000, checkIncremental);
+            }
+        }
+
+        [GoogleCloudRetryTheory, Trait("Category", "Smuggler")]
+        [InlineData(7, 3, false)]
+        [InlineData(10, 3, true)]
+        public async Task can_delete_backups_by_date_google_cloud(int backupAgeInSeconds, int numberOfBackupsToCreate, bool checkIncremental)
+        {
+            var testSettings = GoogleCloudRetryFactAttribute.GoogleCloudSettings;
+            var settings = new GoogleCloudSettings
+            {
+                BucketName = testSettings.BucketName,
+                GoogleCredentialsJson = testSettings.GoogleCredentialsJson,
+                RemoteFolderName = $"{nameof(Retention)}-{Guid.NewGuid()}"
+            };
+
+            using (await SkipMinimumBackupAgeToKeepValidationAsync())
+            {
+                try
+                {
+                    await CanDeleteBackupsByDate(backupAgeInSeconds, numberOfBackupsToCreate,
+                        (configuration, databaseName) =>
+                        {
+                            configuration.GoogleCloudSettings = settings;
+                        },
+                        databaseName =>
+                        {
+                            using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+                            using (var client = new RavenGoogleCloudClient(settings, DefaultConfiguration, cancellationToken: cts.Token))
+                            {
+                                var folders = client.ListObjectsPage($"{settings.RemoteFolderName}/", "/");
+                                return Task.FromResult(folders.Folders.Count);
+                            }
+                        }, timeout: 120000, checkIncremental);
+                }
+                finally
+                {
+                    await DeleteGoogleCloudFolderAsync(settings);
+                }
+            }
+        }
+
+        [GoogleCloudRetryFact]
+        public async Task google_cloud_retention_deletes_backup_folders_with_folder_placeholder()
+        {
+            const string databaseName = "db1";
+
+            var testSettings = GoogleCloudRetryFactAttribute.GoogleCloudSettings;
+            var settings = new GoogleCloudSettings
+            {
+                BucketName = testSettings.BucketName,
+                GoogleCredentialsJson = testSettings.GoogleCredentialsJson,
+                RemoteFolderName = $"{nameof(Retention)}-{Guid.NewGuid()}"
+            };
+
+            var now = DateTime.Now;
+            string BackupFolder(DateTime backupTime) =>
+                $"{settings.RemoteFolderName}/{backupTime.ToString(BackupTask.DateTimeFormat, CultureInfo.InvariantCulture)}.ravendb-{databaseName}-A-backup/";
+            string FullBackupFile(string folder, DateTime backupTime) =>
+                $"{folder}{backupTime.ToString(BackupTask.DateTimeFormat, CultureInfo.InvariantCulture)}{Raven.Client.Constants.Documents.PeriodicBackup.FullBackupExtension}";
+
+            // a folder created in the Cloud Console gets a zero-byte placeholder object named "{folder}/"
+            var oldWithPlaceholderTime = now.AddDays(-3);
+            var oldWithPlaceholder = BackupFolder(oldWithPlaceholderTime);
+            var oldTime = now.AddDays(-2);
+            var old = BackupFolder(oldTime);
+            var fresh = BackupFolder(now);
+
+            try
+            {
+                using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+                using (var client = new RavenGoogleCloudClient(settings, DefaultConfiguration, cancellationToken: cts.Token))
+                {
+                    foreach (var key in new[]
+                             {
+                                 oldWithPlaceholder,
+                                 FullBackupFile(oldWithPlaceholder, oldWithPlaceholderTime),
+                                 FullBackupFile(old, oldTime),
+                                 FullBackupFile(fresh, now)
+                             })
+                    {
+                        await client.UploadObjectAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(key.EndsWith('/') ? string.Empty : "backup")));
+                    }
+
+                    var messages = new List<string>();
+                    var runner = new GoogleCloudRetentionPolicyRunner(new RetentionPolicyBaseParameters
+                    {
+                        RetentionPolicy = new RetentionPolicy { MinimumBackupAgeToKeep = TimeSpan.FromDays(1) },
+                        DatabaseName = databaseName,
+                        IsFullBackup = true,
+                        OnProgress = messages.Add,
+                        CancellationToken = cts.Token
+                    }, client);
+
+                    runner.Execute();
+
+                    Assert.Contains("Deleted 2 backups", string.Join(Environment.NewLine, messages));
+
+                    var remaining = client.ListObjectsPage($"{settings.RemoteFolderName}/", "/");
+                    Assert.Equal(new[] { fresh }, remaining.Folders);
+
+                    var leftInOldFolders = await client.ListObjectsAsync(oldWithPlaceholder);
+                    Assert.Empty(leftInOldFolders);
+                }
+            }
+            finally
+            {
+                await DeleteGoogleCloudFolderAsync(settings);
+            }
+        }
+
+        private async Task DeleteGoogleCloudFolderAsync(GoogleCloudSettings settings)
+        {
+            try
+            {
+                using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+                using (var client = new RavenGoogleCloudClient(settings, DefaultConfiguration, cancellationToken: cts.Token))
+                {
+                    var cloudObjects = await client.ListObjectsAsync($"{settings.RemoteFolderName}/");
+                    foreach (var cloudObject in cloudObjects)
+                    {
+                        try
+                        {
+                            await client.DeleteObjectAsync(cloudObject.Name);
+                        }
+                        catch (Exception)
+                        {
+                            // ignored
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignored
             }
         }
 
