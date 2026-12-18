@@ -77,6 +77,8 @@ export default function FileDropzone({
     const handleFileInput = (e: ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
         handleFilesChange(files);
+        // lets the user pick the same file again, e.g. after editing it
+        e.target.value = "";
     };
 
     const handleFilesChange = (files: File[]) => {
@@ -88,7 +90,7 @@ export default function FileDropzone({
 
         const hasUnsupportedFile =
             validExtensions.length > 0 &&
-            files.some((file) => !validExtensions.includes(genUtils.getFileExtension(file.name)));
+            files.some((file) => !validExtensions.includes(genUtils.getFileExtension(file.name)?.toLowerCase()));
 
         if (hasUnsupportedFile) {
             setError(`Only ${formatExtensions(validExtensions)} files are supported`);

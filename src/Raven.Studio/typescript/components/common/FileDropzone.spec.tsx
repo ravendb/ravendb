@@ -154,5 +154,28 @@ describe("FileDropzone", () => {
             expect(screen.queryByText(selectors.unsupportedFileType)).not.toBeInTheDocument();
             expect(onChange).toHaveBeenCalledWith([file]);
         });
+
+        it("accepts an upper-case extension", async () => {
+            const onChange = jest.fn();
+            const { screen, user } = rtlRender(
+                <FileDropzone onChange={onChange} maxFiles={1} validExtensions={["zip"]} />
+            );
+
+            const file = new File(["hello"], "PACKAGE.ZIP", { type: "application/zip" });
+            await user.upload(screen.getByTestId(selectors.fileInput), file);
+
+            expect(onChange).toHaveBeenCalledWith([file]);
+        });
+    });
+
+    it("lets the user pick the same file again", async () => {
+        const onChange = jest.fn();
+        const { screen, user } = rtlRender(<FileDropzone onChange={onChange} maxFiles={1} />);
+        const file = new File(["hello"], "data.csv");
+
+        await user.upload(screen.getByTestId(selectors.fileInput), file);
+        await user.upload(screen.getByTestId(selectors.fileInput), file);
+
+        expect(onChange).toHaveBeenCalledTimes(2);
     });
 });

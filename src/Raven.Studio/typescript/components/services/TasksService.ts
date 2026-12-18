@@ -65,6 +65,7 @@ import getCdcSinkTaskSchemaCommand from "commands/database/tasks/getCdcSinkTaskS
 import verifyCdcSinkCommand from "commands/database/tasks/verifyCdcSinkCommand";
 import assertUnreachable from "components/utils/assertUnreachable";
 import importDatabaseFromFileCommand = require("commands/database/studio/importDatabaseFromFileCommand");
+import importFromCsvCommand = require("commands/database/studio/importFromCsvCommand");
 import validateSmugglerOptionsCommand = require("commands/database/studio/validateSmugglerOptionsCommand");
 import getNextOperationIdCommand = require("commands/database/studio/getNextOperationIdCommand");
 import getMigratedServerUrlsCommand = require("commands/database/studio/getMigratedServerUrlsCommand");
@@ -409,6 +410,10 @@ export default class TasksService {
 
     async importDatabaseFromFile(...args: ConstructorParameters<typeof importDatabaseFromFileCommand>) {
         return new importDatabaseFromFileCommand(...args).execute();
+    }
+
+    async importCollectionFromCsv(...args: ConstructorParameters<typeof importFromCsvCommand>) {
+        return new importFromCsvCommand(...args).execute();
     }
 
     async getMigratedServerUrls(...args: ConstructorParameters<typeof getMigratedServerUrlsCommand>) {
