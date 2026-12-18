@@ -29,7 +29,7 @@ export type AgentTurn = AgentPromptTurn | PlannerAnswersTurn | AgentReplyTurn;
 /** What this browser saw of one conversation; the server keeps the whole conversation. */
 export type AgentChat = {
     turns: AgentTurn[];
-    /** Disconnects this chat's stream. Only a stop request ends the turn on the server. */
+    /** Disconnects this chat's stream. Only a stop request or a discard of the plan ends the turn on the server. */
     abortController: AbortController | null;
     draft: string;
 };
@@ -58,6 +58,8 @@ export type ScenarioDraft = {
     answers: ScenarioAnswers;
     /** How many of the questions, in their order, the operator confirmed. */
     confirmedCount: number;
+    /** Why the server refused to build an agent from these answers, such as a name the app already has. */
+    refusal?: string;
 };
 
 /** The suggested scenario's title, or null for the agent the operator describes in their own words. */

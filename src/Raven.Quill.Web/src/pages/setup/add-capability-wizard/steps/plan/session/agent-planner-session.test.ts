@@ -15,6 +15,7 @@ import { composeAnswersPrompt } from "@/pages/setup/planner/session/planner-prom
 import { createReplyTurn, type PlannerAnswersTurn } from "@/pages/setup/planner/session/planner-turns";
 
 const aiAgentPlanner = vi.hoisted(() => ({
+    state: vi.fn(),
     planGet: vi.fn(),
     planSave: vi.fn(),
     planDiscard: vi.fn(),
@@ -67,27 +68,25 @@ beforeEach(() => {
 });
 
 describe("openAgentPlanner", () => {
-    it("forgets the plan an earlier run left, after asking its turns to stop", async () => {
+    it("continues the plan the app has", async () => {
+        aiAgentPlanner.state.mockResolvedValue({ hasPlan: true, appliedVersions: null });
         aiAgentPlanner.planGet.mockResolvedValue(planWith(builtAgent("Orders")));
-        aiAgentPlanner.stop.mockResolvedValue(undefined);
-        aiAgentPlanner.planDiscard.mockResolvedValue(undefined);
 
         await openAgentPlanner("shop");
 
-        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Proposal" });
-        expect(aiAgentPlanner.stop).toHaveBeenCalledWith("shop", { agent: "Agent", name: "Orders" });
-        expect(aiAgentPlanner.planDiscard).toHaveBeenCalledWith("shop");
-        expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: false, entries: {} });
+        expect(aiAgentPlanner.planDiscard).not.toHaveBeenCalled();
+        expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: true });
+        expect(Object.keys(useAgentPlannerStore.getState().entries)).toEqual(["Orders"]);
     });
 
-    it("forgets the earlier plan even when one of its turns cannot be stopped", async () => {
-        aiAgentPlanner.planGet.mockResolvedValue(planWith(builtAgent("Orders")));
-        aiAgentPlanner.stop.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Network error"));
-        aiAgentPlanner.planDiscard.mockResolvedValue(undefined);
+    it("does not read a plan the app does not have", async () => {
+        aiAgentPlanner.state.mockResolvedValue({ hasPlan: false, appliedVersions: null });
 
         await openAgentPlanner("shop");
 
-        expect(aiAgentPlanner.planDiscard).toHaveBeenCalledWith("shop");
+        expect(aiAgentPlanner.planGet).not.toHaveBeenCalled();
+        expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: false });
+        expect(useAgentPlannerStore.getState().entries).toEqual({});
     });
 
     it("keeps the plan this run of the wizard already has", async () => {
@@ -95,7 +94,7 @@ describe("openAgentPlanner", () => {
 
         await openAgentPlanner("shop");
 
-        expect(aiAgentPlanner.planDiscard).not.toHaveBeenCalled();
+        expect(aiAgentPlanner.state).not.toHaveBeenCalled();
         expect(Object.keys(useAgentPlannerStore.getState().entries)).toEqual(["Orders"]);
     });
 });
@@ -133,13 +132,24 @@ describe("retryTurn", () => {
 });
 
 describe("startOver", () => {
+    it("leaves stopping the turns to the discard of the plan", async () => {
+        useAgentPlannerStore.setState({ slug: "shop", hasPlan: true, entries: { Orders: builtAgent("Orders") } });
+        aiAgentPlanner.planDiscard.mockResolvedValue(undefined);
+
+        await startOver();
+
+        expect(aiAgentPlanner.planDiscard).toHaveBeenCalledWith("shop");
+        expect(aiAgentPlanner.stop).not.toHaveBeenCalled();
+        expect(useAgentPlannerStore.getState()).toMatchObject({ slug: "shop", hasPlan: false });
+        expect(useAgentPlannerStore.getState().entries).toEqual({});
+    });
+
     it("drops a plan read that a stopped turn started before the plan was discarded", async () => {
         const streamEnd = deferred<void>();
         const planRead = deferred<AiAgentPlanGetResponse>();
         const discard = deferred<void>();
         useAgentPlannerStore.setState({ slug: "shop", hasPlan: true, entries: { Orders: builtAgent("Orders") } });
         agentPlanner.proposalAsk.mockReturnValue(streamUntil(streamEnd.promise));
-        aiAgentPlanner.stop.mockResolvedValue(undefined);
         aiAgentPlanner.planDiscard.mockReturnValue(discard.promise);
         aiAgentPlanner.planGet.mockReturnValue(planRead.promise);
 

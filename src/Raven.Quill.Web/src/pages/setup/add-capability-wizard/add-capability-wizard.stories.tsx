@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { FormProvider, useForm } from "react-hook-form";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -26,7 +26,6 @@ import { suggestionToAgentConfiguration } from "./agent-config-form";
 import { getCapabilityFlow, useCapabilitySteps } from "./capability-wizard-flow";
 import { useCapabilityWizardStore, type AgentMode, type CreatedAgent } from "./capability-wizard-store";
 import { createAgentSchema, type AgentFormData, type AgentStepId } from "./capability-wizard-validation";
-import { useAgentPlannerStore } from "./steps/plan/session/agent-planner-store";
 
 const meta = {
     title: "Setup/Add Capability Wizard",
@@ -50,12 +49,9 @@ const PRODUCTS_SCENARIO = sampleAgentScenarios[1].title ?? "";
 
 const FAST_PLANNER = { frameDelayMs: 40 };
 
-// The wizard opens the planner without the plan an earlier run left, so a story that starts in the middle of a plan
-// hands that plan to the planner as well as to its mock.
+// The wizard continues the plan the app has, so a story that starts in the middle of a plan gives it to the mock.
 function seedPlan(options: AgentPlannerMockOptions) {
     resetAgentPlannerMock(options);
-    useAgentPlannerStore.getState().openSession("demo");
-    useAgentPlannerStore.getState().receivePlan(getAgentPlannerMockPlan());
 }
 
 // The full wizard through the real entry component (form creation, store reset, and the
@@ -153,16 +149,17 @@ export const PlanStart: Story = {
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
 };
 
-// The plan an earlier run of the wizard left is not reopened: the planner starts from the beginning.
-export const PlanStartsOver: Story = {
+// The wizard continues the plan the app has, with its agents and suggestions, instead of starting the planner again.
+export const PlanContinues: Story = {
     tags: ["test-only"],
-    beforeEach: () => resetAgentPlannerMock({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
 
-        await canvas.findByRole("button", { name: "Start the AI Agent planner" });
-        expect(canvas.queryByRole("article", { name: ORDERS_SCENARIO })).not.toBeInTheDocument();
+        await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+        expect(canvas.getByRole("article", { name: PRODUCTS_SCENARIO })).toBeInTheDocument();
+        expect(canvas.queryByRole("button", { name: "Start the AI Agent planner" })).not.toBeInTheDocument();
     },
 };
 
@@ -203,7 +200,7 @@ export const PlanDataLoading: Story = {
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
 };
 
-// The built agent opened: its answers, its form, and the Unscoped mark of the tool that reads the whole catalog.
+// The built agent opened: its answers, its form, and which of its tools use the id of the person it acts as.
 export const PlanAgent: Story = {
     beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
@@ -214,8 +211,8 @@ export const PlanAgent: Story = {
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
 
         await canvas.findByRole("heading", { name: ORDERS_SCENARIO, level: 2 });
-        expect(canvas.getByText("Scoped")).toBeInTheDocument();
-        expect(canvas.getByText("Public")).toBeInTheDocument();
+        expect(canvas.getByText("Uses $customerId")).toBeInTheDocument();
+        expect(canvas.getByText("Unscoped")).toBeInTheDocument();
         expect(canvas.getByRole("button", { name: "Back to plan" })).toBeInTheDocument();
     },
 };
@@ -308,6 +305,65 @@ export const BuildOpensMissingAnswer: Story = {
     },
 };
 
+// The server refuses to build an agent under the name of an agent the app already has. The answers go back to their
+// form with the reason on the name, and the scenario stays a suggestion of the plan.
+export const BuildRefusesNameOfAppAgent: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        const [changeName] = await canvas.findAllByRole("button", { name: "Change" });
+        await userEvent.click(changeName);
+        const name = canvas.getByRole("textbox", { name: "Agent name" });
+        await userEvent.clear(name);
+        await userEvent.type(name, "sales assistant");
+        await userEvent.click(canvas.getByRole("button", { name: "Next" }));
+        await userEvent.click(canvas.getByRole("button", { name: "Build" }));
+
+        const refusedName = await canvas.findByRole("textbox", { name: "Agent name" }, { timeout: 5000 });
+        expect(refusedName).toHaveValue("sales assistant");
+        expect(canvas.getByText("the app already has an agent named 'Sales assistant'")).toBeInTheDocument();
+        expect(canvas.getByRole("heading", { name: ORDERS_SCENARIO, level: 2 })).toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Plan" }));
+        await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+        expect(canvas.queryByRole("article", { name: "sales assistant" })).not.toBeInTheDocument();
+    },
+};
+
+// The app has a plan but it cannot be read, as when the AI service is down: the agent can still be made by hand.
+export const PlanOpenFails: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios }),
+    parameters: {
+        msw: mockHandlers({
+            aiAgentPlanner: [
+                http.get("/api/apps/:slug/ai-agent-planner/plan", () =>
+                    HttpResponse.json(
+                        { error: "The AI service is not available.", errors: null, code: null },
+                        { status: 503 },
+                    ),
+                ),
+                ...defaultApiMocks.aiAgentPlanner,
+            ],
+        }),
+    },
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+
+        await canvas.findByText("Could not open the planner");
+        expect(canvas.getByText("The AI service is not available.")).toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Configure an agent manually" }));
+        await canvas.findByRole("heading", { name: "Configure your agent", level: 1 });
+    },
+};
+
 // Start, open the first scenario, build it, then save it to the app and land on its channels.
 export const PlannerFlow: Story = {
     tags: ["test-only"],
@@ -330,7 +386,7 @@ export const PlannerFlow: Story = {
         await userEvent.click(canvas.getByRole("button", { name: "Save agents" }));
 
         const dialog = await screen.findByRole("alertdialog", { name: "Save 1 agent to your app?" });
-        expect(within(dialog).getByText("Filtered by the person it acts as")).toBeInTheDocument();
+        expect(within(dialog).getByText("Uses $customerId")).toBeInTheDocument();
         await userEvent.click(within(dialog).getByRole("button", { name: "Save 1 agent" }));
 
         await canvas.findByRole("heading", { name: "1 agent saved" }, { timeout: 5000 });
@@ -506,7 +562,7 @@ export const SaveAgentsPartly: Story = {
     },
 };
 
-// The confirmation shows what each agent reads, warns about whole collections and names the tools that were refused.
+// The confirmation labels each tool, warns about the unscoped ones and names the tools that were refused.
 export const SaveAgentsConfirm: Story = {
     beforeEach: () =>
         seedPlan({
@@ -547,7 +603,9 @@ export const SaveAgentsConfirm: Story = {
         await waitFor(() => expect(saveAgents).toBeEnabled());
         await userEvent.click(saveAgents);
         const dialog = await screen.findByRole("alertdialog", { name: "Save 2 agents to your app?" });
-        expect(within(dialog).getByText(/can read every document in Products/)).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/ListProducts returns the same data to every user of the agent/),
+        ).toBeInTheDocument();
         expect(within(dialog).getByText(/Not saved: ListProductsInStock/)).toBeInTheDocument();
     },
 };

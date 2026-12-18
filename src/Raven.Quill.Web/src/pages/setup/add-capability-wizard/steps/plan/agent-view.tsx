@@ -19,9 +19,8 @@ import { PlanSection } from "@/pages/setup/add-capability-wizard/steps/plan/plan
 import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
 import {
     describeActsAs,
-    getScopeParameters,
+    getAgentScope,
     isAgentBuilt,
-    isToolScoped,
     selectApplyFailure,
     selectIsBuilding,
     selectIsChatWorking,
@@ -324,7 +323,7 @@ function AgentTools({ entry }: { entry: AgentPlanEntry }) {
     const tools = entry.config.queries ?? [];
     const toolNames = new Set(tools.map((tool) => tool.name));
     const retryingTools = Object.entries(retrying).filter(([tool]) => !toolNames.has(tool));
-    const scopeParameters = getScopeParameters(entry.config);
+    const agentScope = getAgentScope(entry);
 
     if (tools.length + retryingTools.length === 0) {
         return null;
@@ -335,7 +334,7 @@ function AgentTools({ entry }: { entry: AgentPlanEntry }) {
             {tools.map((tool) => (
                 <ToolCard key={tool.name} name={tool.name ?? ""}>
                     <Badge variant="success">Registered</Badge>
-                    <ToolScopeBadge isScoped={isToolScoped(scopeParameters, tool.query ?? "")} />
+                    <ToolScopeBadge agentScope={agentScope} query={tool.query ?? ""} />
                 </ToolCard>
             ))}
             {retryingTools.map(([tool, error]) => (

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { Controller, useForm, useFormContext, FormProvider } from "react-hook-form";
+import { Controller, useForm, useFormContext, FormProvider, type FieldErrors } from "react-hook-form";
 import { useParams } from "react-router";
 import { api } from "@/api/api";
 import type { ProposedScenario } from "@/api/generated/server-api";
@@ -32,6 +32,7 @@ import {
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type {
     ScenarioAnswers,
+    ScenarioDraft,
     ScenarioKey,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import {
@@ -89,23 +90,22 @@ function ScenarioQuestions({
     scenarioKey: ScenarioKey;
     suggested: ProposedScenario | null;
 }) {
-    const { slug = "" } = useParams();
-    const appAgentsQuery = useQuery(api.queries.agents.list(slug));
     const savedDraft = useAgentPlannerStore((state) => state.drafts[toDraftKey(scenarioKey)]);
     const saveScenarioDraft = useAgentPlannerStore((state) => state.saveScenarioDraft);
     const buildBlockReason = useBuildBlockReason();
     const [initialDraft] = useState(() => savedDraft ?? createScenarioDraft(suggested));
     const [confirmedCount, setConfirmedCount] = useState(initialDraft.confirmedCount);
-    const [openStep, setOpenStep] = useState<number | null>(
-        initialDraft.confirmedCount < SCENARIO_QUESTION_COUNT ? initialDraft.confirmedCount : null,
+    const [openStep, setOpenStep] = useState(() => getInitialOpenStep(initialDraft));
+    const [refusalErrors] = useState<FieldErrors<ScenarioAnswers> | undefined>(() =>
+        initialDraft.refusal ? { name: { type: "server", message: initialDraft.refusal } } : undefined,
     );
     const form = useForm<ScenarioAnswers>({
         defaultValues: initialDraft.answers,
+        errors: refusalErrors,
         resolver: (values, context, options) => {
             const { entries, pendingScenarios } = useAgentPlannerStore.getState();
             const schema = createScenarioAnswersSchema({
                 planAgentNames: [...Object.keys(entries), ...Object.keys(pendingScenarios)],
-                appAgentNames: appAgentsQuery.data?.map((agent) => agent.name) ?? [],
                 isOwnScenario: suggested === null,
             });
 
@@ -192,6 +192,15 @@ function ScenarioQuestions({
             </div>
         </FormProvider>
     );
+}
+
+/** A refusal is about the name, so its question opens first. */
+function getInitialOpenStep(draft: ScenarioDraft): number | null {
+    if (draft.refusal) {
+        return 0;
+    }
+
+    return draft.confirmedCount < SCENARIO_QUESTION_COUNT ? draft.confirmedCount : null;
 }
 
 function QuestionStep({

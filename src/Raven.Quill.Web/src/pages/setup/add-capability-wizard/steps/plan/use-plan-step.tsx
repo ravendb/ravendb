@@ -98,8 +98,8 @@ export function usePlanStep(): PlanStepOptions {
             title: `Save ${agentCount} to your app?`,
             description:
                 agents.length === 1
-                    ? "People who use your app can chat with this agent. It reads the data listed under it and can show that data in its answers."
-                    : "People who use your app can chat with these agents. Each one reads the data listed under it and can show that data in its answers.",
+                    ? "People who use your app can chat with this agent. Its answers can show what the query tools listed under it return."
+                    : "People who use your app can chat with these agents. The answers of each one can show what the query tools listed under it return.",
             content: <SaveAgentsSummary agents={agents} skipped={skipped} />,
             confirmLabel: `Save ${agentCount}`,
         },

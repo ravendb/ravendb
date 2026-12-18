@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AiAgentConfiguration } from "@/api/generated/server-api";
 import {
     describeNotSaved,
-    getToolSource,
+    describeToolScope,
     isAgentBuilt,
-    isToolScoped,
-    readsRelatedDocuments,
     selectAgentsWithoutWebhooks,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
@@ -16,53 +14,35 @@ function entry(name: string, config: AiAgentConfiguration): AgentPlanEntry {
 
 const tool = (query: string) => ({ name: "Find", query });
 
-describe("isToolScoped", () => {
-    it("does not take a longer parameter for the scope", () => {
-        expect(isToolScoped(["id"], "from Orders where Company = $idx")).toBe(false);
+describe("describeToolScope", () => {
+    const actsAsCustomer = (...scopeParameters: string[]) => ({ actsAs: "Customers", scopeParameters });
+
+    it("says which scope parameter the query uses, wherever the query uses it", () => {
+        expect(
+            describeToolScope(actsAsCustomer("clientId"), "from Orders where Status == 'Open' or Company == $clientId"),
+        ).toEqual(expect.objectContaining({ isUnscoped: false, label: "Uses $clientId" }));
     });
 
-    it("finds the scope parameter as a whole name", () => {
-        expect(isToolScoped(["id"], "from Orders where Company = $id and Total > $min")).toBe(true);
+    it("does not take a longer parameter for the scope parameter", () => {
+        expect(describeToolScope(actsAsCustomer("id"), "from Orders where Company == $idx")).toEqual(
+            expect.objectContaining({ isUnscoped: true, label: "Unscoped" }),
+        );
     });
 
-    it("finds the scope parameter in a where clause that a select follows", () => {
-        expect(isToolScoped(["id"], "from Orders where Company = $id select Total")).toBe(true);
+    it("names every scope parameter the query does not use", () => {
+        expect(describeToolScope(actsAsCustomer("clientId", "employeeId"), "from Products")?.description).toBe(
+            "The query does not use $clientId or $employeeId. It returns the same data to every user of the agent.",
+        );
     });
 
-    it("is public when the scope parameter does not filter", () => {
-        expect(isToolScoped(["id"], "from Orders as o select { Total: o.Total, Customer: $id }")).toBe(false);
-        expect(isToolScoped(["id"], "from Orders where Total > 10 select { Customer: $id }")).toBe(false);
+    it("is unscoped when the agent acts as someone but has no scope parameter", () => {
+        expect(describeToolScope(actsAsCustomer(), "from Orders where Company == $clientId")).toEqual(
+            expect.objectContaining({ isUnscoped: true, label: "Unscoped" }),
+        );
     });
 
-    it("is public when the agent acts as nobody", () => {
-        expect(isToolScoped([], "from Products")).toBe(false);
-    });
-});
-
-describe("getToolSource", () => {
-    it("reads a collection", () => {
-        expect(getToolSource(tool("from Orders as o where o.Company = $id"))).toEqual({
-            kind: "collection",
-            name: "Orders",
-        });
-    });
-
-    it("reads an index", () => {
-        expect(getToolSource(tool("from index 'Orders/ByCompany' where Company = $id"))).toEqual({
-            kind: "index",
-            name: "Orders/ByCompany",
-        });
-    });
-});
-
-describe("readsRelatedDocuments", () => {
-    it("sees a load clause and the load function", () => {
-        expect(readsRelatedDocuments(tool("from Orders as o load o.Company as c select c.Name"))).toBe(true);
-        expect(readsRelatedDocuments(tool("from Orders as o select { Company: load(o.Company) }"))).toBe(true);
-    });
-
-    it("sees no related documents in a plain query", () => {
-        expect(readsRelatedDocuments(tool("from Orders where Company = $id"))).toBe(false);
+    it("gives no scope to a tool of an agent that acts as nobody", () => {
+        expect(describeToolScope({ actsAs: null, scopeParameters: [] }, "from Products")).toBeNull();
     });
 });
 

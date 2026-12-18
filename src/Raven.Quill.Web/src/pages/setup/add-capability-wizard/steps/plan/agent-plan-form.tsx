@@ -14,7 +14,6 @@ import {
     type AgentConfigurationFormData,
 } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
 import { ToolScopeBadge } from "@/pages/setup/add-capability-wizard/steps/plan/plan-cards";
-import { isToolScoped } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { toPlanConfig } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-session";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
@@ -135,7 +134,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
                     isOpen={openSections.tools}
                     onOpenChange={setSectionOpen("tools")}
                 >
-                    <ToolsSection />
+                    <ToolsSection actsAs={entry.scenario?.actsAs ?? null} />
                 </CollapsibleSection>
                 <CollapsibleSection
                     title="Agent actions"
@@ -160,7 +159,7 @@ export function AgentPlanForm({ entry, isDisabled }: { entry: AgentPlanEntry; is
     );
 }
 
-function ToolsSection() {
+function ToolsSection({ actsAs }: { actsAs: string | null }) {
     const parameters = useWatch<AgentPlanFormData, "review.parameters">({ name: "review.parameters" });
     const scopeParameters = parameters
         .filter((parameter) => !parameter.isSendToModel && parameter.name.trim())
@@ -169,7 +168,7 @@ function ToolsSection() {
     return (
         <AgentQueryToolsSection
             className="bg-card"
-            renderToolBadges={(tool) => <ToolScopeBadge isScoped={isToolScoped(scopeParameters, tool.query)} />}
+            renderToolBadges={(tool) => <ToolScopeBadge agentScope={{ actsAs, scopeParameters }} query={tool.query} />}
         />
     );
 }

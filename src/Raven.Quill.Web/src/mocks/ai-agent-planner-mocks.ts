@@ -11,6 +11,7 @@ import type {
     AiAgentToolQuery,
     ProposedScenario,
 } from "@/api/generated/server-api";
+import { sampleAgents } from "@/mocks/agents-mocks";
 import { apiHttp } from "@/mocks/api-http";
 
 /**
@@ -36,6 +37,9 @@ type MockState = Required<Omit<AgentPlannerMockOptions, "scenarios">> & {
 };
 
 type TurnStep = () => AiAgentPlannerFrame | null;
+
+/** The agents the default agents mock lists for the app; the planner knows them and refuses to build one again. */
+const APP_AGENT_NAMES = sampleAgents.map((agent) => agent.name);
 
 const PROPOSAL_TURN = "Proposal";
 const PLAN_ID = "AiAgentPlans/demo";
@@ -94,6 +98,9 @@ const EXTRA_SCENARIO: ProposedScenario = {
 
 const state: MockState = createState();
 
+/** A reset stops every turn that started before it, as discarding the plan does on the server. */
+let planGeneration = 0;
+
 function createState(options: AgentPlannerMockOptions = {}): MockState {
     const entries = options.entries ?? {};
 
@@ -112,6 +119,7 @@ function createState(options: AgentPlannerMockOptions = {}): MockState {
 
 /** Starts the planner over, as an app it has never seen or as the options describe. */
 export function resetAgentPlannerMock(options?: AgentPlannerMockOptions) {
+    planGeneration += 1;
     Object.assign(state, createState(options));
 }
 
@@ -194,6 +202,10 @@ export const aiAgentPlannerMocks = {
             streamTurn(PROPOSAL_TURN, [
                 () => ({
                     type: "note",
+                    text: `The app already has these agents: ${APP_AGENT_NAMES.join(", ")}. Proposing scenarios that differ from them.`,
+                }),
+                () => ({
+                    type: "note",
                     text: "Customers and Employees own the orders; the catalog belongs to nobody.",
                 }),
                 () => {
@@ -222,6 +234,14 @@ export const aiAgentPlannerMocks = {
     agentStart: () =>
         http.post("/api/apps/:slug/ai-agent-planner/agent/start", async ({ request }) => {
             const { agent, scenario } = (await request.json()) as { agent: string; scenario: ProposedScenario };
+            const appAgent = APP_AGENT_NAMES.find((name) => name.toLowerCase() === agent.toLowerCase());
+
+            if (appAgent && !(appAgent in state.appliedVersions)) {
+                return HttpResponse.json(
+                    { error: `the app already has an agent named '${appAgent}'`, errors: null, code: null },
+                    { status: 400 },
+                );
+            }
 
             return streamTurn(toAgentTurn(agent), buildAgentSteps(agent, scenario));
         }),
@@ -267,11 +287,12 @@ export function builtAgentPlanEntries(): Record<string, AiAgentPlanEntry> {
 
 function streamTurn(turn: string, steps: TurnStep[]) {
     state.stopped.delete(turn);
+    const generation = planGeneration;
 
     const encoder = new TextEncoder();
     const send = (controller: ReadableStreamDefaultController<Uint8Array>, frame: AiAgentPlannerFrame) =>
         controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
-    const isStopped = () => state.stopped.has(turn);
+    const isStopped = () => state.stopped.has(turn) || generation !== planGeneration;
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
             for (const step of steps) {

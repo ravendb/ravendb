@@ -1,19 +1,13 @@
+import type { ReactNode } from "react";
 import { Bot, CircleX, Database, IdCard, TriangleAlert, Users, Webhook, type LucideIcon } from "lucide-react";
-import type { AiAgentToolQuery } from "@/api/generated/server-api";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { TooltipProvider } from "@/components/shadcn/ui/tooltip";
 import { Heading, Text } from "@/components/typography";
 import { formatCount, joinList } from "@/lib/format";
+import { ToolScopeBadge } from "@/pages/setup/add-capability-wizard/steps/plan/plan-cards";
 import { Fact } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
-import {
-    getScopeParameters,
-    getToolSource,
-    isToolScoped,
-    readsRelatedDocuments,
-} from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
+import { describeToolScope, getAgentScope } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
-
-type DataRead = { label: string; isScoped: boolean };
 
 export function SaveAgentsSummary({ agents, skipped }: { agents: AgentPlanEntry[]; skipped: AgentPlanEntry[] }) {
     return (
@@ -37,12 +31,13 @@ export function SaveAgentsSummary({ agents, skipped }: { agents: AgentPlanEntry[
 }
 
 function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
-    const actsAs = entry.scenario?.actsAs ?? null;
-    const reads = getDataReads(entry);
-    const isReadingRelatedDocuments = (entry.config.queries ?? []).some(readsRelatedDocuments);
-    const wide = actsAs ? reads.filter((read) => !read.isScoped).map((read) => read.label) : [];
+    const agentScope = getAgentScope(entry);
+    const tools = entry.config.queries ?? [];
+    const unscopedTools = tools
+        .filter((tool) => describeToolScope(agentScope, tool.query ?? "")?.isUnscoped)
+        .map((tool) => tool.name ?? "");
     const failedTools = entry.errors.map((error) => error.tool ?? "a tool");
-    const toolCount = entry.config.queries?.length ?? 0;
+    const toolCount = tools.length;
     const actions = entry.config.actions ?? [];
     const summary = [
         formatCount(toolCount, "query tool"),
@@ -72,38 +67,36 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
                         )}
                         <Fact icon={IdCard} label="Acts as">
                             <Text as="span" variant="muted">
-                                {actsAs ?? "Nobody"}
+                                {agentScope.actsAs ?? "Nobody"}
                             </Text>
                         </Fact>
                     </div>
                 </div>
                 <Badge variant="outline">{summary}</Badge>
             </div>
-            {(reads.length > 0 || actions.length > 0) && (
+            {(tools.length > 0 || actions.length > 0) && (
                 <ul className="flex flex-col gap-2.5 px-4 py-3">
-                    {reads.map((read) => (
-                        <SummaryRow key={read.label} icon={Database} label={read.label}>
-                            {read.isScoped && actsAs ? "Filtered by the person it acts as" : "All documents"}
+                    {tools.map((tool) => (
+                        <SummaryRow key={tool.name} icon={Database} label={tool.name ?? ""}>
+                            <ToolScopeBadge agentScope={agentScope} query={tool.query ?? ""} />
                         </SummaryRow>
                     ))}
-                    {isReadingRelatedDocuments && (
-                        <SummaryRow icon={Database} label="Related documents">
-                            The documents its tools load or include
-                        </SummaryRow>
-                    )}
                     {actions.map((action) => (
                         <SummaryRow key={action.name} icon={Webhook} label={action.name ?? ""}>
-                            Calls a webhook
+                            <Text as="span" variant="muted">
+                                Calls a webhook
+                            </Text>
                         </SummaryRow>
                     ))}
                 </ul>
             )}
-            {(wide.length > 0 || failedTools.length > 0) && (
+            {(unscopedTools.length > 0 || failedTools.length > 0) && (
                 <div className="flex flex-col gap-1.5 px-4 py-3">
-                    {wide.length > 0 && (
+                    {unscopedTools.length > 0 && (
                         <Text className="flex items-start gap-2 text-warning">
                             <TriangleAlert className="mt-0.75 size-3.5 shrink-0" aria-hidden="true" />
-                            Anyone who chats with this agent can read every document in {joinList(wide)}.
+                            {joinList(unscopedTools)} {unscopedTools.length === 1 ? "returns" : "return"} the same data
+                            to every user of the agent.
                         </Text>
                     )}
                     {failedTools.length > 0 && (
@@ -119,7 +112,7 @@ function SaveAgentItem({ entry }: { entry: AgentPlanEntry }) {
     );
 }
 
-function SummaryRow({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: string }) {
+function SummaryRow({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
     return (
         <li className="flex items-start gap-2">
             <Icon className="mt-0.75 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -127,35 +120,8 @@ function SummaryRow({ icon: Icon, label, children }: { icon: LucideIcon; label: 
                 <Text as="span" variant="label">
                     {label}
                 </Text>
-                <Text as="span" variant="muted">
-                    {children}
-                </Text>
+                {children}
             </div>
         </li>
     );
-}
-
-/** A source counts as scoped only when every tool that reads it uses the scope. */
-function getDataReads(entry: AgentPlanEntry): DataRead[] {
-    const scopeParameters = getScopeParameters(entry.config);
-    const reads = new Map<string, DataRead>();
-
-    for (const tool of entry.config.queries ?? []) {
-        const label = describeToolSource(tool);
-        const isScoped = isToolScoped(scopeParameters, tool.query ?? "");
-
-        reads.set(label, { label, isScoped: (reads.get(label)?.isScoped ?? true) && isScoped });
-    }
-
-    return [...reads.values()];
-}
-
-function describeToolSource(tool: AiAgentToolQuery): string {
-    const source = getToolSource(tool);
-
-    if (!source) {
-        return `Tool ${tool.name ?? ""}`;
-    }
-
-    return source.kind === "index" ? `Index ${source.name}` : source.name;
 }

@@ -7,6 +7,7 @@ import type {
     AiAgentPlannerApplyResponse,
     AiAgentPlannerFrame,
     AiAgentPlanSaveOutcome,
+    ProposedScenario,
     WebhookBinding,
 } from "@/api/generated/server-api";
 import { isApiError, type ApiError } from "@/api/http-client";
@@ -26,18 +27,19 @@ import {
     selectHasSession,
     selectIsAnyChatWorking,
     selectIsChatWorking,
-    selectWorkingChats,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { selectAgentChat } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type {
     AgentApplyFailure,
     AgentChatId,
-    AgentPlannerState,
     AgentPromptTurn,
     ScenarioAnswers,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
-import { toProposedScenario } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
+import {
+    SCENARIO_QUESTION_COUNT,
+    toProposedScenario,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { composeAnswersPrompt, composeContinuePrompt } from "@/pages/setup/planner/session/planner-prompts";
 import {
     createTurnId,
@@ -89,10 +91,7 @@ function syncPlan() {
     );
 }
 
-/**
- * Each run of the wizard plans from the start: the plan an earlier run left is forgotten, and its turns are asked to
- * stop, so the next proposal is not refused while one of them still runs.
- */
+/** The wizard continues the plan the app has. Only the Add agent button discards it, before it opens the wizard. */
 export async function openAgentPlanner(slug: string) {
     getStore().openSession(slug);
 
@@ -100,8 +99,11 @@ export async function openAgentPlanner(slug: string) {
         return true;
     }
 
-    const plan = await api.services.aiAgentPlanner.planGet(slug).catch(() => null);
-    await stopTurnsAndDiscardPlan(slug, Object.keys(plan?.plan.entries ?? {}));
+    const { hasPlan } = await api.services.aiAgentPlanner.state(slug);
+
+    if (hasPlan) {
+        await readPlan();
+    }
 
     return true;
 }
@@ -186,7 +188,7 @@ export async function askPlanner(chatId: AgentChatId, text: string) {
 }
 
 /** The agent's name is its key in the plan; it opens in its own view, where it builds in its own chat. */
-export async function startAgent(answers: ScenarioAnswers, suggested: Parameters<typeof toProposedScenario>[1]) {
+export async function startAgent(answers: ScenarioAnswers, suggested: ProposedScenario | null) {
     const name = answers.name.trim();
 
     if (!canStartTurn(name)) {
@@ -199,9 +201,32 @@ export async function startAgent(answers: ScenarioAnswers, suggested: Parameters
     store.showView({ type: "agent", name });
     store.setChatOpen(true);
 
-    await runTurn(name, { userTurn: null, isOpening: true }, (slug, signal) =>
+    const refusal = await runTurn(name, { userTurn: null, isOpening: true }, (slug, signal) =>
         api.services.agentPlanner.agentStart(slug, { agent: name, scenario }, signal),
     );
+
+    if (refusal) {
+        returnRefusedAnswers(name, answers, suggested, refusal.message);
+    }
+}
+
+/** A refused start never added the agent to the plan, so its answers go back to their form with the reason. */
+function returnRefusedAnswers(
+    name: string,
+    answers: ScenarioAnswers,
+    suggested: ProposedScenario | null,
+    refusal: string,
+) {
+    const store = getStore();
+    const key = suggested?.title ?? null;
+    const isAgentShown = store.view.type === "agent" && store.view.name === name;
+
+    store.dropRefusedAgent(name);
+    store.saveScenarioDraft(key, { answers, confirmedCount: SCENARIO_QUESTION_COUNT, refusal });
+
+    if (isAgentShown) {
+        store.showView({ type: "scenario", key });
+    }
 }
 
 function sendAnswers(chatId: AgentChatId, answers: PlannerAnswer[]) {
@@ -273,13 +298,6 @@ export async function sendDraft(chatId: AgentChatId) {
     await sendPrompt(chatId, text);
 }
 
-function stopOnServer(slug: string, chatId: AgentChatId) {
-    return api.services.aiAgentPlanner.stop(
-        slug,
-        chatId === null ? { agent: "Proposal" } : { agent: "Agent", name: chatId },
-    );
-}
-
 /** The server ends the turn, and its stream then ends with the stopped error frame. */
 export async function stopTurn(chatId: AgentChatId) {
     const slug = getStore().slug;
@@ -289,33 +307,16 @@ export async function stopTurn(chatId: AgentChatId) {
     }
 
     try {
-        await stopOnServer(slug, chatId);
+        await api.services.aiAgentPlanner.stop(
+            slug,
+            chatId === null ? { agent: "Proposal" } : { agent: "Agent", name: chatId },
+        );
     } catch (error) {
         toast.error(toError(error).message || "Could not stop the planner.");
     }
 }
 
-/** A turn whose stream broke can still run on the server, so every agent of the plan is asked to stop. */
-function selectAgentsToStop(state: AgentPlannerState): string[] {
-    const agents = new Set([
-        ...Object.keys(state.entries),
-        ...Object.keys(state.pendingScenarios),
-        ...selectWorkingChats(state).filter((chatId) => chatId !== null),
-    ]);
-
-    return [...agents];
-}
-
-/**
- * A turn left running would refuse the next proposal or build of the same agent, and a proposal turn still ending
- * would write its plan id back. Most of these turns no longer run, so one failed stop must not keep the plan.
- */
-async function stopTurnsAndDiscardPlan(slug: string, agents: string[]) {
-    await Promise.allSettled([null, ...agents].map((chatId) => stopOnServer(slug, chatId)));
-    await api.services.aiAgentPlanner.planDiscard(slug);
-}
-
-/** Stops whatever runs, then forgets the plan. Agents already saved to the app stay there. */
+/** The server stops every turn of the app's planner and forgets the plan. Agents already saved to the app stay there. */
 export async function startOver() {
     const store = getStore();
     const slug = store.slug;
@@ -327,7 +328,7 @@ export async function startOver() {
     store.setStartingOver(true);
 
     try {
-        await stopTurnsAndDiscardPlan(slug, selectAgentsToStop(store));
+        await api.services.aiAgentPlanner.planDiscard(slug);
 
         const current = getStore();
         const controllers = [current.proposalChat, ...Object.values(current.agentChats)].map(

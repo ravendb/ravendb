@@ -17,7 +17,7 @@ import { useCapabilityWizardStore } from "@/pages/setup/add-capability-wizard/ca
 import { useExistingAgents } from "@/pages/setup/add-capability-wizard/use-existing-agents";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
 import {
-    selectHasSession,
+    selectHasPageOnlyWork,
     selectHasUnsavedEdits,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
@@ -63,10 +63,10 @@ function AddCapabilityWizardBody() {
     const agentMode = useCapabilityWizardStore((state) => state.agentMode);
     const createdAgents = useCapabilityWizardStore((state) => state.createdAgents);
     const hasUnsavedPlanEdits = useAgentPlannerStore(selectHasUnsavedEdits);
-    const hasPlannerSession = useAgentPlannerStore(selectHasSession);
+    const hasPageOnlyPlannerWork = useAgentPlannerStore(selectHasPageOnlyWork);
 
-    // The next run of the wizard starts a new plan, so leaving before Save agents loses this one.
-    useUnsavedChanges(hasUnsavedPlanEdits || (hasPlannerSession && createdAgents.length === 0));
+    // Once Save agents ran, the chats and webhooks of this visit are no longer needed.
+    useUnsavedChanges(hasUnsavedPlanEdits || (hasPageOnlyPlannerWork && createdAgents.length === 0));
 
     // The channels step is optional, so the completion button reads "Skip for now" until the
     // operator actually connects a channel. Shares the channels-step query via React Query cache.

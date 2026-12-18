@@ -1,9 +1,4 @@
-import type {
-    AiAgentConfiguration,
-    AiAgentPlannerAppliedAgent,
-    AiAgentToolQuery,
-    ProposedScenario,
-} from "@/api/generated/server-api";
+import type { AiAgentConfiguration, AiAgentPlannerAppliedAgent, ProposedScenario } from "@/api/generated/server-api";
 import { selectAgentChat } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import type {
     AgentApplyFailure,
@@ -33,40 +28,55 @@ export function getScopeParameters(config: Pick<AiAgentConfiguration, "parameter
     return names.length > 0 ? names : NO_SCOPE;
 }
 
-const WHERE_CLAUSE = /\bwhere\b([\s\S]*?)(?:\b(?:order\s+by|load|select|include|limit|offset|update)\b|$)/i;
+/** Who the agent acts as, from its scenario, and the parameters that carry that person's id. */
+export type AgentScope = { actsAs: string | null; scopeParameters: string[] };
 
-/**
- * A scoped tool filters by the person the agent acts as in its `where` clause; any other tool is public. A guess that
- * goes wrong, such as a field named `Limit` ending the clause early, reads as public: the safe side to be wrong on.
- */
-export function isToolScoped(scopeParameters: string[], query: string): boolean {
-    const whereClause = WHERE_CLAUSE.exec(query)?.[1] ?? "";
-
-    return scopeParameters.some((name) => usesQueryParameter(whereClause, name));
+export function getAgentScope(entry: AgentPlanEntry): AgentScope {
+    return { actsAs: entry.scenario?.actsAs ?? null, scopeParameters: getScopeParameters(entry.config) };
 }
 
-function usesQueryParameter(query: string, name: string): boolean {
+export type ToolScope = { isUnscoped: boolean; label: string; description: string };
+
+/**
+ * Says only whether the query text contains a scope parameter, never how the query uses it: a guess at what the
+ * query returns can be wrong, so the operator reads the query. A tool of an agent that acts as nobody has no scope.
+ */
+export function describeToolScope({ actsAs, scopeParameters }: AgentScope, query: string): ToolScope | null {
+    if (scopeParameters.length === 0) {
+        return actsAs ? describeMissingScopeParameter(actsAs) : null;
+    }
+
+    const usedParameter = scopeParameters.find((name) => containsQueryParameter(query, name));
+
+    if (usedParameter) {
+        return {
+            isUnscoped: false,
+            label: `Uses $${usedParameter}`,
+            description: `The query uses $${usedParameter}, the id of the person the agent acts as. Read the query to see how.`,
+        };
+    }
+
+    const parameters = scopeParameters.map((name) => `$${name}`).join(" or ");
+
+    return {
+        isUnscoped: true,
+        label: "Unscoped",
+        description: `The query does not use ${parameters}. It returns the same data to every user of the agent.`,
+    };
+}
+
+function describeMissingScopeParameter(actsAs: string): ToolScope {
+    return {
+        isUnscoped: true,
+        label: "Unscoped",
+        description: `The agent acts as ${actsAs}, but no parameter with Send to model off carries their id. The query returns the same data to every user of the agent.`,
+    };
+}
+
+function containsQueryParameter(query: string, name: string): boolean {
     const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     return new RegExp(`\\$${escapedName}(?!\\w)`).test(query);
-}
-
-export type ToolSource = { kind: "collection" | "index"; name: string };
-
-/** What the query reads from: `from Orders`, or `from index 'Orders/ByCompany'`. */
-export function getToolSource(query: AiAgentToolQuery): ToolSource | null {
-    const match = /\bfrom\s+(index\s+)?(?:'([^']+)'|"([^"]+)"|([\w/.@-]+))/i.exec(query.query ?? "");
-
-    if (!match) {
-        return null;
-    }
-
-    return { kind: match[1] ? "index" : "collection", name: match[2] ?? match[3] ?? match[4] };
-}
-
-/** `load` and `include` reach documents of other collections, which the query does not name. */
-export function readsRelatedDocuments(query: AiAgentToolQuery): boolean {
-    return /\b(load|include)[\s(]/i.test(query.query ?? "");
 }
 
 export function describeActsAs(actsAs: string | null | undefined): string {
@@ -144,6 +154,16 @@ export function selectUnsavedCount(state: Pick<AgentPlannerState, "edits" | "rem
 /** No turn may start meanwhile: what the agents change would go stale under the operator's unsaved edits. */
 export function selectHasUnsavedEdits(state: Pick<AgentPlannerState, "edits" | "removals">): boolean {
     return selectUnsavedCount(state) > 0;
+}
+
+/** The server keeps the plan, but the chats, the answers and the action webhooks live only in this page. */
+export function selectHasPageOnlyWork(state: AgentPlannerState): boolean {
+    return (
+        state.proposalChat.turns.length > 0 ||
+        Object.values(state.agentChats).some((chat) => chat.turns.length > 0) ||
+        Object.keys(state.drafts).length > 0 ||
+        Object.keys(state.actionBindings).length > 0
+    );
 }
 
 export function selectHasSession(state: AgentPlannerState): boolean {

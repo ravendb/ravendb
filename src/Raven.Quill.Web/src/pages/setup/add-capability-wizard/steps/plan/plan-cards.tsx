@@ -14,9 +14,11 @@ import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/step
 import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
 import {
     countTools,
+    describeToolScope,
     isAgentBuilt,
     selectApplyFailure,
     selectIsBuilding,
+    type AgentScope,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-plan";
 import { useAgentPlannerStore } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-store";
 import type { AgentPlanEntry } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
@@ -101,19 +103,21 @@ export function AgentBadges({ entry }: { entry: AgentPlanEntry }) {
     );
 }
 
-export function ToolScopeBadge({ isScoped }: { isScoped: boolean }) {
+export function ToolScopeBadge({ agentScope, query }: { agentScope: AgentScope; query: string }) {
+    const scope = describeToolScope(agentScope, query);
+
+    if (!scope) {
+        return null;
+    }
+
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <Badge variant={isScoped ? "primary" : "outline"} tabIndex={0}>
-                    {isScoped ? "Scoped" : "Public"}
+                <Badge variant={scope.isUnscoped ? "outline" : "primary"} tabIndex={0}>
+                    {scope.label}
                 </Badge>
             </TooltipTrigger>
-            <TooltipContent>
-                {isScoped
-                    ? "This tool returns only the data of the person the agent acts as."
-                    : "This tool returns the same data to everyone who chats with the agent."}
-            </TooltipContent>
+            <TooltipContent>{scope.description}</TooltipContent>
         </Tooltip>
     );
 }

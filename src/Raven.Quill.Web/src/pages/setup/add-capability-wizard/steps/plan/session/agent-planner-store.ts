@@ -46,6 +46,8 @@ type AgentPlannerActions = {
     setDraft: (chatId: AgentChatId, draft: string) => void;
     addPendingScenario: (agent: string, scenario: ProposedScenario) => void;
     dropPendingScenario: (agent: string) => void;
+    /** The server refused to start its build, so the agent never joined the plan. */
+    dropRefusedAgent: (agent: string) => void;
     saveScenarioDraft: (key: ScenarioKey, draft: ScenarioDraft) => void;
     stageEdit: (agent: string, values: AgentConfigurationFormData | null) => void;
     toggleRemoval: (agent: string) => void;
@@ -127,6 +129,12 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
 
     dropPendingScenario: (agent) => set((state) => ({ pendingScenarios: omitKey(state.pendingScenarios, agent) })),
 
+    dropRefusedAgent: (agent) =>
+        set((state) => ({
+            pendingScenarios: omitKey(state.pendingScenarios, agent),
+            agentChats: omitKey(state.agentChats, agent),
+        })),
+
     saveScenarioDraft: (key, draft) => set((state) => ({ drafts: { ...state.drafts, [toDraftKey(key)]: draft } })),
 
     // A save issue points at a field by its index, which any edit can shift, so the agent's issues are dropped.
@@ -181,7 +189,7 @@ export const useAgentPlannerStore = create<AgentPlannerState & AgentPlannerActio
     },
 }));
 
-/** Leaving disconnects the streams only; the turns go on on the server until the next run of the wizard stops them. */
+/** Leaving disconnects the streams only; the turns go on on the server until they end or the plan is discarded. */
 function abortStreams(state: AgentPlannerState) {
     state.proposalChat.abortController?.abort();
     Object.values(state.agentChats).forEach((chat) => chat.abortController?.abort());

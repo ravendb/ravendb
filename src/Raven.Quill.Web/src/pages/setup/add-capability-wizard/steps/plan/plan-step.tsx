@@ -37,6 +37,11 @@ export function PlanStep({ isBusy, goToStep }: WizardBodyComponentProps<AgentSte
         retry: false,
     });
 
+    const configureManually = () => {
+        setAgentMode("manual");
+        goToStep("review");
+    };
+
     if (sessionQuery.isPending) {
         return (
             <Text variant="muted" role="status">
@@ -50,9 +55,14 @@ export function PlanStep({ isBusy, goToStep }: WizardBodyComponentProps<AgentSte
             <div className="flex max-w-md flex-col items-start gap-3">
                 <Heading variant="label">Could not open the planner</Heading>
                 <Text variant="muted">{toError(sessionQuery.error).message}</Text>
-                <Button variant="outline" size="sm" onClick={() => void sessionQuery.refetch()}>
-                    Retry
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => void sessionQuery.refetch()}>
+                        Retry
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={isBusy} onClick={configureManually}>
+                        Configure an agent manually
+                    </Button>
+                </div>
             </div>
         );
     }
@@ -61,15 +71,7 @@ export function PlanStep({ isBusy, goToStep }: WizardBodyComponentProps<AgentSte
         return <AgentPlannerWorkspace isBusy={isBusy} />;
     }
 
-    return (
-        <AgentPlannerStart
-            isBusy={isBusy}
-            onManual={() => {
-                setAgentMode("manual");
-                goToStep("review");
-            }}
-        />
-    );
+    return <AgentPlannerStart isBusy={isBusy} onManual={configureManually} />;
 }
 
 function AgentPlannerWorkspace({ isBusy }: { isBusy: boolean }) {
