@@ -78,6 +78,9 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
         [InlineData("sum(\"rows\".\"Freight\") filter (where \"rows\".\"Freight\" > 1)")]
         [InlineData("sum(1)")]
         [InlineData("count(null)")]
+        [InlineData("stddev(\"rows\".\"Freight\")")]
+        [InlineData("string_agg(\"rows\".\"Company\", ',')")]
+        [InlineData("lower(\"rows\".\"Company\")")]
         public async Task Aggregate_without_an_exact_rql_form_returns_a_pg_error(string aggregate)
         {
             using var store = GetDocumentStore();

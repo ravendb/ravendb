@@ -288,11 +288,11 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
                     ? func.Funcname[^1].String?.Sval // last segment: schema-qualified calls are [schema, name]
                     : null;
 
-                if (string.IsNullOrWhiteSpace(name) || IsAggregateFunctionName(name) == false)
+                if (string.IsNullOrWhiteSpace(name))
                     continue;
 
                 var outputColumn = rt.Name;
-                if (func.AggDistinct || func.AggFilter != null || func.Over != null || string.IsNullOrWhiteSpace(outputColumn))
+                if (IsAggregateFunctionName(name) == false || func.AggDistinct || func.AggFilter != null || func.Over != null || string.IsNullOrWhiteSpace(outputColumn))
                 {
                     list.Add(new Aggregate(FunctionName: name, FieldName: null, OutputColumn: outputColumn, Translatable: false));
                     continue;
