@@ -399,13 +399,8 @@ public static partial class CoraxQueryBuilder
                         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, index, indexFieldsMapping, fieldsToFetch, builderParameters.HasDynamics,
                             builderParameters.DynamicFields, exact: exact, hasBoost: builderParameters.HasBoost);
 
-                        CoraxHighlightingTermIndex highlightingTerm = null;
-                        bool? isHighlighting = builderParameters.HighlightingTerms?.TryGetValue(fieldName, out highlightingTerm);
-                        if (isHighlighting.HasValue && isHighlighting.Value == false)
-                        {
-                            highlightingTerm = new CoraxHighlightingTermIndex { FieldName = fieldName };
-                            builderParameters.HighlightingTerms.TryAdd(fieldName, highlightingTerm);
-                        }
+                        if (operation is UnaryMatchOperation.Equals) // a range bound and the excluded side of != are not words to highlight
+                            AddHighlightingValue(builderParameters, fieldName, null, value);
 
                         var match = valueType switch
                         {
@@ -418,11 +413,6 @@ public static partial class CoraxQueryBuilder
                                 ValueTokenType.Parameter => HandleStringUnaryMatch(builderParameters),
                             _ => throw new NotSupportedException($"Unhandled token type: {valueType}")
                         };
-
-                        if (highlightingTerm != null && valueType is ValueTokenType.Double or ValueTokenType.Long)
-                        {
-                            highlightingTerm.Values = value.ToString();
-                        }
 
                         return match;
 
@@ -448,9 +438,6 @@ public static partial class CoraxQueryBuilder
                             }
 
                             var valueAsString = QueryBuilderHelper.CoraxGetValueAsString(value);
-                            if (highlightingTerm != null)
-                                highlightingTerm.Values = valueAsString;
-
                             return CoraxBooleanItem.Build(indexSearcher, index, fieldMetadata, valueAsString, operation, ref builderParameters.StreamingDisabled);
                         }
                     }
@@ -585,23 +572,13 @@ public static partial class CoraxQueryBuilder
         var allocator = builderParameters.Allocator;
 
         var fieldName = QueryBuilderHelper.ExtractIndexFieldName(metadata.Query, queryParameters, ie.Source, metadata);
-
-        CoraxHighlightingTermIndex highlightingTerm = null;
-        if (builderParameters.HighlightingTerms != null)
-        {
-            highlightingTerm = new CoraxHighlightingTermIndex { FieldName = fieldName };
-            builderParameters.HighlightingTerms[fieldName] = highlightingTerm;
-        }
+        string highlightingFieldName = fieldName, highlightingDynamicFieldName = null;
 
         exact = QueryBuilderHelper.IsExact(builderParameters.Index, exact, fieldName);
         if (exact && builderParameters.Metadata.IsDynamic)
         {
             fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName), fieldName.IsQuoted);
-            if (builderParameters.HighlightingTerms != null)
-            {
-                highlightingTerm.DynamicFieldName = fieldName;
-                builderParameters.HighlightingTerms[fieldName] = highlightingTerm;
-            }
+            highlightingDynamicFieldName = fieldName;
         }
 
         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, builderParameters.Index, builderParameters.IndexFieldsMapping, builderParameters.FieldsToFetch, builderParameters.HasDynamics,
@@ -623,6 +600,7 @@ public static partial class CoraxQueryBuilder
                 uniqueMatches.Add((term ?? QueryBuilderHelper.CoraxGetValueAsString(tuple.Value), isTime));
             }
 
+            AddHighlightingValues(builderParameters, highlightingFieldName, highlightingDynamicFieldName, uniqueMatches);
             return builderParameters.IndexSearcher.AllInQuery(fieldMetadata, uniqueMatches);
         }
 
@@ -639,10 +617,46 @@ public static partial class CoraxQueryBuilder
                 matches.Add((alternateTerm, isTime));
         }
 
-        if (highlightingTerm != null)
-            highlightingTerm.Values = matches;
-
+        AddHighlightingValues(builderParameters, highlightingFieldName, highlightingDynamicFieldName, matches);
         return builderParameters.IndexSearcher.InQuery(fieldMetadata, matches);
+    }
+
+    private static void AddHighlightingValue(Parameters builderParameters, string fieldName, string dynamicFieldName, object value)
+    {
+        if (value != null)
+            GetHighlightingValues(builderParameters, fieldName, dynamicFieldName)?.Add(QueryBuilderHelper.CoraxGetValueAsString(value));
+    }
+
+    private static void AddHighlightingValues(Parameters builderParameters, string fieldName, string dynamicFieldName, IEnumerable<(string Term, bool Exact)> terms)
+    {
+        var values = GetHighlightingValues(builderParameters, fieldName, dynamicFieldName);
+        if (values == null)
+            return;
+
+        foreach (var (term, _) in terms)
+        {
+            if (term != null) // a null IN value has no text to highlight
+                values.Add(term);
+        }
+    }
+
+    // the list a clause's values go to, or null when the query does not highlight them
+    private static List<string> GetHighlightingValues(Parameters builderParameters, string fieldName, string dynamicFieldName)
+    {
+        var highlightingTerms = builderParameters.HighlightingTerms;
+        if (highlightingTerms == null || builderParameters.NegationDepth > 0)
+            return null; // the excluded side of a negation is not highlighted, as on Lucene
+
+        if (highlightingTerms.TryGetValue(fieldName, out var term) == false)
+            highlightingTerms[fieldName] = term = new CoraxHighlightingTermIndex { FieldName = fieldName, Values = new List<string>() };
+
+        if (dynamicFieldName != null)
+        {
+            term.DynamicFieldName ??= dynamicFieldName;
+            highlightingTerms[dynamicFieldName] = term;
+        }
+
+        return term.Values as List<string>; // a string[] is the list Setup already made on an earlier pass of this query
     }
 
     public static MoreLikeThisQuery.MoreLikeThisQuery BuildMoreLikeThisQuery(Parameters builderParameters, QueryExpression whereExpression)
@@ -788,12 +802,6 @@ public static partial class CoraxQueryBuilder
             var valueFirstAsString = QueryBuilderHelper.CoraxGetValueAsString(valueFirst);
             var valueSecondAsString = QueryBuilderHelper.CoraxGetValueAsString(valueSecond);
 
-            if (builderParameters.HighlightingTerms != null)
-            {
-                var highlightingTerm = new CoraxHighlightingTermIndex { FieldName = fieldName, Values = new Tuple<string, string>(valueFirstAsString, valueSecondAsString) };
-                builderParameters.HighlightingTerms[fieldName] = highlightingTerm;
-            }
-
             return CoraxBooleanItem.BuildBetween(builderParameters.IndexSearcher, index, fieldMetadata, valueFirstAsString, valueSecondAsString, leftSideOperation, rightSideOperation, ref builderParameters.StreamingDisabled);
         }
     }
@@ -842,23 +850,16 @@ public static partial class CoraxQueryBuilder
             QueryBuilderHelper.ThrowMethodExpectsArgumentOfTheFollowingType("startsWith", ValueTokenType.String, valueType, metadata.QueryText, queryParameters);
 
         var valueAsString = QueryBuilderHelper.CoraxGetValueAsString(value);
-        CoraxHighlightingTermIndex highlightingTerm = null;
-        if (builderParameters.HighlightingTerms != null)
-        {
-            highlightingTerm = new CoraxHighlightingTermIndex { FieldName = fieldName, Values = valueAsString };
-            builderParameters.HighlightingTerms[fieldName] = highlightingTerm;
-        }
+        string highlightingFieldName = fieldName, highlightingDynamicFieldName = null;
 
         exact = QueryBuilderHelper.IsExact(index, exact, fieldName);
         if (exact && builderParameters.Metadata.IsDynamic)
         {
             fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
-            if (builderParameters.HighlightingTerms != null)
-            {
-                highlightingTerm.DynamicFieldName = fieldName;
-                builderParameters.HighlightingTerms[fieldName] = highlightingTerm;
-            }
+            highlightingDynamicFieldName = fieldName;
         }
+
+        AddHighlightingValue(builderParameters, highlightingFieldName, highlightingDynamicFieldName, valueAsString);
 
         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, index, indexFieldsMapping, fieldsToFetch, builderParameters.HasDynamics,
             builderParameters.DynamicFields, exact: exact, hasBoost: builderParameters.HasBoost);
@@ -872,7 +873,6 @@ public static partial class CoraxQueryBuilder
     {
         var metadata = builderParameters.Metadata;
         var queryParameters = builderParameters.QueryParameters;
-        var highlightingTerms = builderParameters.HighlightingTerms;
         var index = builderParameters.Index;
         var fieldsToFetch = builderParameters.FieldsToFetch;
         var indexFieldsMapping = builderParameters.IndexFieldsMapping;
@@ -884,24 +884,16 @@ public static partial class CoraxQueryBuilder
             QueryBuilderHelper.ThrowMethodExpectsArgumentOfTheFollowingType("endsWith", ValueTokenType.String, valueType, metadata.QueryText, queryParameters);
 
         var valueAsString = QueryBuilderHelper.CoraxGetValueAsString(value);
-
-        CoraxHighlightingTermIndex highlightingTerm = null;
-        if (highlightingTerms != null)
-        {
-            highlightingTerm = new CoraxHighlightingTermIndex { FieldName = fieldName, Values = valueAsString };
-            highlightingTerms[fieldName] = highlightingTerm;
-        }
+        string highlightingFieldName = fieldName, highlightingDynamicFieldName = null;
 
         exact = QueryBuilderHelper.IsExact(builderParameters.Index, exact, fieldName);
         if (exact && metadata.IsDynamic)
         {
             fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
-            if (highlightingTerms != null)
-            {
-                highlightingTerm.DynamicFieldName = fieldName;
-                highlightingTerms[fieldName] = highlightingTerm;
-            }
+            highlightingDynamicFieldName = fieldName;
         }
+
+        AddHighlightingValue(builderParameters, highlightingFieldName, highlightingDynamicFieldName, valueAsString);
 
         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, index, indexFieldsMapping, fieldsToFetch, builderParameters.HasDynamics,
             builderParameters.DynamicFields, exact: exact, hasBoost: builderParameters.HasBoost);
@@ -978,7 +970,6 @@ public static partial class CoraxQueryBuilder
     private static IQueryMatch HandleSearch(Parameters builderParameters, MethodExpression expression)
     {
         var metadata = builderParameters.Metadata;
-        var highlightingTerms = builderParameters.HighlightingTerms;
         var queryParameters = builderParameters.QueryParameters;
         var indexSearcher = builderParameters.IndexSearcher;
         var index = builderParameters.Index;
@@ -1019,26 +1010,14 @@ public static partial class CoraxQueryBuilder
         Debug.Assert(metadata.IsDynamic == false || metadata.WhereFields[fieldName].IsFullTextSearch);
 
         var valueAsString = QueryBuilderHelper.CoraxGetValueAsString(value);
-        if (highlightingTerms != null && highlightingTerms.TryGetValue(fieldName, out var highlightingTerm) == false)
-        {
-            highlightingTerm = new CoraxHighlightingTermIndex { Values = valueAsString, };
-
-            highlightingTerm.FieldName = fieldName;
-            highlightingTerms?.TryAdd(fieldName, highlightingTerm);
-
-
-            if (metadata.IsDynamic && isDocumentId == false)
-            {
-                fieldName = new QueryFieldName(AutoIndexField.GetSearchAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
-
-                // We now add the dynamic field too. 
-                highlightingTerm.DynamicFieldName = fieldName;
-            }
-        }
-        else if (metadata.IsDynamic && isDocumentId == false)
+        string highlightingFieldName = fieldName, highlightingDynamicFieldName = null;
+        if (metadata.IsDynamic && isDocumentId == false)
         {
             fieldName = new QueryFieldName(AutoIndexField.GetSearchAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
+            highlightingDynamicFieldName = fieldName;
         }
+
+        AddHighlightingValue(builderParameters, highlightingFieldName, highlightingDynamicFieldName, valueAsString);
 
         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, index, indexFieldsMapping, fieldsToFetch, builderParameters.HasDynamics,
             builderParameters.DynamicFields, handleSearch: true, hasBoost: builderParameters.HasBoost
