@@ -80,7 +80,7 @@ export function useBackupNow({ taskId, taskName, onStarted }: UseBackupNowProps)
                         Run it anyway? It will start now, in addition to the backups already running on that node.
                     </div>
                     <small className="text-muted">
-                        The limit is set by {configurationConstants.backup.maxNumberOfConcurrentBackups}.
+                        The limit is set by <code>{configurationConstants.backup.maxNumberOfConcurrentBackups}</code>.
                     </small>
                 </>
             ),
