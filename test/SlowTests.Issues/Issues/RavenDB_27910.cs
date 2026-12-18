@@ -52,8 +52,8 @@ namespace SlowTests.Issues
                 {
                     // starts in one of the leaves before the last branch
                     var afterEtag = db.DocumentsStorage.Get(context, "users/258319").Etag;
-                    var count = db.DocumentsStorage.GetNumberOfDocumentsToProcess(context, "Users", afterEtag, out var totalCount, overallDuration);
-                    Assert.InRange(count, 1, totalCount);
+                    var result = db.DocumentsStorage.GetNumberOfDocumentsToProcess(context, "Users", afterEtag, overallDuration, exact: false);
+                    Assert.InRange(result.Count, 1, result.Total);
                 }
             }
         }

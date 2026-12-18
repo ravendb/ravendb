@@ -226,6 +226,7 @@ export class TasksStubs {
             FromToString: "from sink1 at C to [A/http://127.0.0.1:59690]",
             HandlerId: "hub-id",
             Completed: false,
+            Estimated: false,
         };
     }
 
@@ -297,6 +298,7 @@ export class TasksStubs {
                     NumberOfTimeSeriesSegmentsToProcess: 0,
                     TransformationName: task.Configuration.Transforms[0].Name,
                     TransactionalId: "genai-batch-7f3a1c",
+                    Estimated: false,
                 },
             ],
         };
@@ -325,6 +327,7 @@ export class TasksStubs {
                     NumberOfTimeSeriesSegmentsToProcess: 0,
                     TransformationName: task.Configuration.Transforms[0].Name,
                     TransactionalId: "embeddings-batch-4d21e8",
+                    Estimated: false,
                 },
             ],
         };
@@ -1095,6 +1098,7 @@ export class TasksStubs {
                     NumberOfTimeSeriesSegmentsToProcess: 0,
                     TransformationName: "Script #1",
                     TransactionalId: transactionalId,
+                    Estimated: true,
                 },
             ],
             EtlType: etlType,
