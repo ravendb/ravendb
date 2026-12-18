@@ -123,7 +123,7 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog.Tables
         }
 
         // Mirrors RqlQuery's BlittableJsonToken-to-PgType mapping.
-        private static PgType MapPgType(BlittableJsonToken token, object value)
+        internal static PgType MapPgType(BlittableJsonToken token, object value)
         {
             var bjt = token & BlittableJsonToken.TypesMask;
 

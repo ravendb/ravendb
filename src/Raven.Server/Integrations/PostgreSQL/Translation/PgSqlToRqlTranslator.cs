@@ -11,7 +11,9 @@ using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Queries;
 using Raven.Client.Documents.Session;
 using Raven.Server.Documents;
+using Raven.Server.Integrations.PostgreSQL.Types;
 using Raven.Server.Integrations.PostgreSQL.VirtualCatalog;
+using Raven.Server.Integrations.PostgreSQL.VirtualCatalog.Tables;
 using Raven.Server.Logging;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -1858,7 +1860,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             return SampleFieldOrderingTypes(documentDatabase, collection, fieldNames);
         }
 
-        private static Dictionary<string, OrderingType> SampleFieldOrderingTypes(DocumentDatabase documentDatabase, string collection, HashSet<string> fieldNames)
+        private static Dictionary<string, OrderingType> SampleFieldOrderingTypes(DocumentDatabase documentDatabase, string collection, HashSet<string> fieldNames) =>
+            SampleFields(documentDatabase, collection, fieldNames, prop => MapTokenToOrderingType(prop.Token));
+
+        private static Dictionary<string, T> SampleFields<T>(DocumentDatabase documentDatabase, string collection, HashSet<string> fieldNames, Func<BlittableJsonReaderObject.PropertyDetails, T> map)
         {
             if (documentDatabase == null || string.IsNullOrWhiteSpace(collection) || fieldNames.Count == 0)
                 return null;
@@ -1878,7 +1883,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     if (sample == null)
                         return null;
 
-                    var result = new Dictionary<string, OrderingType>(StringComparer.Ordinal);
+                    var result = new Dictionary<string, T>(StringComparer.Ordinal);
                     var prop = default(BlittableJsonReaderObject.PropertyDetails);
                     foreach (var name in fieldNames)
                     {
@@ -1886,7 +1891,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                         if (propIdx == -1)
                             continue;
                         sample.GetPropertyByIndex(propIdx, ref prop);
-                        result[name] = MapTokenToOrderingType(prop.Token);
+                        result[name] = map(prop);
                     }
                     return result;
                 }
@@ -1928,13 +1933,13 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             var fields = new HashSet<string>(StringComparer.Ordinal);
             CollectTextCastComparisonFields(whereClause, fields, fromAlias);
 
-            var types = SampleFieldOrderingTypes(documentDatabase, collection, fields);
+            var types = SampleFields(documentDatabase, collection, fields, prop => CollectionCatalog.MapPgType(prop.Token, prop.Value).Oid);
             if (types == null)
                 return;
 
-            foreach (var (field, ordering) in types)
+            foreach (var (field, oid) in types)
             {
-                if (ordering != OrderingType.String)
+                if (oid != PgTypeOIDs.Text)
                     throw new NotSupportedException($"Unsupported WHERE clause (CAST(\"{field}\" AS TEXT) compares the text form of a non-text field)");
             }
         }

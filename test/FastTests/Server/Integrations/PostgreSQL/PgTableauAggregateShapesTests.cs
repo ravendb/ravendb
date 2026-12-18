@@ -109,6 +109,28 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out _, out _));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Company\" FROM \"DatedOrders\" WHERE CAST(\"OrderedAt\" AS TEXT) = '2024-01-01 00:00:00'")]
+        [InlineData("SELECT \"Company\" FROM \"DatedOrders\" WHERE CAST(\"OrderedAt\" AS TEXT) = '2024-01-01T00:00:00.0000000'")]
+        public async Task Text_cast_of_a_date_field_in_where_does_not_translate(string sql)
+        {
+            using var store = GetDocumentStore();
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new DatedOrder { Company = "a", OrderedAt = new DateTime(2024, 1, 1) });
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), database, out _, out _));
+        }
+
+        private sealed class DatedOrder
+        {
+            public string Company { get; set; }
+            public DateTime OrderedAt { get; set; }
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql)]
         public async Task Text_cast_of_a_text_field_in_where_translates_with_a_sampled_collection()
         {
