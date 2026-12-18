@@ -27,7 +27,6 @@ import classNames from "classnames";
 import notificationCenter from "common/notifications/notificationCenter";
 import backupNow = require("viewmodels/database/tasks/backupNow");
 import app from "durandal/app";
-import backupNowPeriodicCommand from "commands/database/tasks/backupNowPeriodicCommand";
 import Badge from "react-bootstrap/Badge";
 import Form from "react-bootstrap/Form";
 import { Icon } from "components/common/Icon";
@@ -43,6 +42,7 @@ import { useServices } from "hooks/useServices";
 import { useAsync } from "react-async-hook";
 import { ErrorDetailItem } from "../partials/ErrorModal";
 import { DetailsToggleProps, TaskPanelToggleButton } from "./EtlPanelComponents";
+import { useBackupNow } from "./useBackupNow";
 
 interface PeriodicBackupPanelProps extends BaseOngoingTaskPanelProps<OngoingTaskPeriodicBackupInfo> {
     forceReload: () => void;
@@ -145,10 +145,15 @@ function Details(props: PeriodicBackupPanelProps & DetailsToggleProps) {
     const backupNowInProgress = !!onGoingBackup;
     const neverBackedUp = !data.shared.lastFullBackup;
 
-    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
 
     const backupNowVisible = data.shared.serverWide || hasDatabaseAdminAccess;
+
+    const { startBackup } = useBackupNow({
+        taskId: data.shared.taskId,
+        taskName: data.shared.taskName,
+        onStarted: forceReload,
+    });
 
     const onBackupNow = () => {
         if (onGoingBackup && onGoingBackup.RunningBackupTaskId) {
@@ -163,28 +168,7 @@ function Details(props: PeriodicBackupPanelProps & DetailsToggleProps) {
 
         backupNowViewModel.result.done((confirmResult: backupNowConfirmResult) => {
             if (confirmResult.can) {
-                const task = new backupNowPeriodicCommand(
-                    databaseName,
-                    data.shared.taskId,
-                    confirmResult.isFullBackup,
-                    data.shared.taskName
-                );
-                task.execute().done(
-                    (backupNowResult: Raven.Client.Documents.Operations.Backups.StartBackupOperationResult) => {
-                        forceReload();
-
-                        const isCurrentNodeResponsibleResult = localNodeTag === backupNowResult.ResponsibleNode;
-
-                        if (backupNowResult && isCurrentNodeResponsibleResult) {
-                            // running on this node
-                            const operationId = backupNowResult.OperationId;
-                            notificationCenter.instance.openDetailsForOperationById(
-                                activeDatabaseTracker.default.database(),
-                                operationId
-                            );
-                        }
-                    }
-                );
+                startBackup(confirmResult.isFullBackup);
             }
         });
 
