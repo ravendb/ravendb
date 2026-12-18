@@ -715,6 +715,27 @@ namespace FastTests.Server.Integrations.PostgreSQL
                 Assert.Equal("companies/1", row[columns.IndexOf("id")]);
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [InlineData("select \"$Table\".\"json\" as \"json\" from \"public\".\"Companies\" \"$Table\"", "json", "{\"Name\":\"A\",\"City\":\"X\"}")]
+        [InlineData("select \"$Table\".\"json\" as \"json\", \"$Table\".\"id\" as \"id\", \"$Table\".\"Name\" as \"Name\" from \"public\".\"Companies\" \"$Table\"", "json,id,Name", "{\"City\":\"X\"}")]
+        public async Task Json_column_alone_or_first_carries_the_document_in_its_place(string sql, string expectedColumns, string expectedJson)
+        {
+            using var store = GetDocumentStore();
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new Company { Name = "A", City = "X" }, "companies/1");
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (columns, rows) = await Run(sql, database);
+
+            Assert.Equal(expectedColumns, string.Join(",", columns));
+            var row = Assert.Single(rows);
+            Assert.Equal(expectedJson, row[0]);
+            Assert.Equal(columns.Count, row.Length);
+        }
+
         [RavenTheory(RavenTestCategory.PostgreSql)]
         [InlineData("SELECT \"Name\" AS \"n\", \"json\" FROM \"Companies\"")]
         [InlineData("SELECT \"Address\".\"City\", \"json\" FROM \"Companies\"")]

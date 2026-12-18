@@ -138,11 +138,20 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         }
 
         [RavenTheory(RavenTestCategory.PostgreSql)]
-        [InlineData("SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"")]
-        [InlineData("SELECT \"t\".\"json\", \"t\".\"Name\" FROM \"public\".\"Companies\" \"t\"")]
-        [InlineData("SELECT \"t\".\"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"doc\" FROM \"public\".\"Companies\" \"t\"")]
-        public void ProjectionPlacingJsonWhereTheResultCannotPutIt_DoesNotTranslate(string sql)
+        [InlineData("SELECT CAST(\"t\".\"json\" AS TEXT) AS \"json\" FROM \"public\".\"Companies\" \"t\"", "json")]
+        [InlineData("SELECT \"t\".\"json\", \"t\".\"Name\" FROM \"public\".\"Companies\" \"t\"", "json,Name")]
+        public void ProjectionWithJsonAloneOrFirst_ReportsTheColumnsInOrder(string sql, string expectedColumns)
         {
+            Assert.True(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
+                sql, Array.Empty<int>(), null, out _, out _, out var documentColumns));
+            Assert.Equal(expectedColumns, string.Join(",", documentColumns));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void ProjectionRenamingJson_DoesNotTranslate()
+        {
+            const string sql = "SELECT \"t\".\"Name\", CAST(\"t\".\"json\" AS TEXT) AS \"doc\" FROM \"public\".\"Companies\" \"t\"";
+
             Assert.False(Raven.Server.Integrations.PostgreSQL.Translation.PgSqlToRqlTranslator.TryParse(
                 sql, Array.Empty<int>(), null, out _, out _, out _));
         }

@@ -1116,11 +1116,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 string name;
                 if (PgSyntheticColumns.IsJsonColumn(field))
                 {
-                    if (i != targetList.Count - 1 || (alias != null && PgSyntheticColumns.IsJsonColumn(alias) == false))
-                        throw new NotSupportedException("The json column is supported only as the last SELECT item, under its own name");
-
-                    if (columns.Count == 0)
-                        throw new NotSupportedException("The json column is supported only next to at least one document field");
+                    if (alias != null && PgSyntheticColumns.IsJsonColumn(alias) == false)
+                        throw new NotSupportedException("The json column is supported only under its own name");
 
                     name = PgSyntheticColumns.Json;
                 }
