@@ -97,7 +97,7 @@ namespace Raven.Server.Documents
                             {
                                 var cmd = DeserializeCommand(context, database, strType, readersItr.Current, peepingTomStream);
                                 commandsProgress += cmd.ExecuteDirectly(txs.TxCtx);
-                                database.TxMerger.UpdateGlobalReplicationInfoBeforeCommit(txs.TxCtx);
+                                database.TxMerger.UpdateGlobalStateBeforeCommit(txs.TxCtx);
                             }
                             catch (Exception)
                             {
