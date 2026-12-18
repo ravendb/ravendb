@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Database, MessageSquare, Users, type LucideIcon } from "lucide-react";
+import { Files, MessageSquare, Users, type LucideIcon } from "lucide-react";
 import type { ProposedScenario } from "@/api/generated/server-api";
 import { ExpandableList } from "@/components/data/expandable-list";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/shadcn/ui/hover-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/shadcn/ui/tooltip";
 import { Text } from "@/components/typography";
 import { cn } from "@/lib/utils";
@@ -11,20 +12,24 @@ const COLLAPSED_QUESTION_COUNT = 2;
 export function ScenarioFacts({ scenario }: { scenario: ProposedScenario }) {
     return (
         <>
-            {scenario.usedBy && (
-                <Fact icon={Users} label="For">
-                    <Text as="span" className="text-text-soft">
-                        {scenario.usedBy}
-                    </Text>
-                </Fact>
-            )}
-            {scenario.exampleQuestions.length > 0 && (
-                <Fact icon={MessageSquare} label="People ask">
-                    <ExampleQuestions questions={scenario.exampleQuestions} />
-                </Fact>
+            {(scenario.usedBy || scenario.exampleQuestions.length > 0) && (
+                <div className="flex flex-wrap items-start gap-x-5 gap-y-1.5">
+                    {scenario.usedBy && (
+                        <Fact icon={Users} label="For">
+                            <Text as="span" className="text-text-soft">
+                                {scenario.usedBy}
+                            </Text>
+                        </Fact>
+                    )}
+                    {scenario.exampleQuestions.length > 0 && (
+                        <Fact icon={MessageSquare} label="People ask" className="flex-[1_1_16rem]">
+                            <FirstExampleQuestion questions={scenario.exampleQuestions} />
+                        </Fact>
+                    )}
+                </div>
             )}
             {scenario.collections.length > 0 && (
-                <Fact icon={Database} label="Collections">
+                <Fact icon={Files} label="Collections">
                     <CodeChips values={scenario.collections} />
                 </Fact>
             )}
@@ -46,6 +51,49 @@ export function CodeChips({ values }: { values: string[] }) {
                 </Text>
             ))}
         </span>
+    );
+}
+
+function FirstExampleQuestion({ questions }: { questions: string[] }) {
+    const [firstQuestion, ...otherQuestions] = questions;
+
+    return (
+        <Text as="span">
+            <Text as="span" variant="muted">
+                e.g.{" "}
+            </Text>
+            {firstQuestion}
+            {otherQuestions.length > 0 && (
+                <>
+                    {" "}
+                    <HoverCard openDelay={200}>
+                        <HoverCardTrigger asChild>
+                            <Text
+                                as="span"
+                                variant="muted"
+                                tabIndex={0}
+                                className="cursor-default whitespace-nowrap underline underline-offset-3 hover:text-foreground"
+                            >
+                                {`+${otherQuestions.length} more`}
+                            </Text>
+                        </HoverCardTrigger>
+                        <HoverCardContent side="bottom" align="start" className="w-auto max-w-sm min-w-56 px-3 py-2.5">
+                            <Text as="span" variant="caption">
+                                People ask
+                            </Text>
+                            <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 marker:text-muted-foreground">
+                                {questions.map((question) => (
+                                    <li key={question}>
+                                        <Text as="span">{question}</Text>
+                                    </li>
+                                ))}
+                            </ul>
+                        </HoverCardContent>
+                    </HoverCard>
+                    <span className="sr-only">, {otherQuestions.join(", ")}</span>
+                </>
+            )}
+        </Text>
     );
 }
 
