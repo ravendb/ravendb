@@ -439,11 +439,7 @@ public class CoraxCostModelCalibration : RavenTestBase
     }
 
     /// <summary>
-    /// Range-estimate self-correction: the per-clause calibration EWMA only updates on an UNBOUNDED fill
-    /// (QueryPrimitives.CtxFillFromTreeScan observes the tally only when OpLimit == long.MaxValue). The earlier
-    /// accuracy probe used `limit 1` (bounded driving fill) so the EWMA never saw feedback — the 1.6x it showed
-    /// is the COLD-START (beta=1) estimate. Here the skewed range runs as an AND clause (unbounded scratch fill)
-    /// so the EWMA is fed; repeating the query should drag the estimate toward actual if self-correction works.
+    /// Range-estimate self-correction: repeating the query should drag the estimate toward actual if self-correction works.
     /// </summary>
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
@@ -458,7 +454,7 @@ public class CoraxCostModelCalibration : RavenTestBase
         const int totalDocs = 200_000;
         using var store = await BuildItemsStore(options, totalDocs, distinctTags: 24, tagsPerDoc: 3, clustered: true);
 
-        _output.WriteLine($"# Range-estimate self-correction (SkewScore < 10000, fed via AND so the EWMA observes)");
+        _output.WriteLine($"# Range-estimate self-correction (SkewScore < 10000)");
 
         // Actual cardinality of the skewed clause alone (the quantity the clause estimate should converge toward).
         long actual;
@@ -473,7 +469,6 @@ public class CoraxCostModelCalibration : RavenTestBase
         _output.WriteLine("iter | clauseEstimate | err");
         _output.WriteLine(new string('-', 40));
 
-        // AND with Bucket=$b so the SkewScore range is an unbounded scratch fill -> ObserveTreeScanTally fires.
         for (int iter = 1; iter <= 8; iter++)
         {
             using var session = store.OpenAsyncSession();

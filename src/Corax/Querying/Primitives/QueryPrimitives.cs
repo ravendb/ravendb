@@ -66,17 +66,16 @@ public static class QueryPrimitives
         ctx.Bitmaps[bitmapSlot].Clear();
         var (tally, cut) = FillBitmapFromTreeScan(ResolveTermsProvider(ref ctx.Leaves[paramIndex], ctx.Searcher, ctx.Exec), ctx.Llt, ref ctx.Bitmaps[bitmapSlot], ctx.Token, ctx.OpLimit);
         ctx.CutAtLimit |= cut;
-        if (ctx.OpLimit != long.MaxValue) 
-            return; // we cannot observe the tree scan if we didn't complete it (each posting list is cut at the set limit).
-        ObserveTreeScanTally(ref ctx.Leaves[paramIndex], tally);
+        ObserveTreeScanTally(ctx, paramIndex, tally);
     }
 
     // Feed a tree-scan fill's actual count into EWMA range calibration, so next queries we'll be smarter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void ObserveTreeScanTally(ref Planning.LeafResolveInfo leaf, long tally)
+    private static void ObserveTreeScanTally(Matches.CompiledQueryMatch ctx, int paramIndex, long tally)
     {
+        ref var leaf = ref ctx.Leaves[paramIndex];
         if (tally >= 0 && leaf.RangeCalibration != null)
-            leaf.RangeCalibration.Observe(tally, leaf.RangeEstimate);
+            leaf.RangeCalibration.Observe(Math.Min(tally, ctx.Searcher.NumberOfEntries), leaf.RangeEstimate); // RawEstimate is capped at NumberOfEntries too
     }
 
     // An OR operand is cut to its own first OpLimit ids: the union of these holds the first OpLimit ids of the whole union
@@ -90,7 +89,9 @@ public static class QueryPrimitives
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void CtxOrFillFromTreeScan(Matches.CompiledQueryMatch ctx, int paramIndex, int bitmapSlot)
     {
-        ctx.CutAtLimit |= FillBitmapFromTreeScan(ResolveTermsProvider(ref ctx.Leaves[paramIndex], ctx.Searcher, ctx.Exec), ctx.Llt, ref ctx.Bitmaps[bitmapSlot], ctx.Token, ctx.OpLimit).Cut;
+        var (tally, cut) = FillBitmapFromTreeScan(ResolveTermsProvider(ref ctx.Leaves[paramIndex], ctx.Searcher, ctx.Exec), ctx.Llt, ref ctx.Bitmaps[bitmapSlot], ctx.Token, ctx.OpLimit);
+        ctx.CutAtLimit |= cut;
+        ObserveTreeScanTally(ctx, paramIndex, tally);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -119,7 +120,7 @@ public static class QueryPrimitives
     {
         Debug.Assert(bitmapSlot != EphemeralBitmapSlot, "AND destination must not alias the AND scratch slot.");
         long tally = AndBitmapWithTreeScan(ResolveTermsProvider(ref ctx.Leaves[paramIndex], ctx.Searcher, ctx.Exec), ctx.Llt, ref ctx.Bitmaps[bitmapSlot], ref ctx.Bitmaps[EphemeralBitmapSlot], ctx.Token);
-        ObserveTreeScanTally(ref ctx.Leaves[paramIndex], tally);
+        ObserveTreeScanTally(ctx, paramIndex, tally);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -142,7 +143,7 @@ public static class QueryPrimitives
     {
         Debug.Assert(bitmapSlot != EphemeralBitmapSlot, "ANDNOT destination must not alias the AND scratch slot.");
         long tally = AndNotBitmapWithTreeScan(ResolveTermsProvider(ref ctx.Leaves[paramIndex], ctx.Searcher, ctx.Exec), ctx.Llt, ref ctx.Bitmaps[bitmapSlot], ref ctx.Bitmaps[EphemeralBitmapSlot], ctx.Token);
-        ObserveTreeScanTally(ref ctx.Leaves[paramIndex], tally);
+        ObserveTreeScanTally(ctx, paramIndex, tally);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -682,11 +683,9 @@ public static class QueryPrimitives
     /// A <paramref name="limit"/> cuts each term's posting list to its first ids, never the term walk: terms come in term
     /// order, not entry id order, and the union of the cut lists still holds the first <paramref name="limit"/> ids of the scan.
     /// </summary>
-    /// <returns>The over-counting postings tally: the running sum of posting-list sizes fed into the
-    /// bitmap (singles + small + large bucket <c>PostingListState.NumberOfEntries</c>), counting
-    /// multi-valued documents once per matching term. This is exactly the quantity
-    /// <c>EstimateMatchesInRange</c> predicts, so callers can Observe(tally, estimate) to calibrate it —
-    /// but only when the fill was unbounded (<paramref name="limit"/> == long.MaxValue).</returns>
+    /// <returns>The over-counting postings tally: the running sum of the posting-list sizes of the walked
+    /// terms (singles + small + large bucket <c>PostingListState.NumberOfEntries</c>), counting
+    /// multi-valued documents once per matching term. <c>EstimateMatchesInRange</c> predicts this quantity, capped at NumberOfEntries.</returns>
     [SkipLocalsInit]
     public static unsafe (long Tally, bool Cut) FillBitmapFromTreeScan(
         ITermsProvider provider,
@@ -744,7 +743,7 @@ public static class QueryPrimitives
                     EntryIdEncodings.DecodeAndDiscardFrequency(singlesSpan, singlesSpan.Length);
                     var singlesLen = Sorting.SortAndRemoveDuplicates(singlesSpan);
                     bitmap.AddRange(singlesSpan[..singlesLen]);
-                    upperBound += singlesLen;
+                    upperBound += singlesSpan.Length;
                 }
 
                 // Bucket 1: SmallPostingList -> strip frequency, dedup, batch fetch, decode
@@ -770,7 +769,7 @@ public static class QueryPrimitives
                         for (int i = 0; i < smallLen; i++)
                         {
                             var item = containerItems[i];
-                            _ = VariableSizeEncoding.Read<int>(item.Address, out var offset);
+                            upperBound += VariableSizeEncoding.Read<int>(item.Address, out var offset);
                             smallListReader.Init(item.Address + offset, item.Length - offset);
 
                             int smallRead;
@@ -779,7 +778,6 @@ public static class QueryPrimitives
                             {
                                 token.ThrowIfCancellationRequested();
                                 EntryIdEncodings.DecodeAndDiscardFrequency(entryBuffer, smallRead);
-                                upperBound += smallRead;
                                 if (smallRead > left)
                                 {
                                     bitmap.AddRange(entryBuffer[..(int)left]);
@@ -830,8 +828,7 @@ public static class QueryPrimitives
     /// <summary>AND the bitmap with the union of all posting lists produced by the term provider.
     /// Fills a scratch bitmap from the provider, then ANDs the result bitmap with it.
     /// If the provider produces no matches, the bitmap is cleared.</summary>
-    /// <returns>The scratch fill's over-counting postings tally (the scratch fill is always unbounded,
-    /// so it is always complete and calibration-grade), or -1 when the bitmap was already empty and no
+    /// <returns>The scratch fill's over-counting postings tally, or -1 when the bitmap was already empty and no
     /// fill ran — the caller must not Observe on -1.</returns>
     private static long AndBitmapWithTreeScan(
         ITermsProvider provider,
@@ -855,8 +852,7 @@ public static class QueryPrimitives
 
     /// <summary>ANDNOT the bitmap with the union of all posting lists produced by the term provider
     /// (subtract matching entries). If the provider produces no matches, the bitmap is unchanged.</summary>
-    /// <returns>The scratch fill's over-counting postings tally (always unbounded, hence
-    /// calibration-grade), or -1 when the bitmap was already empty and no fill ran.</returns>
+    /// <returns>The scratch fill's over-counting postings tally, or -1 when the bitmap was already empty and no fill ran.</returns>
     private static long AndNotBitmapWithTreeScan(
         ITermsProvider provider,
         LowLevelTransaction llt,
