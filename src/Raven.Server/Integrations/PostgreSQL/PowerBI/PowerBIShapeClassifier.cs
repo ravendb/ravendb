@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using PgSqlParser;
 
 namespace Raven.Server.Integrations.PostgreSQL.PowerBI
@@ -32,6 +33,13 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
 
             if (wrapper.GroupByColumns is not { Count: > 0 })
                 return false;
+
+            foreach (var agg in aggregates)
+            {
+                if (string.Equals(agg.FunctionName, "count", StringComparison.OrdinalIgnoreCase) == false &&
+                    wrapper.GroupByColumns.Contains(agg.FieldName, StringComparer.OrdinalIgnoreCase))
+                    return false;
+            }
 
             if (wrapper.Offset != null && wrapper.Offset != 0)
                 return false;

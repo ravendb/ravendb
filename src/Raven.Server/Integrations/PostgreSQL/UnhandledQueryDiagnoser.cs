@@ -80,6 +80,12 @@ namespace Raven.Server.Integrations.PostgreSQL
                 return true;
             }
 
+            if (TryGetSumOverGroupKey(outer, depth: 0, out var summedKey))
+            {
+                message = $"sum(\"{summedKey}\") over the GROUP BY key \"{summedKey}\" is not supported. RavenDB's map-reduce resolves an aggregate over a grouping column to the key itself, so the query would return each key's value instead of its sum. Group by a different column, or compute the sum client-side as the key multiplied by count(*).";
+                return true;
+            }
+
             if (HasCountOverColumn(outer))
             {
                 message = "count(<column>) is not supported — only count(*). PostgreSQL counts the non-NULL values of the named column, while RavenDB's count() returns the group's total row count and ignores the argument, so the two disagree for every document that is missing the field. Use count(*) for the row count, or compute the non-null count client-side.";
@@ -567,6 +573,52 @@ namespace Raven.Server.Integrations.PostgreSQL
                     continue;
 
                 return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryGetSumOverGroupKey(SelectStmt selectStmt, int depth, out string column)
+        {
+            column = null;
+            if (selectStmt == null || depth >= MaxJoinSearchDepth)
+                return false;
+
+            if (selectStmt.GroupClause is { Count: > 0 } groupClause && selectStmt.TargetList is { Count: > 0 } targets)
+            {
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var node in groupClause)
+                {
+                    var key = node;
+                    if (key?.AConst?.Ival is { } ordinal && ordinal.Ival >= 1 && ordinal.Ival <= targets.Count)
+                        key = targets[ordinal.Ival - 1]?.ResTarget?.Val;
+
+                    if (key != null && PgSqlAstHelpers.UnwrapTextCastOfColumn(key).ColumnRef?.Fields is { Count: > 0 } keyFields && keyFields[^1]?.String?.Sval is { } keyName)
+                        keys.Add(keyName);
+                }
+
+                foreach (var t in targets)
+                {
+                    var funcCall = t?.ResTarget?.Val?.FuncCall;
+                    var name = funcCall?.Funcname is { Count: > 0 } funcName ? funcName[^1]?.String?.Sval : null;
+                    if (string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) == false || funcCall.Args is not { Count: 1 } args)
+                        continue;
+
+                    if (args[0]?.ColumnRef?.Fields is { Count: > 0 } fields && fields[^1]?.String?.Sval is { } field && keys.Contains(field))
+                    {
+                        column = field;
+                        return true;
+                    }
+                }
+            }
+
+            if (selectStmt.FromClause == null)
+                return false;
+
+            foreach (var item in selectStmt.FromClause)
+            {
+                if (item?.RangeSubselect?.Subquery?.SelectStmt is { } inner && TryGetSumOverGroupKey(inner, depth + 1, out column))
+                    return true;
             }
 
             return false;
