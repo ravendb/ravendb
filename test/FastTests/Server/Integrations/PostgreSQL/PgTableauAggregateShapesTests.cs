@@ -256,6 +256,29 @@ namespace FastTests.Server.Integrations.PostgreSQL
                 Array.Empty<int>(), out _));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql, LicenseRequired = true)]
+        [InlineData("SELECT \"Company\", SUM(1) FROM \"public\".\"Orders\" GROUP BY 1", "Company,sum", "Alpha=10,Beta=9,Gamma=2")]
+        [InlineData("SELECT \"Company\", COUNT(*), SUM(\"Freight\") FROM \"public\".\"Orders\" GROUP BY 1", "Company,count,sum", "Alpha=10/30,Beta=9/9,Gamma=2/4")]
+        public async Task Unaliased_aggregates_are_named_like_postgresql_names_them(string sql, string expectedColumns, string expected)
+        {
+            using var store = GetDocumentStore();
+            await Seed(store);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var (columns, rows) = await RunWarm(sql, store, database);
+
+            Assert.Equal(expectedColumns, string.Join(",", columns));
+            Assert.Equal(expected, string.Join(",", rows.Select(r => r[0] + "=" + string.Join("/", r.Skip(1))).OrderBy(x => x, StringComparer.Ordinal)));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public void Two_aggregates_with_the_same_output_name_do_not_translate()
+        {
+            Assert.False(PgSqlToRqlTranslator.TryParse(
+                "SELECT \"Company\", COUNT(*), SUM(1), SUM(\"Freight\") FROM \"public\".\"Orders\" GROUP BY 1",
+                Array.Empty<int>(), out _));
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql, LicenseRequired = true)]
         public async Task Text_cast_dimension_filtered_on_the_group_key_returns_the_filtered_sums()
         {

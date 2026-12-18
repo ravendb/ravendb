@@ -581,7 +581,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void GroupByCount()
         {
             var sql = "SELECT status, COUNT(*) FROM orders GROUP BY status";
-            var expected = "from 'orders' group by status select status, count()";
+            var expected = "from 'orders' group by status select status, count() as count";
             Assert.Equal(expected, Translate(sql));
         }
 
@@ -589,7 +589,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void GroupByCountOrderByCountDesc()
         {
             var sql = "SELECT status, COUNT(*) FROM orders GROUP BY status ORDER BY COUNT(*) DESC";
-            var expected = "from 'orders' group by status order by Count as long desc select status, count()";
+            var expected = "from 'orders' group by status order by Count as long desc select status, count() as count";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -598,7 +598,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void GroupByCountOrderByCountAsc()
         {
             var sql = "SELECT status, COUNT(*) FROM orders GROUP BY status ORDER BY COUNT(*)";
-            var expected = "from 'orders' group by status order by Count as long select status, count()";
+            var expected = "from 'orders' group by status order by Count as long select status, count() as count";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -634,7 +634,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         public void GroupByCountOrderByGroupKey()
         {
             var sql = "SELECT status, COUNT(*) FROM orders GROUP BY status ORDER BY status DESC";
-            var expected = "from 'orders' group by status order by status desc select status, count()";
+            var expected = "from 'orders' group by status order by status desc select status, count() as count";
 
             Assert.Equal(expected, Translate(sql));
         }
@@ -899,10 +899,10 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void GroupByCountStar_AndGroupBySum_StillTranslate()
         {
-            Assert.Equal("from 'Orders' group by Company select Company, count()",
+            Assert.Equal("from 'Orders' group by Company select Company, count() as count",
                 Translate("SELECT \"Company\", count(*) FROM \"Orders\" GROUP BY \"Company\""));
 
-            Assert.Equal("from 'Orders' group by Company select Company, sum(Freight)",
+            Assert.Equal("from 'Orders' group by Company select Company, sum(Freight) as sum",
                 Translate("SELECT \"Company\", sum(\"Freight\") FROM \"Orders\" GROUP BY \"Company\""));
         }
 
@@ -910,7 +910,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.Translation
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void GroupByCountOverConstant_StillTranslatesToCountStar()
         {
-            Assert.Equal("from 'Orders' group by Company select Company, count()",
+            Assert.Equal("from 'Orders' group by Company select Company, count() as count",
                 Translate("SELECT \"Company\", count(1) FROM \"Orders\" GROUP BY \"Company\""));
         }
 

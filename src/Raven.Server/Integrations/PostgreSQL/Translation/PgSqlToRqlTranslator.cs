@@ -792,6 +792,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 }
 
                 var aggregate = BuildGroupByAggregate(val.FuncCall, t.ResTarget?.Name, fromAlias);
+                if (aggregates.Any(a => string.Equals(a.OutputName, aggregate.OutputName, StringComparison.Ordinal)))
+                    throw new NotSupportedException($"Unsupported GROUP BY query (more than one aggregate column is named \"{aggregate.OutputName}\"; give each aggregate its own alias)");
                 aggregates.Add(aggregate);
                 projections.Add(aggregate.Projection);
             }
@@ -1428,23 +1430,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     throw UnsupportedGroupBy();
             }
 
-            var projection = expr;
-
-            // Aggregates over a group-by key collide on RQL's implicit alias rule:
-            // `sum(Freight)`'s implicit alias is `Freight`, identical to the group-by
-            // key's own alias, and RQL rejects the SELECT with
-            // `Duplicate alias 'Freight' detected`. Preserve the SQL's explicit AS clause
-            // when present — PowerBI always emits one (`as "a0"`/`as "a1"`/…) — so the
-            // RQL becomes `select Freight, sum(Freight) as a0` and the implicit alias
-            // never matters.
-            // Superset labels adhoc metrics COUNT(*) / SUM(col) / COUNT_DISTINCT(col) and uses the label
-            // verbatim as the alias, so quote it rather than reject it. An alias that merely matches the
-            // expression text still has to be emitted: RQL's implicit name for `sum(Freight)` is
-            // `Freight`, so dropping `as "SUM(Freight)"` would rename the column out from under the client.
-            if (string.IsNullOrWhiteSpace(sqlAlias) == false)
-                projection = $"{expr} as {EscapeProjectionField(sqlAlias)}";
-
-            return new GroupByAggregate(projection, expr, string.IsNullOrWhiteSpace(sqlAlias) ? funcName : sqlAlias, orderField, ordering);
+            var outputName = string.IsNullOrWhiteSpace(sqlAlias) ? funcName : sqlAlias;
+            return new GroupByAggregate($"{expr} as {EscapeProjectionField(outputName)}", expr, outputName, orderField, ordering);
         }
 
         private static string BuildAggregateProjectionForGroupByOrderBy(FuncCall funcCall, string fromAlias = null)
