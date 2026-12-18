@@ -265,6 +265,27 @@ namespace Voron.Data.Tables
             throw new InvalidOperationException("Invalid attempt to set value on non existing buffer");
         }
 
+        /// <summary>Whether a section of this allocator holds the page.</summary>
+        public bool IsInSection(long pageNumber)
+        {
+            var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            using (var it = fst.Iterate())
+            {
+                if (it.Seek(pageNumber) == false) // the page is after the start of every section
+                {
+                    if (it.SeekToLast() == false) // so take the last section, if there is any
+                        return false;
+                }
+                else if (it.CurrentKey != pageNumber) // the section that starts after the page, take the one before it
+                {
+                    if (it.MovePrev() == false)
+                        return false;
+                }
+
+                return it.CurrentKey <= pageNumber && pageNumber < it.CurrentKey + _numberOfPagesToAllocate;
+            }
+        }
+
         public unsafe void FreePage(long pageNumber)
         {
             var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);

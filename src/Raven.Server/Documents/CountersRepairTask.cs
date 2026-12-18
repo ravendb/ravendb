@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -11,6 +11,7 @@ using Sparrow.Binary;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 using Sparrow.Logging;
+using Sparrow.Server;
 using Sparrow.Server.Logging;
 using Sparrow.Server.Utils;
 using Voron;
@@ -56,7 +57,7 @@ public class CountersRepairTask
                 using (_database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
                 using (context.OpenReadTransaction())
                 {
-                    var table = new Table(_database.DocumentsStorage.CountersStorage.CountersSchema, context.Transaction.InnerTransaction);
+                    var table = context.Transaction.GetGlobalTable(_database.DocumentsStorage.CountersStorage.CountersSchema);
 
                     while (true)
                     {
@@ -231,7 +232,9 @@ public class CountersRepairTask
         List<IDisposable> memoryScopes = new();
         try
         {
-            var table = new Table(_database.DocumentsStorage.CountersStorage.CountersSchema, context.Transaction.InnerTransaction);
+            var table = context.Transaction.GetGlobalTable(_database.DocumentsStorage.CountersStorage.CountersSchema);
+
+            var fixedGroups = new List<(ByteString Key, long Etag, string ChangeVector, BlittableJsonReaderObject Data)>();
 
             using (DocumentIdWorker.GetLoweredIdSliceFromId(context, documentId, out Slice key, separator: SpecialChars.RecordSeparator))
             {
@@ -347,28 +350,32 @@ public class CountersRepairTask
                     var groupEtag = TableValueToEtag((int)Counters.CountersTable.Etag, ref tvr);
 
                     using (var counterGroupKey = TableValueToString(context, (int)Counters.CountersTable.CounterKey, ref tvr))
-                    using (context.Allocator.Allocate(counterGroupKey.Size, out var buffer))
                     {
+                        memoryScopes.Add(context.Allocator.Allocate(counterGroupKey.Size, out var buffer));
                         counterGroupKey.CopyTo(buffer.Ptr);
-
-                        using (var clonedKey = context.AllocateStringValue(null, buffer.Ptr, buffer.Length))
-                        using (Slice.External(context.Allocator, clonedKey, out var countersGroupKey))
-                        using (Slice.From(context.Allocator, changeVector, out var cv))
-                        using (DocumentIdWorker.GetStringPreserveCase(context, collectionName.Name, out Slice collectionSlice))
-                        using (writeTable.Allocate(out TableValueBuilder tvb))
-                        {
-                            tvb.Add(countersGroupKey);
-                            tvb.Add(Bits.SwapBytes(groupEtag));
-                            tvb.Add(cv);
-                            tvb.Add(data.BasePointer, data.Size);
-                            tvb.Add(collectionSlice);
-                            tvb.Add(context.GetTransactionMarker());
-
-                            writeTable.Set(tvb);
-                        }
+                        fixedGroups.Add((buffer, groupEtag, changeVector.ToString(), data));
                     }
 
                     numOfCounterGroupFixed++;
+                }
+            }
+
+            foreach (var (keyBuffer, groupEtag, changeVector, data) in fixedGroups)
+            {
+                using (var clonedKey = context.AllocateStringValue(null, keyBuffer.Ptr, keyBuffer.Length))
+                using (Slice.External(context.Allocator, clonedKey, out var countersGroupKey))
+                using (Slice.From(context.Allocator, changeVector, out var cv))
+                using (DocumentIdWorker.GetStringPreserveCase(context, collectionName.Name, out Slice collectionSlice))
+                using (writeTable.Allocate(out TableValueBuilder tvb))
+                {
+                    tvb.Add(countersGroupKey);
+                    tvb.Add(Bits.SwapBytes(groupEtag));
+                    tvb.Add(cv);
+                    tvb.Add(data.BasePointer, data.Size);
+                    tvb.Add(collectionSlice);
+                    tvb.Add(context.GetTransactionMarker());
+
+                    writeTable.Set(tvb);
                 }
             }
         }
