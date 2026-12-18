@@ -203,19 +203,16 @@ namespace Raven.Server.Documents.Indexes
         private bool _didWork;
         private bool _isReplacing;
         public bool IsRolling => Definition.DeploymentMode == IndexDeploymentMode.Rolling;
-        public bool DeployedOnAllNodes
+        public bool IsDeployedOnAllNodes(Dictionary<string, RollingIndex> rollingIndexes)
         {
-            get
-            {
-                if (IsRolling == false)
-                    return true;
+            if (rollingIndexes.TryGetValue(NormalizedName, out RollingIndex rollingIndex) == false)
+                return true; // no deployment in progress
 
-                // if we have no replacement - we are deploying, otherwise the replacement is deploying
-                if (DocumentDatabase.IndexStore.HasReplacement(Name))
-                    return true;
+            if (rollingIndex.RenamedFrom != null)
+                return false; // a rename, of an index in any deployment mode
 
-                return GetNumberOfDeployedNodes() == -1;
-            }
+            // a rolling deployment: while this node has a side-by-side index, the side-by-side index shows it
+            return IsRolling == false || DocumentDatabase.IndexStore.HasReplacement(Name);
         }
 
         public string NormalizedName => Name.Replace(Constants.Documents.Indexing.SideBySideIndexNamePrefix, string.Empty);
@@ -1182,7 +1179,9 @@ namespace Raven.Server.Documents.Indexes
                 DocumentDatabase.IndexStore.ForTestingPurposes?.BeforeRollingIndexFinished?.Invoke(this);
 
                 // We may send the command multiple times so we need a new Id every time.
-                var command = new PutRollingIndexCommand(DocumentDatabase.Name, Definition.Name, nodeTag, DocumentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId());
+                PutRollingIndexCommand command = new PutRollingIndexCommand(DocumentDatabase.Name, Definition.Name, nodeTag, DocumentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId());
+                if (PutRollingIndexCommand.CanSendDeploymentRaftCommandIndex(DocumentDatabase.ServerStore))
+                    command.DeploymentRaftCommandIndex = Definition.ClusterState?.LastRollingDeploymentIndex;
                 _rollingCompletionTask = DocumentDatabase.ServerStore.SendToLeaderAsync(command).ContinueWith(async t =>
                 {
                     try
@@ -3037,7 +3036,76 @@ namespace Raven.Server.Documents.Indexes
             _indexStorage.Rename(name);
         }
 
-        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, bool? isStale = null)
+        internal void RenameTo(string newName)
+        {
+            Debug.Assert(DocumentDatabase.IndexStore.IsIndexLockHeld(Name) && DocumentDatabase.IndexStore.IsIndexLockHeld(newName),
+                $"Renaming the index '{Name}' to '{newName}' requires the index locks of both names");
+
+            if (string.Equals(Name, newName, StringComparison.Ordinal))
+                return;
+
+            // Stop outside the drain: the indexing thread can need the drain before it exits (RavenDB-10909).
+            bool needToStop = Status == IndexRunningStatus.Running;
+            if (needToStop)
+                Stop(disableIndex: false);
+
+            _isReplacing = true; // waiting queries use the longer timeout
+
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        using (DrainRunningQueries())
+                        {
+                            try
+                            {
+                                RenameStorage(newName);
+                            }
+                            finally
+                            {
+                                // inside the drain, so it does not wait for queries
+                                if (needToStop)
+                                    Start();
+                            }
+                        }
+
+                        return;
+                    }
+                    catch (TimeoutException)
+                    {
+                        // queries still run
+                        DocumentDatabase.DatabaseShutdown.ThrowIfCancellationRequested();
+                    }
+                }
+            }
+            finally
+            {
+                _isReplacing = false;
+            }
+        }
+
+        private void RenameStorage(string newName)
+        {
+            string oldPath = _environment.Options.BasePath.FullPath;
+            string oldTempPath = _environment.Options.TempPath.FullPath;
+            string newDirectoryName = IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName);
+
+            using (RestartEnvironment())
+            {
+                IOExtensions.MoveDirectory(oldPath, Configuration.StoragePath.Combine(newDirectoryName).FullPath);
+
+                Definition.SetName(newName); // in memory, RestartEnvironment.Dispose handles persistence with the new name
+
+                DocumentDatabase.IndexStore.ForTestingPurposes?.DuringIndexRename_AfterDirectoryMove?.Invoke(this);
+
+                if (Configuration.TempPath != null)
+                    IOExtensions.MoveDirectory(oldTempPath, Configuration.TempPath.Combine(newDirectoryName).FullPath);
+            }
+        }
+
+        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes, bool? isStale = null)
         {
             using (CurrentlyInUse(out var valid))
             {
@@ -3058,7 +3126,7 @@ namespace Raven.Server.Documents.Indexes
                     if (disposed)
                         return progress;
 
-                    UpdateIndexProgress(queryContext, progress, null, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, null, overallDuration, rollingIndexes);
                     return progress;
                 }
 
@@ -3080,18 +3148,18 @@ namespace Raven.Server.Documents.Indexes
 
                     var stats = _indexStorage.ReadStats(tx);
 
-                    UpdateIndexProgress(queryContext, progress, stats, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, stats, overallDuration, rollingIndexes);
 
                     return progress;
                 }
             }
         }
 
-        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration)
+        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes)
         {
-            if (DeployedOnAllNodes == false)
+            if (IsDeployedOnAllNodes(rollingIndexes) == false)
             {
-                progress.IndexRollingStatus = DocumentDatabase.IndexStore.GetRollingProgress(NormalizedName);
+                progress.IndexRollingStatus = rollingIndexes.GetValueOrDefault(NormalizedName);
             }
 
             if (progress.IndexRunningStatus == IndexRunningStatus.Running)
