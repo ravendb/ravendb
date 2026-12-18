@@ -134,6 +134,22 @@ namespace FastTests.Server.Integrations.PostgreSQL
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Text_cast_of_a_field_that_is_null_in_the_sampled_document_translates_in_where()
+        {
+            using var store = GetDocumentStore();
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new DatedOrder { Company = null, OrderedAt = new DateTime(2024, 1, 1) });
+                await session.StoreAsync(new DatedOrder { Company = "A", OrderedAt = new DateTime(2024, 1, 2) });
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            Assert.True(PgSqlToRqlTranslator.TryParse("SELECT \"OrderedAt\" FROM \"DatedOrders\" WHERE CAST(\"Company\" AS TEXT) = 'A'", Array.Empty<int>(), database, out var rql, out _));
+            Assert.Contains("where Company = 'A'", rql);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
         public async Task Text_cast_of_a_text_field_in_where_translates_with_a_sampled_collection()
         {
             using var store = GetDocumentStore();

@@ -1912,7 +1912,10 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             var fields = new HashSet<string>(StringComparer.Ordinal);
             CollectTextCastComparisonFields(whereClause, fields, fromAlias);
 
-            var types = SampleFields(documentDatabase, collection, fields, prop => CollectionCatalog.MapPgType(prop.Token, prop.Value).Oid);
+            var types = SampleFields(documentDatabase, collection, fields, prop =>
+                (prop.Token & BlittableJsonReaderBase.TypesMask) == BlittableJsonToken.Null
+                    ? PgTypeOIDs.Text
+                    : CollectionCatalog.MapPgType(prop.Token, prop.Value).Oid);
             if (types == null)
                 return;
 
