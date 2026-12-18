@@ -792,6 +792,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 }
 
                 var aggregate = BuildGroupByAggregate(val.FuncCall, t.ResTarget?.Name, fromAlias);
+                if (groupKeys.Contains(aggregate.OrderField))
+                    throw new NotSupportedException($"Unsupported GROUP BY query (an aggregate over the group key \"{aggregate.OrderField}\" reduces to the key itself)");
                 if (aggregates.Any(a => string.Equals(a.OutputName, aggregate.OutputName, StringComparison.Ordinal)))
                     throw new NotSupportedException($"Unsupported GROUP BY query (more than one aggregate column is named \"{aggregate.OutputName}\"; give each aggregate its own alias)");
                 aggregates.Add(aggregate);
@@ -968,14 +970,14 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     else
                     {
                         var aggregate = FindAggregate(aggregates, a => string.Equals(a.OutputName, fieldName, StringComparison.OrdinalIgnoreCase));
-                        (orderField, ordering) = AggregateOrderTarget(aggregate, groupKeys);
+                        (orderField, ordering) = (aggregate.OrderField, aggregate.Ordering);
                     }
                 }
                 else if (sortKey?.FuncCall != null)
                 {
                     var expression = BuildAggregateProjectionForGroupByOrderBy(sortKey.FuncCall, fromAlias);
                     var aggregate = FindAggregate(aggregates, a => string.Equals(a.Expression, expression, StringComparison.OrdinalIgnoreCase));
-                    (orderField, ordering) = AggregateOrderTarget(aggregate, groupKeys);
+                    (orderField, ordering) = (aggregate.OrderField, aggregate.Ordering);
                 }
                 else
                 {
@@ -1013,16 +1015,6 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
             aggregate = default;
             return false;
-        }
-
-        private static (string Field, OrderingType Ordering) AggregateOrderTarget(GroupByAggregate aggregate, HashSet<string> groupKeys)
-        {
-            // sum(<group key>) and the key itself resolve to the same RQL field name, so `order by`
-            // would silently sort by the key instead of the aggregate.
-            if (groupKeys.Contains(aggregate.OrderField))
-                throw UnsupportedOrderByForGroupBy();
-
-            return (aggregate.OrderField, aggregate.Ordering);
         }
 
         private static IReadOnlyDictionary<string, string> ApplySelectProjection(AsyncDocumentQuery<JObject> q, SelectStmt selectStmt, string fromAlias)

@@ -75,14 +75,14 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
         public void Wrapped_post_aggregate_narrow_projection_routes_to_PgSqlTranslatedRqlQuery()
         {
             const string sql = """
-                select "_"."Freight",
+                select "_"."Company",
                     "_"."a0"
                 from
                 (
-                    select "rows"."Freight" as "Freight",
+                    select "rows"."Company" as "Company",
                         sum("rows"."Freight") as "a0"
                     from "public"."Orders" "rows"
-                    group by "Freight"
+                    group by "Company"
                 ) "_"
                 where not "_"."a0" is null
                 limit 1000001

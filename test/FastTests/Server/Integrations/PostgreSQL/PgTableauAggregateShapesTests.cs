@@ -273,6 +273,15 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Equal(expected, string.Join(",", rows.Select(r => r[0] + "=" + string.Join("/", r.Skip(1))).OrderBy(x => x, StringComparer.Ordinal)));
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("SELECT \"Freight\", SUM(\"Freight\") FROM \"public\".\"Orders\" GROUP BY 1")]
+        [InlineData("SELECT \"Orders\".\"Freight\" AS \"Freight\", SUM(\"Orders\".\"Freight\") AS \"a0\" FROM \"public\".\"Orders\" \"Orders\" GROUP BY \"Orders\".\"Freight\"")]
+        [InlineData("SELECT \"Company\", \"Freight\", SUM(\"Freight\") AS \"s\" FROM \"public\".\"Orders\" GROUP BY 1, 2")]
+        public void Sum_over_a_group_key_does_not_translate(string sql)
+        {
+            Assert.False(PgSqlToRqlTranslator.TryParse(sql, Array.Empty<int>(), out _));
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void Two_aggregates_with_the_same_output_name_do_not_translate()
         {
