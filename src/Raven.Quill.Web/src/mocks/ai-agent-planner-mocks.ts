@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from "msw";
 import type {
     AiAgentConfiguration,
+    AiAgentParameter,
     AiAgentPlanDocument,
     AiAgentPlanEntry,
     AiAgentPlanGetResponse,
@@ -290,6 +291,43 @@ export function builtAgentPlanEntries(): Record<string, AiAgentPlanEntry> {
     };
 }
 
+/** The first suggested scenario built with more than one parameter the model cannot set, such as a tenant and a region. */
+export function multiScopeAgentPlanEntries(): Record<string, AiAgentPlanEntry> {
+    const [orders] = sampleAgentScenarios;
+    const name = orders.title ?? "";
+    const config = createAgentConfig(name, orders, [
+        query("GetMyProfile", "Reads the customer's profile.", `from "Customers" where id() == $customerId`),
+        query(
+            "GetMyOrders",
+            "Lists the customer's orders in their tenant.",
+            `from "Orders" where Company == $customerId and Tenant == $tenantId`,
+        ),
+        query(
+            "TrackShipment",
+            "Tracks the customer's shipments from the nearest warehouse.",
+            `from "Shipments" where Company == $customerId and Tenant == $tenantId and Region == $regionId and Warehouse == $warehouseId`,
+        ),
+        query("ListProducts", "Lists products of the catalog.", `from "Products" select Name, PricePerUnit`),
+    ]);
+
+    return {
+        [name]: {
+            scenario: orders,
+            config: {
+                ...config,
+                parameters: [
+                    ...(config.parameters ?? []),
+                    scopeParameter("tenantId", "The tenant of the shop the conversation is for."),
+                    scopeParameter("regionId", "The region the customer orders from."),
+                    scopeParameter("warehouseId", "The warehouse that serves the customer's region."),
+                ],
+            },
+            errors: {},
+            version: 3,
+        },
+    };
+}
+
 function streamTurn(turn: string, steps: TurnStep[]) {
     state.stopped.delete(turn);
     const generation = planGeneration;
@@ -490,7 +528,7 @@ function createAgentConfig(
     scenario: ProposedScenario | null,
     tools: AiAgentToolQuery[],
 ): AiAgentConfiguration {
-    const scopeParameter = scenario?.actsAs ? toScopeParameter(scenario.actsAs) : null;
+    const scopeParameterName = scenario?.actsAs ? toScopeParameter(scenario.actsAs) : null;
 
     return {
         identifier: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -502,19 +540,20 @@ function createAgentConfig(
         queries: tools,
         actions: [],
         subAgents: [],
-        parameters: scopeParameter
+        parameters: scopeParameterName
             ? [
-                  {
-                      name: scopeParameter,
-                      description: `The id of the ${scenario?.actsAs} document the conversation is for.`,
-                      sendToModel: false,
-                      policy: "ForbidModelGeneration",
-                      type: "String",
-                  },
+                  scopeParameter(
+                      scopeParameterName,
+                      `The id of the ${scenario?.actsAs} document the conversation is for.`,
+                  ),
               ]
             : [],
         disabled: false,
     };
+}
+
+function scopeParameter(name: string, description: string): AiAgentParameter {
+    return { name, description, sendToModel: false, policy: "ForbidModelGeneration", type: "String" };
 }
 
 function query(name: string, description: string, rql: string): AiAgentToolQuery {

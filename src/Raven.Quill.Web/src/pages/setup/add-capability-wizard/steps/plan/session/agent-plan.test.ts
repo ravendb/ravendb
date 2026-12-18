@@ -23,6 +23,35 @@ describe("describeToolScope", () => {
         ).toEqual(expect.objectContaining({ isUnscoped: false, label: "Uses $clientId" }));
     });
 
+    it("names every scope parameter the query uses", () => {
+        expect(
+            describeToolScope(
+                actsAsCustomer("customerId", "tenantId"),
+                "from Orders where Customer == $customerId and Tenant == $tenantId",
+            ),
+        ).toEqual({
+            isUnscoped: false,
+            label: "Uses $customerId, $tenantId",
+            description:
+                "The query uses $customerId and $tenantId, which your backend passes and the model cannot change. Read the query to see how.",
+        });
+    });
+
+    it("names the first of many scope parameters the query uses and counts the rest", () => {
+        expect(
+            describeToolScope(
+                actsAsCustomer("a", "b", "c", "d", "e"),
+                "from Orders where B == $b and D == $d and E == $e",
+            ),
+        ).toEqual(
+            expect.objectContaining({
+                label: "Uses $b +2",
+                description:
+                    "The query uses $b, $d and $e, which your backend passes and the model cannot change. Read the query to see how.",
+            }),
+        );
+    });
+
     it("does not take a longer parameter for the scope parameter", () => {
         expect(describeToolScope(actsAsCustomer("id"), "from Orders where Company == $idx")).toEqual(
             expect.objectContaining({ isUnscoped: true, label: "Unscoped" }),

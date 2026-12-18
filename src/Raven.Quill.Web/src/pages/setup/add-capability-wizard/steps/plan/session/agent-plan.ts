@@ -1,4 +1,5 @@
 import type { AiAgentConfiguration, AiAgentPlannerAppliedAgent, ProposedScenario } from "@/api/generated/server-api";
+import { joinList } from "@/lib/format";
 import { selectAgentChat } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-frames";
 import type {
     AgentApplyFailure,
@@ -47,13 +48,15 @@ export function describeToolScope({ actsAs, scopeParameters }: AgentScope, query
         return actsAs ? describeMissingScopeParameter(actsAs) : null;
     }
 
-    const usedParameter = scopeParameters.find((name) => containsQueryParameter(query, name));
+    const usedParameters = scopeParameters
+        .filter((name) => containsQueryParameter(query, name))
+        .map((name) => `$${name}`);
 
-    if (usedParameter) {
+    if (usedParameters.length > 0) {
         return {
             isUnscoped: false,
-            label: `Uses $${usedParameter}`,
-            description: `The query uses $${usedParameter}, the id of the person the agent acts as. Read the query to see how.`,
+            label: `Uses ${formatUsedParameters(usedParameters)}`,
+            description: `The query uses ${joinList(usedParameters)}, which your backend passes and the model cannot change. Read the query to see how.`,
         };
     }
 
@@ -64,6 +67,15 @@ export function describeToolScope({ actsAs, scopeParameters }: AgentScope, query
         label: "Unscoped",
         description: `The query does not use ${parameters}. It returns the same data to every user of the agent.`,
     };
+}
+
+/** The badge stays short: past two parameters it names the first and counts the rest. Its tooltip names them all. */
+function formatUsedParameters(parameters: string[]): string {
+    if (parameters.length <= 2) {
+        return parameters.join(", ");
+    }
+
+    return `${parameters[0]} +${parameters.length - 1}`;
 }
 
 function describeMissingScopeParameter(actsAs: string): ToolScope {

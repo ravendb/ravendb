@@ -59,16 +59,16 @@ export function ExampleQuestions({ questions }: { questions: string[] }) {
             collapsedItemsCount={COLLAPSED_QUESTION_COUNT}
             isExpanded={isExpanded}
             setIsExpanded={setIsExpanded}
-            toggleAlign="start"
+            toggleClassName="justify-start pl-4"
         >
             {({ visibleCount }) => (
-                <ul className="flex list-disc flex-col gap-0.5 pl-4 marker:text-muted-foreground">
-                    {questions.slice(0, visibleCount).map((question) => (
-                        <li key={question}>
-                            <Text as="span">{question}</Text>
-                        </li>
-                    ))}
-                </ul>
+                <Text as="div">
+                    <ul className="flex list-disc flex-col gap-0.5 pl-4 marker:text-muted-foreground">
+                        {questions.slice(0, visibleCount).map((question) => (
+                            <li key={question}>{question}</li>
+                        ))}
+                    </ul>
+                </Text>
             )}
         </ExpandableList>
     );

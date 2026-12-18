@@ -16,7 +16,7 @@ type ExpandableListProps = {
     setIsExpanded: (isExpanded: boolean) => void;
     children: (props: ExpandableListRenderProps) => ReactNode;
     className?: string;
-    toggleAlign?: "center" | "start";
+    toggleClassName?: string;
 };
 
 /** Shows only the first `collapsedItemsCount` items until expanded, so long lists don't render
@@ -29,7 +29,7 @@ export function ExpandableList({
     setIsExpanded,
     children,
     className,
-    toggleAlign = "center",
+    toggleClassName,
 }: ExpandableListProps) {
     const visibleCount = isExpanded ? itemsCount : Math.min(collapsedItemsCount, itemsCount);
     const hiddenCount = itemsCount - visibleCount;
@@ -39,7 +39,7 @@ export function ExpandableList({
         <div className={className}>
             {children({ isExpanded, visibleCount, hiddenCount })}
             {canToggle && (
-                <div className={cn("flex", toggleAlign === "center" ? "justify-center" : "justify-start")}>
+                <div className={cn("flex justify-center", toggleClassName)}>
                     <Button
                         type="button"
                         variant="link"

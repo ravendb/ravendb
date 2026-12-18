@@ -12,6 +12,7 @@ import { FormWizard } from "@/components/form/wizard/form-wizard";
 import { preventEnterKeySubmission } from "@/lib/form-utils";
 import {
     builtAgentPlanEntries,
+    multiScopeAgentPlanEntries,
     getAgentPlannerMockPlan,
     resetAgentPlannerMock,
     sampleAgentPlannerCollections,
@@ -216,6 +217,24 @@ export const PlanAgent: Story = {
         expect(canvas.getByText("Uses $customerId")).toBeInTheDocument();
         expect(canvas.getByText("Unscoped")).toBeInTheDocument();
         expect(canvas.getByRole("button", { name: "Back to plan" })).toBeInTheDocument();
+    },
+};
+
+// A built agent whose tools use several parameters the model cannot set: a badge names up to two and counts the rest.
+export const PlanAgentWithSeveralScopeParameters: Story = {
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: multiScopeAgentPlanEntries() }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+
+        await canvas.findByRole("heading", { name: ORDERS_SCENARIO, level: 2 });
+        expect(canvas.getByText("Uses $customerId")).toBeInTheDocument();
+        expect(canvas.getByText("Uses $customerId, $tenantId")).toBeInTheDocument();
+        expect(canvas.getByText("Uses $customerId +3")).toBeInTheDocument();
+        expect(canvas.getByText("Unscoped")).toBeInTheDocument();
     },
 };
 
