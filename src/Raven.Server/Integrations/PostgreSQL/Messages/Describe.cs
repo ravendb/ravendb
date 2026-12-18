@@ -49,7 +49,9 @@ namespace Raven.Server.Integrations.PostgreSQL.Messages
                 }
             }
 
-            var (schema, parameterDataTypes) = await transaction.Describe();
+            var (schema, parameterDataTypes) = PgObjectType == PgObjectType.PreparedStatement && string.IsNullOrEmpty(ObjectName) == false
+                ? await transaction.DescribeNamedStatement(ObjectName)
+                : await transaction.Describe();
 
             if (PgObjectType == PgObjectType.PreparedStatement)
             {

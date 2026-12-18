@@ -117,6 +117,14 @@ namespace Raven.Server.Integrations.PostgreSQL
             return (await _currentQuery.Init(), _currentQuery.ParametersDataTypes);
         }
 
+        public async Task<(ICollection<PgColumn> schema, int[] parameterDataTypes)> DescribeNamedStatement(string statementName)
+        {
+            if (Session.NamedStatements.TryGetValue(statementName, out var statement) == false)
+                throw new PgErrorException(PgErrorCodes.InvalidSqlStatementName, $"prepared statement \"{statementName}\" does not exist");
+
+            return (await statement.Init(), statement.ParametersDataTypes);
+        }
+
         public async Task Execute(MessageBuilder messageBuilder, PipeWriter writer, CancellationToken token)
         {
             await _currentQuery.Execute(messageBuilder, writer, token);

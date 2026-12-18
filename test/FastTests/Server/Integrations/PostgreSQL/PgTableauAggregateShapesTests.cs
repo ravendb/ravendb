@@ -1,7 +1,9 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Threading.Tasks;
 using Raven.Client.Documents;
@@ -401,6 +403,39 @@ namespace FastTests.Server.Integrations.PostgreSQL
             Assert.Equal(2, secondRows.Count);
             Assert.All(secondRows, row => Assert.StartsWith("orders/", row[0]));
             Assert.Equal(firstRows, secondRows);
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Describing_a_named_statement_inside_a_transaction_describes_that_statement()
+        {
+            using var store = GetDocumentStore();
+            await Seed(store);
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new Company { Name = "A", City = "X" });
+                await session.SaveChangesAsync();
+            }
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var pgSession = new PgSession(client: null, serverCertificateHolder: null, identifier: 0, processId: 0, serverStore: null, token: default);
+            using var transaction = new PgTransaction(database, new MessageReader(), username: null, session: pgSession);
+            transaction.Init("from Companies select Name", Array.Empty<int>());
+            transaction.RegisterNamedStatement("S_1");
+            transaction.Sync();
+            transaction.Init("from Orders select Freight", Array.Empty<int>());
+
+            var pipe = new Pipe();
+            var describe = new Describe { PgObjectType = PgObjectType.PreparedStatement, ObjectName = "S_1" };
+            await describe.Handle(transaction, new MessageBuilder(), reader: null, pipe.Writer, TestContext.Current.CancellationToken);
+            await pipe.Writer.CompleteAsync();
+            var result = await pipe.Reader.ReadAsync(TestContext.Current.CancellationToken);
+
+            var described = ParseRowDescription(result.Buffer.ToArray()).Select(f => f.Name).ToList();
+            Assert.Contains("Name", described);
+            Assert.DoesNotContain("Freight", described);
+
+            var (columns, _) = await transaction.Describe();
+            Assert.Contains("Freight", columns.Select(c => c.Name));
         }
 
         [RavenFact(RavenTestCategory.PostgreSql)]
