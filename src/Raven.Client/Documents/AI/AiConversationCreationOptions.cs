@@ -26,6 +26,47 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? ExpirationInSec { get; set; }
     public int? MaxModelIterationsPerCall { get; set; }
 
+    /// <summary>
+    /// When set to <c>true</c>, every question the conversation is asked keeps the state it was asked
+    /// in - the conversation document and all its sub-conversations - so the conversation can be taken
+    /// back to it. A conversation created without it keeps no points and cannot be rewound at all.
+    ///
+    /// <para>
+    /// It is settled when the conversation is created and belongs to it from then on: a later turn
+    /// cannot start taking points halfway through, nor stop, and what it passes here is not read.
+    /// A copy keeps the setting of the conversation it was made from, so writing a copy over an
+    /// existing conversation brings the setting with it.
+    /// </para>
+    ///
+    /// <para>
+    /// It does not descend: a sub-conversation never takes points of its own, and is frozen as part
+    /// of its root's. A sub-conversation comes back when its root is taken back, not on its own.
+    /// </para>
+    ///
+    /// <para>
+    /// The point belongs to the question, and is taken before the model is asked: a turn the model
+    /// parks on a tool the caller has to run keeps it, and the call that finishes that turn adds
+    /// none of its own.
+    /// </para>
+    ///
+    /// <para>
+    /// The point is taken in the turn's own transaction, so a turn that is refused leaves none
+    /// behind.
+    /// </para>
+    ///
+    /// <para>
+    /// <strong>Important:</strong> Snapshots are stored as document revisions. To control how many snapshots
+    /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
+    /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
+    /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
+    /// Once revisions are gone, the points that named them are gone with them, and taking the
+    /// conversation back to one of them fails.
+    /// </para>
+    ///
+    /// Default is <c>false</c>.
+    /// </summary>
+    public bool SnapshotEachTurn { get; set; }
+
     public AiConversationCreationOptions()
     {
     }
@@ -64,6 +105,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

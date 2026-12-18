@@ -271,7 +271,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             new Sparrow.Json.Parsing.DynamicJsonValue { ["type"] = "text", ["text"] = "Look at this image" },
                             new Sparrow.Json.Parsing.DynamicJsonValue { ["type"] = "text", ["text"] = "What do you see?" }
                         },
-                        ["date"] = DateTime.UtcNow
+                        ["date"] = DateTime.UtcNow,
+                        ["seq"] = 1,
                     }
                 },
                 ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
@@ -334,14 +335,16 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     {
                         ["role"] = "user",
                         ["content"] = "Please analyze these",
-                        ["date"] = baseTime
+                        ["date"] = baseTime,
+                        ["seq"] = 1,
                     },
                     // Synthetic attachments marker that the server emits when files are attached
                     new Sparrow.Json.Parsing.DynamicJsonValue
                     {
                         ["role"] = "user",
                         ["content"] = "[Attachments: report.pdf, chart.png, photo.jpg]",
-                        ["date"] = baseTime.AddTicks(1)
+                        ["date"] = baseTime.AddTicks(1),
+                        ["seq"] = 2,
                     }
                 },
                 ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
@@ -424,7 +427,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     {
                         ["role"] = "system",
                         ["content"] = "You are my friend have a chat with me",
-                        ["date"] = D("2026-05-26T14:27:59.9348759Z")
+                        ["date"] = D("2026-05-26T14:27:59.9348759Z"),
+                        ["seq"] = 1,
                     },
                     // 2. user — multi-part text
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -435,14 +439,16 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             new Sparrow.Json.Parsing.DynamicJsonValue { ["type"] = "text", ["text"] = "what are inside the images I sent you? what are their colors?" },
                             new Sparrow.Json.Parsing.DynamicJsonValue { ["type"] = "text", ["text"] = "what do you see on those images?" }
                         },
-                        ["date"] = D("2026-05-26T14:27:59.9553911Z")
+                        ["date"] = D("2026-05-26T14:27:59.9553911Z"),
+                        ["seq"] = 2,
                     },
                     // 3. user — synthetic attachments marker
                     new Sparrow.Json.Parsing.DynamicJsonValue
                     {
                         ["role"] = "user",
                         ["content"] = "[Attachments: banana.png, star.png, heart.png]",
-                        ["date"] = D("2026-05-26T14:28:02.9262631Z")
+                        ["date"] = D("2026-05-26T14:28:02.9262631Z"),
+                        ["seq"] = 3,
                     },
                     // 4. assistant — structured output (object content)
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -455,6 +461,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             ["Answer"] = "I see three images: 1) a yellow banana with a slight shadow underneath. 2) a yellow five-pointed star on a black background. 3) a red heart (solid) on a black background."
                         },
                         ["date"] = D("2026-05-26T14:28:02.9262740Z"),
+                        ["seq"] = 4,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 144, ["CompletionTokens"] = 100, ["TotalTokens"] = 244, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     },
@@ -463,7 +470,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     {
                         ["role"] = "user",
                         ["content"] = "look again at banana.png and give me more info",
-                        ["date"] = D("2026-05-26T14:29:22.3172944Z")
+                        ["date"] = D("2026-05-26T14:29:22.3172944Z"),
+                        ["seq"] = 5,
                     },
                     // 6. assistant — null content + tool_calls
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -486,6 +494,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                         ["refusal"] = null,
                         ["annotations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
                         ["date"] = D("2026-05-26T14:29:24.9020805Z"),
+                        ["seq"] = 6,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 158, ["CompletionTokens"] = 26, ["TotalTokens"] = 184, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     },
@@ -495,7 +504,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                         ["tool_call_id"] = "call_dkp18EaCZOxzr8LcOBWm47dS",
                         ["role"] = "tool",
                         ["content"] = "Attachment: banana.png",
-                        ["date"] = D("2026-05-26T14:29:24.9139616Z")
+                        ["date"] = D("2026-05-26T14:29:24.9139616Z"),
+                        ["seq"] = 7,
                     },
                     // 8. assistant — structured output
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -508,6 +518,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             ["Answer"] = "The banana image shows a single, whole banana lying horizontally with its stem to the right."
                         },
                         ["date"] = D("2026-05-26T14:29:28.5144884Z"),
+                        ["seq"] = 8,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 0, ["CompletionTokens"] = 228, ["TotalTokens"] = 222, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     },
@@ -516,7 +527,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     {
                         ["role"] = "user",
                         ["content"] = "who are you",
-                        ["date"] = D("2026-05-26T14:29:35.2933234Z")
+                        ["date"] = D("2026-05-26T14:29:35.2933234Z"),
+                        ["seq"] = 9,
                     },
                     // 10. assistant — structured output
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -529,6 +541,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             ["Answer"] = "I'm your friend (an AI assistant). I can chat, help with questions, describe images you send, and help with tasks. How can I help next?"
                         },
                         ["date"] = D("2026-05-26T14:29:37.3628655Z"),
+                        ["seq"] = 10,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 20, ["CompletionTokens"] = 88, ["TotalTokens"] = 108, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     },
@@ -537,7 +550,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     {
                         ["role"] = "user",
                         ["content"] = "look again at star.png and give me more info",
-                        ["date"] = D("2026-05-26T14:29:47.2857319Z")
+                        ["date"] = D("2026-05-26T14:29:47.2857319Z"),
+                        ["seq"] = 11,
                     },
                     // 12. assistant — null content + tool_calls
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -560,6 +574,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                         ["refusal"] = null,
                         ["annotations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
                         ["date"] = D("2026-05-26T14:29:48.5266184Z"),
+                        ["seq"] = 12,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 11, ["CompletionTokens"] = 26, ["TotalTokens"] = 37, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     },
@@ -569,7 +584,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                         ["tool_call_id"] = "call_5jFEXrZu1A4p4lomIFqabT3V",
                         ["role"] = "tool",
                         ["content"] = "Attachment: star.png",
-                        ["date"] = D("2026-05-26T14:29:48.5277669Z")
+                        ["date"] = D("2026-05-26T14:29:48.5277669Z"),
+                        ["seq"] = 13,
                     },
                     // 14. assistant — structured output
                     new Sparrow.Json.Parsing.DynamicJsonValue
@@ -582,6 +598,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                             ["Answer"] = "The star image is a simple five-pointed star centered on a solid black background."
                         },
                         ["date"] = D("2026-05-26T14:29:52.4408905Z"),
+                        ["seq"] = 14,
                         ["usage"] = new Sparrow.Json.Parsing.DynamicJsonValue
                             { ["PromptTokens"] = 0, ["CompletionTokens"] = 229, ["TotalTokens"] = 124, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 }
                     }
@@ -858,7 +875,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             // History doc: messages 1-10
             var historyMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 1; i <= 10; i++)
-                historyMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                historyMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var historyDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -884,7 +901,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             // Current doc: messages 8-15 (overlap on 8-10), linked to history
             var currentMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 8; i <= 15; i++)
-                currentMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                currentMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var currentDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -962,7 +979,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             // History doc: messages 1-8
             var historyMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 1; i <= 8; i++)
-                historyMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                historyMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var historyDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -988,7 +1005,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             // Current doc: messages 7-10 (overlap on 7-8), linked to history
             var currentMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 7; i <= 10; i++)
-                currentMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                currentMessages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var currentDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -1050,7 +1067,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
         {
             var messages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 1; i <= 10; i++)
-                messages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                messages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var doc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -1155,7 +1172,7 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
         {
             var messages = new Sparrow.Json.Parsing.DynamicJsonArray();
             for (int i = 1; i <= total; i++)
-                messages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+                messages.Add(MakeMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i), i));
 
             var doc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
             {
@@ -1223,10 +1240,10 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
         {
             var messages = new Sparrow.Json.Parsing.DynamicJsonArray
             {
-                MakeMsg(context, "system", "You are helpful", baseTime.AddMinutes(1)),
-                MakeMsg(context, "user", "Call the sub-agent", baseTime.AddMinutes(2)),
+                MakeMsg(context, "system", "You are helpful", baseTime.AddMinutes(1), 1),
+                MakeMsg(context, "user", "Call the sub-agent", baseTime.AddMinutes(2), 2),
                 // Assistant calls a sub-agent tool
-                MakeAssistantWithToolCall(context, "call_sub1", "user-info-agent", "{}", baseTime.AddMinutes(3)),
+                MakeAssistantWithToolCall(context, "call_sub1", "user-info-agent", "{}", baseTime.AddMinutes(3), 3),
                 // Tool response from the sub-agent, with subConversationId
                 context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
                 {
@@ -1234,7 +1251,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     ["tool_call_id"] = "call_sub1",
                     ["content"] = "Sub-agent result",
                     ["subConversationId"] = "SubChats/1-A",
-                    ["date"] = baseTime.AddMinutes(4)
+                    ["date"] = baseTime.AddMinutes(4),
+                    ["seq"] = 4,
                 }, "msg"),
                 // Internal message marking the sub-agent action
                 context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
@@ -1244,9 +1262,10 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     ["content"] = "[sub-agent called action-tool 'GetUserName']",
                     ["toolName"] = "GetUserName",
                     ["subConversationId"] = "SubChats/1-A",
-                    ["date"] = baseTime.AddMinutes(5)
+                    ["date"] = baseTime.AddMinutes(5),
+                    ["seq"] = 5,
                 }, "msg"),
-                MakeMsg(context, "assistant", "The user name is John", baseTime.AddMinutes(6)),
+                MakeMsg(context, "assistant", "The user name is John", baseTime.AddMinutes(6), 6),
             };
 
             var doc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
@@ -1307,18 +1326,19 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
 
     #region Test Message Helpers
 
-    private static BlittableJsonReaderObject MakeMsg(DocumentsOperationContext context, string role, string content, DateTime date)
+    private static BlittableJsonReaderObject MakeMsg(DocumentsOperationContext context, string role, string content, DateTime date, long seq)
     {
         return context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
         {
             ["role"] = role,
             ["content"] = content,
-            ["date"] = date
+            ["date"] = date,
+            ["seq"] = seq,
         }, "msg");
     }
 
     private static BlittableJsonReaderObject MakeAssistantWithToolCall(DocumentsOperationContext context,
-        string callId, string toolName, string arguments, DateTime date)
+        string callId, string toolName, string arguments, DateTime date, long seq)
     {
         return context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
         {
@@ -1337,7 +1357,8 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
                     }
                 }
             },
-            ["date"] = date
+            ["date"] = date,
+            ["seq"] = seq,
         }, "msg");
     }
 

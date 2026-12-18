@@ -58,6 +58,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private bool _cancelPendingActionTools;
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
+
+    // a request that only carries a turn further takes no point: the question that started it has one
+    private bool _theTurnTakesAPoint;
+    private long? _thePointGoesOnMessage;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -130,6 +134,9 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 _document.Expires = TimeSpan.FromSeconds(_request.CreationOptions.ExpirationInSec.Value);
             }
 
+            _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
+            _theTurnTakesAPoint = _document.SnapshotEachTurn;
+
             _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
             if (_document.InitialOperations(context, _configuration) is { } queries)
             {
@@ -140,6 +147,12 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         else
         {
             _document = ConversationDocument.ToDocument(_conversationId, conversation.Data, _maxModelIterationsPerCall);
+
+            // read before the request consumes the open calls, which is what tells a new question from
+            // an answer to one - unless it gives up on them, and then it asks a question of its own
+            _theTurnTakesAPoint = _document.SnapshotEachTurn &&
+                                  (_cancelPendingActionTools || TheTurnIsWaitingOnAnOpenCall() == false);
+
             if (_document.Agent != agentId)
             {
                 throw new InvalidOperationException(
@@ -147,19 +160,20 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     $"but the request is for agent '{agentId}'.");
             }
 
-            if (_changeVector != null)
+            if (_changeVector != null && conversation.ChangeVector != _changeVector)
             {
-                if (conversation.ChangeVector != _changeVector)
-                    throw new ConcurrencyException(
-                        $"The conversation '{_conversationId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
-                    {
-                        ExpectedChangeVector = _changeVector,
-                        ActualChangeVector = conversation.ChangeVector,
-                        Id = _conversationId
-                    };
-
-                _document.ChangeVector = conversation.ChangeVector;
+                throw new ConcurrencyException(
+                    $"The conversation '{_conversationId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
+                {
+                    ExpectedChangeVector = _changeVector,
+                    ActualChangeVector = conversation.ChangeVector,
+                    Id = _conversationId
+                };
             }
+
+            // the turn writes back the conversation it read, so it is written against that version:
+            // anything that commits while the model is answering is a conflict, not something to overwrite
+            _document.ChangeVector = conversation.ChangeVector;
         }
 
         if (_debugOverride.HasValue)
@@ -544,6 +558,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 {
                     AddMessageWithAttachmentsName(context, isFirstIteration);
                 }
+
                 isFirstIteration = false;
 
                 bool isNoSchema = r.Type is AiResponseType.Result && _schema == null;
@@ -618,7 +633,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         {
             Response = r.Result,
             Usage = talker.AiUsage,
-            ToolsIterations = toolsIterations,
+            ToolsIterations = toolsIterations
         };
     }
 
@@ -630,6 +645,20 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
             [ChatCompletionClient.Constants.ResponseFields.Content] = $"[Attachments: {attachmentNames}]"
         }, "user/attachments-msg"), usage: null); // usage: null
+
+        RememberTheQuestionTheTurnAnswers();
+    }
+
+    /// <summary>
+    /// Only the first thing the user said this turn carries the point - the attachments line that
+    /// follows a prompt leaves it where it is.
+    /// </summary>
+    private void RememberTheQuestionTheTurnAnswers()
+    {
+        if (_theTurnTakesAPoint == false || _thePointGoesOnMessage.HasValue)
+            return;
+
+        _thePointGoesOnMessage = _document.LastMessageSeq;
     }
 
     private void HandleInternalSystemActions(JsonOperationContext context, List<AiAgentActionRequest> toolCalls, CancellationToken token)
@@ -899,15 +928,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             });
         }
 
-        foreach (var openActionCall in _document.OpenActionCalls)
-        {
-            if (openActionCall.Value.IsInternalToolCall() == false)
-            {
-                return true; //we have at least one user tool to handle
-            }
-        }
-        // no user tools to handle - all were internal system actions/ there are no actions
-        return false;
+        return TheTurnIsWaitingOnAnOpenCall();
     }
 
     public static BlittableJsonReaderObject CreateParameters(JsonOperationContext context, AiToolCall call, BlittableJsonReaderObject parameters)
@@ -942,7 +963,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     public Task<int> HandleQueryAndAgentCallsAsync(JsonOperationContext context, List<AiToolCall> toolCalls, CancellationToken token)
     {
-        if (toolCalls == null || toolCalls.Count == 0)
+        if (toolCalls.Count == 0)
             return Task.FromResult(0);
 
         Dictionary<string, List<(AiToolCall, DynamicJsonValue)>> reqs = [];
@@ -1027,25 +1048,38 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         }
     }
 
-
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
-        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database)
+        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _thePointGoesOnMessage)
         {
             Attachments = _request.AttachmentCommands
         };
+
         await database.TxMerger.Enqueue(cmd);
+
         _document.ChangeVector = cmd.PutResult.ChangeVector;
         return cmd.PutResult.Id;
     }
 
-    private async Task<string> GetDocumentIdAsync()
+    private bool TheTurnIsWaitingOnAnOpenCall()
     {
-        var id = _conversationId;
-        if (id[^1] == '|')
+        foreach (var openCall in _document.OpenActionCalls.Values)
         {
-            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, _raftId ?? Guid.NewGuid().ToString());
+            if (openCall.IsInternalToolCall() == false)
+                return true;
+        }
+
+        return false;
+    }
+
+    private Task<string> GetDocumentIdAsync() => GetDocumentIdAsync(server, database, _conversationId, _raftId);
+
+    internal static async Task<string> GetDocumentIdAsync(ServerStore server, DocumentDatabase database, string id, string raftId)
+    {
+        if (string.IsNullOrEmpty(id) == false && id[^1] == '|')
+        {
+            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, raftId ?? Guid.NewGuid().ToString());
             id = r.ClusterId;
         }
 
@@ -1159,17 +1193,14 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             Debug.Assert(_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) == _childUserCalls.Count > 0,
                 "_document.OpenActionCalls.Any(x => x.Value.Type == AiAgentActionRequestType.SubAgent) != _childUserCalls.Count > 0");
            
-            foreach (var openCall in _document.OpenActionCalls.Values)
+            if (TheTurnIsWaitingOnAnOpenCall())
             {
-                if (openCall.IsInternalToolCall() == false)
-                {
-                    // We have pending tool-call results from the user;
-                    // skip reduction - persist the document now without history,
-                    // ensuring we can recover if TalkAsync fails.
-                    await TryPersistAsync(context, historyDocs: null);
-                    return false;
-                }
+                // skip reduction - persist the document now without history,
+                // ensuring we can recover if TalkAsync fails.
+                await TryPersistAsync(context, historyDocs: null);
+                return false;
             }
+
             HandleInternalSystemActions(context, _document.OpenActionCalls.Values.ToList(), token);
         }
 
@@ -1183,6 +1214,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
                 [ChatCompletionClient.Constants.ResponseFields.Content] = _request.Content
             }, "user/msg"), usage: null);
+
+            RememberTheQuestionTheTurnAnswers();
         }
 
         return true;
@@ -1257,7 +1290,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         foreach (var (key, value) in r.ChildUserCalls)
         {
             AddChildrenUserCall(_childUserCalls, key, value);
-            _document.Messages.Add(context.ReadObject(
+            _document.AddMessage(context, context.ReadObject(
                 new DynamicJsonValue
                 {
                     [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleInternalValue,
@@ -1265,7 +1298,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     [ChatCompletionClient.Constants.ResponseFields.Content] = $"[sub-agent called action-tool '{value.Name}']",
                     [ChatCompletionClient.Constants.ResponseFields.ToolName] = value.Name,
                     [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = value.SubConversationId,
-                }, "tool-call/sub-agent-action-tool"));
+                }, "tool-call/sub-agent-action-tool"), usage: null);
         }
     }
 
@@ -1453,7 +1486,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         if (await TryHandleActionResponsesAsync(context, token) is false)
             return AiInternalConversationResult.Default;
-        
+
         await using var writer = new AsyncBlittableJsonTextWriter(context, outputStream);
         return await StreamingTalkAsync(context, streamPropertyPath, async (data) =>
         {
@@ -1493,7 +1526,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     public virtual DynamicJsonValue GetConversationResponse(JsonOperationContext context, object response, int toolsIterations)
     {
-        return new DynamicJsonValue
+        var result = new DynamicJsonValue
         {
             [nameof(ConversationResult<object>.ConversationId)] = _conversationId,
             [nameof(ConversationResult<object>.ChangeVector)] = _document.ChangeVector,
@@ -1504,6 +1537,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             [nameof(ConversationResult<object>.Elapsed)] = _elapsed,
             [nameof(ConversationResult<object>.ToolsIterations)] = toolsIterations
         };
+
+        return result;
     }
 
     private IEnumerable<DynamicJsonValue> GetUserActions()

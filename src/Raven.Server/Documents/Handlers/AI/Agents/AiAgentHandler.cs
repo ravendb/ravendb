@@ -69,4 +69,22 @@ public class AiAgentHandler : DatabaseRequestHandler
             await processor.ExecuteAsync();
         }
     }
+
+    [RavenAction("/databases/*/ai/agent/fork", "POST", AuthorizationStatus.ValidUser, EndpointType.Write)]
+    public async Task ForkConversation()
+    {
+        using (var processor = new AiAgentProcessorForCopyConversation(this, theTargetIsTheSource: false))
+        {
+            await processor.ExecuteAsync();
+        }
+    }
+
+    [RavenAction("/databases/*/ai/agent/rewind", "POST", AuthorizationStatus.ValidUser, EndpointType.Write)]
+    public async Task RewindConversation()
+    {
+        using (var processor = new AiAgentProcessorForCopyConversation(this, theTargetIsTheSource: true))
+        {
+            await processor.ExecuteAsync();
+        }
+    }
 }

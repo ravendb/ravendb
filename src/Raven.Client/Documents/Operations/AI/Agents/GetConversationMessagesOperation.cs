@@ -47,10 +47,27 @@ public sealed class GetConversationMessagesOptions
     /// </summary>
     public AiConversationDetailLevel DetailLevel { get; set; } = AiConversationDetailLevel.Simple;
 
+    /// <summary>
+    /// Read the conversation as it stood when this question was asked, instead of its current
+    /// state. The question is named by its <see cref="AiConversationMessage.Seq"/> and has to be
+    /// one of the user's own; a conversation's first question stood at its opening, which is then
+    /// what is read. A conversation that takes no snapshots has no point to read at.
+    /// </summary>
+    public long? Seq { get; set; }
+
+    /// <summary>
+    /// Whose numbering <see cref="Seq"/> belongs to, when reading a sub-conversation as it was at
+    /// one of the root's points. Defaults to <see cref="ConversationId"/>.
+    /// </summary>
+    public string PointInConversationId { get; set; }
+
     internal void Validate()
     {
         if (string.IsNullOrEmpty(ConversationId))
             throw new ArgumentNullException(nameof(ConversationId));
+
+        if (string.IsNullOrEmpty(PointInConversationId) == false && Seq.HasValue == false)
+            throw new ArgumentException($"{nameof(PointInConversationId)} names whose {nameof(Seq)} to use, so {nameof(Seq)} has to be given with it.");
 
         if (Before.HasValue && After.HasValue)
             throw new ArgumentException($"{nameof(Before)} and {nameof(After)} cannot both be specified.");
@@ -97,14 +114,20 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
         public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
         {
             var sb = new StringBuilder($"{node.Url}/databases/{node.Database}/ai/agent/conversation/messages")
-                .Append($"?conversationId={Uri.EscapeDataString(_params.ConversationId)}");
+                .Append($"?pageSize={_params.PageSize}");
+
+            if (string.IsNullOrEmpty(_params.ConversationId) == false)
+                sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
+            if (_params.Seq.HasValue)
+                sb.Append("&seq=").Append(_params.Seq.Value);
+            if (string.IsNullOrEmpty(_params.PointInConversationId) == false)
+                sb.Append("&pointIn=").Append(Uri.EscapeDataString(_params.PointInConversationId));
 
             if (_params.Before.HasValue)
                 sb.Append("&before=").Append(Uri.EscapeDataString(_params.Before.Value.EnsureUtc().GetDefaultRavenFormat()));
             if (_params.After.HasValue)
                 sb.Append("&after=").Append(Uri.EscapeDataString(_params.After.Value.EnsureUtc().GetDefaultRavenFormat()));
 
-            sb.Append($"&pageSize={_params.PageSize}");
             sb.Append($"&detailLevel={_params.DetailLevel}");
 
             url = sb.ToString();

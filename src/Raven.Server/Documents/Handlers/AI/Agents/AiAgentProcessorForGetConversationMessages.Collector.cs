@@ -7,6 +7,7 @@ using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -30,7 +31,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
+        private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
         private bool _hasMoreMessages;
 
         public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
@@ -69,6 +70,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             // ("Messages in chronological order (oldest first)").
             if (_forward == false)
                 _results.Reverse();
+
             return _results;
         }
 
@@ -239,22 +241,13 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private static (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
-        {
-            // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
-            // Add a hash of the serialized blittable message so identical messages dedup correctly,
-            // while distinct messages sharing the same timestamp do not collide.
-
-            msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-            var hash = msg.GetHashCode();
-            return (timestamp.Ticks, hash);
-        }
-
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            if (_seenMessageKeys.Add(CreateDeduplicationKey(msg)) == false) // already seen this message - skip
+            var key = KeyOf(msg);
+
+            if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
                 return;
 
             if (TryCollectToolResponse(msg))
@@ -282,7 +275,20 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (PassesDetailFilter(converted) == false)
                 return;
 
+            _messagesByKey[key] = converted;
+
             _results.Add(converted);
+        }
+
+        // a message written before this branch numbered them is identified the way it was then:
+        // the moment it was written and what it says
+        private static (long Number, int Hash) KeyOf(BlittableJsonReaderObject msg)
+        {
+            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq))
+                return (seq, 0);
+
+            msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+            return (writtenAt.Ticks, msg.GetHashCode());
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)
@@ -290,7 +296,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return _detailLevel switch
             {
                 AiConversationDetailLevel.Detailed =>
-                    msg.Role is AiMessageRole.System or AiMessageRole.User or AiMessageRole.Assistant,
+                    msg.Role is AiMessageRole.System or AiMessageRole.Parameters or AiMessageRole.User or AiMessageRole.Assistant,
                 AiConversationDetailLevel.Simple => msg switch
                 {
                     { Role: AiMessageRole.User } or
@@ -337,6 +343,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             AiMessageRole? apiRole = role switch
             {
                 ChatCompletionClient.Constants.RequestFields.RoleSystemValue => AiMessageRole.System,
+                ChatCompletionClient.Constants.RequestFields.RoleUserValue
+                    when ConversationDocument.OpensTheConversation(msg) => AiMessageRole.Parameters,
                 ChatCompletionClient.Constants.RequestFields.RoleUserValue => AiMessageRole.User,
                 ChatCompletionClient.Constants.RequestFields.RoleAssistantValue
                     when msg.TryGet(ConversationDocument.SummaryProperty, out bool isSummary) && isSummary =>
@@ -405,14 +413,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
+            msg.TryGet(ConversationDocument.SeqProperty, out long seq);
+
             var result = new AiConversationMessage
             {
+                Seq = seq,
                 Role = apiRole.Value,
                 Content = content,
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId
+                SubConversationId = subConversationId,
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)
