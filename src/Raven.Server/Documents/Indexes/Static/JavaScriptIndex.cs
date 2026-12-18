@@ -337,6 +337,10 @@ function map(name, lambda) {
                 GroupByFields = ReduceOperation.GetReduceFieldsNames();
                 Reduce = ReduceOperation.IndexingFunction;
             }
+            else if (string.IsNullOrWhiteSpace(definition.Reduce) == false)
+            {
+                ThrowIndexCreationException("has a reduce that does not call 'groupBy(...).aggregate(...)'.");
+            }
         }
 
         protected abstract void ProcessMaps(ObjectInstance definitions, JintPreventResolvingTasksReferenceResolver resolver, List<string> mapList, List<MapMetadata> mapReferencedCollections, out Dictionary<string, Dictionary<string, List<JavaScriptMapOperation>>> collectionFunctions);
