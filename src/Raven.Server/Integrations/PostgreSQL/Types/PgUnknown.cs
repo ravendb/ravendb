@@ -17,7 +17,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Types
 
         public override object FromBytes(byte[] buffer, PgFormat formatCode)
         {
-            return buffer;
+            return formatCode == PgFormat.Text ? Utf8GetString(buffer) : buffer;
         }
 
         public override object FromString(string value)

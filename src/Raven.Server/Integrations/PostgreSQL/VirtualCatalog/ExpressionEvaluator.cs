@@ -399,6 +399,9 @@ namespace Raven.Server.Integrations.PostgreSQL.VirtualCatalog
                     anyRhs = elements;
                 }
 
+                if (anyRhs is byte[])
+                    return false;
+
                 if (anyRhs is not System.Collections.IEnumerable enumerable)
                 {
                     // NULL on the array side is SQL NULL - propagate.

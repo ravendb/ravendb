@@ -79,6 +79,43 @@ namespace FastTests.Server.Integrations.PostgreSQL.VirtualCatalog
             Assert.Equal(PgErrorCodes.FeatureNotSupported, error.ErrorCode);
         }
 
+        [RavenTheory(RavenTestCategory.PostgreSql)]
+        [InlineData("select typname from pg_catalog.pg_type where typname = $1", PgTypeOIDs.Text, "int4", "int4")]
+        [InlineData("select typname from pg_catalog.pg_type where typname = $1", 0, "int4", "int4")]
+        [InlineData("select typname from pg_catalog.pg_type where typname ~ $1", 0, "^int4$", "int4")]
+        [InlineData("select typname from pg_catalog.pg_type where oid = ANY($1) order by typname", 1007, "{16}", "bool")]
+        public async Task Catalog_query_with_a_text_parameter_of_an_unmapped_type_uses_its_text(string sql, int parameterType, string parameter, string expected)
+        {
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+
+            using var query = new VirtualInterpreterQuery(sql, new[] { parameterType }, table);
+            await query.Init();
+            query.Bind(new[] { Encoding.UTF8.GetBytes(parameter) }, new short[] { 0 }, Array.Empty<short>());
+
+            var rows = ParseDataRows(await ExecuteToWireAsync(query, TestContext.Current.CancellationToken));
+
+            Assert.Equal(expected, string.Join(",", rows.Select(r => r[0])));
+        }
+
+        [RavenFact(RavenTestCategory.PostgreSql)]
+        public async Task Catalog_query_with_a_binary_array_parameter_reports_an_error()
+        {
+            const string sql = "select typname from pg_catalog.pg_type where oid = ANY($1)";
+            Assert.True(PgVirtualInterpreter.TryExecute(sql, EmptyCtx(), out var table));
+
+            var array = new byte[28];
+            int[] words = { 1, 0, PgTypeOIDs.Int4, 1, 1, 4, 16 };
+            for (int i = 0; i < words.Length; i++)
+                BinaryPrimitives.WriteInt32BigEndian(array.AsSpan(i * 4), words[i]);
+
+            using var query = new VirtualInterpreterQuery(sql, new[] { 1007 }, table);
+            await query.Init();
+            query.Bind(new[] { array }, new short[] { 1 }, Array.Empty<short>());
+
+            var error = await Assert.ThrowsAsync<PgErrorException>(() => ExecuteToWireAsync(query, TestContext.Current.CancellationToken));
+            Assert.Equal(PgErrorCodes.FeatureNotSupported, error.ErrorCode);
+        }
+
         [RavenFact(RavenTestCategory.PostgreSql)]
         public void Current_setting_unknown_setting_falls_through()
         {
