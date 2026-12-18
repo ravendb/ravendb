@@ -170,6 +170,144 @@ namespace Raven.Server.Utils
                     // prefixed range
                 }
 
+                var ranges = record.Sharding.BucketRanges;
+
+                // repair what older versions could leave behind: zero-width entries and unsorted ranges (RavenDB-28095).
+                // The result can differ from MoveBucketLegacy, so a Raft entry decides which one it applies (UseNormalizedBucketRanges)
+                NormalizeBucketRanges(ranges);
+
+                var index = FindBucketRangeIndex(ranges, bucket);
+                var range = ranges[index];
+                if (range.ShardNumber == toShard)
+                    return; // same shard
+
+                // the regular buckets and every prefixed setting each span their own block of NumberOfBuckets buckets
+                var blockEnd = (GetBucketBlock(bucket) + 1) * NumberOfBuckets - 1;
+                var end = index + 1 < ranges.Count
+                    ? Math.Min(ranges[index + 1].BucketRangeStart - 1, blockEnd)
+                    : blockEnd;
+
+                // carve the bucket out as its own range, then merge it with neighbours on the same shard
+                if (bucket < end)
+                    ranges.Insert(index + 1, new ShardBucketRange { BucketRangeStart = bucket + 1, ShardNumber = range.ShardNumber });
+
+                if (bucket > range.BucketRangeStart)
+                    ranges.Insert(index + 1, new ShardBucketRange { BucketRangeStart = bucket, ShardNumber = toShard });
+                else
+                    range.ShardNumber = toShard;
+
+                NormalizeBucketRanges(ranges);
+            }
+            finally
+            {
+                ValidateBucketsMapping(record);
+            }
+        }
+
+        private static int FindBucketRangeIndex(List<ShardBucketRange> ranges, int bucket)
+        {
+            for (int i = ranges.Count - 1; i >= 0; i--)
+            {
+                if (ranges[i].BucketRangeStart > bucket)
+                    continue;
+
+                if (GetBucketBlock(ranges[i].BucketRangeStart) != GetBucketBlock(bucket))
+                    break;
+
+                return i;
+            }
+
+            throw new InvalidOperationException($"No bucket range contains bucket {bucket}");
+        }
+
+        private static int GetBucketBlock(int bucket) => bucket / NumberOfBuckets;
+
+        /// <summary>
+        /// Sorts the ranges, drops entries that cover zero buckets and merges neighbours on the same shard within a block.
+        /// Leaves a valid mapping unchanged.
+        /// </summary>
+        internal static void NormalizeBucketRanges(List<ShardBucketRange> ranges)
+        {
+            if (IsSorted(ranges) == false)
+            {
+                // stable, so entries sharing a start keep their order and the later one still wins below
+                var sorted = ranges.OrderBy(r => r.BucketRangeStart).ToList();
+                ranges.Clear();
+                ranges.AddRange(sorted);
+            }
+
+            for (int i = 1; i < ranges.Count;)
+            {
+                var previous = ranges[i - 1];
+                var current = ranges[i];
+
+                if (current.BucketRangeStart == previous.BucketRangeStart)
+                {
+                    // the previous entry covers zero buckets; FindBucketShard resolves a shared start to the later entry
+                    ranges.RemoveAt(i - 1);
+                    i = Math.Max(1, i - 1);
+                    continue;
+                }
+
+                if (current.ShardNumber == previous.ShardNumber && GetBucketBlock(current.BucketRangeStart) == GetBucketBlock(previous.BucketRangeStart))
+                {
+                    ranges.RemoveAt(i);
+                    continue;
+                }
+
+                i++;
+            }
+
+            static bool IsSorted(List<ShardBucketRange> ranges)
+            {
+                for (int i = 1; i < ranges.Count; i++)
+                {
+                    if (ranges[i].BucketRangeStart < ranges[i - 1].BucketRangeStart)
+                        return false;
+                }
+
+                return true;
+            }
+        }
+
+        private static void ValidateBucketsMapping(DatabaseRecord record)
+        {
+            var ranges = record.Sharding.BucketRanges;
+            if (ranges[0].BucketRangeStart != 0)
+                throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                    $"First mapping must start with zero, actual: {ranges[0].BucketRangeStart}");
+
+            for (int i = 1; i < ranges.Count; i++)
+            {
+                var previous = ranges[i - 1];
+                var current = ranges[i];
+
+                if (current.BucketRangeStart <= previous.BucketRangeStart)
+                    throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                        $"Overlap detected between mapping '{i}' and '{i - 1}' start: {current.BucketRangeStart}, previous start: {previous.BucketRangeStart}");
+
+                // neighbours in different blocks (regular buckets / prefixed settings) may be on the same shard
+                if (current.ShardNumber == previous.ShardNumber && GetBucketBlock(current.BucketRangeStart) == GetBucketBlock(previous.BucketRangeStart))
+                    throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
+                                                        $"Not merged shard continuous range detected between mapping '{i}' and '{i - 1}' at shard: {current.ShardNumber}");
+            }
+        }
+
+        // Pre-RavenDB-28095 behavior, kept verbatim for Raft entries created without DestinationMigrationConfirmCommand.UseNormalizedBucketRanges
+        // (written by older versions, or while the cluster still had older nodes), so every node applies them the way they were originally applied.
+        // It can corrupt the mapping at boundary buckets. Do not use it for new code.
+        internal static void MoveBucketLegacy(this DatabaseRecord record, int bucket, int toShard)
+        {
+            try
+            {
+                if (bucket >= NumberOfBuckets)
+                {
+                    if (record.Sharding.Prefixed is not { Count: > 0 })
+                        throw new InvalidOperationException($"For database '{record.DatabaseName}' total number of buckets is {NumberOfBuckets}, requested: {bucket}");
+
+                    // prefixed range
+                }
+
                 if (bucket == 0)
                 {
                     if (record.Sharding.BucketRanges[0].ShardNumber == toShard)
@@ -274,11 +412,11 @@ namespace Raven.Server.Utils
             }
             finally
             {
-                ValidateBucketsMapping(record);
+                ValidateBucketsMappingLegacy(record);
             }
         }
 
-        private static void ValidateBucketsMapping(DatabaseRecord record)
+        private static void ValidateBucketsMappingLegacy(DatabaseRecord record)
         {
             if (record.Sharding.BucketRanges[0].BucketRangeStart != 0)
                 throw new InvalidOperationException($"At database '{record.DatabaseName}', " +
@@ -301,7 +439,6 @@ namespace Raven.Server.Utils
                 lastShard = current.ShardNumber;
             }
         }
-
         public static string GenerateStickyId(string id, char identityPartsSeparator)
         {
             Debug.Assert(id[^1] == identityPartsSeparator, "id[^1] == identityPartsSeparator");

@@ -493,7 +493,8 @@ namespace Raven.Server.ServerWide.Maintenance
 
                 if (nodeReport.Report.TryGetValue(destination, out var destinationReport))
                 {
-                    var raftId = ShardingStore.GenerateDestinationMigrationConfirmRaftId(currentMigration.Bucket, currentMigration.MigrationIndex, tag);
+                    var useNormalizedBucketRanges = _server.Engine.CommandsVersionManager.CanUseNormalizedBucketRanges;
+                    var raftId = ShardingStore.GenerateDestinationMigrationConfirmRaftId(currentMigration.Bucket, currentMigration.MigrationIndex, tag, useNormalizedBucketRanges);
                     string lastChangeVector = null;
                     if (destinationReport.ReportPerBucket.TryGetValue(currentMigration.Bucket, out var bucketReport))
                     {
@@ -507,7 +508,7 @@ namespace Raven.Server.ServerWide.Maintenance
                     {
                         confirmCommands ??= [];
                         confirmCommands.Add(new DestinationMigrationConfirmCommand(currentMigration.Bucket,
-                            currentMigration.MigrationIndex, tag, databaseName, raftId));
+                            currentMigration.MigrationIndex, tag, databaseName, raftId, useNormalizedBucketRanges));
                     }
                 }
             }

@@ -12,16 +12,18 @@ namespace Raven.Server.ServerWide.Commands.Sharding
         public int Bucket;
         public long MigrationIndex;
         public string Node;
+        public bool UseNormalizedBucketRanges;
 
         public DestinationMigrationConfirmCommand()
         {
         }
 
-        public DestinationMigrationConfirmCommand(int bucket, long migrationIndex, string node, string database, string raftId) : base(database, raftId)
+        public DestinationMigrationConfirmCommand(int bucket, long migrationIndex, string node, string database, string raftId, bool useNormalizedBucketRanges) : base(database, raftId)
         {
             Bucket = bucket;
             MigrationIndex = migrationIndex;
             Node = node;
+            UseNormalizedBucketRanges = useNormalizedBucketRanges;
         }
 
         public override void UpdateDatabaseRecord(DatabaseRecord record, long etag)
@@ -44,7 +46,10 @@ namespace Raven.Server.ServerWide.Commands.Sharding
                 migration.Status = MigrationStatus.OwnershipTransferred;
                 migration.ConfirmationIndex = etag;
 
-                record.MoveBucket(migration.Bucket, migration.DestinationShard);
+                if (UseNormalizedBucketRanges)
+                    record.MoveBucket(migration.Bucket, migration.DestinationShard);
+                else
+                    record.MoveBucketLegacy(migration.Bucket, migration.DestinationShard);
             }
         }
 
@@ -53,6 +58,7 @@ namespace Raven.Server.ServerWide.Commands.Sharding
             json[nameof(Node)] = Node;
             json[nameof(Bucket)] = Bucket;
             json[nameof(MigrationIndex)] = MigrationIndex;
+            json[nameof(UseNormalizedBucketRanges)] = UseNormalizedBucketRanges;
         }
     }
 }

@@ -44,12 +44,19 @@ namespace Raven.Server.ServerWide
             return _serverStore.SendToLeaderAsync(cmd);
         }
 
-        public static string GenerateDestinationMigrationConfirmRaftId(int bucket, long migrationIndex, string node) => $"Confirm-{bucket}@{migrationIndex}/{node}";
+        // The leader answers a command whose raft id is already in the Raft history with the stored result instead of applying it again.
+        // A confirm that failed with the pre-RavenDB-28095 behavior ("Overlap detected") would therefore keep failing after the upgrade,
+        // so a confirm using normalized bucket ranges gets its own raft id.
+        public static string GenerateDestinationMigrationConfirmRaftId(int bucket, long migrationIndex, string node, bool useNormalizedBucketRanges) =>
+            useNormalizedBucketRanges
+                ? $"Confirm-{bucket}@{migrationIndex}/{node}/normalized"
+                : $"Confirm-{bucket}@{migrationIndex}/{node}";
 
         public Task<(long Index, object Result)> DestinationMigrationConfirm(string database, int bucket, long migrationIndex)
         {
-            var raftId = GenerateDestinationMigrationConfirmRaftId(bucket, migrationIndex, _serverStore.NodeTag);
-            var cmd = new DestinationMigrationConfirmCommand(bucket, migrationIndex, _serverStore.NodeTag, database, raftId);
+            var useNormalizedBucketRanges = _serverStore.Engine.CommandsVersionManager.CanUseNormalizedBucketRanges;
+            var raftId = GenerateDestinationMigrationConfirmRaftId(bucket, migrationIndex, _serverStore.NodeTag, useNormalizedBucketRanges);
+            var cmd = new DestinationMigrationConfirmCommand(bucket, migrationIndex, _serverStore.NodeTag, database, raftId, useNormalizedBucketRanges);
             return _serverStore.SendToLeaderAsync(cmd);
         }
 
