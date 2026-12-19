@@ -32,6 +32,7 @@ using Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL;
 using Raven.Server.NotificationCenter;
 using Raven.Server.NotificationCenter.Notifications;
 using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Commands.ETL;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow.Server.Logging;
@@ -1199,18 +1200,22 @@ namespace Raven.Server.Documents.ETL
             return reason;
         }
 
-        public void HandleDatabaseValueChanged()
+        public void HandleDatabaseValueChanged(string type, object changeState)
         {
-            var dbName = ShardHelper.ToDatabaseName(_database.Name);
+            if (type != nameof(RemoveEtlProcessStateCommand))
+                return;
 
-            using (_serverStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
-            using (context.OpenReadTransaction())
+            // the state was removed by Reset ETL, an update with reset or a task deletion
+            var removedState = (RemoveEtlProcessStateCommand.RemoveEtlProcessStateCommandState)changeState;
+
+            foreach (var process in _processes)
             {
-                foreach (var process in _processes)
-                {
-                    var state = _serverStore.Cluster.Read(context, EtlProcessState.GenerateItemName(dbName, process.ConfigurationName, process.TransformationName));
+                var sameConfiguration = string.Equals(process.ConfigurationName, removedState.ConfigurationName, StringComparison.OrdinalIgnoreCase);
+                var sameTransformation = string.Equals(process.TransformationName, removedState.TransformationName, StringComparison.OrdinalIgnoreCase);
 
-                    process.OnStateRead(exists: state != null);
+                if (sameConfiguration && sameTransformation)
+                {
+                    process.Reset();
                 }
             }
         }
