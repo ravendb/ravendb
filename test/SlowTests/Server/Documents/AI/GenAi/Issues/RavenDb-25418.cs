@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FastTests;
@@ -11,6 +12,7 @@ using Raven.Client.Json;
 using Raven.Client.Json.Serialization;
 using Raven.Client.Util;
 using Raven.Server.Documents;
+using Raven.Server.Documents.ETL.Providers.AI.GenAi;
 using Raven.Server.Documents.ETL.Providers.AI.GenAi.Test;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -19,7 +21,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI.GenAi.Issues
 {
-    public class RavenDb_25418(ITestOutputHelper output) : RavenTestBase(output)
+    public partial class RavenDb_25418(ITestOutputHelper output) : RavenTestBase(output)
     {
         [RavenTheory(RavenTestCategory.Ai)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
@@ -48,7 +50,7 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             using IDisposable _ = database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context);
 
             var operation = new TestCreateGenAiContextOperation("users/1", config);
-            GenAiTestScriptResult result = await store.Maintenance.SendAsync(context, operation);
+            TestGenAiResult result = await store.Maintenance.SendAsync(context, operation);
 
             Assert.NotNull(result);
             Assert.NotEmpty(result.Results);
@@ -59,7 +61,16 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             Assert.Equal("Danielle", name);
         }
 
-        private class TestCreateGenAiContextOperation : IMaintenanceOperation<GenAiTestScriptResult>
+        [BlittableJsonDeserializer]
+        private static partial TestGenAiResult DeserializeToTestEtlScriptResult(BlittableJsonReaderObject json);
+
+        // The member of GenAiTestScriptResult this test reads. GenAiTestScriptResult itself has a DynamicJsonValue, which cannot be read.
+        private sealed class TestGenAiResult
+        {
+            public List<GenAiResultItem> Results;
+        }
+
+        private class TestCreateGenAiContextOperation : IMaintenanceOperation<TestGenAiResult>
         {
             private readonly TestGenAiScript _testGenAiScript;
 
@@ -73,13 +84,13 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
                 };
             }
 
-            public RavenCommand<GenAiTestScriptResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+            public RavenCommand<TestGenAiResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
             {
                 return new TestGenAiCommand(_testGenAiScript, conventions);
             }
         }
 
-        private class TestGenAiCommand(TestGenAiScript testGenAiScript, DocumentConventions conventions) : RavenCommand<GenAiTestScriptResult>
+        private class TestGenAiCommand(TestGenAiScript testGenAiScript, DocumentConventions conventions) : RavenCommand<TestGenAiResult>
         {
             public override bool IsReadRequest { get; } = true;
             public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
@@ -96,8 +107,6 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             {
                 Result = DeserializeToTestEtlScriptResult(response);
             }
-
-            private static readonly Func<BlittableJsonReaderObject, GenAiTestScriptResult> DeserializeToTestEtlScriptResult = JsonDeserializationClient.GenerateJsonDeserializationRoutine<GenAiTestScriptResult>();
         }
     }
 }

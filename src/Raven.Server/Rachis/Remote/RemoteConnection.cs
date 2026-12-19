@@ -305,7 +305,7 @@ namespace Raven.Server.Rachis.Remote
             return new RemoteToStreamSnapshotReader(debugRecorder, this, stream);
         }
 
-        public T Read<T>(JsonOperationContext context)
+        public T Read<T>(JsonOperationContext context, Func<BlittableJsonReaderObject, T> read)
             where T : class
         {
             using (_disposerLock.EnsureNotDisposed())
@@ -317,7 +317,7 @@ namespace Raven.Server.Rachis.Remote
                 ValidateMessage(typeof(T).Name, json);
 
                 _info.LastReceived = DateTime.UtcNow;
-                return JsonDeserializationRachis<T>.Deserialize(json);
+                return read(json);
             }
         }
 
@@ -334,7 +334,7 @@ namespace Raven.Server.Rachis.Remote
                         BlittableJsonDocumentBuilder.UsageMode.None, _buffer);
                     json.BlittableValidation();
                     ValidateMessage(nameof(InstallSnapshot), json);
-                    return JsonDeserializationRachis<InstallSnapshot>.Deserialize(json);
+                    return JsonDeserializationRachis.InstallSnapshot(json);
                 }
             }
             catch
@@ -357,7 +357,7 @@ namespace Raven.Server.Rachis.Remote
                     BlittableJsonDocumentBuilder.UsageMode.None, _buffer);
                     json.BlittableValidation();
                     ValidateMessage(nameof(RachisEntry), json);
-                    return JsonDeserializationRachis<RachisEntry>.Deserialize(json);
+                    return JsonDeserializationRachis.RachisEntry(json);
                 }
             }
             catch
@@ -433,7 +433,7 @@ namespace Raven.Server.Rachis.Remote
             {
                 json.BlittableValidation();
                 ValidateMessage(nameof(RachisHello), json);
-                var rachisHello = JsonDeserializationRachis<RachisHello>.Deserialize(json);
+                var rachisHello = JsonDeserializationRachis.RachisHello(json);
                 _src = rachisHello.DebugSourceIdentifier ?? "unknown";
                 _destTag = rachisHello.DebugDestinationIdentifier ?? _destTag;
                 _log = RavenLogManager.Instance.GetLoggerForCluster<RemoteConnection>(LoggingComponent.RemoteConnection(_src, _destTag));

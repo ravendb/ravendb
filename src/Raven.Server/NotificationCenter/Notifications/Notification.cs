@@ -26,7 +26,7 @@ namespace Raven.Server.NotificationCenter.Notifications
 
         public abstract string Id { get; }
 
-        public DateTime CreatedAt { get; private set; }
+        public DateTime CreatedAt { get; internal set; }
 
         public NotificationType Type { get; }
 
@@ -38,13 +38,13 @@ namespace Raven.Server.NotificationCenter.Notifications
         /// </summary>
         public string Database { get; }
 
-        public string Title { get; protected set; }
+        public string Title { get; protected internal set; }
 
-        public string Message { get; protected set; }
+        public string Message { get; protected internal set; }
 
-        public bool IsPersistent { get; protected set; }
+        public bool IsPersistent { get; protected internal set; }
         
-        public NotificationSeverity Severity { get; protected set; } = NotificationSeverity.None;
+        public NotificationSeverity Severity { get; protected internal set; } = NotificationSeverity.None;
 
         public void RefreshCreatedAt()
         {

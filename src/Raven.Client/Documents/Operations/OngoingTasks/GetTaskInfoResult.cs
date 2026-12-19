@@ -62,7 +62,7 @@ namespace Raven.Client.Documents.Operations.OngoingTasks
     public abstract class OngoingTask : IDynamicJson // Common info for all tasks types - used for Ongoing Tasks List View in studio
     {
         public long TaskId { get; set; }
-        public OngoingTaskType TaskType { get; protected set; }
+        public OngoingTaskType TaskType { get; protected internal set; }
         public NodeId ResponsibleNode { get; set; }
         public OngoingTaskState TaskState { get; set; }
         public OngoingTaskConnectionStatus TaskConnectionStatus { get; set; }

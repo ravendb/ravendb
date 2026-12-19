@@ -10,7 +10,7 @@ public class UpdateResponsibleNodeForTasksCommand : UpdateValueCommand<UpdateRes
     public const int CommandVersion = 60_001;
 
     // ReSharper disable once UnusedMember.Local
-    private UpdateResponsibleNodeForTasksCommand()
+    internal UpdateResponsibleNodeForTasksCommand()
     {
         // for deserialization
     }

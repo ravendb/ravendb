@@ -6,7 +6,7 @@ using Xunit;
 
 namespace FastTests.Issues
 {
-    public class RavenDB_7654 : NoDisposalNeeded
+    public partial class RavenDB_7654 : NoDisposalNeeded
     {
         public RavenDB_7654(ITestOutputHelper output) : base(output)
         {
@@ -15,8 +15,6 @@ namespace FastTests.Issues
         [RavenFact(RavenTestCategory.Core)]
         public void TimeSpanCanBeParsedFromStringIntAndDouble()
         {
-            var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<Test>();
-
             using (var context = JsonOperationContext.ShortTermSingleUse())
             {
                 var ts = TimeSpan.FromMinutes(77);
@@ -29,7 +27,7 @@ namespace FastTests.Issues
 
                 var json = context.ReadObject(djv, "json");
 
-                var result = deserialize.Invoke(json);
+                var result = ReadTest(json);
                 Assert.Equal(ts, result.NotNullable);
                 Assert.Equal(ts, result.Nullable);
 
@@ -41,7 +39,7 @@ namespace FastTests.Issues
 
                 json = context.ReadObject(djv, "json");
 
-                result = deserialize.Invoke(json);
+                result = ReadTest(json);
                 Assert.Equal(ts, result.NotNullable);
                 Assert.Equal(ts, result.Nullable);
 
@@ -53,11 +51,14 @@ namespace FastTests.Issues
 
                 json = context.ReadObject(djv, "json");
 
-                result = deserialize.Invoke(json);
+                result = ReadTest(json);
                 Assert.Equal(ts, result.NotNullable);
                 Assert.Null(result.Nullable);
             }
         }
+
+        [BlittableJsonDeserializer]
+        private static partial Test ReadTest(BlittableJsonReaderObject json);
 
         private class Test
         {

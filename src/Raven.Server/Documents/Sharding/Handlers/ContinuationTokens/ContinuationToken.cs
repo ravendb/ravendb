@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.Text;
-using System.Threading;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 
@@ -12,8 +10,6 @@ namespace Raven.Server.Documents.Sharding.Handlers.ContinuationTokens
     {
         public const string ContinuationTokenQueryString = "continuationToken";
         public const string PropertyName = "ContinuationToken";
-        private static Dictionary<Type, Func<BlittableJsonReaderObject, ContinuationToken>> ConverterCache =
-            new Dictionary<Type, Func<BlittableJsonReaderObject, ContinuationToken>>();
 
         public string ToBase64(JsonOperationContext context)
         {
@@ -23,22 +19,14 @@ namespace Raven.Server.Documents.Sharding.Handlers.ContinuationTokens
 
         public abstract DynamicJsonValue ToJson();
 
-        public static T FromBase64<T>(JsonOperationContext context, string token) where T : ContinuationToken
+        public static T FromBase64<T>(JsonOperationContext context, string token, Func<BlittableJsonReaderObject, T> read) where T : ContinuationToken
         {
             if (token == null)
                 return default;
 
             using (var json = Base64ToBlittable(context, token))
             {
-                if (ConverterCache.TryGetValue(typeof(T), out var converter))
-                    return (T)converter(json);
-
-                converter = JsonDeserializationBase.GenerateJsonDeserializationRoutine<T>();
-                var local = new Dictionary<Type, Func<BlittableJsonReaderObject, ContinuationToken>>(ConverterCache);
-                if (local.TryAdd(typeof(T), converter))
-                    Interlocked.Exchange(ref ConverterCache, local);
-
-                return (T)converter(json);
+                return read(json);
             }
         }
 

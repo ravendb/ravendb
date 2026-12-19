@@ -18,7 +18,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI
 {
-    public class AiConnectionTests : RavenTestBase
+    public partial class AiConnectionTests : RavenTestBase
     {
         public AiConnectionTests(ITestOutputHelper output) : base(output)
         {
@@ -125,6 +125,9 @@ namespace SlowTests.Server.Documents.AI
         {
         }
 
+        [BlittableJsonDeserializer]
+        private static partial AiConnectionTestResult ReadAiConnectionTestResult(BlittableJsonReaderObject json);
+
         internal class TestAiConnectionStringOperation : IMaintenanceOperation<AiConnectionTestResult>
         {
             private readonly AiConnectionString _connectionString;
@@ -165,14 +168,12 @@ namespace SlowTests.Server.Documents.AI
                 }
 
 
-                private static Func<BlittableJsonReaderObject, AiConnectionTestResult> AiConnectionTestResult = JsonDeserializationBase.GenerateJsonDeserializationRoutine<AiConnectionTestResult>();
-
                 public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
                 {
                     if (response == null)
                         throw new InvalidOperationException("Response is null");
 
-                    Result = AiConnectionTestResult(response);
+                    Result = ReadAiConnectionTestResult(response);
                 }
             }
         }
