@@ -38,5 +38,20 @@ namespace Raven.Server.ServerWide.Commands.ETL
             json[nameof(ConfigurationName)] = ConfigurationName;
             json[nameof(TransformationName)] = TransformationName;
         }
+
+        public override object GetState()
+        {
+            return new RemoveEtlProcessStateCommandState
+            {
+                ConfigurationName = ConfigurationName,
+                TransformationName = TransformationName
+            };
+        }
+
+        public sealed class RemoveEtlProcessStateCommandState
+        {
+            public string ConfigurationName;
+            public string TransformationName;
+        }
     }
 }

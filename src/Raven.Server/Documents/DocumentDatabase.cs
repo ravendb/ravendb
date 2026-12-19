@@ -46,6 +46,7 @@ using Raven.Server.NotificationCenter.Notifications.Details;
 using Raven.Server.Routing;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Commands;
+using Raven.Server.ServerWide.Commands.ETL;
 using Raven.Server.ServerWide.Commands.PeriodicBackup;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Smuggler.Documents;
@@ -1837,7 +1838,8 @@ namespace Raven.Server.Documents
             {
                 case nameof(UpdateResponsibleNodeForTasksCommand):
                 case nameof(DelayBackupCommand):
-                    // both commands cannot be skipped and must be executed
+                case nameof(RemoveEtlProcessStateCommand):
+                    // these commands cannot be skipped and must be executed
                     return false;
             }
 
@@ -1873,7 +1875,7 @@ namespace Raven.Server.Documents
                         continue;
 
                     SubscriptionStorage?.HandleDatabaseRecordChange();
-                    EtlLoader?.HandleDatabaseValueChanged();
+                    EtlLoader?.HandleDatabaseValueChanged(type, changeState);
                     PeriodicBackupRunner?.HandleDatabaseValueChanged(type, changeState);
 
                     LastValueChangeIndex = index;
