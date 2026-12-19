@@ -48,6 +48,23 @@ namespace SlowTests.Server.Documents.CdcSink
             });
         }
 
+        internal override DisposableAction WithOracleCdcDatabase(out string ownerConnectionString, out string cdcConnectionString, out string schemaName)
+        {
+            var baseDispose = base.WithOracleCdcDatabase(out ownerConnectionString, out cdcConnectionString, out schemaName);
+            return new DisposableAction(() =>
+            {
+                try
+                {
+                    // for Oracle the schema is dropped under a reader that may still be polling it
+                    StopTrackedSinks();
+                }
+                finally
+                {
+                    baseDispose.Dispose();
+                }
+            });
+        }
+
         private void StopTrackedSinks()
         {
             foreach (var (store, name) in _createdSinks)

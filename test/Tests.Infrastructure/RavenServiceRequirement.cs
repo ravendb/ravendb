@@ -82,5 +82,11 @@ public enum RavenServiceRequirement
     /// <summary>
     /// Test requires MySQL/MariaDB with the binary log enabled in ROW format - the CDC source prerequisite.
     /// </summary>
-    MySqlCdc = 1 << 14
+    MySqlCdc = 1 << 14,
+
+    /// <summary>
+    /// Test requires an Oracle container database in ARCHIVELOG mode with database-wide (ALL) COLUMNS supplemental logging
+    /// and an open pluggable database - the CDC source prerequisites.
+    /// </summary>
+    OracleSqlCdc = 1 << 15
 }

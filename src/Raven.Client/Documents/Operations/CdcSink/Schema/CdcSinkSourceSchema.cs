@@ -13,8 +13,8 @@ public class CdcSinkSourceSchema : IDynamicJson
 {
     /// <summary>
     /// Source database / catalog name (whatever <c>connection.Database</c> returns
-    /// for MS SQL / MySQL / PostgreSQL; the Oracle owner for Oracle — Oracle is not
-    /// a CDC source today but the field stays generic).
+    /// for MS SQL / MySQL / PostgreSQL; the pluggable database (PDB) the connection
+    /// string points at for Oracle).
     /// </summary>
     public string CatalogName { get; set; }
 

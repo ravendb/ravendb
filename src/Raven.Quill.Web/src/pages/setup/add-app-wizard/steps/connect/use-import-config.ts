@@ -13,7 +13,7 @@ import {
     parseConfigTables,
     type WizardConfig,
 } from "@/pages/setup/add-app-wizard/config-io";
-import { parseConnectionString } from "@/pages/setup/add-app-wizard/connection-string";
+import { buildConnectionSeed, type Provider } from "@/pages/setup/add-app-wizard/connection-string";
 import {
     getTableLabel,
     isTableSupported,
@@ -35,7 +35,7 @@ const IMPORT_PHASES = {
 } as const;
 
 type ImportResult = {
-    config: WizardConfig;
+    config: WizardConfig & { provider: Provider };
     slug: string;
     isDraftSlug: boolean;
     formTables: AppFormData["mapTables"]["tables"];
@@ -104,7 +104,7 @@ export function useImportConfig() {
             // Discover every schema the configuration touches, not just the default one, so tables
             // in custom schemas can still be verified.
             setProgressLabel(IMPORT_PHASES.discovering);
-            const schemas = collectConfigSchemas(config.tables);
+            const schemas = collectConfigSchemas(config.provider, config.tables);
             const discoverResult = await discoverTables(connection, schemas, slug);
 
             if (!discoverResult.success) {
@@ -142,12 +142,12 @@ export function useImportConfig() {
                 sourceTableName: table.sourceTableName ?? "",
             }));
 
-            const { values: fields, droppedKeywords } = parseConnectionString(config.connectionString);
+            const connectionSeed = buildConnectionSeed(config.provider, config.connectionString);
 
             setValue("externalConnection.provider", config.provider);
-            setValue("externalConnection.mode", droppedKeywords.length === 0 ? "fields" : "raw");
-            setValue("externalConnection.fields", fields);
-            setValue("externalConnection.connectionString", config.connectionString);
+            setValue("externalConnection.mode", connectionSeed.mode);
+            setValue("externalConnection.fields", connectionSeed.fields);
+            setValue("externalConnection.connectionString", connectionSeed.connectionString);
             // A real slug is the one later steps key their work by, so the form must carry it. A draft
             // one is never shown: the operator still has to name the app, and the slug follows from that.
             if (!isDraftSlug) {

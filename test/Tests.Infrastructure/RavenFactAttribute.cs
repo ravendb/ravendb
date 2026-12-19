@@ -112,6 +112,12 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
         get => Requires.HasFlag(RavenServiceRequirement.MySqlCdc);
         set => Requires = value ? Requires | RavenServiceRequirement.MySqlCdc : Requires & ~RavenServiceRequirement.MySqlCdc;
     }
+
+    public bool OracleSqlCdcRequired
+    {
+        get => Requires.HasFlag(RavenServiceRequirement.OracleSqlCdc);
+        set => Requires = value ? Requires | RavenServiceRequirement.OracleSqlCdc : Requires & ~RavenServiceRequirement.OracleSqlCdc;
+    }
     public new string Skip
     {
         get => ShouldSkip(_skip, Category, licenseRequired: LicenseRequired, nightlyBuildRequired: NightlyBuildRequired, serviceRequirement: Requires);
@@ -165,6 +171,9 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
             return skip;
 
         if (serviceRequirement.HasFlag(RavenServiceRequirement.MySqlCdc) && ShouldSkipMySqlCdc(out skip))
+            return skip;
+
+        if (serviceRequirement.HasFlag(RavenServiceRequirement.OracleSqlCdc) && ShouldSkipOracleSqlCdc(out skip))
             return skip;
         return null;
     }
@@ -351,6 +360,71 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
         catch (Exception e)
         {
             return $"Failed to determine MySQL CDC readiness: {e.Message}";
+        }
+
+        return null;
+    }
+
+    // Oracle CDC readiness (ARCHIVELOG, database-wide supplemental logging, an open PDB) doesn't change mid-run, so probe once per process.
+    private static readonly Lazy<string> OracleSqlCdcReadiness = new(ProbeOracleSqlCdcReadiness);
+
+    private static bool ShouldSkipOracleSqlCdc(out string skipMessage)
+    {
+        if (ShouldSkipOracleSql(out skipMessage))
+            return true;
+
+        if (RavenTestHelper.EnvironmentVariables.IsRunningOnCI)
+        {
+            skipMessage = null;
+            return false;
+        }
+
+        skipMessage = OracleSqlCdcReadiness.Value;
+        return skipMessage != null;
+    }
+
+    private static string ProbeOracleSqlCdcReadiness()
+    {
+        try
+        {
+            using var conn = new Oracle.ManagedDataAccess.Client.OracleConnection(OracleConnectionString.Instance.VerifiedConnectionString.Value);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+
+            // CDC reads the redo log with LogMiner, so the database must archive its redo logs and log the full row
+            // of every change database-wide. The tables live in a pluggable database (PDB), like a customer's.
+            cmd.CommandText = "SELECT log_mode, cdb, supplemental_log_data_min, supplemental_log_data_all FROM v$database";
+            string logMode, cdb, minimal, allColumns;
+            using (var reader = cmd.ExecuteReader())
+            {
+                if (reader.Read() == false)
+                    return "Failed to determine Oracle CDC readiness: server returned no row for v$database.";
+
+                logMode = reader.GetString(0);
+                cdb = reader.GetString(1);
+                minimal = reader.GetString(2);
+                allColumns = reader.GetString(3);
+            }
+
+            if (string.Equals(cdb, "YES", StringComparison.OrdinalIgnoreCase) == false)
+                return "Test requires an Oracle container database (CDB) with a pluggable database (PDB); found a non-CDB database.";
+
+            if (string.Equals(logMode, "ARCHIVELOG", StringComparison.OrdinalIgnoreCase) == false)
+                return $"Test requires Oracle in ARCHIVELOG mode (found '{logMode}'). " +
+                    "As SYSDBA: SHUTDOWN IMMEDIATE; STARTUP MOUNT; ALTER DATABASE ARCHIVELOG; ALTER DATABASE OPEN; ALTER PLUGGABLE DATABASE ALL OPEN;";
+
+            var minimalOn = string.Equals(minimal, "YES", StringComparison.OrdinalIgnoreCase) || string.Equals(minimal, "IMPLICIT", StringComparison.OrdinalIgnoreCase);
+            if (minimalOn == false || string.Equals(allColumns, "YES", StringComparison.OrdinalIgnoreCase) == false)
+                return $"Test requires database-wide supplemental logging of all columns (found minimal '{minimal}', all columns '{allColumns}'). " +
+                    "As SYSDBA: ALTER DATABASE ADD SUPPLEMENTAL LOG DATA; ALTER DATABASE ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;";
+
+            cmd.CommandText = "SELECT COUNT(*) FROM v$pdbs WHERE open_mode = 'READ WRITE' AND name <> 'PDB$SEED'";
+            if (Convert.ToInt32(cmd.ExecuteScalar()) == 0)
+                return "Test requires an open pluggable database (PDB) in READ WRITE mode.";
+        }
+        catch (Exception e)
+        {
+            return $"Failed to determine Oracle CDC readiness: {e.Message}";
         }
 
         return null;

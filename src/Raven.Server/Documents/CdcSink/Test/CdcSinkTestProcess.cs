@@ -56,6 +56,7 @@ internal static class CdcSinkTestProcess
             "Npgsql" => new TestPostgresCdcSinkProcess(database, configuration, capture, token),
             "Microsoft.Data.SqlClient" => new TestSqlServerCdcSinkProcess(database, configuration, capture, token),
             "MySql.Data.MySqlClient" or "MySqlConnector.MySqlConnectorFactory" => new TestMySqlCdcSinkProcess(database, configuration, capture, token),
+            "Oracle.ManagedDataAccess.Client" => new TestOracleCdcSinkProcess(database, configuration, capture, token),
             _ => throw new NotSupportedException($"CDC is not supported for provider '{configuration.Connection?.FactoryName}'")
         };
     }
@@ -286,6 +287,54 @@ internal static class CdcSinkTestProcess
 
         protected override CdcSinkTaskState LoadState(DocumentsOperationContext context)
             => new() { ConfigurationName = Configuration.Name };
+
+        protected override Task ProcessCdcStream(CancellationToken ct) => Task.CompletedTask;
+
+        protected override async Task<InitialLoadBatch> ReadOneBatch(
+            DbConnection conn, CdcSinkConfiguration.TableInfo tableInfo, List<string> keyColumns,
+            string[] lastKeys, int maxBatchSize, CancellationToken ct)
+        {
+            _token.Delay();
+
+            if (_capture.TrySample(tableInfo.FullName) == false)
+            {
+                return new InitialLoadBatch(new List<CdcSinkDocumentOp>(), lastKeys, null);
+            }
+
+            return await base.ReadOneBatch(conn, tableInfo, keyColumns, lastKeys, 1, ct);
+        }
+
+        public Task RunCdcTestAsync() => _capture.RunCdcAsync(RunInternalAsync, _token.Token);
+    }
+
+    private sealed class TestOracleCdcSinkProcess : OracleCdcSinkProcess, ICdcSinkTestProcess
+    {
+        private readonly CdcSinkTestCapture _capture;
+        private readonly OperationCancelToken _token;
+
+        public TestOracleCdcSinkProcess(DocumentDatabase database, CdcSinkConfiguration configuration, CdcSinkTestCapture capture, OperationCancelToken token)
+            : base(configuration, database)
+        {
+            _capture = capture;
+            _token = token;
+        }
+
+        protected override Task<(string Checkpoint, int Rows)> SubmitBatch(
+            List<CdcSinkDocumentOp> ops, string checkpoint,
+            Dictionary<string, CdcSinkTableLoadState> tableLoadUpdates,
+            CdcSinkBatchCommand.DocumentGrouper grouper)
+        {
+            _capture.Handle(tableLoadUpdates, checkpoint);
+            return Task.FromResult((checkpoint, ops.Count));
+        }
+
+        protected override CdcSinkTaskState LoadState(DocumentsOperationContext context)
+            => new() { ConfigurationName = Configuration.Name };
+
+        // A real task writes the tables' definitions into the log before its first starting point (DBMS_LOGMNR_D.BUILD,
+        // about 35 MB of archived log). A dry run throws its starting point away, so it writes nothing into the customer's
+        // log; the verifier checks the right to run the build.
+        protected override Task<string> ReadCurrentCheckpointAsync(CancellationToken ct) => ReadStartingPointCheckpointAsync(ct);
 
         protected override Task ProcessCdcStream(CancellationToken ct) => Task.CompletedTask;
 

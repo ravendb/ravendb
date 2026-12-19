@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
 using Raven.Client.Documents.Operations.ETL.SQL;
+using Raven.Server.Documents.CdcSink.Schema;
 using DbProviderFactories = Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL.RelationalWriters.DbProviderFactories;
 
 namespace Raven.Server.Documents.CdcSink;
@@ -27,11 +28,9 @@ public static class CdcSinkSourceVerifier
     {
         // Reject providers we can't do CDC for before any connection work - no point creating or
         // opening a connection to a source we will not verify.
-        if (connection.FactoryName is not ("Npgsql" or "Microsoft.Data.SqlClient" or "MySql.Data.MySqlClient" or "MySqlConnector.MySqlConnectorFactory"))
+        if (CdcSinkSchemaDiscovery.IsSupportedFactoryName(connection.FactoryName) == false)
         {
-            schema.Errors.Add(
-                $"CDC is not supported for provider '{connection.FactoryName}'. " +
-                "Supported providers: Npgsql (PostgreSQL), Microsoft.Data.SqlClient (SQL Server), MySql.Data.MySqlClient / MySqlConnector (MySQL/MariaDB).");
+            schema.Errors.Add(CdcSinkSchemaDiscovery.UnsupportedProviderMessage(connection.FactoryName));
             return;
         }
 
@@ -91,6 +90,10 @@ public static class CdcSinkSourceVerifier
                     case "MySql.Data.MySqlClient":
                     case "MySqlConnector.MySqlConnectorFactory":
                         await VerifyMySqlAsync(dbConnection, schema, token);
+                        break;
+
+                    case "Oracle.ManagedDataAccess.Client":
+                        await VerifyOracleAsync(dbConnection, schema, token);
                         break;
                 }
             }
@@ -466,5 +469,265 @@ public static class CdcSinkSourceVerifier
                     "Enable it with: SET GLOBAL gtid_mode = ON; SET GLOBAL enforce_gtid_consistency = ON;");
             }
         }
+    }
+
+    private static readonly string[] OracleRequiredSystemPrivileges = ["CREATE SESSION", "SET CONTAINER", "LOGMINING"];
+
+    private static readonly (string Privilege, string ObjectName)[] OracleRequiredObjectPrivileges =
+    [
+        ("EXECUTE", "DBMS_LOGMNR"),
+        ("EXECUTE", "DBMS_LOGMNR_D"),
+        ("SELECT", "V_$DATABASE"),
+        ("SELECT", "V_$LOG"),
+        ("SELECT", "V_$LOGFILE"),
+        ("SELECT", "V_$ARCHIVED_LOG"),
+        ("SELECT", "V_$LOGMNR_CONTENTS"),
+        ("SELECT", "V_$LOGMNR_LOGS"),
+        ("SELECT", "V_$TRANSACTION"),
+        ("SELECT", "V_$PDBS"),
+    ];
+
+    /// <summary>
+    /// Oracle: the CDC Sink reads the redo log with LogMiner through a common (C##) login that mines at the server level
+    /// (CDB$ROOT), while the connection string points at the customer's pluggable database (PDB). This checks, and never
+    /// sets, what that needs: Oracle 19c or later in a container database, ARCHIVELOG, database-wide supplemental logging
+    /// of all columns (the counterpart of MySQL's binlog_row_image = FULL) and the login's permissions. Each missing
+    /// piece is reported with the command a DBA runs.
+    /// </summary>
+    private static async Task VerifyOracleAsync(DbConnection connection, CdcSinkSourceSchema schema, CancellationToken token)
+    {
+        // The CDC Sink sets nothing up on Oracle: a DBA runs every command reported below. Oracle discovery marks every table
+        // IsCdcEnabled, and blocks the tables it cannot capture with UnsupportedReason.
+        schema.HasPermissionToSetup = false;
+
+        string version;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT VERSION FROM PRODUCT_COMPONENT_VERSION WHERE PRODUCT LIKE 'Oracle%' AND ROWNUM = 1";
+            version = (await cmd.ExecuteScalarAsync(token))?.ToString() ?? string.Empty;
+        }
+
+        var dot = version.IndexOf('.');
+        if (dot <= 0 || int.TryParse(version.AsSpan(0, dot), out var majorVersion) == false || majorVersion < 19)
+        {
+            schema.Errors.Add($"Oracle version '{version}' is not supported for CDC. Oracle 19c or later is required.");
+            return;
+        }
+
+        string login;
+        string common;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT USERNAME, COMMON FROM USER_USERS";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token) == false)
+            {
+                schema.Errors.Add("Could not determine the current Oracle login.");
+                return;
+            }
+
+            login = reader.GetString(0);
+            common = reader.GetString(1);
+        }
+
+        var quotedLogin = QuoteOracleName(login);
+        var isCommonLogin = string.Equals(common, "YES", StringComparison.OrdinalIgnoreCase);
+        if (isCommonLogin == false)
+        {
+            schema.Errors.Add(
+                $"Oracle login '{login}' is a local user of this database. The CDC Sink reads Oracle's change log at the server level (CDB$ROOT), " +
+                "which needs a common user that a DBA creates there, for example: CREATE USER C##RAVEN_CDC IDENTIFIED BY <password> CONTAINER=ALL;");
+        }
+
+        // System permissions, granted directly or through a role.
+        var systemPrivileges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT PRIVILEGE FROM SESSION_PRIVS";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                systemPrivileges.Add(reader.GetString(0));
+        }
+
+        // Permissions on SYS objects, granted to the login itself or to one of its roles. USER_TAB_PRIVS also lists grants
+        // the login made to others, and Oracle's automatic INHERIT PRIVILEGES row, hence GRANTEE = USER.
+        var objectPrivileges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText =
+                "SELECT PRIVILEGE, TABLE_NAME FROM USER_TAB_PRIVS WHERE GRANTEE = USER AND OWNER = 'SYS' " +
+                "UNION SELECT PRIVILEGE, TABLE_NAME FROM ROLE_TAB_PRIVS WHERE OWNER = 'SYS'";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                objectPrivileges.Add(reader.GetString(0) + " ON " + reader.GetString(1));
+        }
+
+        var missingGrants = new List<string>();
+        foreach (var privilege in OracleRequiredSystemPrivileges)
+        {
+            if (systemPrivileges.Contains(privilege) == false)
+                missingGrants.Add($"GRANT {privilege} TO {quotedLogin} CONTAINER=ALL;");
+        }
+
+        foreach (var (privilege, objectName) in OracleRequiredObjectPrivileges)
+        {
+            if (objectPrivileges.Contains(privilege + " ON " + objectName) == false)
+                missingGrants.Add($"GRANT {privilege} ON SYS.{objectName} TO {quotedLogin} CONTAINER=ALL;");
+        }
+
+        if (missingGrants.Count > 0)
+        {
+            schema.Errors.Add(
+                $"Oracle login '{login}' is missing permissions the CDC Sink needs to read the change log. " +
+                "Ask a DBA to run, at the server level (CDB$ROOT): " + string.Join(" ", missingGrants));
+        }
+
+        // The server settings are in V$DATABASE, which the login reads only with that grant.
+        if (objectPrivileges.Contains("SELECT ON V_$DATABASE") == false)
+            return;
+
+        string logMode;
+        string cdb;
+        string minimal;
+        string allColumns;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT LOG_MODE, CDB, SUPPLEMENTAL_LOG_DATA_MIN, SUPPLEMENTAL_LOG_DATA_ALL FROM V$DATABASE";
+            await using var reader = await cmd.ExecuteReaderAsync(token);
+            if (await reader.ReadAsync(token) == false)
+            {
+                schema.Errors.Add("Could not read the Oracle database settings (V$DATABASE returned no row).");
+                return;
+            }
+
+            logMode = reader.GetString(0);
+            cdb = reader.GetString(1);
+            minimal = reader.GetString(2);
+            allColumns = reader.GetString(3);
+        }
+
+        if (string.Equals(cdb, "YES", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            schema.Errors.Add(
+                "This Oracle database is not a container database (CDB). The CDC Sink reads the change log with a common (C##) login " +
+                "at the server level, which exists only in a container database.");
+            return;
+        }
+
+        foreach (var problem in FindOracleLogSettingProblems(logMode, minimal, allColumns))
+            schema.Errors.Add(problem);
+
+        if (isCommonLogin == false || systemPrivileges.Contains("SET CONTAINER") == false || objectPrivileges.Contains("SELECT ON V_$PDBS") == false)
+            return;
+
+        await VerifyOracleContainerDataAsync(connection, schema, login, quotedLogin, token);
+    }
+
+    /// <summary>
+    /// What is wrong with the Oracle server's log settings (V$DATABASE: LOG_MODE, SUPPLEMENTAL_LOG_DATA_MIN,
+    /// SUPPLEMENTAL_LOG_DATA_ALL), each with the command a DBA runs; empty when they are right. The redo log must be
+    /// archived, and the full row of every change logged for the whole database. The source check reports these, and the
+    /// Oracle reader refuses to start on them.
+    /// </summary>
+    internal static List<string> FindOracleLogSettingProblems(string logMode, string minimal, string allColumns)
+    {
+        var problems = new List<string>();
+        if (string.Equals(logMode, "ARCHIVELOG", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            problems.Add(
+                $"Oracle LOG_MODE is '{logMode}', but must be 'ARCHIVELOG' for CDC, because changes are read from the redo log and its archived files. " +
+                "A DBA turns it on at the server level (CDB$ROOT), with a restart: " +
+                "SHUTDOWN IMMEDIATE; STARTUP MOUNT; ALTER DATABASE ARCHIVELOG; ALTER DATABASE OPEN; ALTER PLUGGABLE DATABASE ALL OPEN;");
+        }
+
+        var minimalOn = string.Equals(minimal, "YES", StringComparison.OrdinalIgnoreCase) || string.Equals(minimal, "IMPLICIT", StringComparison.OrdinalIgnoreCase);
+        if (minimalOn == false || string.Equals(allColumns, "YES", StringComparison.OrdinalIgnoreCase) == false)
+        {
+            problems.Add(
+                $"Oracle supplemental logging is minimal '{minimal}', all columns '{allColumns}', but CDC needs the full row of every change " +
+                "logged for the whole database, or an update arrives without the row's key. " +
+                "A DBA turns it on at the server level (CDB$ROOT) with: " +
+                "ALTER DATABASE ADD SUPPLEMENTAL LOG DATA; ALTER DATABASE ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;");
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// The reader mines at the server level, where a common login sees only the server level's own rows in V$ views such
+    /// as V$TRANSACTION unless a DBA adds the customer's database to its CONTAINER_DATA. No permission list shows that
+    /// setting, so this probes it: from CDB$ROOT, V$PDBS lists the customer's database only when it is covered.
+    /// </summary>
+    private static async Task VerifyOracleContainerDataAsync(DbConnection connection, CdcSinkSourceSchema schema, string login, string quotedLogin, CancellationToken token)
+    {
+        string pdb;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT SYS_CONTEXT('USERENV', 'CON_NAME') FROM DUAL";
+            pdb = (await cmd.ExecuteScalarAsync(token))?.ToString();
+        }
+
+        if (string.Equals(pdb, "CDB$ROOT", StringComparison.OrdinalIgnoreCase))
+        {
+            schema.Errors.Add(
+                "The connection string points at the Oracle server level (CDB$ROOT). Point it at the customer's database, " +
+                "its pluggable database service, for example //host:1521/ORCLPDB1.");
+            return;
+        }
+
+        long visible;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "ALTER SESSION SET CONTAINER = CDB$ROOT";
+            await cmd.ExecuteNonQueryAsync(token);
+        }
+
+        try
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM V$PDBS WHERE NAME = :pdb";
+            CdcSinkProcess.AddParameter(cmd, "pdb", pdb);
+            visible = Convert.ToInt64(await cmd.ExecuteScalarAsync(token));
+        }
+        finally
+        {
+            // Back to the customer's database, so the connection is never left at the server level.
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"ALTER SESSION SET CONTAINER = {QuoteOracleName(pdb)}";
+            await cmd.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        if (visible == 0)
+        {
+            schema.Errors.Add(
+                $"From the server level, Oracle login '{login}' cannot see the open transactions of database '{pdb}', which the CDC Sink needs " +
+                "to resume after a restart without losing changes. Ask a DBA to run, at the server level (CDB$ROOT): " +
+                $"ALTER USER {quotedLogin} SET CONTAINER_DATA = (CDB$ROOT, {QuoteOracleName(pdb)}) CONTAINER = CURRENT;");
+        }
+    }
+
+    /// <summary>
+    /// An Oracle name written without quotes is upper-case letters, digits, _, $ and #, starting with a letter
+    /// (C##RAVEN_CDC is one); any other name must be quoted in a command.
+    /// </summary>
+    private static string QuoteOracleName(string name)
+    {
+        if (string.IsNullOrEmpty(name) == false && char.IsAsciiLetterUpper(name[0]))
+        {
+            var plain = true;
+            foreach (var c in name)
+            {
+                if (char.IsAsciiLetterUpper(c) == false && char.IsAsciiDigit(c) == false && c != '_' && c != '$' && c != '#')
+                {
+                    plain = false;
+                    break;
+                }
+            }
+
+            if (plain)
+                return name;
+        }
+
+        return "\"" + name?.Replace("\"", "\"\"") + "\"";
     }
 }

@@ -1,5 +1,6 @@
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
+import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import type { AppFormData } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import {
     buildConnectionString,
@@ -12,8 +13,15 @@ type ExternalConnection = AppFormData["externalConnection"];
 
 export function useConnectionSync() {
     const { getValues, setValue } = useFormContext<AppFormData>();
+    const clearDiscoverSchemas = useSetupWizardStore((state) => state.clearDiscoverSchemas);
 
     const changeProvider = (provider: Provider) => {
+        // Schema names are written the way the previous source type stores them, and an empty list makes Oracle
+        // discover every schema.
+        if (provider !== getValues("externalConnection.provider")) {
+            clearDiscoverSchemas();
+        }
+
         setValue("externalConnection.provider", provider, { shouldDirty: true, shouldValidate: true });
         setValue("externalConnection.fields.port", DEFAULT_PORT_BY_PROVIDER[provider], {
             shouldDirty: true,
@@ -38,6 +46,7 @@ export function useConnectionSync() {
             // A blank string has nothing to read - wiping the details with it would throw away
             // whatever was already typed there.
             const { values, droppedKeywords, hasRecognizedKeywords } = parseConnectionString(
+                connection.provider,
                 connection.connectionString,
             );
 
