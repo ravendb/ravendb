@@ -120,7 +120,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
                 LastMessageAt = conversation.LastMessageAt,
                 HasMoreMessages = collector.HasMoreMessages,
                 SubConversationIds = conversation.SubConversationIds.ToList(),
-                SnapshotEachTurn = conversation.SnapshotEachTurn,
                 Messages = messages,
                 // coming back to the opening takes the attachments with it, the way the rewind does
                 Attachments = seq.HasValue == false

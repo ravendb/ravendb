@@ -424,6 +424,10 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Timestamp = timestamp,
                 Usage = usage,
                 SubConversationId = subConversationId,
+
+                // the point written on the question when it was asked; its presence is the whole answer,
+                // and the token itself is the server's business
+                HasPoint = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

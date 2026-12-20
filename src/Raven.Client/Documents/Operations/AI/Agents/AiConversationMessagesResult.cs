@@ -68,13 +68,6 @@ public class AiConversationMessagesResult : IDynamicJson
     public List<string> Attachments { get; set; }
 
     /// <summary>
-    /// Whether the conversation keeps a point for every question it is asked, which is settled when it
-    /// is created. A question of this conversation can be named to RewindConversationAsync or
-    /// ForkConversationAsync only when this is true.
-    /// </summary>
-    public bool SnapshotEachTurn { get; set; }
-
-    /// <summary>
     /// Serializes this result to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
@@ -98,7 +91,6 @@ public class AiConversationMessagesResult : IDynamicJson
             [nameof(HasMoreMessages)] = HasMoreMessages,
             [nameof(SubConversationIds)] = SubConversationIds != null ? new DynamicJsonArray(SubConversationIds) : null,
             [nameof(Attachments)] = Attachments != null ? new DynamicJsonArray(Attachments) : null,
-            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Messages)] = Messages != null ? new DynamicJsonArray(Messages) : null
         };
     }

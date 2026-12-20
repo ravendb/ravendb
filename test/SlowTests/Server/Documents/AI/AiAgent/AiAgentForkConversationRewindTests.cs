@@ -159,8 +159,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var transcript = await GetDetailedMessagesAsync(store, "chats/1");
             var messages = transcript.Messages;
 
-            Assert.True(transcript.SnapshotEachTurn);
-
             // one point per question, and none on an answer
             Assert.Equal(messages.Count(m => m.Role == AiMessageRole.User), PointsOf(store, "chats/1").Count);
 
@@ -246,8 +244,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Empty(PointsOf(store, "chats/1"));
             Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"));
 
-            Assert.True(transcript.SnapshotEachTurn);
-            Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.User);
+            Assert.Single(transcript.Messages, m => m.HasPoint);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -773,8 +770,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var transcript = await GetDetailedMessagesAsync(store, "chats/1");
             var messages = transcript.Messages;
 
-            // and the transcript says so: the conversation keeps no points at all
-            Assert.False(transcript.SnapshotEachTurn);
+            // and the transcript says so: no message carries a point
+            Assert.DoesNotContain(transcript.Messages, m => m.HasPoint);
 
             var questionOfTurnTwo = messages[^2];
             Assert.Equal(AiMessageRole.User, questionOfTurnTwo.Role);

@@ -111,6 +111,14 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
+    /// Whether this message carries a point: the state the conversation stood at when it was asked.
+    /// Name its <see cref="Seq"/> to <c>RewindConversationAsync</c> or <c>ForkConversationAsync</c> to
+    /// come back to that state. Only a question of the user's carries one, and only in a conversation
+    /// created with <see cref="AI.AiConversationCreationOptions.SnapshotEachTurn"/>.
+    /// </summary>
+    public bool HasPoint { get; set; }
+
+    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
@@ -124,7 +132,8 @@ public class AiConversationMessage : IDynamicJson
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId
+            [nameof(SubConversationId)] = SubConversationId,
+            [nameof(HasPoint)] = HasPoint
         };
     }
 }
