@@ -699,8 +699,8 @@ public class BackupHistoryStorage
         using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, [], out var backupKindPrefixSlice))
         {
             var sortValue = descending
-                ? FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: [byte.MaxValue])
-                : FindNextSortValue(table, index, backupKindPrefixSlice, backupKindPrefixSlice);
+                ? FindPreviousSortValue(context, table, indexName, databaseName, backupKind, backupKindPrefixSlice, before: [byte.MaxValue])
+                : FindNextSortValue(table, indexName, backupKindPrefixSlice, backupKindPrefixSlice);
 
             while (sortValue != null)
             {
@@ -719,31 +719,31 @@ public class BackupHistoryStorage
 
                 if (descending)
                 {
-                    sortValue = FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: sortValue);
+                    sortValue = FindPreviousSortValue(context, table, indexName, databaseName, backupKind, backupKindPrefixSlice, before: sortValue);
                     continue;
                 }
 
                 using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, long.MaxValue, out var afterSortValueSlice))
-                    sortValue = FindNextSortValue(table, index, backupKindPrefixSlice, afterSortValueSlice);
+                    sortValue = FindNextSortValue(table, indexName, backupKindPrefixSlice, afterSortValueSlice);
             }
         }
     }
 
-    private static byte[] FindNextSortValue(Table table, TableSchema.IndexDef index, Slice backupKindPrefixSlice, Slice startSlice)
+    private static byte[] FindNextSortValue(Table table, Slice indexName, Slice backupKindPrefixSlice, Slice startSlice)
     {
-        foreach (var result in table.SeekForwardFromPrefix(index, startSlice, backupKindPrefixSlice, skip: 0))
-            return BackupHistorySchema.ReadSortValue(result.Key, backupKindPrefixSlice.Size);
+        foreach (var key in SeekKeys(table, indexName, backupKindPrefixSlice, startSlice, descending: false))
+            return BackupHistorySchema.ReadSortValue(key, backupKindPrefixSlice.Size);
 
         return null;
     }
 
-    private static byte[] FindPreviousSortValue(TransactionOperationContext context, Table table, TableSchema.IndexDef index, string databaseName, BackupKind backupKind,
+    private static byte[] FindPreviousSortValue(TransactionOperationContext context, Table table, Slice indexName, string databaseName, BackupKind backupKind,
         Slice backupKindPrefixSlice, byte[] before)
     {
         using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, before, out var lastSlice))
         {
-            foreach (var result in table.SeekBackwardFrom(index, backupKindPrefixSlice, lastSlice, skip: 0))
-                return BackupHistorySchema.ReadSortValue(result.Key, backupKindPrefixSlice.Size);
+            foreach (var key in SeekKeys(table, indexName, backupKindPrefixSlice, lastSlice, descending: true))
+                return BackupHistorySchema.ReadSortValue(key, backupKindPrefixSlice.Size);
         }
 
         return null;
