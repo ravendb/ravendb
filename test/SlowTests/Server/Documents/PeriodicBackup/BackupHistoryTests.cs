@@ -1693,6 +1693,29 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_ShouldShowTheOnlyRunOfADatabaseInTheRangeWhenItIsAtTheEndOfTheRangeAndSortingByTaskNameOrDuration()
+    {
+        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+
+        var to = DateTime.UtcNow.AddHours(-1);
+        var fullBackup = to.AddHours(-2);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup, durationInMs: 1_000);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, to, lastFullBackup: fullBackup, isFull: false, durationInMs: 100);
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, to.AddTicks(1), lastFullBackup: fullBackup, isFull: false, durationInMs: 100);
+
+        foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration })
+        {
+            foreach (var descending in new[] { true, false })
+            {
+                var query = new BackupHistoryQuery { From = to.AddMinutes(-30), To = to, GroupBy = BackupHistoryGroupBy.None, SortBy = sortBy, Descending = descending, CountTotal = false };
+                var run = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Runs);
+                Assert.Equal(to, run.CreatedAt);
+            }
+        }
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldShowEachRunUnderTheTaskNameItWasWrittenWith()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });

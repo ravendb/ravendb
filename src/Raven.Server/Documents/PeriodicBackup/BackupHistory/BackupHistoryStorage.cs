@@ -593,7 +593,7 @@ public class BackupHistoryStorage
         var indexName = GetSortValueIndex(query).IndexName;
         var order = GetSortValueOrder(query);
 
-        var rowsOfCursors = sources.SelectMany(source =>
+        var rowsOfCursors = sources.Where(source => HasRunsInRange(context, table, source.Source.DatabaseName, fromTicks, toTicks)).SelectMany(source =>
             backupKinds.Select(backupKind => ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks)));
 
         rowsOfCursors = rowsOfCursors.Append(rowsStartedBeforeRange);
@@ -843,6 +843,14 @@ public class BackupHistoryStorage
 
         if (group != null)
             yield return group.Value;
+    }
+
+    private static bool HasRunsInRange(TransactionOperationContext context, Table table, string databaseName, long fromTicks, long toTicks)
+    {
+        foreach (var key in SeekKeysByTicks(context.Allocator, table, ByTimeSlice, databaseName, descending: false, fromTicks, toTicks))
+            return BackupHistorySchema.ReadValue(key, positionFromEnd: 1) <= toTicks;
+
+        return false;
     }
 
     private static IEnumerable<Slice> SeekKeysByTicks(ByteStringContext allocator, Table table, Slice indexName, string databaseName, bool descending, long fromTicks,
