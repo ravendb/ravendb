@@ -843,27 +843,92 @@ public class BackupHistoryStorage
     private static IEnumerable<GroupRow> ReadGroupsOfDatabase(TransactionOperationContext context, Table table, PageSource source,
         bool descending, long fromTicks, long toTicks)
     {
-        foreach (var result in SeekByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
+        GroupRow? lastGroup = null;
+
+        foreach (var key in SeekKeysByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
         {
-            var fullBackupTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2);
+            var fullBackupTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 2);
             if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1), source);
+            var group = new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(key, positionFromEnd: 1), source);
+            if (group == lastGroup)
+                continue;
+
+            lastGroup = group;
+
+            yield return group;
         }
     }
 
     private static IEnumerable<GroupRow> ReadGroupsOfAllDatabases(TransactionOperationContext context, Table table,
         Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
     {
-        foreach (var result in SeekByTicksInAllDatabases(context, table, ByGroupInAllDatabasesSlice, descending, fromTicks, toTicks))
+        GroupRow? lastGroup = null;
+
+        foreach (var key in SeekKeysByTicksInAllDatabases(context, table, ByGroupInAllDatabasesSlice, descending, fromTicks, toTicks))
         {
-            var fullBackupTicks = BackupHistorySchema.ReadLeadingValue(result.Key);
+            var fullBackupTicks = BackupHistorySchema.ReadLeadingValue(key);
             if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
                 yield break;
 
-            yield return new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
-                sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(result.Key)));
+            var group = new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(key, positionFromEnd: 1),
+                sourcesByName.GetValueOrDefault(BackupHistorySchema.ReadDatabaseNameAfterLeadingValue(key)));
+            if (group == lastGroup)
+                continue;
+
+            lastGroup = group;
+
+            yield return group;
+        }
+    }
+
+    private static IEnumerable<Slice> SeekKeysByTicks(ByteStringContext allocator, Table table, Slice indexName, string databaseName, bool descending, long fromTicks,
+        long toTicks)
+    {
+        using (BackupHistorySchema.GetDatabaseKeyPrefix(allocator, databaseName, out var databasePrefixSlice))
+        using (BackupHistorySchema.GetTicksSeekKey(allocator, databaseName, descending, fromTicks, toTicks, out var seekSlice))
+        {
+            foreach (var key in SeekKeys(table, indexName, databasePrefixSlice, seekSlice, descending))
+                yield return key;
+        }
+    }
+
+    private static IEnumerable<Slice> SeekKeysByTicksInAllDatabases(TransactionOperationContext context, Table table, Slice indexName, bool descending, long fromTicks,
+        long toTicks)
+    {
+        using (BackupHistorySchema.GetBackupsPrefix(context.Allocator, out var backupsPrefixSlice))
+        using (BackupHistorySchema.GetAllDatabasesTicksSeekKey(context.Allocator, descending, fromTicks, toTicks, out var seekSlice))
+        {
+            foreach (var key in SeekKeys(table, indexName, backupsPrefixSlice, seekSlice, descending))
+                yield return key;
+        }
+    }
+
+    private static IEnumerable<Slice> SeekKeys(Table table, Slice indexName, Slice prefixSlice, Slice seekSlice, bool descending)
+    {
+        using (var it = table.GetTree(BackupHistoryTableSchema.Indexes[indexName]).Iterate(prefetch: false))
+        {
+            if (descending)
+            {
+                if (it.SeekBackward(seekSlice) == false)
+                    yield break;
+
+                it.SetRequiredPrefix(prefixSlice);
+                if (SliceComparer.StartWith(it.CurrentKey, it.RequiredPrefix) == false && it.MovePrev() == false)
+                    yield break;
+            }
+            else
+            {
+                it.SetRequiredPrefix(prefixSlice);
+                if (it.Seek(seekSlice) == false)
+                    yield break;
+            }
+
+            do
+            {
+                yield return it.CurrentKey;
+            } while (descending ? it.MovePrev() : it.MoveNext());
         }
     }
 
@@ -893,15 +958,9 @@ public class BackupHistoryStorage
     {
         var addedGroups = 0L;
         var lastAddedTicks = 0L;
-        GroupRow? lastGroup = null;
 
         foreach (var group in groups)
         {
-            if (group == lastGroup)
-                continue;
-
-            lastGroup = group;
-
             if (addedGroups >= limit && (group.FullBackupTicks != lastAddedTicks || StartedBeforeRange(group.FullBackupTicks, query)))
                 break;
 
@@ -979,23 +1038,14 @@ public class BackupHistoryStorage
         var index = BackupHistoryTableSchema.Indexes[indexName];
 
         using (BackupHistorySchema.GetDatabaseKeyPrefix(allocator, databaseName, out var databasePrefixSlice))
+        using (BackupHistorySchema.GetTicksSeekKey(allocator, databaseName, descending, fromTicks, toTicks, out var seekSlice))
         {
-            if (descending)
-            {
-                using (BackupHistorySchema.GetLastKeyOfTicks(allocator, databaseName, toTicks, out var lastSlice))
-                {
-                    foreach (var result in table.SeekBackwardFrom(index, databasePrefixSlice, lastSlice, skip: 0))
-                        yield return result;
-                }
+            var results = descending
+                ? table.SeekBackwardFrom(index, databasePrefixSlice, seekSlice, skip: 0)
+                : table.SeekForwardFromPrefix(index, seekSlice, databasePrefixSlice, skip: 0);
 
-                yield break;
-            }
-
-            using (BackupHistorySchema.GetTicksKeyPrefix(allocator, databaseName, fromTicks, out var startSlice))
-            {
-                foreach (var result in table.SeekForwardFromPrefix(index, startSlice, databasePrefixSlice, skip: 0))
-                    yield return result;
-            }
+            foreach (var result in results)
+                yield return result;
         }
     }
 
@@ -1005,23 +1055,14 @@ public class BackupHistoryStorage
         var index = BackupHistoryTableSchema.Indexes[indexName];
 
         using (BackupHistorySchema.GetBackupsPrefix(context.Allocator, out var backupsPrefixSlice))
+        using (BackupHistorySchema.GetAllDatabasesTicksSeekKey(context.Allocator, descending, fromTicks, toTicks, out var seekSlice))
         {
-            if (descending)
-            {
-                using (BackupHistorySchema.GetAllDatabasesLastKeyOfTicks(context.Allocator, toTicks, out var lastSlice))
-                {
-                    foreach (var result in table.SeekBackwardFrom(index, backupsPrefixSlice, lastSlice, skip: 0))
-                        yield return result;
-                }
+            var results = descending
+                ? table.SeekBackwardFrom(index, backupsPrefixSlice, seekSlice, skip: 0)
+                : table.SeekForwardFromPrefix(index, seekSlice, backupsPrefixSlice, skip: 0);
 
-                yield break;
-            }
-
-            using (BackupHistorySchema.GetAllDatabasesTicksKeyPrefix(context.Allocator, fromTicks, out var startSlice))
-            {
-                foreach (var result in table.SeekForwardFromPrefix(index, startSlice, backupsPrefixSlice, skip: 0))
-                    yield return result;
-            }
+            foreach (var result in results)
+                yield return result;
         }
     }
 
@@ -1518,6 +1559,12 @@ public class BackupHistoryStorage
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetLastKeyOfTicks(ByteStringContext allocator, string databaseName, long ticks, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [ticks, long.MaxValue], endsWithSeparator: false, out keySlice);
 
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTicksSeekKey(ByteStringContext allocator, string databaseName, bool descending, long fromTicks,
+            long toTicks, out Slice keySlice) =>
+            descending
+                ? GetLastKeyOfTicks(allocator, databaseName, toTicks, out keySlice)
+                : GetTicksKeyPrefix(allocator, databaseName, fromTicks, out keySlice);
+
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetGroupKeyPrefix(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [fullBackupTicks, taskId], endsWithSeparator: false, out keySlice);
 
@@ -1540,6 +1587,12 @@ public class BackupHistoryStorage
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesLastKeyOfTicks(ByteStringContext allocator, long ticks, out Slice keySlice) =>
             GetAllDatabasesTicksKey(allocator, ticks, afterAllKeysOfTicks: true, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksSeekKey(ByteStringContext allocator, bool descending, long fromTicks, long toTicks,
+            out Slice keySlice) =>
+            descending
+                ? GetAllDatabasesLastKeyOfTicks(allocator, toTicks, out keySlice)
+                : GetAllDatabasesTicksKeyPrefix(allocator, fromTicks, out keySlice);
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskNameKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, string taskName,
             long createdAtTicks, long taskId, out Slice keySlice) =>
