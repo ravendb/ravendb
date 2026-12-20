@@ -14,9 +14,10 @@ import DatePicker from "components/common/DatePicker";
 import useUniqueId from "components/hooks/useUniqueId";
 import IconName from "typings/server/icons";
 
-interface FilterOption<T> {
+export interface FilterOption<T> {
     value: T;
     label: string;
+    count?: number;
 }
 
 interface FilterCategoryBase {
@@ -44,6 +45,7 @@ export interface SingleChoiceFilterCategory<T = unknown> extends FilterCategoryB
     type: "singleChoice";
     options: FilterOption<T>[];
     selectedValue: T | null;
+    defaultValue?: T;
     onChange(value: T | null): void;
 }
 
@@ -75,7 +77,7 @@ export function isFilterCategoryActive(category: FilterCategory): boolean {
         case "checkboxList":
             return category.selectedValues.length > 0;
         case "singleChoice":
-            return category.selectedValue != null;
+            return category.selectedValue != null && category.selectedValue !== category.defaultValue;
         case "dateRange":
             return category.value.start != null || category.value.end != null;
     }
@@ -91,7 +93,7 @@ function getFilterValueLabel(category: FilterCategory): string {
                 .map((x) => x.label)
                 .join(", ");
         case "singleChoice":
-            return category.options.find((x) => x.value === category.selectedValue)?.label;
+            return category.options.find((x) => x.value === (category.selectedValue ?? category.defaultValue))?.label;
         case "dateRange":
             return [category.value.start, category.value.end]
                 .map((x) => (x ? moment(x).format(DATE_RANGE_LABEL_FORMAT) : "..."))
@@ -118,9 +120,10 @@ interface FilterMenuProps {
     categories: FilterCategory[];
     title: string;
     label?: string;
+    onToggle?: (isOpen: boolean) => void;
 }
 
-export function FilterMenu({ categories, title, label }: FilterMenuProps) {
+export function FilterMenu({ categories, title, label, onToggle }: FilterMenuProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [openCategoryKey, setOpenCategoryKey] = useState<string>(null);
     const categoryItems = useRef(new Map<string, HTMLElement>());
@@ -140,6 +143,7 @@ export function FilterMenu({ categories, title, label }: FilterMenuProps) {
 
     const toggleMenu = (nextIsOpen: boolean) => {
         setIsOpen(nextIsOpen);
+        onToggle?.(nextIsOpen);
         if (!nextIsOpen) {
             setOpenCategoryKey(null);
         }
@@ -212,10 +216,16 @@ interface FilterChipsProps {
     categories: FilterCategory[];
     className?: string;
     children?: ReactNode;
+    onToggle?: (isOpen: boolean) => void;
 }
 
-export function FilterChips({ categories, className, children }: FilterChipsProps) {
+export function FilterChips({ categories, className, children, onToggle }: FilterChipsProps) {
     const [openChipKey, setOpenChipKey] = useState<string>(null);
+
+    const toggleChip = (key: string, isOpen: boolean) => {
+        setOpenChipKey(isOpen ? key : null);
+        onToggle?.(isOpen);
+    };
 
     const visibleCategories = categories.filter(
         (category) => category.key === openChipKey || isFilterCategoryActive(category)
@@ -232,7 +242,7 @@ export function FilterChips({ categories, className, children }: FilterChipsProp
                     key={category.key}
                     category={category}
                     isOpen={category.key === openChipKey}
-                    setIsOpen={(isOpen) => setOpenChipKey(isOpen ? category.key : null)}
+                    setIsOpen={(isOpen) => toggleChip(category.key, isOpen)}
                 />
             ))}
             {children}
@@ -426,7 +436,7 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
                                 onEnter();
                             })}
                         >
-                            {option.label}
+                            <FilterOptionLabel option={option} />
                         </Checkbox>
                     </div>
                 ))}
@@ -437,16 +447,18 @@ function CheckboxListFilter({ category, onEnter }: { category: CheckboxListFilte
 }
 
 function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilterCategory; onEnter: () => void }) {
-    const { options, selectedValue, onChange } = category;
+    const { options, selectedValue, defaultValue, onChange } = category;
+    const shownValue = selectedValue ?? defaultValue;
+    const pick = (value: unknown) => onChange(value === defaultValue ? null : value);
     const pickAndClose = (value: unknown) => {
-        onChange(value);
+        pick(value);
         onEnter();
     };
 
     return (
         <>
             {options.map((option) => {
-                const isSelected = option.value === selectedValue;
+                const isSelected = option.value === shownValue;
                 return (
                     <Dropdown.Item
                         key={String(option.value)}
@@ -454,11 +466,11 @@ function SingleChoiceFilter({ category, onEnter }: { category: SingleChoiceFilte
                         type="button"
                         className="filter-menu-option"
                         aria-pressed={isSelected}
-                        onClick={() => onChange(option.value)}
+                        onClick={() => pick(option.value)}
                         onKeyDown={handleEnterKey(() => pickAndClose(option.value))}
                     >
-                        {option.label}
-                        {isSelected && <Icon icon="check" margin="ms-auto" />}
+                        <FilterOptionLabel option={option} />
+                        {isSelected && <Icon icon="check" margin="ms-2" />}
                     </Dropdown.Item>
                 );
             })}
@@ -538,6 +550,15 @@ function DateRangeFilter({ category }: { category: DateRangeFilterCategory }) {
                 />
             </div>
         </div>
+    );
+}
+
+function FilterOptionLabel({ option }: { option: FilterOption<unknown> }) {
+    return (
+        <>
+            <span className="filter-menu-option-label">{option.label}</span>
+            {option.count != null && <span className="filter-menu-option-count"> {option.count.toLocaleString()}</span>}
+        </>
     );
 }
 

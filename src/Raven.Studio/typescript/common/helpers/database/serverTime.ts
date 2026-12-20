@@ -22,6 +22,10 @@ class serverTime {
       // Note: Must create a clone, since 'add' mutates original value        
       return time.clone().add(moment.duration(this.serverTimeDifference()));
     }
+
+    getServerNow(): Date {
+        return this.getAdjustedTime(moment.utc()).toDate();
+    }
 }
 
 export = serverTime;

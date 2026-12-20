@@ -161,7 +161,8 @@ public static class BackupUtils
         }
     }
 
-    internal static BlittableJsonReaderObject GetResponsibleNodeInfoFromCluster(ClusterOperationContext context, string databaseName, long taskId)
+    internal static BlittableJsonReaderObject GetResponsibleNodeInfoFromCluster<TTransaction>(TransactionOperationContext<TTransaction> context, string databaseName, long taskId)
+        where TTransaction : RavenTransaction
     {
         var lowerName = ResponsibleNodeInfo.GenerateItemName(databaseName, taskId).ToLowerInvariant();
         using (Slice.From(context.Allocator, lowerName, out Slice key))
@@ -198,7 +199,8 @@ public static class BackupUtils
         }
     }
 
-    internal static string GetResponsibleNodeTag(ClusterOperationContext context, string databaseName, long taskId)
+    internal static string GetResponsibleNodeTag<TTransaction>(TransactionOperationContext<TTransaction> context, string databaseName, long taskId)
+        where TTransaction : RavenTransaction
     {
         var blittable = GetResponsibleNodeInfoFromCluster(context, databaseName, taskId);
         if (blittable == null)

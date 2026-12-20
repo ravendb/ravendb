@@ -1,0 +1,183 @@
+@use "Content/scss/colors";
+@use "Content/scss/sizes";
+@use "Content/scss/bs5variables";
+
+$min-list-height: 320px;
+$reloading-fade-duration: 0.2s;
+$reloading-fade-delay: 0.3s;
+
+@keyframes backup-history-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+.backup-activity-page {
+    height: 100%;
+    overflow-y: auto;
+
+    .backup-history-search {
+        flex: 1 1 auto;
+        max-width: 400px;
+    }
+
+    .backup-history-sort {
+        .sort-dropdown-toggle {
+            min-width: 0;
+        }
+
+        .dropdown-menu {
+            width: max-content;
+        }
+    }
+
+    .backup-history-view-container {
+        min-height: 0;
+    }
+
+    .backup-history-view-container-timeline {
+        flex: 1 0 auto;
+        max-height: calc(100% - #{sizes.$gutter-xs});
+    }
+
+    .backup-history-timeline {
+        flex: 0 1 auto;
+    }
+}
+
+.backup-history-table {
+    --backup-history-columns: minmax(0, 1.6fr) minmax(0, 0.5fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.7fr)
+        minmax(0, 1.2fr) minmax(0, 1.1fr) 136px;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: $min-list-height;
+
+    &.backup-history-table-server-wide {
+        --backup-history-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 1fr)
+            minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 136px;
+    }
+
+    .is-reloading {
+        opacity: 0.5;
+        pointer-events: none;
+        transition: opacity $reloading-fade-duration $reloading-fade-delay;
+    }
+
+    .backup-history-reloading-spinner {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        animation: backup-history-fade-in $reloading-fade-duration $reloading-fade-delay backwards;
+    }
+
+    .backup-history-incrementals {
+        position: relative;
+    }
+
+    .backup-history-table-rows {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        isolation: isolate;
+    }
+
+    .backup-history-table-header-container {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding-bottom: sizes.$gutter-xs;
+        background: colors.$body-bg-var;
+    }
+
+    .pagination-bar {
+        flex-shrink: 0;
+        margin-top: sizes.$gutter-sm;
+    }
+
+    .backup-history-nested-pagination {
+        margin-top: 0;
+        padding: sizes.$gutter-xs sizes.$gutter-sm;
+        border-top: 1px solid colors.$border-color-light-var;
+    }
+
+    .backup-history-row {
+        display: grid;
+        grid-template-columns: var(--backup-history-columns);
+        gap: sizes.$gutter-xs;
+        align-items: center;
+        padding: sizes.$gutter-xs sizes.$gutter-sm;
+        overflow-wrap: break-word;
+    }
+
+    .backup-history-table-header {
+        overflow: hidden;
+        padding-block: sizes.$gutter-xxs;
+        background: colors.$panel-header-bg-var;
+        border: 1px solid colors.$border-color-light-var;
+        border-radius: sizes.$border-radius;
+    }
+
+    .backup-history-row-nested {
+        border-top: 1px solid colors.$border-color-light-var;
+    }
+
+    .backup-history-group-footer {
+        border-top: 1px solid colors.$border-color-light-var;
+        background: colors.$panel-header-bg-var;
+        border-bottom-left-radius: var(--bs-card-border-radius);
+        border-bottom-right-radius: var(--bs-card-border-radius);
+
+        > :first-child .backup-history-row-nested:first-child {
+            border-top: none;
+        }
+    }
+
+    .backup-history-task-name {
+        display: flex;
+        align-items: center;
+        gap: sizes.$gutter-xxs;
+        min-width: 0;
+    }
+
+    .backup-history-task-label {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .backup-history-row-nested .backup-history-task-name {
+        padding-left: sizes.$gutter-sm;
+    }
+
+    .backup-history-group-summary {
+        padding: sizes.$gutter-xxs sizes.$gutter-sm;
+        font-size: bs5variables.$font-size-sm;
+    }
+}
+
+.backup-history-runs-table {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: $min-list-height;
+
+    .backup-history-task-label {
+        display: flex;
+        align-items: baseline;
+        gap: sizes.$gutter-xxs;
+        min-width: 0;
+    }
+}
+
+.backup-run-tooltip {
+    text-align: start;
+
+    .backup-run-tooltip-counts {
+        margin: 0;
+        padding-left: sizes.$gutter-sm;
+    }
+}
