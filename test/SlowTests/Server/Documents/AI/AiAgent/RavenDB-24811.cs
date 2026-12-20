@@ -63,10 +63,8 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
         var chat = store.AI.Conversation(identifier, "chats/",
             new AiConversationCreationOptions());
         bool wasCalled = false;
-        AiAgentActionRequest actionRequest = null;
         chat.Receive<object>("whoami", (a, args) =>
         {
-            actionRequest = a;
             wasCalled = true;
         });
 
@@ -81,14 +79,28 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(AiConversationResult.ActionRequired,result.Status);
         Assert.True(wasCalled);
         Assert.Empty(toolPhaseStream.ToString());
-        chat.AddActionResponse(actionRequest.ToolId, "I'm batman");
 
+        // the system prompt tells the model to call 'whoami' before answering, so models (Gemini, OpenAI) sometimes call it again
+        // after getting the response - answer every such call, but still require the final answer within a few rounds
         var finalAnswerStream = new StringBuilder();
-        result = await chat.StreamAsync<AiAgentBasics.OutputSchema>("Answer", s =>
+        for (var round = 1; ; round++)
         {
-            finalAnswerStream.Append(s);
-            return Task.CompletedTask;
-        }, CancellationToken.None);
+            foreach (var request in chat.RequiredActions())
+                chat.AddActionResponse(request.ToolId, "The user's name is Bruce Wayne, also known as Batman");
+
+            finalAnswerStream.Clear();
+            result = await chat.StreamAsync<AiAgentBasics.OutputSchema>("Answer", s =>
+            {
+                finalAnswerStream.Append(s);
+                return Task.CompletedTask;
+            }, CancellationToken.None);
+
+            if (result.Status != AiConversationResult.ActionRequired || round == 3)
+                break;
+
+            Assert.Empty(finalAnswerStream.ToString());
+        }
+
         Assert.Equal(AiConversationResult.Done, result.Status);
         Assert.Equal(result.Answer.Answer, finalAnswerStream.ToString());
     }
