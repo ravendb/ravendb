@@ -518,35 +518,16 @@ public class BackupHistoryStorage
         BackupHistory backupHistory)
     {
         var databaseName = source.Source.DatabaseName;
-        (long FullBackupTicks, long TaskId)? lastGroup = null;
 
-        using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
-        using (BackupHistorySchema.GetTicksKeyPrefix(context.Allocator, databaseName, fromTicks, out var startSlice))
-        using (var it = table.GetTree(BackupHistoryTableSchema.Indexes[ByGroupSlice]).Iterate(prefetch: false))
+        foreach (var group in ReadGroupsInRange(context, table, source, descending: false, fromTicks, toTicks))
         {
-            it.SetRequiredPrefix(databasePrefixSlice);
-            if (it.Seek(startSlice) == false)
-                return;
+            if (TryGetTask(source, query, group.TaskId, out var task) == false || backupHistory.HasGroup(task, group.FullBackupTicks))
+                continue;
 
-            do
-            {
-                var group = (FullBackupTicks: BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 2), TaskId: BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 1));
-                if (group.FullBackupTicks > toTicks)
-                    return;
-
-                if (group == lastGroup)
-                    continue;
-
-                lastGroup = group;
-
-                if (TryGetTask(source, query, group.TaskId, out var task) == false || backupHistory.HasGroup(task, group.FullBackupTicks))
-                    continue;
-
-                if ((BackupKind)BackupHistorySchema.ReadValue(it.CurrentKey, positionFromEnd: 0) == BackupKind.Full)
-                    backupHistory.AddGroupNotLoaded(task, group.FullBackupTicks);
-                else
-                    TryAddGroup(context, table, databaseName, task, group.FullBackupTicks, query, backupHistory);
-            } while (it.MoveNext());
+            if (group.HasFullBackup)
+                backupHistory.AddGroupNotLoaded(task, group.FullBackupTicks);
+            else
+                TryAddGroup(context, table, databaseName, task, group.FullBackupTicks, query, backupHistory);
         }
     }
 
@@ -572,7 +553,7 @@ public class BackupHistoryStorage
         foreach (var source in sources)
         {
             groupsStartedBeforeRange.AddRange(ReadGroupsStartedBeforeRange(context, table, source, query));
-            groupsInRange.AddRange(ReadGroupsInRange(context, table, source, fromTicks, toTicks));
+            groupsInRange.AddRange(ReadGroupsInRange(context, table, source, descending: false, fromTicks, toTicks));
         }
 
         var groupsWithoutFullBackup = groupsInRange
@@ -602,38 +583,6 @@ public class BackupHistoryStorage
                 .Select(fullBackup => new GroupRow(fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source));
 
         AddGroupsOfPage(context, table, groupsWithFullBackup, query, limit, backupHistory);
-    }
-
-    private static IEnumerable<GroupInRangeRow> ReadGroupsInRange(TransactionOperationContext context, Table table, PageSource source, long fromTicks, long toTicks)
-    {
-        var fullBackupTicks = fromTicks;
-        var taskId = 0L;
-
-        while (TryGetNextGroup(context, table, source.Source.DatabaseName, fullBackupTicks, taskId, out var group) && group.FullBackupTicks <= toTicks)
-        {
-            yield return new GroupInRangeRow(group.FullBackupTicks, group.TaskId, source, group.FirstBackupKind == BackupKind.Full);
-
-            fullBackupTicks = group.FullBackupTicks;
-            taskId = group.TaskId + 1;
-        }
-    }
-
-    private static bool TryGetNextGroup(TransactionOperationContext context, Table table, string databaseName, long fromFullBackupTicks, long fromTaskId,
-        out (long FullBackupTicks, long TaskId, BackupKind FirstBackupKind) group)
-    {
-        using (BackupHistorySchema.GetDatabaseKeyPrefix(context.Allocator, databaseName, out var databasePrefixSlice))
-        using (BackupHistorySchema.GetGroupKeyPrefix(context.Allocator, databaseName, fromFullBackupTicks, fromTaskId, out var startSlice))
-        {
-            foreach (var result in table.SeekForwardFromPrefix(BackupHistoryTableSchema.Indexes[ByGroupSlice], startSlice, databasePrefixSlice, skip: 0))
-            {
-                group = (BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2), BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1),
-                    (BackupKind)BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0));
-                return true;
-            }
-        }
-
-        group = default;
-        return false;
     }
 
     private static IEnumerable<SortedRunRow> ReadBySortValue(TransactionOperationContext context,
@@ -841,25 +790,8 @@ public class BackupHistoryStorage
     }
 
     private static IEnumerable<GroupRow> ReadGroupsOfDatabase(TransactionOperationContext context, Table table, PageSource source,
-        bool descending, long fromTicks, long toTicks)
-    {
-        GroupRow? lastGroup = null;
-
-        foreach (var key in SeekKeysByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
-        {
-            var fullBackupTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 2);
-            if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
-                yield break;
-
-            var group = new GroupRow(fullBackupTicks, BackupHistorySchema.ReadValue(key, positionFromEnd: 1), source);
-            if (group == lastGroup)
-                continue;
-
-            lastGroup = group;
-
-            yield return group;
-        }
-    }
+        bool descending, long fromTicks, long toTicks) =>
+        ReadGroupsInRange(context, table, source, descending, fromTicks, toTicks).Select(group => new GroupRow(group.FullBackupTicks, group.TaskId, group.Source));
 
     private static IEnumerable<GroupRow> ReadGroupsOfAllDatabases(TransactionOperationContext context, Table table,
         Dictionary<string, PageSource> sourcesByName, bool descending, long fromTicks, long toTicks)
@@ -881,6 +813,36 @@ public class BackupHistoryStorage
 
             yield return group;
         }
+    }
+
+    private static IEnumerable<GroupInRangeRow> ReadGroupsInRange(TransactionOperationContext context, Table table, PageSource source, bool descending, long fromTicks,
+        long toTicks)
+    {
+        GroupInRangeRow? group = null;
+
+        foreach (var key in SeekKeysByTicks(context.Allocator, table, ByGroupSlice, source.Source.DatabaseName, descending, fromTicks, toTicks))
+        {
+            var fullBackupTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 2);
+            if (IsBeyondRange(fullBackupTicks, descending, fromTicks, toTicks))
+                break;
+
+            var taskId = BackupHistorySchema.ReadValue(key, positionFromEnd: 1);
+            var isFullBackup = (BackupKind)BackupHistorySchema.ReadValue(key, positionFromEnd: 0) == BackupKind.Full;
+
+            if (group is { } current && current.FullBackupTicks == fullBackupTicks && current.TaskId == taskId)
+            {
+                group = current with { HasFullBackup = current.HasFullBackup || isFullBackup };
+                continue;
+            }
+
+            if (group != null)
+                yield return group.Value;
+
+            group = new GroupInRangeRow(fullBackupTicks, taskId, source, isFullBackup);
+        }
+
+        if (group != null)
+            yield return group.Value;
     }
 
     private static IEnumerable<Slice> SeekKeysByTicks(ByteStringContext allocator, Table table, Slice indexName, string databaseName, bool descending, long fromTicks,
