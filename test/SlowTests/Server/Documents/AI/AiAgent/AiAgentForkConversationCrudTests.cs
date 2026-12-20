@@ -150,7 +150,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K18_ASnapshotHoldsTheSubConversationsAsTheTurnLeftThem()
+        public async Task K18_APointHoldsTheSubConversationsAsTheQuestionFoundThem()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -158,19 +158,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
-            // a sub-conversation persists itself while the turn is in flight
             await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 2",
-                documentToTouch: "chats/1/sub1", agentValue: "changed-during-turn");
+                documentToTouch: "chats/1/sub1", agentValue: "as the last question found it");
+
+            // a sub-agent commits its own conversation while the turn is in flight, so a revision made
+            // when the turn is written already holds its work
+            await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 3",
+                documentToTouch: "chats/1/sub1", agentValue: "written by the turn being asked for");
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
 
             var forkedSub = GetDocumentAsJObject(store, "forked/1/sub1");
             Assert.NotNull(forkedSub);
-            Assert.Equal("changed-during-turn", forkedSub["Agent"]?.ToString());
+            Assert.Equal("as the last question found it", forkedSub["Agent"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K24_ASnapshot_OfAConversationThatIsGone_YieldsNoToken()
+        public async Task K24_ASnapshot_OfAConversationThatIsGone_NamesNoRevisions()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -183,7 +187,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var cmd = new CreateConversationSnapshotCommand(database, "chats/1");
             await database.TxMerger.Enqueue(cmd);
 
-            Assert.Null(cmd.SnapshotToken);
+            Assert.Equal(ConversationPoints.TheOpening, cmd.SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]

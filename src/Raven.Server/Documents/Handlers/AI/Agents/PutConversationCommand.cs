@@ -87,9 +87,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id);
             snapshotCommand.ExecuteDirectly(context);
 
-            var point = snapshotCommand.NothingToSnapshot ? ConversationPoints.TheOpening : snapshotCommand.SnapshotToken;
-            if (point != null)
-                historyDocs = PutThePointWhereTheQuestionIs(context, point);
+            if (snapshotCommand.SnapshotToken != null)
+                historyDocs = PutThePointWhereTheQuestionIs(context, snapshotCommand.SnapshotToken);
 
             return null;
         }

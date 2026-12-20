@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Raven.Client.Exceptions;
+using Raven.Server.Documents.AI;
 using Raven.Server.Documents.Revisions;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
@@ -22,12 +23,16 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     private readonly string _conversationId;
     private readonly RavenLogger _logger;
 
-    public string SnapshotToken { get; private set; }
+    private Dictionary<string, string> _atThePreviousPoint;
+    private string _thePreviousPointWasTakenFrom;
+    private string _outsideTheConversation;
 
     /// <summary>
-    /// The conversation has no stored version to make a revision of, so the turn being written is its first.
+    /// The point taken, empty when it names no revisions: the conversation has no stored version to
+    /// make one of, so what stood before the turn being written is its opening. Null when a revision
+    /// cannot be named by a token, which leaves the conversation without a point here.
     /// </summary>
-    public bool NothingToSnapshot { get; private set; }
+    public string SnapshotToken { get; private set; }
 
     public CreateConversationSnapshotCommand(DocumentDatabase database, string conversationId)
     {
@@ -38,28 +43,37 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        var subRevisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        CollectSubConversationRevisions(_database, context, _conversationId, _conversationId, subRevisions, out var outsideTheConversation);
+        SnapshotToken = ConversationPoints.TheOpening;
+        _atThePreviousPoint = null;
+        _thePreviousPointWasTakenFrom = null;
+        _outsideTheConversation = null;
 
-        if (outsideTheConversation != null && _logger.IsInfoEnabled)
+        List<string> subConversationIds;
+        string thePreviousPoint;
+
+        using (var storedConversation = _database.DocumentsStorage.Get(context, _conversationId))
         {
-            _logger.Info($"Conversation '{_conversationId}' names '{outsideTheConversation}' as a sub-conversation, which lies " +
+            subConversationIds = TheSubConversationsNamedIn(storedConversation?.Data);
+            thePreviousPoint = ThePointOnTheLastQuestionIn(storedConversation?.Data);
+        }
+
+        ReadTheRevisionsItNames(context, thePreviousPoint);
+
+        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        FreezeTheSubConversations(context, subConversationIds, revisions);
+
+        if (_outsideTheConversation != null && _logger.IsInfoEnabled)
+        {
+            _logger.Info($"Conversation '{_conversationId}' names '{_outsideTheConversation}' as a sub-conversation, which lies " +
                          "outside the conversation - the snapshot leaves it alone and does not name it.");
         }
 
         var rootDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, _conversationId, out _);
 
         if (rootDocument == null)
-        {
-            NothingToSnapshot = true;
             return 0;
-        }
 
-        var rootCv = rootDocument.ChangeVector;
-
-        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [_conversationId] = rootCv };
-        foreach (var (id, cv) in subRevisions)
-            revisions[id] = cv;
+        revisions[_conversationId] = rootDocument.ChangeVector;
 
         // the turn is kept and answered without a point rather than rolled back: the model has
         // already been paid for, and the caller sees the missing token in its own answer
@@ -74,56 +88,120 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         return 1;
     }
 
-    /// <param name="outsideTheConversation">The first id named as a sub-conversation that the conversation does not own, if any</param>
-    internal static void CollectSubConversationRevisions(DocumentDatabase database, DocumentsOperationContext context,
-        string rootConversationId, string documentId, Dictionary<string, string> revisions, out string outsideTheConversation)
+    private void FreezeTheSubConversations(DocumentsOperationContext context, List<string> subConversationIds, Dictionary<string, string> revisions)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
-
-        outsideTheConversation = null;
-
-        List<string> subConversationIds = null;
-        using (var document = database.DocumentsStorage.Get(context, documentId))
-        {
-            if (document?.Data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray subIds) == true && subIds != null)
-            {
-                subConversationIds = new List<string>(subIds.Length);
-                foreach (var subId in subIds)
-                {
-                    subConversationIds.Add(subId.ToString());
-                }
-            }
-        }
 
         if (subConversationIds == null)
             return;
 
         foreach (var subId in subConversationIds)
         {
-            if (revisions.ContainsKey(subId) || string.Equals(subId, rootConversationId, StringComparison.OrdinalIgnoreCase))
+            if (revisions.ContainsKey(subId) || string.Equals(subId, _conversationId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             // SubConversationIds is an ordinary field: anything may be named there, and a revision of it
             // would be written to a document the conversation does not own
-            if (subId.Length <= rootConversationId.Length ||
-                subId.StartsWith(rootConversationId, StringComparison.OrdinalIgnoreCase) == false ||
-                subId[rootConversationId.Length] != '/')
+            if (subId.Length <= _conversationId.Length ||
+                subId.StartsWith(_conversationId, StringComparison.OrdinalIgnoreCase) == false ||
+                subId[_conversationId.Length] != '/')
             {
-                outsideTheConversation ??= subId;
+                _outsideTheConversation ??= subId;
                 continue;
             }
 
-            // the sub-conversation can be gone of its own accord: it inherits the root's expiration,
-            // and the root is written and given a new one on every turn
-            var subDocument = database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
-            if (subDocument == null)
+            FreezeTheSubConversations(context, FreezeAsTheQuestionFoundIt(context, subId, revisions), revisions);
+        }
+    }
+
+    /// <summary>
+    /// Names the sub-conversation as it stood when the question was asked, and returns what it named
+    /// as its own sub-conversations then. The point the previous question carries was taken at the end
+    /// of the turn that answered it, which is the moment this question was asked, so the revision it
+    /// names is the state wanted here: this turn's sub-agents have run since, and a revision made now
+    /// would hold their work. A sub-conversation that point does not name is frozen as it stands.
+    /// </summary>
+    private List<string> FreezeAsTheQuestionFoundIt(DocumentsOperationContext context, string subId, Dictionary<string, string> revisions)
+    {
+        if (_atThePreviousPoint != null && _atThePreviousPoint.TryGetValue(subId, out var changeVector))
+        {
+            using var frozen = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, changeVector);
+            if (frozen != null)
+            {
+                revisions[subId] = changeVector;
+                return UnderOurIds(TheSubConversationsNamedIn(frozen.Data));
+            }
+        }
+
+        // the sub-conversation can be gone of its own accord: it inherits the root's expiration,
+        // and the root is written and given a new one on every turn
+        var subDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
+        if (subDocument == null)
+            return null;
+
+        revisions[subId] = subDocument.ChangeVector;
+
+        // the document ForceCreateRevision returns points at memory its own write replaced
+        using var stored = _database.DocumentsStorage.Get(context, subId);
+        return TheSubConversationsNamedIn(stored?.Data);
+    }
+
+    /// <summary>The revisions a point names, under this conversation's ids: an inherited point names another's.</summary>
+    private void ReadTheRevisionsItNames(DocumentsOperationContext context, string point)
+    {
+        if (Agents.SnapshotToken.TryParse(point, out var token) == false)
+            return;
+
+        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < token.RevisionCount; i++)
+        {
+            using var revision = _database.DocumentsStorage.RevisionsStorage.GetRevisionByTokenKey(context, token.GetRevisionKey(i));
+            if (revision == null)
                 continue;
 
-            revisions[subId] = subDocument.ChangeVector;
-
-            CollectSubConversationRevisions(database, context, rootConversationId, subId, revisions, out var deeper);
-            outsideTheConversation ??= deeper;
+            revisions[ForkConversationCommand.AdjustId(revision.Id.ToString(), token.ConversationId, _conversationId)] = revision.ChangeVector;
         }
+
+        _atThePreviousPoint = revisions;
+        _thePreviousPointWasTakenFrom = token.ConversationId;
+    }
+
+    private List<string> UnderOurIds(List<string> subConversationIds)
+    {
+        if (subConversationIds == null || string.Equals(_thePreviousPointWasTakenFrom, _conversationId, StringComparison.OrdinalIgnoreCase))
+            return subConversationIds;
+
+        for (var i = 0; i < subConversationIds.Count; i++)
+            subConversationIds[i] = ForkConversationCommand.AdjustId(subConversationIds[i], _thePreviousPointWasTakenFrom, _conversationId);
+
+        return subConversationIds;
+    }
+
+    private static List<string> TheSubConversationsNamedIn(BlittableJsonReaderObject conversation)
+    {
+        if (conversation?.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray subIds) != true || subIds == null)
+            return null;
+
+        var ids = new List<string>(subIds.Length);
+        foreach (var subId in subIds)
+            ids.Add(subId.ToString());
+
+        return ids;
+    }
+
+    private static string ThePointOnTheLastQuestionIn(BlittableJsonReaderObject conversation)
+    {
+        if (conversation?.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) != true || messages == null)
+            return null;
+
+        for (var i = messages.Length - 1; i >= 0; i--)
+        {
+            if (messages[i] is BlittableJsonReaderObject message &&
+                message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string point))
+                return point;
+        }
+
+        return null;
     }
 
     public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)
@@ -141,7 +219,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         }
     }
 }
-
 /// <summary>
 /// "{conversation ID}.{revision keys}": each revision is referenced by its primary key in base64url (32 characters),
 /// the root conversation's revision first. Base64url has no '.', so the token splits at its last '.'.
@@ -207,18 +284,32 @@ internal readonly struct SnapshotToken
         if (string.IsNullOrEmpty(token))
             throw new BadRequestException("Snapshot token is empty.");
 
+        if (TryParse(token, out var parsed) == false)
+        {
+            // the token itself stays out of the message - it is caller-supplied and unbounded
+            throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{{conversation ID}}.{{revision keys}}\".");
+        }
+
+        return parsed;
+    }
+
+    public static bool TryParse(string token, out SnapshotToken parsed)
+    {
+        parsed = default;
+
+        if (string.IsNullOrEmpty(token))
+            return false;
+
         ReadOnlySpan<char> span = token;
         var separator = span.LastIndexOf(Separator);
         var keys = separator < 0 ? ReadOnlySpan<char>.Empty : span[(separator + 1)..];
 
         // every key is 24 bytes, a whole number of base64 groups, so the keys are valid if their concatenation is
         if (separator <= 0 || keys.IsEmpty || keys.Length % RevisionKeyLength != 0 || Base64Url.IsValid(keys) == false)
-        {
-            // the token itself stays out of the message - it is caller-supplied and unbounded
-            throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{{conversation ID}}.{{revision keys}}\".");
-        }
+            return false;
 
-        return new SnapshotToken(token, separator);
+        parsed = new SnapshotToken(token, separator);
+        return true;
     }
 
     /// <summary>
