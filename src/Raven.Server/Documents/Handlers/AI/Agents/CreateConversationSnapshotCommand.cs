@@ -43,7 +43,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
 
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
-        SnapshotToken = ConversationPoints.TheOpening;
+        SnapshotToken = string.Empty;
         _atThePreviousPoint = null;
         _thePreviousPointWasTakenFrom = null;
         _outsideTheConversation = null;

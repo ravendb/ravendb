@@ -13,12 +13,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 /// </summary>
 internal static class ConversationPoints
 {
-    /// <summary>
-    /// The point on a conversation's first question: nothing stood before it, so coming back to it
-    /// leaves the conversation at its opening.
-    /// </summary>
-    internal const string TheOpening = "";
-
     internal readonly struct Point(List<SnapshotRevisionEntry> revisions)
     {
         public readonly List<SnapshotRevisionEntry> Revisions = revisions;
@@ -73,7 +67,7 @@ internal static class ConversationPoints
 
     private static Point Resolve(DocumentsOperationContext context, DocumentsStorage storage, string snapshotToken)
     {
-        return new Point(snapshotToken == TheOpening
+        return new Point(snapshotToken == string.Empty
             ? new List<SnapshotRevisionEntry>()
             : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage));
     }

@@ -187,7 +187,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var cmd = new CreateConversationSnapshotCommand(database, "chats/1");
             await database.TxMerger.Enqueue(cmd);
 
-            Assert.Equal(ConversationPoints.TheOpening, cmd.SnapshotToken);
+            Assert.Equal(string.Empty, cmd.SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
