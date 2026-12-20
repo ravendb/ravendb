@@ -2902,6 +2902,21 @@ namespace Raven.Server.ServerWide
                 IdleDatabases[database.Name] = dbIdEtagDictionary;
         }
 
+        private bool CanGoBackToSleepAfterBackup(DocumentDatabase database, DateTime lastRecentlyUsed, TimeSpan maxTimeDatabaseCanBeIdle)
+        {
+            if (database.CanGoBackToSleepAfterBackup() == false)
+                return false;
+
+            var nextIdleDatabaseActivity = database.PeriodicBackupRunner.GetNextIdleDatabaseActivity(database.Name);
+            if (nextIdleDatabaseActivity?.DateTime == null)
+                return true;
+
+            var lastWork = DatabasesLandlord.LastWork(database);
+            var lastUsed = lastRecentlyUsed > lastWork ? lastRecentlyUsed : lastWork;
+            var nextWakeup = SystemTime.UtcNow.AddMilliseconds(nextIdleDatabaseActivity.DueTime);
+            return nextWakeup > lastUsed + maxTimeDatabaseCanBeIdle;
+        }
+
         public bool CanUnloadDatabase(StringSegment databaseName, DateTime lastRecentlyUsed, DatabasesDebugHandler.IdleDatabaseStatistics statistics, out DocumentDatabase database)
         {
             database = null;
@@ -2932,7 +2947,9 @@ namespace Raven.Server.ServerWide
             if (statistics != null)
                 statistics.MaxIdleTime = maxTimeDatabaseCanBeIdle;
 
-            if (diff <= maxTimeDatabaseCanBeIdle)
+            var canGoBackToSleepAfterBackup = CanGoBackToSleepAfterBackup(database, lastRecentlyUsed, maxTimeDatabaseCanBeIdle);
+
+            if (diff <= maxTimeDatabaseCanBeIdle && canGoBackToSleepAfterBackup == false)
             {
                 if (statistics == null)
                     return false;
@@ -2979,7 +2996,7 @@ namespace Raven.Server.ServerWide
 
             diff = now - lastWork;
 
-            if (diff <= maxTimeDatabaseCanBeIdle)
+            if (diff <= maxTimeDatabaseCanBeIdle && canGoBackToSleepAfterBackup == false)
             {
                 if (statistics == null)
                     return false;
@@ -2989,11 +3006,6 @@ namespace Raven.Server.ServerWide
                 }
             }
 
-            return CanUnloadByConnectionsAndOperations(database, statistics);
-        }
-
-        internal static bool CanUnloadByConnectionsAndOperations(DocumentDatabase database, DatabasesDebugHandler.IdleDatabaseStatistics statistics)
-        {
             var numberOfChangesApiConnections = database.Changes.Connections.Values.Count(x => x.IsDisposed == false && x.IsChangesConnectionOriginatedFromStudio == false);
             if (statistics != null)
                 statistics.NumberOfChangesApiConnections = numberOfChangesApiConnections;

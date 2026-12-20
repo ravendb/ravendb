@@ -217,6 +217,8 @@ namespace Raven.Server.Routing
         private async Task UnlikelyWaitForDatabaseToLoad(RequestHandlerContext context, Task<DocumentDatabase> database,
             DatabasesLandlord databasesLandlord, StringSegment databaseName)
         {
+            databasesLandlord.ForTestingPurposes?.OnRequestWaitingForDatabaseToLoad?.Invoke(databaseName.Value);
+
             var time = databasesLandlord.DatabaseLoadTimeout;
             await Task.WhenAny(database, Task.Delay(time));
             if (database.IsCompleted == false)
@@ -234,6 +236,8 @@ namespace Raven.Server.Routing
             context.Database = await database;
             if (context.Database == null)
                 DatabaseDoesNotExistException.Throw(databaseName.Value);
+
+            context.Database.LastAccessTime = context.Database.Time.GetUtcNow();
         }
 
         [DoesNotReturn]

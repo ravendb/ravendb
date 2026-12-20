@@ -173,6 +173,8 @@ namespace Raven.Server.Documents.PeriodicBackup
 
         private void StartBackupTaskAndRescheduleIfNeeded(PeriodicBackup periodicBackup, NextBackup currentBackup)
         {
+            _forTestingPurposes?.BeforeStartingBackupTask?.Invoke();
+
             try
             {
                 CreateBackupTask(periodicBackup, currentBackup.IsFull, currentBackup.DateTime);
@@ -388,8 +390,7 @@ namespace Raven.Server.Documents.PeriodicBackup
                         $"{backupTypeText} backup task: '{periodicBackup.Configuration.Name}'. Database: '{_database.Name}'",
                         detailedDescription: null,
                         taskFactory: onProgress => StartBackupThread(periodicBackup, backupTask, tcs, onProgress),
-                        token: backupTask.TaskCancelToken,
-                        onCompleted: OnBackupOperationCompleted);
+                        token: backupTask.TaskCancelToken);
 
                     task.ContinueWith(_ => backupTask.TaskCancelToken.Dispose());
 
@@ -514,12 +515,6 @@ namespace Raven.Server.Documents.PeriodicBackup
 
                 tcs.SetException(e);
             }
-        }
-
-        private void OnBackupOperationCompleted()
-        { 
-            if (_database.IsWokenUpForBackup && _cancellationToken.IsCancellationRequested == false)
-                _serverStore.DatabasesLandlord.OnBackupOfWokenUpDatabaseCompleted(_database);
         }
 
         internal bool HasRunningBackups()
@@ -1128,6 +1123,8 @@ namespace Raven.Server.Documents.PeriodicBackup
             internal Action AfterBackupBatchCompleted;
 
             internal ManualResetEvent HoldBackupFromFinishing;
+
+            internal Action BeforeStartingBackupTask;
         }
     }
 }

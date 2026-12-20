@@ -270,33 +270,25 @@ namespace Raven.Server.Documents
 
         public DateTime LastAccessTime;
 
-        private DatabaseActivityMarkers? _wokenUpForBackupActivityMarkers;
+        private DateTime? _lastAccessTimeWhenWokenUpForBackup;
+        private DateTime _lastDocumentsWorkTimeWhenWokenUpForBackup;
 
-        internal bool IsWokenUpForBackup => _wokenUpForBackupActivityMarkers.HasValue;
+        internal bool IsWokenUpForBackup => _lastAccessTimeWhenWokenUpForBackup.HasValue;
 
-        internal void MarkAsWokenUpForBackup() => _wokenUpForBackupActivityMarkers = DatabaseActivityMarkers.From(this);
+        internal void MarkAsWokenUpForBackup()
+        {
+            _lastDocumentsWorkTimeWhenWokenUpForBackup = DocumentsStorage.Environment.LastWorkTime;
+            _lastAccessTimeWhenWokenUpForBackup = LastAccessTime;
+        }
 
         internal bool HasActivitySinceWokenUpForBackup() =>
-            _wokenUpForBackupActivityMarkers is not { } markers || markers.IsSameAs(DatabaseActivityMarkers.From(this)) == false;
+            _lastAccessTimeWhenWokenUpForBackup != LastAccessTime ||
+            _lastDocumentsWorkTimeWhenWokenUpForBackup != DocumentsStorage.Environment.LastWorkTime;
 
-        private readonly struct DatabaseActivityMarkers
-        {
-            private readonly DateTime _lastAccessTime;
-            private readonly DateTime _lastDocumentsWriteTime;
-
-            private DatabaseActivityMarkers(DateTime lastAccessTime, DateTime lastDocumentsWriteTime)
-            {
-                _lastAccessTime = lastAccessTime;
-                _lastDocumentsWriteTime = lastDocumentsWriteTime;
-            }
-
-            public static DatabaseActivityMarkers From(DocumentDatabase database) =>
-                new DatabaseActivityMarkers(database.LastAccessTime, database.DocumentsStorage.Environment.LastWorkTime);
-
-            public bool IsSameAs(DatabaseActivityMarkers other) =>
-                _lastAccessTime == other._lastAccessTime &&
-                _lastDocumentsWriteTime == other._lastDocumentsWriteTime;
-        }
+        internal bool CanGoBackToSleepAfterBackup() =>
+            IsWokenUpForBackup &&
+            PeriodicBackupRunner.HasRunningBackups() == false &&
+            HasActivitySinceWokenUpForBackup() == false;
 
         public DatabaseInfoCache DatabaseInfoCache { get; set; }
 

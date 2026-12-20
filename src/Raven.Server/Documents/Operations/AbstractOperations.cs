@@ -43,10 +43,9 @@ public abstract class AbstractOperations<TOperation> : ILowMemoryHandler
         Func<Action<IOperationProgress>, Task<IOperationResult>> taskFactory,
         string resourceName = null,
         bool persistProgressOnFaultedStatus = false,
-        OperationCancelToken token = null,
-        Action onCompleted = null);
+        OperationCancelToken token = null);
 
-    protected Task<IOperationResult> AddOperationInternalAsync(AbstractOperation operation, Func<Action<IOperationProgress>, Task<IOperationResult>> taskFactory, Action onCompleted = null)
+    protected Task<IOperationResult> AddOperationInternalAsync(AbstractOperation operation, Func<Action<IOperationProgress>, Task<IOperationResult>> taskFactory)
     {
         var id = operation.Id;
         var operationDescription = operation.Description;
@@ -147,8 +146,7 @@ public abstract class AbstractOperations<TOperation> : ILowMemoryHandler
                     Active.TryRemove(id, out completed);
                 }
 
-                RaiseNotifications(notification, operation); 
-                onCompleted?.Invoke();
+                RaiseNotifications(notification, operation);
             }
             finally
             {

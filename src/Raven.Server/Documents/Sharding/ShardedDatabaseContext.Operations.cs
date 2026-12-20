@@ -61,12 +61,11 @@ public partial class ShardedDatabaseContext
             Func<Action<IOperationProgress>, Task<IOperationResult>> taskFactory,
             string resourceName = null,
             bool persistProgressOnFaultedStatus = false,
-            OperationCancelToken token = null,
-            Action onCompleted = null)
+            OperationCancelToken token = null)
         {
             var operation = CreateOperationInstance(id, _context.DatabaseName, operationType, description, detailedDescription, persistProgressOnFaultedStatus, token);
 
-            return AddOperationInternalAsync(operation, taskFactory, onCompleted);
+            return AddOperationInternalAsync(operation, taskFactory);
         }
 
         public Task AddRemoteOperation<TResult, TOrchestratorResult, TOperationProgress>(
