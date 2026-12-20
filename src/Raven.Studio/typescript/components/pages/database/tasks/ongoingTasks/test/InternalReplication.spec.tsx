@@ -56,8 +56,8 @@ describe("Internal Replication", function () {
             );
 
             // the next periodic refresh brings the estimated progress
-            act(() => {
-                jest.advanceTimersByTime(10_000);
+            await act(async () => {
+                await jest.advanceTimersByTimeAsync(10_000);
             });
             await waitFor(() =>
                 expect(getInternalReplicationProgress).toHaveBeenLastCalledWith(

@@ -111,8 +111,8 @@ describe("RavenETL", function () {
             await waitFor(() => expect(screen.queryByText("(~)")).not.toBeInTheDocument());
 
             // a periodic refresh does not replace the exact progress
-            act(() => {
-                jest.advanceTimersByTime(10_000);
+            await act(async () => {
+                await jest.advanceTimersByTimeAsync(10_000);
             });
             await waitFor(() =>
                 expect(getEtlProgress).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), false)
