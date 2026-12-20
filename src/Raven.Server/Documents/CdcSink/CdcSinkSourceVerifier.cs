@@ -6,8 +6,6 @@ using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 using Raven.Client.Documents.Operations.CdcSink.Schema;
 using Raven.Client.Documents.Operations.ETL.SQL;
-using Raven.Server.Logging;
-using Sparrow.Logging;
 using Sparrow.Server.Logging;
 using DbProviderFactories = Raven.Server.Documents.ETL.Providers.RelationalDatabase.SQL.RelationalWriters.DbProviderFactories;
 
@@ -22,14 +20,12 @@ namespace Raven.Server.Documents.CdcSink;
 /// </summary>
 public static class CdcSinkSourceVerifier
 {
-    private static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer(typeof(CdcSinkSourceVerifier));
-
     /// <summary>
     /// Connects to the source and annotates <paramref name="schema"/> in place with verification
     /// findings. Connection/provider failures are surfaced as <see cref="CdcSinkSourceSchema.Errors"/>
     /// rather than thrown, so the caller can return the partially-populated schema.
     /// </summary>
-    internal static async Task AnnotateAsync(SqlConnectionString connection, CdcSinkSourceSchema schema, CancellationToken token = default)
+    internal static async Task AnnotateAsync(SqlConnectionString connection, CdcSinkSourceSchema schema, RavenLogger logger, CancellationToken token = default)
     {
         // Reject providers we can't do CDC for before any connection work - no point creating or
         // opening a connection to a source we will not verify.
@@ -91,7 +87,7 @@ public static class CdcSinkSourceVerifier
                         break;
 
                     case "Microsoft.Data.SqlClient":
-                        await VerifySqlServerAsync(dbConnection, schema, token);
+                        await VerifySqlServerAsync(dbConnection, schema, logger, token);
                         break;
 
                     case "MySql.Data.MySqlClient":
@@ -319,7 +315,7 @@ public static class CdcSinkSourceVerifier
 
     }
 
-    private static async Task VerifySqlServerAsync(DbConnection connection, CdcSinkSourceSchema schema, CancellationToken token)
+    private static async Task VerifySqlServerAsync(DbConnection connection, CdcSinkSourceSchema schema, RavenLogger logger, CancellationToken token)
     {
         // Get database name for error messages
         string dbName;
@@ -354,14 +350,15 @@ public static class CdcSinkSourceVerifier
                 {
                     agentStatus = await cmd.ExecuteScalarAsync(token);
                 }
-                catch (SqlException e) when (e.Number is 300 or 208)
+                catch (SqlException e) when (e.Number is 300 or 297 or 208)
                 {
                     // 300: the login lacks VIEW SERVER STATE (on SQL Server 2022, VIEW SERVER PERFORMANCE STATE),
-                    // for example a db_owner-only login. 208: this engine has no sys.dm_server_services
+                    // for example a db_owner-only login. 297: the general "no permission" error, which older
+                    // SQL Server versions may send without the 300. 208: this engine has no sys.dm_server_services
                     // (documented for SQL Server only). Either way we can't check the Agent, which is fine.
                     // Anything else, such as a broken connection, fails the verification with its own error.
-                    if (Logger.IsInfoEnabled)
-                        Logger.Info($"Could not check whether SQL Server Agent is running for database '{dbName}' (SQL error {e.Number}); continuing without the Agent check.", e);
+                    if (logger.IsInfoEnabled)
+                        logger.Info($"CDC source verification could not check whether SQL Server Agent is running for source database '{dbName}' (SQL error {e.Number}); continuing without the Agent check.", e);
 
                     agentStatus = null;
                 }
