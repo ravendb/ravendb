@@ -1455,19 +1455,20 @@ public class BackupHistoryStorage
         if (taskIds.Count == 0)
             return fullBackupTicksByTask;
 
-        foreach (var result in SeekByTicks(allocator, table, ByGroupSlice, databaseName, descending: true, fromTicks: 0, toTicks: long.MaxValue))
+        foreach (var key in SeekKeysByTicks(allocator, table, ByGroupSlice, databaseName, descending: true, fromTicks: 0, toTicks: long.MaxValue))
         {
-            if ((BackupKind)BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0) != BackupKind.Full)
+            if ((BackupKind)BackupHistorySchema.ReadValue(key, positionFromEnd: 0) != BackupKind.Full)
                 continue;
 
-            var taskId = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1);
+            var taskId = BackupHistorySchema.ReadValue(key, positionFromEnd: 1);
             if (taskIds.Contains(taskId) == false || fullBackupTicksByTask.ContainsKey(taskId))
                 continue;
 
-            if (ReadStatus(result.Result.Reader) != BackupRunStatus.Completed)
+            var fullBackupTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 2);
+            if (TryReadFullBackup(allocator, table, databaseName, taskId, fullBackupTicks, out var fullBackup) == false || ReadStatus(fullBackup) != BackupRunStatus.Completed)
                 continue;
 
-            fullBackupTicksByTask.Add(taskId, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 2));
+            fullBackupTicksByTask.Add(taskId, fullBackupTicks);
             if (fullBackupTicksByTask.Count == taskIds.Count)
                 break;
         }
