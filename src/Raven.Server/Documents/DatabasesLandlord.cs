@@ -114,6 +114,7 @@ namespace Raven.Server.Documents
             internal ManualResetEventSlim AfterDatabaseRemovedFromIdle = null;
             internal bool SkipShouldContinueDisposeCheck = false;
             internal Action<string> OnRequestWaitingForDatabaseToLoad;
+            internal Action<DocumentDatabase> OnUpdateOnStateChange;
 
             internal bool HasWakeupTimer(string databaseName) =>
                 _parent._wakeupTimers.TryGetValue(databaseName, out var timer) && timer.IsValueCreated;

@@ -168,7 +168,7 @@ namespace SlowTests.Issues
         {
             using var server = GetServerWithFrequentIdleSweep();
             using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
-            var (taskId, lastFullBackup) = await RunScheduledBackupAndUnloadIdleDatabaseAsync(server, store);
+            var taskId = await StoreDocumentAndCreateBackupTaskAsync(server, store);
 
             DocumentDatabase wokenUpDatabase = null;
             using var loadStarted = new ManualResetEventSlim(false);
@@ -184,7 +184,8 @@ namespace SlowTests.Issues
 
             try
             {
-                Assert.True(loadStarted.Wait(TimeSpan.FromMinutes(2)), "The wakeup timer didn't load the database for its scheduled backup");
+                UnloadWithBackupWakeupDueNow(server, store.Database);
+                Assert.True(loadStarted.Wait(TimeSpan.FromMinutes(1)), "The wakeup timer didn't load the database for its backup");
 
                 using var requestWaiting = new ManualResetEventSlim(false);
                 landlordTesting.OnRequestWaitingForDatabaseToLoad = name =>
@@ -210,7 +211,7 @@ namespace SlowTests.Issues
                 releaseLoad.Set();
             }
 
-            await AssertScheduledBackupRanAsync(server, store.Database, taskId, lastFullBackup);
+            await AssertBackupRanAsync(server, store.Database, taskId);
 
             await AssertStaysLoadedAsync(server, store.Database, wokenUpDatabase, "a request reached it while it was loading");
         }
@@ -316,6 +317,56 @@ namespace SlowTests.Issues
             await AssertUnloadedAsync(server, store.Database);
         }
 
+        [RavenFact(RavenTestCategory.BackupExportImport)]
+        public async Task DatabaseWokenUpForBackupShouldStayLoadedUntilItsBackupTasksAreRegistered()
+        {
+            using var server = GetServerWithFrequentIdleSweep();
+            using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
+            var taskId = await StoreDocumentAndCreateBackupTaskAsync(server, store);
+
+            var landlordTesting = server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly();
+            DocumentDatabase wokenUpDatabase = null;
+            using var registrationReached = new ManualResetEventSlim(false);
+            using var releaseRegistration = new ManualResetEventSlim(false);
+            landlordTesting.OnBeforeDocumentDatabaseInitialization = database =>
+            {
+                landlordTesting.OnBeforeDocumentDatabaseInitialization = null;
+                Volatile.Write(ref wokenUpDatabase, database);
+            };
+            landlordTesting.OnUpdateOnStateChange = database =>
+            {
+                if (ReferenceEquals(database, Volatile.Read(ref wokenUpDatabase)) == false)
+                    return;
+
+                landlordTesting.OnUpdateOnStateChange = null;
+                registrationReached.Set();
+                releaseRegistration.Wait(TimeSpan.FromMinutes(1));
+            };
+
+            var unloadStarted = false;
+            try
+            {
+                UnloadWithBackupWakeupDueNow(server, store.Database);
+                Assert.True(registrationReached.Wait(TimeSpan.FromMinutes(1)), "The wakeup load didn't start registering the backup tasks");
+
+                // the backup runner of the woken up database has no tasks yet, so it has no next backup to wake it up for
+                unloadStarted = await WaitForValueAsync(() =>
+                    server.ServerStore.DatabasesLandlord.DatabasesCache.TryGetValue(store.Database, out var databaseTask) == false ||
+                    databaseTask.IsCompletedSuccessfully == false ||
+                    ReferenceEquals(databaseTask.Result, wokenUpDatabase) == false, true, timeout: 6_000);
+            }
+            finally
+            {
+                landlordTesting.OnUpdateOnStateChange = null;
+                releaseRegistration.Set();
+            }
+
+            var backupRan = await WaitForValueAsync(() =>
+                server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId)?.LastFullBackup != null, true, timeout: 60_000);
+            Assert.True(backupRan,
+                $"The backup the database was woken up for never ran: the sweep unloaded it before its backup tasks were registered = {unloadStarted}, unloaded = {IsUnloaded(server, store.Database)}, wakeup timer exists = {landlordTesting.HasWakeupTimer(store.Database)}");
+        }
+
         private RavenServer GetServerWithFrequentIdleSweep()
         {
             // the idle sweep is the one that puts a database woken up for a backup back to sleep, so it shouldn't take the default minute to run
@@ -326,51 +377,6 @@ namespace SlowTests.Issues
                     [RavenConfiguration.GetKey(x => x.Databases.FrequencyToCheckForIdle)] = "2"
                 }
             });
-        }
-
-        private async Task<(long TaskId, DateTime LastFullBackup)> RunScheduledBackupAndUnloadIdleDatabaseAsync(RavenServer server, DocumentStore store)
-        {
-            using (var session = store.OpenAsyncSession())
-            {
-                await session.StoreAsync(new User { Name = "John" }, "users/1");
-                await session.SaveChangesAsync();
-            }
-
-            var wakeupMinute = DateTime.Now.AddSeconds(90).Minute;
-            var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: $"{wakeupMinute} * * * *");
-            var taskId = await Backup.UpdateConfigAndRunBackupAsync(server, config, store);
-
-            var lastFullBackup = server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(store.Database, taskId)?.LastFullBackup;
-            Assert.NotNull(lastFullBackup);
-
-            var database = await Databases.GetDocumentDatabaseInstanceFor(server, store);
-            var nextActivity = database.PeriodicBackupRunner.GetNextIdleDatabaseActivity(store.Database);
-            Assert.Equal(IdleDatabaseActivityType.WakeUpDatabase, nextActivity?.Type);
-            Assert.True(nextActivity.DueTime > TimeSpan.FromSeconds(10).TotalMilliseconds,
-                $"The next backup is due in {nextActivity.DueTime} ms, too soon to put the database to sleep first");
-
-            var landlordTesting = server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly();
-            landlordTesting.SkipShouldContinueDisposeCheck = true;
-            try
-            {
-                server.ServerStore.TryUnloadIdleDatabase(store.Database, database);
-            }
-            finally
-            {
-                landlordTesting.SkipShouldContinueDisposeCheck = false;
-            }
-
-            Assert.True(IsUnloaded(server, store.Database), "The idle unload didn't unload the database");
-            Assert.True(landlordTesting.HasWakeupTimer(store.Database), "The idle unload didn't set a wakeup timer for the next scheduled backup");
-
-            return (taskId, lastFullBackup.Value);
-        }
-
-        private async Task AssertScheduledBackupRanAsync(RavenServer server, string databaseName, long taskId, DateTime lastFullBackupBefore)
-        {
-            var backupRan = await WaitForValueAsync(() =>
-                server.ServerStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(databaseName, taskId)?.LastFullBackup > lastFullBackupBefore, true, timeout: 120_000);
-            Assert.True(backupRan, $"The wakeup timer didn't run the scheduled backup of task '{taskId}'");
         }
 
         private async Task<long> StoreDocumentAndCreateBackupTaskAsync(RavenServer server, DocumentStore store)
@@ -406,17 +412,23 @@ namespace SlowTests.Issues
 
         private static Func<DocumentDatabase> ConfigureBackupRunnerOfNextLoadedDatabase(RavenServer server, Action<PeriodicBackupRunner.TestingStuff> configure)
         {
-            // the backup runner is created inside the database initialization, and its backups are scheduled asynchronously after it
+            // the backup tasks are registered, and their timers armed, by the first state change of the database, which runs asynchronously
+            // after its initialization, so configuring the backup runner before that state change runs it before any backup can start
             DocumentDatabase loadedDatabase = null;
             var landlordTesting = server.ServerStore.DatabasesLandlord.ForTestingPurposesOnly();
-            landlordTesting.OnBeforeDocumentDatabaseInitialization = database => loadedDatabase = database;
-            landlordTesting.AfterDatabaseInitialize = () =>
+            landlordTesting.OnBeforeDocumentDatabaseInitialization = database =>
             {
-                configure(loadedDatabase.PeriodicBackupRunner.ForTestingPurposesOnly());
-
                 // only the next load is the wakeup, a later reload must not replace the captured instance
                 landlordTesting.OnBeforeDocumentDatabaseInitialization = null;
-                landlordTesting.AfterDatabaseInitialize = null;
+                Volatile.Write(ref loadedDatabase, database);
+            };
+            landlordTesting.OnUpdateOnStateChange = database =>
+            {
+                if (ReferenceEquals(database, Volatile.Read(ref loadedDatabase)) == false)
+                    return;
+
+                landlordTesting.OnUpdateOnStateChange = null;
+                configure(database.PeriodicBackupRunner.ForTestingPurposesOnly());
             };
             return () => Volatile.Read(ref loadedDatabase);
         }

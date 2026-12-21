@@ -287,6 +287,7 @@ namespace Raven.Server.Documents
 
         internal bool CanGoBackToSleepAfterBackup() =>
             IsWokenUpForBackup &&
+            PeriodicBackupRunner.ConfigurationsLoaded &&
             PeriodicBackupRunner.HasRunningBackups() == false &&
             HasActivitySinceWokenUpForBackup() == false;
 
@@ -1720,6 +1721,8 @@ namespace Raven.Server.Documents
 
         public async Task UpdateOnStateChange(DatabaseRecord record, long index)
         {
+            ServerStore.DatabasesLandlord.ForTestingPurposes?.OnUpdateOnStateChange?.Invoke(this);
+
             SetIds(record);
             SetUnusedDatabaseIds(record);
             InitializeFromDatabaseRecord(record);
