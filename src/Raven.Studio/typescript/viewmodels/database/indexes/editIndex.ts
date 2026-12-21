@@ -67,6 +67,7 @@ import genUtils = require("common/generalUtils");
 import storeCompat = require("components/storeCompat");
 import chatbotSlice = require("components/shell/chatbot/store/chatbotSlice");
 import collectionsTracker = require("common/helpers/database/collectionsTracker");
+import accessManager = require("common/shell/accessManager");
 
 class editIndex extends shardViewModelBase {
     
@@ -374,8 +375,11 @@ class editIndex extends shardViewModelBase {
         
         return $.when<any>(super.canActivate(indexToEditName))
             .then(async () => {
-                await this.fetchDatabaseSettings();
                 const db = this.db;
+
+                if (accessManager.default.adminAccessOrAboveForDatabase(db)) {
+                    await this.fetchDatabaseSettings();
+                }
 
                 if (indexToEditName) {
                     const canActivateResult = $.Deferred<canActivateResultDto>();

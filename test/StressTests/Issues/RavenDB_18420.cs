@@ -73,9 +73,11 @@ public class RavenDB_18420 : RavenTestBase
                 Assert.True(mre.Wait(TimeSpan.FromSeconds(65)));
                 server.ServerStore.DatabasesLandlord._databaseSemaphore = old_databaseSemaphore;
                 server.ServerStore.DatabasesLandlord._concurrentDatabaseLoadTimeout = old_concurrentDatabaseLoadTimeout;
-                server.ServerStore.DatabasesLandlord._dueTimeOnRetry = old_dueTimeOnRetry;
 
+                // the mre is set before the retry delay is calculated from _dueTimeOnRetry, so restoring it here
+                // could schedule the retry with the default 60-120 seconds delay instead of 5-10 seconds
                 Assert.True(idleRemovedSignal.Wait(TimeSpan.FromSeconds(65)));
+                server.ServerStore.DatabasesLandlord._dueTimeOnRetry = old_dueTimeOnRetry;
                 // db should wake up after dueTimeOnRetry is hit
                 Assert.Equal(0, WaitForValue(() => server.ServerStore.IdleDatabases.Count, 0, interval: 333));
 

@@ -78,6 +78,93 @@ export const ImportConfiguration: Story = {
     },
 };
 
+const sqlServerStackFrames = [
+    "System.Net.Dns.GetHostEntryOrAddressesCore(String hostName, Boolean justAddresses, AddressFamily addressFamily, Nullable`1 activityOrDefault)",
+    "System.Net.Dns.GetHostAddresses(String hostNameOrAddress, AddressFamily family)",
+    "Microsoft.Data.SqlClient.ManagedSni.SniCommon.GetDnsIpAddresses(String serverName)",
+    "Microsoft.Data.SqlClient.ManagedSni.SniTcpHandle.Connect(String serverName, Int32 port, TimeSpan timeout, SqlConnectionIPAddressPreference ipPreference)",
+    "Microsoft.Data.SqlClient.ManagedSni.SniTcpHandle..ctor(String serverName, Int32 port, Int64 timerExpire, Boolean parallel, SqlConnectionIPAddressPreference ipPreference, String cachedFQDN)",
+    "Microsoft.Data.SqlClient.ManagedSni.SniProxy.CreateTcpHandle(DataSource details, Int64 timerExpire, Boolean parallel, SqlConnectionIPAddressPreference ipPreference)",
+    "Microsoft.Data.SqlClient.ManagedSni.SniProxy.CreateConnectionHandle(String fullServerName, Int64 timerExpire, Byte[]& instanceName, Boolean flushCache, Boolean async)",
+    "Microsoft.Data.SqlClient.Connection.TdsConnectionHandle.Connect(ServerInfo serverInfo, TimeoutTimer timeout, Boolean ignoreSniOpenTimeout)",
+    "Microsoft.Data.SqlClient.SqlInternalConnectionTds.AttemptOneLogin(ServerInfo serverInfo, String newPassword, SecureString newSecurePassword, TimeoutTimer timeout)",
+    "Microsoft.Data.SqlClient.SqlInternalConnectionTds.LoginNoFailover(ServerInfo serverInfo, String newPassword, SecureString newSecurePassword, Boolean redirectedUserInstance, SqlConnectionString connectionOptions, SqlCredential credential, TimeoutTimer timeout)",
+    "Microsoft.Data.SqlClient.SqlInternalConnectionTds.OpenLoginEnlist(TimeoutTimer timeout, SqlConnectionString connectionOptions, SqlCredential credential, String newPassword, SecureString newSecurePassword, Boolean redirectedUserInstance)",
+    "Microsoft.Data.SqlClient.SqlConnection.OpenAsync(CancellationToken cancellationToken)",
+    "Raven.Server.Documents.ETL.Providers.SQL.RelationalWriters.SqlConnectionFactory.OpenAsync(String connectionString, CancellationToken token)",
+    "Raven.Quill.Wizard.SourceConnector.ConnectAsync(ConnectRequest request, CancellationToken token)",
+];
+
+const importConnectFailureHandlers = {
+    setup: [
+        setupMocks.connect({
+            success: false,
+            errors: [
+                {
+                    message:
+                        "Could not connect to the source database. Check that the host and port are reachable, " +
+                        "the database name is correct, and the credentials are valid. " +
+                        "A network-related or instance-specific error occurred while establishing a connection to SQL Server. " +
+                        "The server was not found or was not accessible. Verify that the instance name is correct and that " +
+                        "SQL Server is configured to allow remote connections. (provider: TCP Provider, error: 35 - An internal exception was caught)",
+                    details: [
+                        "Microsoft.Data.SqlClient.SqlException (0x80131904): A network-related or instance-specific error occurred " +
+                            "while establishing a connection to SQL Server. The server was not found or was not accessible.",
+                        " ---> System.Net.Sockets.SocketException (00000005, 0xFFFDFFFF): Name or service not known",
+                        ...sqlServerStackFrames.map((frame) => `   at ${frame}`),
+                        "   --- End of inner exception stack trace ---",
+                        ...sqlServerStackFrames.map((frame) => `   at ${frame}`),
+                    ].join("\n"),
+                },
+            ],
+        }),
+        ...defaultApiMocks.setup,
+    ],
+};
+
+const importConfigFile = new File(
+    [
+        JSON.stringify({
+            provider: "SqlClient",
+            connectionString: "Server=wrong-instance-name,1433;Database=Northwind;User Id=sa;Password=secret",
+            tables: [{ sourceTableSchema: "dbo", sourceTableName: "Orders", name: "Orders" }],
+        }),
+    ],
+    "Quill-app-config.json",
+    { type: "application/json" },
+);
+
+export const ImportConnectionErrorDetails: Story = {
+    parameters: { msw: mockHandlers(importConnectFailureHandlers) },
+    render: () => <AppWizardAtStep initialStep="externalConnection" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const body = within(canvasElement.ownerDocument.body);
+
+        await userEvent.click(canvas.getByRole("button", { name: /import configuration/i }));
+
+        const dialog = await body.findByRole("dialog", { name: /import configuration/i });
+        const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]');
+
+        expect(fileInput).not.toBeNull();
+        await userEvent.upload(fileInput!, importConfigFile);
+
+        const alert = await within(dialog).findByRole("alert");
+
+        await userEvent.click(within(alert).getByRole("button", { name: /show details/i }));
+
+        const details = await within(alert).findByText(/Microsoft\.Data\.SqlClient\.SqlException/);
+        const detailsBlock = details.closest("pre")!;
+
+        const windowHeight = canvasElement.ownerDocument.documentElement.clientHeight;
+
+        await waitFor(() => expect(detailsBlock.scrollHeight).toBeGreaterThan(detailsBlock.clientHeight));
+        expect(dialog.scrollHeight).toBeLessThan(windowHeight);
+        expect(dialog.scrollHeight).toBeLessThanOrEqual(dialog.clientHeight);
+        expect(alert.scrollHeight).toBeLessThanOrEqual(alert.clientHeight);
+    },
+};
+
 const connectFailureHandlers = {
     setup: [
         setupMocks.connect({

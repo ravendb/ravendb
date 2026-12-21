@@ -413,7 +413,7 @@ namespace Voron.Data.RawData
             var firstPage = rawDataSectionPageHeader->PageNumber;
             var numberOfPages = rawDataSectionPageHeader->NumberOfPages;
 
-            for (var i = 0; i < numberOfPages; i++)
+            for (var i = 0; i < numberOfPages + 1; i++) // +1 for the header page
             {
                 _llt.FreePage(firstPage + i);
             }
