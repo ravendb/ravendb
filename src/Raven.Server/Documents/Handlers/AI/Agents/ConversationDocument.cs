@@ -191,31 +191,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
-    /// Whether the named message is preceded by the conversation's opening and nothing else - no
-    /// earlier question, and no gap in the numbers where trimming took one away. Without a snapshot
-    /// that is the only state a rewind can come back to.
-    /// </summary>
-    public bool OnlyTheOpeningComesBefore(long seq)
-    {
-        if (Messages.Count == 0 || Messages[0].TryGet(SeqProperty, out long firstSeq) == false)
-            return false;
-
-        for (int i = 0; i < Messages.Count; i++)
-        {
-            if (Messages[i].TryGet(SeqProperty, out long messageSeq) == false || messageSeq != firstSeq + i)
-                return false;
-
-            if (messageSeq == seq)
-                return i > 0; // nothing comes before the conversation's first message
-
-            if (IsTheUsers(Messages[i]) && OpensTheConversation(Messages[i]) == false)
-                return false;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// The index after what the conversation opens with: its system prompt and, when the agent has
     /// parameters the model is told about, the block describing them. Everything a conversation holds
     /// before it is asked anything.
@@ -240,8 +215,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
-    /// Callers must have established that only the opening comes before <paramref name="seq"/>;
-    /// this does not check.
+    /// Back to where the conversation's first question was asked, which is everything standing before
+    /// it: what the agent opens with, and whatever initial context it ran. The one state no revision
+    /// holds, which is why trimming is not allowed to take the opening away.
     /// </summary>
     public void TakeBackToTheOpening(long seq)
     {
@@ -253,6 +229,10 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         }
 
         Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
+
+        // history documents are written by trimming, which happens inside a turn: at the opening the
+        // conversation had none, and leaving them named would read the cut messages back in
+        LinkedConversations.Clear();
         OpenActionCalls.Clear();
         SubConversationIds.Clear();
         CurrentUsage = new AiUsage();

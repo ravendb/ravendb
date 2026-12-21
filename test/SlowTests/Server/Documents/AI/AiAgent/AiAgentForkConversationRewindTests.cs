@@ -276,7 +276,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B17_ARewindIntoATurnThatWasTrimmedAway_IsRefused()
+        public async Task B17_AForkAtTheFirstQuestionOfATrimmedConversation_CopiesItsOpening()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -290,10 +290,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
-            // the first question's point is the opening, and the trim took the path back to it into history
+            // the trim takes the question into history but leaves the opening where it is, so the
+            // state the question was asked in is still there to copy
             var lastQuestion = await TheLastQuestionAsync(store, "chats/1");
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.ForkConversationAsync("chats/1", lastQuestion, "copy/1"));
-            Assert.Contains("no longer holds", ex.Message);
+            await store.AI.ForkConversationAsync("chats/1", lastQuestion, "copy/1");
+
+            var messages = (JArray)GetDocumentAsJObject(store, "copy/1")[nameof(ConversationDocument.Messages)];
+            Assert.Single(messages);
+            Assert.Equal("system", messages[0]["role"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -814,35 +818,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B33_ARewindToTheFirstQuestionOfATrimmedConversation_IsRefused()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var agent = CreateTestAgent();
-            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
-            {
-                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
-                History = new AiAgentHistoryConfiguration()
-            };
-
-            for (int i = 1; i <= 4; i++)
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
-
-            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
-
-            var before = await GetDetailedMessagesAsync(store, "chats/1");
-            var firstQuestion = before.Messages.First(m => m.Role == AiMessageRole.User);
-
-            // the first question's point is the opening, and the trim took the path back to it into history
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1")));
-
-            Assert.Contains("no longer holds", ex.Message);
-            Assert.Equal(before.Messages.Count, (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Count);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task B34_AConversationWhoseParametersAreNotSentToTheModel_StillComesBackToItsOpening()
         {
             using var store = GetDocumentStore();
@@ -1081,7 +1056,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B44_ARewindToAQuestionASummaryTookAway_IsRefusedRatherThanEmptyingTheDocument()
+        public async Task B44_ARewindToAQuestionASummaryTookAway_TakesTheConversationBackToItsOpening()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1093,17 +1068,17 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            // the summary takes the question away and leaves its number behind as a gap, so the live
-            // document no longer holds what came before it
+            // the summary takes the question away and leaves the opening it was asked at, numbered as
+            // it always was, which is what coming back to the first question needs
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
 
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
+            await store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1"));
 
-            Assert.Contains("no longer holds", ex.Message);
-            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Single(messages);
+            Assert.Equal("system", messages[0]["role"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1220,7 +1195,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B48_ACutToAnOpeningTheConversationNoLongerHolds_IsRefusedInsideTheTransaction()
+        public async Task B48_ARewindToTheFirstQuestion_SurvivesTheTrimmingThatTookItAway()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1228,22 +1203,25 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agent = CreateTestAgent();
             agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
             {
-                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 }
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+                History = new AiAgentHistoryConfiguration()
             };
 
             for (int i = 1; i <= 3; i++)
-                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: false, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
 
-            // the endpoint resolves the point on the version it read, and the command is what refuses
-            // a cut the live document can no longer carry out - whether trimming or a turn took it away
-            var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
-            var cmd = new ForkConversationCommand(database, "chats/1", "chats/1", new List<SnapshotRevisionEntry>(),
-                expectedChangeVector: null, rewindFromSeq: question.Seq);
+            // the question itself is in a history document by now; what it was asked at - the opening -
+            // is still in the live one, because trimming is not allowed to take that
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
+            Assert.Contains("turn 1", firstQuestion.Content);
 
-            var ex = await Assert.ThrowsAsync<BadRequestException>(() => database.TxMerger.Enqueue(cmd));
-            Assert.Contains("no longer holds", ex.Message);
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
 
-            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Single(messages);
+            Assert.Equal("system", messages[0]["role"]?.ToString());
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 0, "back at the opening");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1271,33 +1249,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(before.Count, after.Count);
             Assert.Contains(after, m => m.Content?.Contains("turn 1") == true);
             Assert.Contains(after, m => m.Content?.Contains("turn 2") == true);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B50_ARewindToAMessageNothingComesBefore_IsRefused()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-
-            // a conversation document can be written by hand, and then its first message is whatever
-            // was put there - cutting at it would leave nothing at all
-            using (var session = store.OpenSession())
-            {
-                var conversation = session.Load<JObject>("chats/1");
-                ((JArray)conversation[nameof(ConversationDocument.Messages)]).RemoveAt(0);
-                session.SaveChanges();
-            }
-
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            var question = messages.Single(m => m.Role == AiMessageRole.User);
-
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
-
-            Assert.Contains("no longer holds", ex.Message);
-            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
