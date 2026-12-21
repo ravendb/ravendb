@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Amazon.SQS;
+using Amazon.SQS.Model;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.ETL;
 using Raven.Client.Documents.Operations.ETL.Queue;
@@ -14,11 +15,17 @@ namespace SlowTests.Server.Documents.ETL.Queue.AmazonSqs;
 
 public class AmazonSqsEtlTestBase : QueueEtlTestBase
 {
+    private readonly HashSet<string> _definedQueues = new();
+
     public AmazonSqsEtlTestBase(ITestOutputHelper output) : base(output)
     {
+        // the emulator is shared, so queue names must not collide with other tests or other test runs
+        QueueNameSuffix = Guid.NewGuid().ToString("N");
     }
 
-    protected string OrdersQueueName => "Orders";
+    protected string QueueNameSuffix { get; }
+
+    protected string OrdersQueueName => "Orders" + QueueNameSuffix;
 
     protected readonly string[] DefaultCollections = { "orders" };
 
@@ -35,7 +42,7 @@ for (var i = 0; i < this.OrderLines.length; i++) {
     var line = this.OrderLines[i];
     orderData.TotalCost += line.Cost*line.Quantity;    
 }
-loadToOrders" + @"(orderData, {
+loadToOrders" + QueueNameSuffix + @"(orderData, {
                                                             Id: id(this),                                                            
                                                             Type: 'com.github.users',
                                                             Source: '/registrations/direct-signup'
@@ -69,6 +76,15 @@ output('test output')";
             SkipAutomaticQueueDeclaration = skipAutomaticQueueDeclaration
         };
 
+        foreach (var queue in transformation.GetCollectionsFromScript())
+            _definedQueues.Add(queue);
+
+        if (config.Queues != null)
+        {
+            foreach (var queue in config.Queues)
+                _definedQueues.Add(queue.Name);
+        }
+
         Etl.AddEtl(store, config,
             new QueueConnectionString
             {
@@ -97,13 +113,22 @@ output('test output')";
 
     private void CleanupQueues()
     {
-        IAmazonSQS queueClient = CreateQueueClient();
-        
-        var queues = AsyncHelpers.RunSync(() => queueClient.ListQueuesAsync("")).QueueUrls;
-        
-        foreach (var queue in queues)
+        if (_definedQueues.Count == 0)
+            return;
+
+        using IAmazonSQS queueClient = CreateQueueClient();
+
+        foreach (var queueName in _definedQueues)
         {
-            AsyncHelpers.RunSync(() => queueClient.DeleteQueueAsync(queue));
+            try
+            {
+                var queueUrl = AsyncHelpers.RunSync(() => queueClient.GetQueueUrlAsync(queueName)).QueueUrl;
+                AsyncHelpers.RunSync(() => queueClient.DeleteQueueAsync(queueUrl));
+            }
+            catch (QueueDoesNotExistException)
+            {
+                // queue may have never been created (e.g. configuration error tests) - ignore
+            }
         }
     }
 
