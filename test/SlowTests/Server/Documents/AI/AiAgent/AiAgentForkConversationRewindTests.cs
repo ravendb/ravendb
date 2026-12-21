@@ -774,7 +774,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var transcript = await GetDetailedMessagesAsync(store, "chats/1");
             var messages = transcript.Messages;
 
-            // and the transcript says so: no message carries a point
             Assert.DoesNotContain(transcript.Messages, m => m.HasPoint);
 
             var questionOfTurnTwo = messages[^2];

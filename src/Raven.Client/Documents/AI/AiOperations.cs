@@ -237,9 +237,8 @@ public class AiOperations
     /// </param>
     /// <param name="seq">
     /// The question to copy the conversation as it stood when that question was asked, named by its
-    /// <see cref="AiConversationMessage.Seq"/>. It has to be one of the user's own, and the
-    /// conversation has to keep points at all - see
-    /// <see cref="AiConversationMessagesResult.SnapshotEachTurn"/>.
+    /// <see cref="AiConversationMessage.Seq"/>. It has to be one of the user's own, and to carry a
+    /// point - see <see cref="AiConversationMessage.HasPoint"/>.
     /// </param>
     /// <param name="expectedChangeVector">
     /// Concurrency guard for the target conversation document, with the three meanings a change
@@ -276,9 +275,9 @@ public class AiOperations
     /// Takes the conversation back to the state the named message was written into: that message and
     /// everything after it are discarded, along with the sub-conversations and attachments that came
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
-    /// With no earlier point the rewind is refused, unless the conversation still holds every message
-    /// before the named one, which takes it back to its opening. A conversation created without
-    /// <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps no points and is always refused.
+    /// Naming the conversation's first question takes it back to its opening. A conversation created
+    /// without <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps no points and is
+    /// always refused.
     /// </summary>
     /// <remarks>
     /// Coming back to a point restores the state whole, numbering included, so a number read before a

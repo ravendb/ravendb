@@ -114,7 +114,7 @@ public class AiConversationMessage : IDynamicJson
     /// Whether this message carries a point: the state the conversation stood at when it was asked.
     /// Name its <see cref="Seq"/> to <c>RewindConversationAsync</c> or <c>ForkConversationAsync</c> to
     /// come back to that state. Only a question of the user's carries one, and only in a conversation
-    /// created with <see cref="AI.AiConversationCreationOptions.SnapshotEachTurn"/>.
+    /// created with <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/>.
     /// </summary>
     public bool HasPoint { get; set; }
 

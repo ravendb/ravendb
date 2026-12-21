@@ -4,7 +4,6 @@ using System.Text;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
-using Raven.Client.Exceptions;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
@@ -27,13 +26,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly DocumentsStorage _storage;
         private readonly ConversationDocument _conversation;
 
-        /// <summary>The document read from: the live conversation, or the revision the point names.</summary>
         private readonly Document _document;
 
-        /// <summary>
-        /// The question named is the conversation's first, so what is collected is the opening, cut out
-        /// of the live document rather than read from a revision.
-        /// </summary>
+        /// <summary>The question named is the conversation's first: no revision holds that state, so the opening is cut out of the live document.</summary>
         private readonly bool _rebuildTheOpening;
 
         private readonly long? _seq;
@@ -121,8 +116,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 ? document.Data
                 : ForkConversationCommand.AdjustDocumentIds(context, document.Data, pointTakenFrom, pointInConversationId);
 
-            // Intentionally not catching exceptions here — if the document is not a valid conversation
-            // (wrong format, missing fields, corrupted), we want to surface a clear error to the caller.
             // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
             // so we borrow the source array reference instead of paying for a full-array clone.
             var conversation = ConversationDocument.ToDocument(conversationId, content, maxModelIterationsPerCall: 0, cloneMessages: false);
@@ -145,7 +138,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             {
                 var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
 
-                // an inherited point names the revisions of the conversation it was taken from, under its ids
                 if (revision != null &&
                     string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
                         StringComparison.OrdinalIgnoreCase))
@@ -157,14 +149,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return null;
         }
 
-        /// <summary>The conversation the messages are collected from, which carries what the response says about it.</summary>
         public ConversationDocument Conversation => _conversation;
 
-        /// <summary>
-        /// What hangs on the conversation where it is read: a revision keeps the names in its metadata,
-        /// the live document has them in storage, and coming back to the opening takes them with it,
-        /// the way the rewind does.
-        /// </summary>
+        /// <summary>Coming back to the opening takes the attachments with it, the way the rewind does.</summary>
         public List<string> Attachments =>
             _seq.HasValue == false
                 ? ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_database, _context, _conversation.Id)

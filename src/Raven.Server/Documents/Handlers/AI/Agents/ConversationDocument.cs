@@ -122,7 +122,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         Messages[0] = context.ReadObject(systemPrompt, "system/msg");
     }
 
-    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, bool resetRemainingToolIterations, int maxModelIterationsPerCall)
+    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, int maxModelIterationsPerCall)
     {
         if (Messages.Count > 0)
             throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
@@ -144,9 +144,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
                 [OpeningProperty] = true
             }, "system/msg"), usage: null);
         }
-
-        if (resetRemainingToolIterations == false)
-            return;
 
         RemainingToolIterations = maxModelIterationsPerCall;
     }
@@ -244,9 +241,6 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     /// The index after what the conversation opens with: its system prompt, the block describing the
     /// parameters the model is told about, and whatever the agent ran before it was asked anything.
     /// </summary>
-    public int WhereTheOpeningEnds() => WhereTheOpeningEnds(Messages);
-
-    /// <inheritdoc cref="WhereTheOpeningEnds()"/>
     public static int WhereTheOpeningEnds(MessagesList messages)
     {
         var afterTheOpening = messages.Count == 0 ? 0 : 1;
@@ -256,10 +250,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return afterTheOpening;
     }
 
-    /// <summary>Drops everything the conversation was asked and answered, keeping what it opened with.</summary>
     public void KeepOnlyTheOpening()
     {
-        var afterTheOpening = WhereTheOpeningEnds();
+        var afterTheOpening = WhereTheOpeningEnds(Messages);
         Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
     }
 

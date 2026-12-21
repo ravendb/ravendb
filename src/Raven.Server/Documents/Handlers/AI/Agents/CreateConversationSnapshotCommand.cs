@@ -182,6 +182,7 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         }
     }
 }
+
 /// <summary>
 /// "{conversation ID}.{revision keys}": each revision is referenced by its primary key in base64url (32 characters),
 /// the root conversation's revision first. Base64url has no '.', so the token splits at its last '.'.

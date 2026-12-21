@@ -137,7 +137,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
             _theTurnTakesAPoint = _document.SnapshotEachTurn;
 
-            _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
+            _document.Initialize(context, _configuration, _maxModelIterationsPerCall);
 
             var theOpeningEndedHere = _document.Messages.Count;
             if (_document.InitialOperations(context, _configuration) is { } queries)
@@ -703,11 +703,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 var afterTheOpening = ConversationDocument.WhereTheOpeningEnds(_document.Messages);
 
                 var truncateCount = _document.Messages.Count - reduction.Truncate.MessagesLengthAfterTruncate;
-                truncateCount = int.Min(truncateCount, _document.Messages.Count - afterTheOpening); // prevent System.ArgumentException (out of bounds)
 
                 // Avoid splitting a tool call group (assistant with tool_calls + subsequent tool responses).
                 // If the cut point lands inside a group, advance past the tool responses to keep the group together.
-                int cutIndex = afterTheOpening + truncateCount; // first message to keep
+                int cutIndex = afterTheOpening + truncateCount;
                 while (cutIndex < _document.Messages.Count)
                 {
                     var msg = _document.Messages[cutIndex];
@@ -721,7 +720,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                         break;
                 }
 
-                truncateCount = int.Min(truncateCount, _document.Messages.Count - afterTheOpening);
                 if (truncateCount > 0)
                 {
                     var chatBefore = reduction.History == null ? null : _document.ToHistoryBlittable(context, _configuration, historyExpiration);
@@ -771,7 +769,6 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (messages.Count <= afterTheOpening)
             return;
 
-        // Never remove what the conversation opens with
         if (truncateCount >= messages.Count - afterTheOpening)
         {
             messages.RemoveRange(afterTheOpening, messages.Count - afterTheOpening);

@@ -187,7 +187,7 @@ public class RavenDB_27289(ITestOutputHelper output) : RavenTestBase(output)
             var conversation = new ConversationDocument(agent.Identifier, parameters: null);
 
             Assert.Throws<MissingAiAgentParameterException>(
-                () => conversation.Initialize(context, agent, resetRemainingToolIterations: true, maxModelIterationsPerCall: 4));
+                () => conversation.Initialize(context, agent, maxModelIterationsPerCall: 4));
         }
     }
 
