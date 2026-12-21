@@ -556,6 +556,8 @@ namespace TypingsGenerator
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy));
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy));
             scripter.AddType(typeof(Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType));
+            scripter.AddType(typeof(Raven.Server.ServerWide.Backups.Upcoming.UpcomingBackups));
+            scripter.AddType(typeof(Raven.Server.ServerWide.Backups.Upcoming.UpcomingBackupsTimeline));
 
             // ongoing tasks - subscription
             scripter.AddType(typeof(OngoingTaskSubscription));
