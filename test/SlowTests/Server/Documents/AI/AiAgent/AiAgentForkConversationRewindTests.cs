@@ -1082,31 +1082,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B67_ATranscriptOfASummarisedConversation_ComesBackInOrder()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var agent = CreateTestAgent();
-            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
-            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
-            {
-                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
-                History = new AiAgentHistoryConfiguration()
-            };
-            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
-
-            // the opening keeps the numbers it was given, and the history copy holds those messages too;
-            // whichever copy the reader takes, the transcript it returns is oldest first
-            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-
-            Assert.Equal(messages.Select(m => m.Seq).OrderBy(seq => seq), messages.Select(m => m.Seq));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
         public async Task B66_ARewindToTheFirstQuestion_KeepsTheInitialContextThroughTrimming()
         {
             using var store = GetDocumentStore();
@@ -1151,6 +1126,59 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Contains("Jane", after.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B67_ATranscriptOfASummarisedConversation_ComesBackInOrder()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // the opening keeps the numbers it was given, and the history copy holds those messages too;
+            // whichever copy the reader takes, the transcript it returns is oldest first
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            Assert.Equal(messages.Select(m => m.Seq).OrderBy(seq => seq), messages.Select(m => m.Seq));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B68_ASummaryBringsTheAgentsPromptUpToDate_WithoutRenumberingTheOpening()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = new AiAgentConfiguration("test-agent", "fake-connection", "the prompt it was created with")
+            {
+                SampleObject = "{\"Answer\":\"response\"}",
+                ChatTrimming = new AiAgentChatTrimmingConfiguration
+                {
+                    Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                    History = new AiAgentHistoryConfiguration()
+                }
+            };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+
+            // the opening is kept through a summary rather than written again, and writing it again is
+            // what used to carry an edited prompt into a conversation already under way
+            agent.SystemPrompt = "the prompt as it reads now";
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent);
+
+            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Contains("the prompt as it reads now", messages[0]["content"]?.ToString());
+            Assert.Equal(1, messages[0][ConversationDocument.SeqProperty]?.Value<long>());
         }
 
         [RavenFact(RavenTestCategory.Ai)]

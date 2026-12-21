@@ -54,11 +54,12 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     public HashSet<string> SubConversationIds = new (StringComparer.OrdinalIgnoreCase);
 
-    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, bool resetRemainingToolIterations, int maxModelIterationsPerCall)
+    /// <summary>
+    /// The agent's parameters that go to the model, the conversation's own among them. A parameter the
+    /// agent declares and the conversation was not given is missing, and the conversation cannot run.
+    /// </summary>
+    private List<AiAgentParameter> TheParametersTheModelIsToldAbout(AiAgentConfiguration configuration)
     {
-        if (Messages.Count > 0)
-            throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
-
         List<AiAgentParameter> modelParameters = [];
         var configParams = configuration.Parameters ?? [];
 
@@ -90,17 +91,48 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             }
         }
 
+        return modelParameters;
+    }
 
+    /// <summary>
+    /// The system prompt as the agent reads now, with the description of the parameters the model is
+    /// told about. A conversation is given it when it is created and again when it is summarised, so
+    /// an agent whose prompt was edited reaches the conversations already under way.
+    /// </summary>
+    private string TheSystemPrompt(AiAgentConfiguration configuration, List<AiAgentParameter> modelParameters)
+    {
         var promptMessage = configuration.SystemPrompt;
         if (TryCreateParameterDescriptionMessage(modelParameters, out string message))
-        {
             promptMessage += "\n" + message;
-        }
+
+        return promptMessage;
+    }
+
+    /// <summary>Rewrites the system prompt in place, keeping the number and the date it was given.</summary>
+    public void RefreshTheSystemPrompt(JsonOperationContext context, AiAgentConfiguration configuration)
+    {
+        if (Messages.Count == 0)
+            return;
+
+        var systemPrompt = Messages[0];
+        systemPrompt.Modifications ??= new DynamicJsonValue(systemPrompt);
+        systemPrompt.Modifications[ChatCompletionClient.Constants.RequestFields.Content] =
+            TheSystemPrompt(configuration, TheParametersTheModelIsToldAbout(configuration));
+
+        Messages[0] = context.ReadObject(systemPrompt, "system/msg");
+    }
+
+    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, bool resetRemainingToolIterations, int maxModelIterationsPerCall)
+    {
+        if (Messages.Count > 0)
+            throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
+
+        var modelParameters = TheParametersTheModelIsToldAbout(configuration);
 
         AddMessage(context, context.ReadObject(new DynamicJsonValue
         {
             [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleSystemValue,
-            [ChatCompletionClient.Constants.RequestFields.Content] = promptMessage
+            [ChatCompletionClient.Constants.RequestFields.Content] = TheSystemPrompt(configuration, modelParameters)
         }, "system/msg"), usage: null);
 
         if (modelParameters.Count > 0)

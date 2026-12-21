@@ -908,6 +908,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         // the conversation's first question comes back to, and a fresh one would carry numbers of its own
         oldChat.KeepOnlyTheOpening();
 
+        // writing it again is what used to bring an edited agent prompt into a conversation already
+        // under way, and that is worth keeping
+        oldChat.RefreshTheSystemPrompt(context, configuration);
+
         oldChat.AddMessage(context,
             context.ReadObject(
                 new DynamicJsonValue
