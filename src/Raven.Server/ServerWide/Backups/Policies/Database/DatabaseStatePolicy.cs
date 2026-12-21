@@ -20,26 +20,48 @@ public class DatabaseStatePolicy : IDatabaseBackupPolicy
 
         using (var rawRecord = serverStore.Cluster.ReadRawDatabaseRecord(context, backupState.OriginalDatabaseName))
         {
-            if (rawRecord == null)
+            var blockingState = GetBlockingState(rawRecord);
+            switch (blockingState)
             {
-                reason = null;
-                return true;
-            }
+                case BlockingState.None:
+                    break;
 
-            if (rawRecord.IsDisabled)
-            {
-                reason = "The database is disabled.";
-                return false;
-            }
+                case BlockingState.DatabaseDisabled:
+                    reason = "The database is disabled.";
+                    return false;
 
-            if (rawRecord.DatabaseState == DatabaseStateStatus.RestoreInProgress)
-            {
-                reason = "The database is being restored.";
-                return false;
+                case BlockingState.RestoreInProgress:
+                    reason = "The database is being restored.";
+                    return false;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(blockingState), blockingState,
+                        $"Unknown database blocking state '{blockingState}' of {backupState}");
             }
         }
 
         reason = null;
         return true;
+    }
+
+    internal static BlockingState GetBlockingState(RawDatabaseRecord rawRecord)
+    {
+        if (rawRecord == null)
+            return BlockingState.None;
+
+        if (rawRecord.IsDisabled)
+            return BlockingState.DatabaseDisabled;
+
+        if (rawRecord.DatabaseState == DatabaseStateStatus.RestoreInProgress)
+            return BlockingState.RestoreInProgress;
+
+        return BlockingState.None;
+    }
+
+    internal enum BlockingState
+    {
+        None,
+        DatabaseDisabled,
+        RestoreInProgress
     }
 }

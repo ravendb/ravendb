@@ -304,6 +304,8 @@ namespace Raven.Server.Documents.PeriodicBackup
 
                     var historyEntry = new BackupHistoryEntry(runningBackupStatus, _taskName, _trigger, skipped);
                     BackupHistoryStorage.UpdateBackupHistory(Database.Name, Database.ServerStore, runningBackupStatus.TaskId, historyEntry, BackupResult, _onProgress, _logger, TaskCancelToken);
+                    if (historyEntry.Status == BackupRunStatus.Completed)
+                        backupState?.DurationAverages.Add(historyEntry.BackupType, new BackupDuration(historyEntry.BackupKind, historyEntry.CreatedAt, historyEntry.DurationInMs.Value));
 
                     if (_forTestingPurposes != null &&
                         _forTestingPurposes.DatabaseTestingStuffInternals != null &&

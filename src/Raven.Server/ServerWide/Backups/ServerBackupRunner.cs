@@ -37,7 +37,7 @@ using Exception = System.Exception;
 
 namespace Raven.Server.ServerWide.Backups;
 
-public class ServerBackupRunner : IDisposable
+public partial class ServerBackupRunner : IDisposable
 {
 
     private readonly ServerStore _serverStore;
@@ -69,6 +69,7 @@ public class ServerBackupRunner : IDisposable
     public ConcurrentBackupsCounter ConcurrentBackups { get; private set; }
 
     private readonly ConcurrentDictionary<string, IdleDatabaseSnapshot> _idleDatabases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _disableOngoingTasksMarkers = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<string, long> _databasesToTrackAgain = new(StringComparer.OrdinalIgnoreCase);
 
@@ -85,6 +86,7 @@ public class ServerBackupRunner : IDisposable
 
         Decisions.Start();
         ConcurrentBackups.RunningBackupsChanged += OnRunningBackupsChanged;
+        _serverStore.DatabasesLandlord.OnDatabaseLoaded += OnDatabaseLoaded;
 
         _serverHealthPolicies =
         [
@@ -240,9 +242,9 @@ public class ServerBackupRunner : IDisposable
             return;
         }
 
+        var startTimeInUtc = BackupUtils.GetBackupStartTime(now, nextBackup.DateTime, _serverStore.Configuration.Backup.BackupRunnerFrequency.AsTimeSpan);
+        backupState.RunningStart = new RunningBackupStart(now, nextBackup.IsFull, startTimeInUtc);
         backupState.ResetCancelReason();
-
-        var startTimeInUtc = now - nextBackup.DateTime > _serverStore.Configuration.Backup.BackupRunnerFrequency.AsTimeSpan ? now : nextBackup.DateTime;
 
         _ = Task.Run(async () =>
         {
@@ -309,6 +311,7 @@ public class ServerBackupRunner : IDisposable
                 isFullBackup = true;
 
             backupState.StartTimeInUtc = startTimeInUtc;
+            backupState.RunningStart = backupState.RunningStart with { IsFull = isFullBackup };
 
             var backupTypeText = GetBackupTypeText(isFullBackup, backupState.Configuration.BackupType);
 
@@ -447,6 +450,7 @@ public class ServerBackupRunner : IDisposable
                 backupState.RunningTask = null;
                 backupState.RunningBackupStatus = null;
                 backupState.RunningCancel = null;
+                backupState.RunningStart = null;
             }
         }
 
@@ -515,9 +519,12 @@ public class ServerBackupRunner : IDisposable
             throw;
         }
 
+        var startedAtUtc = SystemTime.UtcNow;
+        var backupTimeUtc = startTimeUtc ?? startedAtUtc;
+        backupState.RunningStart = new RunningBackupStart(startedAtUtc, isFullBackup, backupTimeUtc);
         backupState.ResetCancelReason();
 
-        if (StartBackup(database, backupState, isFullBackup, startTimeUtc ?? SystemTime.UtcNow, operationId, isBackupNow: true) == false)
+        if (StartBackup(database, backupState, isFullBackup, backupTimeUtc, operationId, isBackupNow: true) == false)
             throw new InvalidOperationException($"Backup task id: {taskId} was disabled or removed while its backup was starting");
 
         return operationId;
@@ -896,6 +903,7 @@ public class ServerBackupRunner : IDisposable
                 TaskId = newConfiguration.TaskId,
                 BackupType = newConfiguration.BackupType
             };
+            existingBackupState.DurationAverages.Reset(newConfiguration.BackupType);
         }
 
         switch (taskState)
@@ -1202,6 +1210,7 @@ public class ServerBackupRunner : IDisposable
 
         BackupsPerDatabasePerTaskId.TryRemove(new KeyValuePair<string, ConcurrentDictionary<long, DatabaseBackupState>>(trackedName, backupStates));
         _idleDatabases.TryRemove(trackedName, out _);
+        _disableOngoingTasksMarkers.TryRemove(trackedName, out _);
     }
 
     public RunningBackup OnGoingBackup(string databaseName, long taskId)
@@ -1489,7 +1498,7 @@ public class ServerBackupRunner : IDisposable
             return false;
 
         var now = DateTime.UtcNow;
-        var serverHeldUntil = GetServerHeldUntil();
+        var serverHeldUntil = GetServerHeldUntil(out _);
         if (serverHeldUntil != null && serverHeldUntil.Value - now > window)
             return false;
 
@@ -1514,7 +1523,7 @@ public class ServerBackupRunner : IDisposable
                         return true;
 
                     var backupStatus = backupState.GetMostUpdatedLocalBackupStatus(backupState.BackupStatus);
-                    if (HasNoChangesSinceLastBackup(context, backupState, backupStatus, lastEtag, lastChangeVector) == false)
+                    if (HasNoChangesSinceLastBackup(context, backupState, backupState.Configuration, backupStatus, lastEtag, lastChangeVector) == false)
                         return true;
                 }
             }
@@ -1539,10 +1548,11 @@ public class ServerBackupRunner : IDisposable
 
         var backupStatus = backupState.GetMostUpdatedLocalBackupStatus(backupState.BackupStatus);
 
-        return HasNoChangesSinceLastBackup(context, backupState, backupStatus, idleDatabase.LastEtag, idleDatabase.LastChangeVector);
+        return HasNoChangesSinceLastBackup(context, backupState, backupState.Configuration, backupStatus, idleDatabase.LastEtag, idleDatabase.LastChangeVector);
     }
 
-    private bool HasNoChangesSinceLastBackup(ClusterOperationContext context, DatabaseBackupState backupState, PeriodicBackupStatus backupStatus, long lastEtag, string lastChangeVector)
+    private bool HasNoChangesSinceLastBackup(ClusterOperationContext context, DatabaseBackupState backupState, PeriodicBackupConfiguration configuration, PeriodicBackupStatus backupStatus, long lastEtag,
+        string lastChangeVector)
     {
         if (backupStatus == null)
             return false;
@@ -1553,7 +1563,7 @@ public class ServerBackupRunner : IDisposable
                 return false;
         }
 
-        return BackupUtils.IsFullBackupRequired(backupStatus, backupState.Configuration) == false;
+        return BackupUtils.IsFullBackupRequired(backupStatus, configuration) == false;
     }
 
     private bool TryGetIdleDatabase(DatabaseBackupState backupState, out IdleDatabaseSnapshot idleDatabase)
@@ -1565,7 +1575,7 @@ public class ServerBackupRunner : IDisposable
                _idleDatabases.TryGetValue(backupState.DatabaseName, out idleDatabase);
     }
 
-    internal readonly record struct IdleDatabaseSnapshot(DateTime LastAccessTime, long LastEtag, string LastChangeVector);
+    internal readonly record struct IdleDatabaseSnapshot(DateTime LastAccessTime, long LastEtag, string LastChangeVector, bool DisableOngoingTasks);
 
     private void SaveSkippedIncrementalBackups(List<DatabaseBackupState> backupStates)
     {
@@ -1833,8 +1843,10 @@ public class ServerBackupRunner : IDisposable
         return _forTestingPurposes?.DatabaseTestingStuffInternals?.TryGetValue(databaseName, out testingStuff) == true;
     }
 
-    private DateTime? GetServerHeldUntil()
+    private DateTime? GetServerHeldUntil(out IServerBackupPolicy heldBy)
     {
+        heldBy = null;
+
         var serverBackupPolicies = _serverBackupPolicies;
         if (serverBackupPolicies == null)
             return null;
@@ -1844,7 +1856,10 @@ public class ServerBackupRunner : IDisposable
         {
             var heldUntil = policy.HeldUntil;
             if (heldUntil != null && (serverHeldUntil == null || heldUntil > serverHeldUntil))
+            {
                 serverHeldUntil = heldUntil;
+                heldBy = policy;
+            }
         }
 
         return serverHeldUntil;
@@ -1876,6 +1891,11 @@ public class ServerBackupRunner : IDisposable
             _wakeUp.Set();
     }
 
+    private void OnDatabaseLoaded(string databaseName)
+    {
+        _disableOngoingTasksMarkers.TryRemove(databaseName, out _);
+    }
+
     internal void AddDatabaseAlert(string databaseName, AlertRaised alert)
     {
         if (_serverStore.DatabasesLandlord.TryGetDatabaseIfLoaded(databaseName, out var database))
@@ -1894,6 +1914,7 @@ public class ServerBackupRunner : IDisposable
         public long Id { get; set; }
     }
 
+    internal sealed record RunningBackupStart(DateTime StartedAtUtc, bool IsFull, DateTime BackupTimeUtc);
 
     internal TestingStuff _forTestingPurposes;
 

@@ -45,12 +45,17 @@ public abstract class ServerHealthBackupPolicy : IServerBackupPolicy
 
         if (now < _heldUntil)
         {
-            reason = $"{HoldReason} Backups are held until '{_heldUntil}' UTC and then checked again.";
+            reason = GetHeldReason(_heldUntil);
             return false;
         }
 
         _heldUntil = default;
         reason = null;
         return true;
+    }
+
+    public string GetHeldReason(DateTime heldUntil)
+    {
+        return $"{HoldReason} Backups are held until '{heldUntil}' UTC and then checked again.";
     }
 }

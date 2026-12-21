@@ -16,11 +16,16 @@ public class ServerStartupPolicy : IServerBackupPolicy
 
     public DateTime? HeldUntil => null;
 
+    public string GetHeldReason(DateTime heldUntil)
+    {
+        return $"{Reason} Backups are held until '{heldUntil}' UTC.";
+    }
+
     public bool CanDoBackup(ServerStore serverStore, DateTime now, string databaseName, out string reason, out BackupDecisionCategory category)
     {
         category = BackupDecisionCategory.Waiting;
 
-        if (now - serverStore.Server.Statistics.StartUpTime < serverStore.Configuration.Backup.ServerStartupGracePeriod.AsTimeSpan)
+        if (now < GetGracePeriodEnd(serverStore))
         {
             reason = Reason;
             return false;
@@ -28,5 +33,10 @@ public class ServerStartupPolicy : IServerBackupPolicy
 
         reason = null;
         return true;
+    }
+
+    internal static DateTime GetGracePeriodEnd(ServerStore serverStore)
+    {
+        return serverStore.Server.Statistics.StartUpTime + serverStore.Configuration.Backup.ServerStartupGracePeriod.AsTimeSpan;
     }
 }

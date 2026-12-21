@@ -285,8 +285,8 @@ public static class BackupUtils
     {
         var nowUtc = DateTime.UtcNow;
 
-        var lastFullBackupUtc = parameters.BackupStatus?.LastFullBackupInternal ?? parameters.Configuration.CreatedAt ?? nowUtc;
-        var lastIncrementalBackupUtc = parameters.BackupStatus?.LastIncrementalBackupInternal ?? parameters.BackupStatus?.LastFullBackupInternal ?? nowUtc;
+        var (lastFullBackupUtc, lastIncrementalBackupUtc) = GetLastBackupTimes(parameters.Configuration,
+            parameters.BackupStatus?.LastFullBackupInternal, parameters.BackupStatus?.LastIncrementalBackupInternal, nowUtc);
         var nextFullBackup = GetNextBackupOccurrence(new NextBackupOccurrenceParameters
         {
             BackupFrequency = parameters.Configuration.FullBackupFrequency,
@@ -355,7 +355,7 @@ public static class BackupUtils
         try
         {
             var backupParser = CrontabSchedule.Parse(parameters.BackupFrequency);
-            return backupParser.GetNextOccurrence(parameters.LastBackupUtc.ToLocalTime());
+            return GetNextBackupOccurrence(backupParser, parameters.LastBackupUtc);
         }
         catch (Exception e)
         {
@@ -366,6 +366,54 @@ public static class BackupUtils
                 Configuration = parameters.Configuration
             });
 
+            return null;
+        }
+    }
+
+    internal static DateTime GetBackupStartTime(DateTime nowUtc, DateTime scheduledTimeUtc, TimeSpan backupRunnerFrequency)
+    {
+        return nowUtc - scheduledTimeUtc > backupRunnerFrequency ? nowUtc : scheduledTimeUtc;
+    }
+
+    internal static (DateTime LastFullBackupUtc, DateTime LastIncrementalBackupUtc) GetLastBackupTimes(PeriodicBackupConfiguration configuration,
+        DateTime? lastFullBackupUtc, DateTime? lastIncrementalBackupUtc, DateTime nowUtc)
+    {
+        return (lastFullBackupUtc ?? configuration.CreatedAt ?? nowUtc, lastIncrementalBackupUtc ?? lastFullBackupUtc ?? nowUtc);
+    }
+
+    private static DateTime GetNextBackupOccurrence(CrontabSchedule backupFrequency, DateTime lastBackupUtc)
+    {
+        return backupFrequency.GetNextOccurrence(lastBackupUtc.ToLocalTime());
+    }
+
+    internal static DateTime? GetNextBackupOccurrenceUtc(CrontabSchedule fullBackupFrequency, CrontabSchedule incrementalBackupFrequency,
+        DateTime lastFullBackupUtc, DateTime lastIncrementalBackupUtc, out bool isFull)
+    {
+        DateTime? nextFullBackup = fullBackupFrequency == null ? null : GetNextBackupOccurrence(fullBackupFrequency, lastFullBackupUtc);
+        DateTime? nextIncrementalBackup = incrementalBackupFrequency == null ? null : GetNextBackupOccurrence(incrementalBackupFrequency, lastIncrementalBackupUtc);
+
+        if (nextFullBackup == null && nextIncrementalBackup == null)
+        {
+            isFull = false;
+            return null;
+        }
+
+        var nextBackup = GetNextBackupDateTime(nextFullBackup, nextIncrementalBackup, delayUntil: null);
+        isFull = nextBackup == nextFullBackup;
+        return nextBackup.ToUniversalTime();
+    }
+
+    internal static CrontabSchedule ParseBackupFrequency(string backupFrequency)
+    {
+        if (string.IsNullOrWhiteSpace(backupFrequency))
+            return null;
+
+        try
+        {
+            return CrontabSchedule.Parse(backupFrequency);
+        }
+        catch (Exception)
+        {
             return null;
         }
     }

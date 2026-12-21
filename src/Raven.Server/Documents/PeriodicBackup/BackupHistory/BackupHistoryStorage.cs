@@ -11,6 +11,7 @@ using Raven.Server.Documents.Replication.Senders;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Backups;
 using Raven.Server.ServerWide.Backups.Policies.Database;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
@@ -1419,6 +1420,44 @@ public class BackupHistoryStorage
         return fullBackupTicksByTask;
     }
 
+    internal static List<BackupDuration> GetNewestCompletedDurations(ClusterOperationContext context, string databaseName, long taskId, string taskName, BackupType backupType)
+    {
+        var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+        var index = BackupHistoryTableSchema.Indexes[ByTaskNameSlice];
+        var sortValue = BackupHistorySchema.GetTaskNameKeySortValue(taskName);
+        var durations = new List<BackupDuration>();
+
+        foreach (var backupKind in new[] { BackupKind.Full, BackupKind.Incremental })
+        {
+            var completedRunsCount = 0;
+            var readRunsCount = 0;
+
+            using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, sortValue, out var taskNamePrefixSlice))
+            using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, long.MaxValue, out var lastSlice))
+            {
+                foreach (var result in table.SeekBackwardFrom(index, taskNamePrefixSlice, lastSlice, skip: 0))
+                {
+                    if (completedRunsCount == BackupDurationAverages.RunsForAverage || readRunsCount == BackupDurationAverages.MaxRunsReadPerKind)
+                        break;
+
+                    readRunsCount++;
+
+                    if (BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0) != taskId)
+                        continue;
+
+                    var reader = result.Result.Reader;
+                    if (ReadStatus(reader) != BackupRunStatus.Completed || (BackupType)reader.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupType) != backupType)
+                        continue;
+
+                    durations.Add(new BackupDuration(backupKind, ReadCreatedAt(reader), ReadDurationInMs(reader)));
+                    completedRunsCount++;
+                }
+            }
+        }
+
+        return durations;
+    }
+
     private static BackupHistoryEntry GetBackupEntry(TableValueReader result)
     {
         var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
@@ -1544,7 +1583,9 @@ public class BackupHistoryStorage
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskNameKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, string taskName,
             long createdAtTicks, long taskId, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice,
-                sortValue: [.. BackupHistory.GetTaskNameSortValue(taskName), TaskNameEnd], valuesAfterSortValue: [createdAtTicks, taskId]);
+                sortValue: GetTaskNameKeySortValue(taskName), valuesAfterSortValue: [createdAtTicks, taskId]);
+
+        public static byte[] GetTaskNameKeySortValue(string taskName) => [.. BackupHistory.GetTaskNameSortValue(taskName), TaskNameEnd];
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetDurationKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, long durationInMs,
             long createdAtTicks, long taskId, out Slice keySlice)

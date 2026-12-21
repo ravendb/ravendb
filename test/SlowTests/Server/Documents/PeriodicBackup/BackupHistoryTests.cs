@@ -5,7 +5,6 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -35,6 +34,7 @@ using Sparrow.Json;
 using Sparrow.Server.Json.Sync;
 using Tests.Infrastructure;
 using Xunit;
+using static SlowTests.Server.Documents.PeriodicBackup.BackupHistoryTestHelper;
 
 namespace SlowTests.Server.Documents.PeriodicBackup;
 
@@ -434,7 +434,7 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
 
-        using var response = await PostToEndpointAsync(store, "history", [store.Database], $"fullBackupCreatedAt=2026-01-01T00:00:00.0000000Z");
+        using var response = await PostToEndpointAsync(store, "periodic-backup/history", [store.Database], $"fullBackupCreatedAt=2026-01-01T00:00:00.0000000Z");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -449,7 +449,7 @@ public class BackupHistoryTests : ClusterTestBase
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, createdAt, lastFullBackup: createdAt);
         var rounded = Uri.EscapeDataString(createdAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
 
-        using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt={rounded}");
+        using var details = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId=1&createdAt={rounded}");
         Assert.Equal(HttpStatusCode.OK, details.StatusCode);
         Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
 
@@ -460,10 +460,10 @@ public class BackupHistoryTests : ClusterTestBase
         }
 
         var nextMillisecond = Uri.EscapeDataString(createdAt.AddMilliseconds(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
-        using var detailsOfTheNextMillisecond = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt={nextMillisecond}");
+        using var detailsOfTheNextMillisecond = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId=1&createdAt={nextMillisecond}");
         Assert.Equal(HttpStatusCode.NotFound, detailsOfTheNextMillisecond.StatusCode);
 
-        using var detailsOfAnotherTask = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=2&createdAt={rounded}");
+        using var detailsOfAnotherTask = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId=2&createdAt={rounded}");
         Assert.Equal(HttpStatusCode.NotFound, detailsOfAnotherTask.StatusCode);
     }
 
@@ -602,7 +602,7 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
 
-        using var response = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+        using var response = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -727,7 +727,7 @@ public class BackupHistoryTests : ClusterTestBase
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldStoreSkippedIncrementalBackupsOfIdleDatabasesWithoutWakingThem()
     {
-        using var server = GetServerThatUnloadsIdleDatabases();
+        using var server = GetNewServer(ServerOptionsThatUnloadIdleDatabases(maxIdleTimeInSec: 10));
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
         var (taskId, lastFullBackup) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
         var reloads = CountDatabaseLoads(server, store.Database);
@@ -754,7 +754,7 @@ public class BackupHistoryTests : ClusterTestBase
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task IdleSkippedIncrementalBackup_ShouldKeepTheStatusOfTheFailedBackupAndStoreASkippedRun()
     {
-        using var server = GetServerThatUnloadsIdleDatabases();
+        using var server = GetNewServer(ServerOptionsThatUnloadIdleDatabases(maxIdleTimeInSec: 10));
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
         var (taskId, lastFullBackup) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
 
@@ -798,12 +798,12 @@ public class BackupHistoryTests : ClusterTestBase
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_ShouldNotWakeAnIdleDatabase()
     {
-        using var server = GetServerThatUnloadsIdleDatabases();
+        using var server = GetNewServer(ServerOptionsThatUnloadIdleDatabases(maxIdleTimeInSec: 10));
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
         await RunFullBackupAndWaitUntilIdleAsync(server, store);
         var loads = CountDatabaseLoads(server, store.Database);
 
-        using var response = await PostToEndpointAsync(store, "history", [store.Database], "");
+        using var response = await PostToEndpointAsync(store, "periodic-backup/history", [store.Database], "");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(0, loads.Value);
@@ -825,8 +825,8 @@ public class BackupHistoryTests : ClusterTestBase
         using var otherStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = adminCertificate, ModifyDatabaseName = _ => otherDatabase });
         using var userStore = GetDocumentStore(new Options { AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase });
 
-        using var history = await PostToEndpointAsync(userStore, "history", [otherDatabase], "");
-        using var result = await GetFromEndpointAsync(userStore, "result", $"database={otherDatabase}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+        using var history = await PostToEndpointAsync(userStore, "periodic-backup/history", [otherDatabase], "");
+        using var result = await GetFromEndpointAsync(userStore, "periodic-backup/result", $"database={otherDatabase}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
 
         Assert.Equal(HttpStatusCode.Forbidden, history.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
@@ -1006,10 +1006,10 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Contains(otherDatabase, adminDatabaseNames);
         }
 
-        using var forbidden = await PostToEndpointAsync(userStore, "history", [allowedDatabase, otherDatabase], "");
+        using var forbidden = await PostToEndpointAsync(userStore, "periodic-backup/history", [allowedDatabase, otherDatabase], "");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
-        using var forbiddenOverlaps = await PostToEndpointAsync(userStore, "history/timeline", [allowedDatabase],
+        using var forbiddenOverlaps = await PostToEndpointAsync(userStore, "periodic-backup/history/timeline", [allowedDatabase],
             $"from={Uri.EscapeDataString(start.ToString("O"))}&bucketSizeInMs={15 * 60_000}", overlapDatabases: [allowedDatabase, otherDatabase]);
         Assert.Equal(HttpStatusCode.Forbidden, forbiddenOverlaps.StatusCode);
     }
@@ -1126,8 +1126,8 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var store = GetDocumentStore(new Options { RunInMemory = true });
 
-        using var withoutDatabase = await PostToEndpointAsync(store, "history", [], "shardNumber=0");
-        using var withTwoDatabases = await PostToEndpointAsync(store, "history", [store.Database, $"{store.Database}-other"], "shardNumber=0");
+        using var withoutDatabase = await PostToEndpointAsync(store, "periodic-backup/history", [], "shardNumber=0");
+        using var withTwoDatabases = await PostToEndpointAsync(store, "periodic-backup/history", [store.Database, $"{store.Database}-other"], "shardNumber=0");
 
         Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, withTwoDatabases.StatusCode);
@@ -1140,13 +1140,13 @@ public class BackupHistoryTests : ClusterTestBase
 
         var timelineQuery = $"from={Uri.EscapeDataString(DateTime.UtcNow.AddDays(-1).ToString("O"))}&bucketSizeInMs=60000";
 
-        using (var history = await PostToEndpointAsync(store, "history", [null], ""))
+        using (var history = await PostToEndpointAsync(store, "periodic-backup/history", [null], ""))
             await AssertRejectedAsync(history, "Databases");
 
-        using (var timeline = await PostToEndpointAsync(store, "history/timeline", [null], timelineQuery))
+        using (var timeline = await PostToEndpointAsync(store, "periodic-backup/history/timeline", [null], timelineQuery))
             await AssertRejectedAsync(timeline, "Databases");
 
-        using (var timelineOverlaps = await PostToEndpointAsync(store, "history/timeline", [store.Database], timelineQuery, overlapDatabases: [null]))
+        using (var timelineOverlaps = await PostToEndpointAsync(store, "periodic-backup/history/timeline", [store.Database], timelineQuery, overlapDatabases: [null]))
             await AssertRejectedAsync(timelineOverlaps, "OverlapDatabases");
 
         static async Task AssertRejectedAsync(HttpResponseMessage response, string parameterName)
@@ -1171,8 +1171,8 @@ public class BackupHistoryTests : ClusterTestBase
             AdminCertificate = adminCertificate, ClientCertificate = userCertificate, ModifyDatabaseName = _ => allowedDatabase
         });
 
-        using var withoutDatabase = await PostToEndpointAsync(userStore, "history", [], "shardNumber=0");
-        using var withTheDatabase = await PostToEndpointAsync(userStore, "history", [allowedDatabase], "shardNumber=0");
+        using var withoutDatabase = await PostToEndpointAsync(userStore, "periodic-backup/history", [], "shardNumber=0");
+        using var withTheDatabase = await PostToEndpointAsync(userStore, "periodic-backup/history", [allowedDatabase], "shardNumber=0");
 
         Assert.Equal(HttpStatusCode.BadRequest, withoutDatabase.StatusCode);
         Assert.Equal(HttpStatusCode.OK, withTheDatabase.StatusCode);
@@ -1184,7 +1184,7 @@ public class BackupHistoryTests : ClusterTestBase
     {
         using var store = Sharding.GetDocumentStore();
 
-        using var response = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
+        using var response = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId=1&createdAt=2026-01-01T00:00:00.0000000Z");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -1346,7 +1346,7 @@ public class BackupHistoryTests : ClusterTestBase
         {
             var createdAt = GetString(GetObject(Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "")), "FullBackup"), "CreatedAt");
 
-            using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}");
+            using var details = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}");
             Assert.Equal(HttpStatusCode.OK, details.StatusCode);
             Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
 
@@ -1377,7 +1377,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(backupNodeTag, GetString(GetObject(group, "FullBackup"), "NodeTag"));
 
             var createdAt = GetString(GetObject(group, "FullBackup"), "CreatedAt");
-            using var details = await GetFromEndpointAsync(store, "result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}&nodeTag={backupNodeTag}");
+            using var details = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={store.Database}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt)}&nodeTag={backupNodeTag}");
             Assert.Equal(HttpStatusCode.OK, details.StatusCode);
             Assert.Contains("\"Documents\"", await details.Content.ReadAsStringAsync());
         }
@@ -2890,7 +2890,7 @@ public class BackupHistoryTests : ClusterTestBase
                      $"{fromQuery}&bucketSizeInMs=60000&taskId=1&fullBackupCreatedAt={Uri.EscapeDataString(from.ToString("O"))}"
                  })
         {
-            using var response = await PostToEndpointAsync(store, "history/timeline", [store.Database], query);
+            using var response = await PostToEndpointAsync(store, "periodic-backup/history/timeline", [store.Database], query);
             Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{query} returned {(int)response.StatusCode}");
         }
     }
@@ -3145,7 +3145,7 @@ public class BackupHistoryTests : ClusterTestBase
     [RavenFact(RavenTestCategory.BackupExportImport)]
     public async Task BackupHistory_SkippedRunWrittenAfterTheDatabaseWasDeletedShouldNotShowInARecreatedDatabaseWithTheSameName()
     {
-        using var server = GetServerThatUnloadsIdleDatabases();
+        using var server = GetNewServer(ServerOptionsThatUnloadIdleDatabases(maxIdleTimeInSec: 10));
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = false });
         var (taskId, _) = await RunFullBackupAndWaitUntilIdleAsync(server, store);
 
@@ -3629,6 +3629,97 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task BackupHistory_AverageDurationShouldStartFromUpToTheLastFiveCompletedRunsInTheLastTenRowsAndThenMoveWithEachNewRun()
+    {
+        using var store = GetDocumentStore();
+        const long taskId = 1;
+        const string taskName = "Daily backup";
+        var start = DateTime.UtcNow.Date.AddDays(-20);
+
+        for (var day = 0; day < 12; day++)
+        {
+            var fullBackup = start.AddDays(day);
+            await StoreHistoryEntryAsync(Server, store.Database, taskId, fullBackup, lastFullBackup: null, durationInMs: (day + 1) * 1000, taskName: taskName);
+            await StoreHistoryEntryAsync(Server, store.Database, taskId, fullBackup.AddHours(1), fullBackup, isFull: false, durationInMs: (day + 1) * 10, taskName: taskName);
+        }
+
+        var newestFullBackup = start.AddDays(11);
+        for (var hour = 2; hour <= 10; hour++)
+            await StoreHistoryEntryAsync(Server, store.Database, taskId, newestFullBackup.AddHours(hour), newestFullBackup, isFull: false, error: "failed", durationInMs: 999_999, taskName: taskName);
+
+        await StoreHistoryEntryAsync(Server, store.Database, taskId, start.AddDays(12), lastFullBackup: null, error: "failed", durationInMs: 999_999, taskName: taskName);
+
+        const long taskWithTwoRunsId = taskId + 1;
+        const string taskWithTwoRunsName = "Weekly backup";
+        await StoreHistoryEntryAsync(Server, store.Database, taskWithTwoRunsId, start, lastFullBackup: null, durationInMs: 1000, taskName: taskWithTwoRunsName);
+        await StoreHistoryEntryAsync(Server, store.Database, taskWithTwoRunsId, start.AddDays(1), lastFullBackup: null, durationInMs: 3000, taskName: taskWithTwoRunsName);
+
+        const long taskWithoutRunsId = taskWithTwoRunsId + 1;
+        const long taskBehindTenFailedRunsId = taskWithoutRunsId + 1;
+        const string taskBehindTenFailedRunsName = "Hourly backup";
+        await StoreHistoryEntryAsync(Server, store.Database, taskBehindTenFailedRunsId, start, lastFullBackup: null, durationInMs: 1000, taskName: taskBehindTenFailedRunsName);
+        await StoreHistoryEntryAsync(Server, store.Database, taskBehindTenFailedRunsId, start.AddHours(1), start, isFull: false, durationInMs: 10, taskName: taskBehindTenFailedRunsName);
+        for (var hour = 2; hour <= 11; hour++)
+            await StoreHistoryEntryAsync(Server, store.Database, taskBehindTenFailedRunsId, start.AddHours(hour), start, isFull: false, error: "failed", durationInMs: 999_999, taskName: taskBehindTenFailedRunsName);
+
+        const long deletedTaskId = taskBehindTenFailedRunsId + 1;
+        const long recreatedTaskId = deletedTaskId + 1;
+        const string recreatedTaskName = "Recreated backup";
+        await StoreHistoryEntryAsync(Server, store.Database, deletedTaskId, start, lastFullBackup: null, durationInMs: 1000, taskName: recreatedTaskName);
+        await StoreHistoryEntryAsync(Server, store.Database, deletedTaskId, start.AddDays(1), lastFullBackup: null, durationInMs: 2000, taskName: recreatedTaskName);
+        await StoreHistoryEntryAsync(Server, store.Database, recreatedTaskId, start.AddDays(2), lastFullBackup: null, durationInMs: 5000, taskName: recreatedTaskName);
+
+        List<BackupDuration> taskDurations;
+        List<BackupDuration> taskWithTwoRunsDurations;
+        List<BackupDuration> taskWithoutRunsDurations;
+        List<BackupDuration> taskBehindTenFailedRunsDurations;
+        List<BackupDuration> snapshotDurations;
+        List<BackupDuration> recreatedTaskDurations;
+        using (Server.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            taskDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, taskId, taskName, BackupType.Backup);
+            taskWithTwoRunsDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, taskWithTwoRunsId, taskWithTwoRunsName, BackupType.Backup);
+            taskWithoutRunsDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, taskWithoutRunsId, "New backup", BackupType.Backup);
+            taskBehindTenFailedRunsDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, taskBehindTenFailedRunsId, taskBehindTenFailedRunsName, BackupType.Backup);
+            snapshotDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, taskId, taskName, BackupType.Snapshot);
+            recreatedTaskDurations = BackupHistoryStorage.GetNewestCompletedDurations(context, store.Database, recreatedTaskId, recreatedTaskName, BackupType.Backup);
+        }
+
+        var expectedTaskDurations = Enumerable.Range(7, 5).Reverse().Select(day => new BackupDuration(BackupKind.Full, start.AddDays(day), (day + 1) * 1000))
+            .Append(new BackupDuration(BackupKind.Incremental, start.AddDays(11).AddHours(1), 120));
+        Assert.Equal(expectedTaskDurations, taskDurations);
+        Assert.Equal([new BackupDuration(BackupKind.Full, start, 1000)], taskBehindTenFailedRunsDurations);
+        Assert.Equal([new BackupDuration(BackupKind.Full, start.AddDays(1), 3000), new BackupDuration(BackupKind.Full, start, 1000)], taskWithTwoRunsDurations);
+        Assert.Empty(taskWithoutRunsDurations);
+        Assert.Empty(snapshotDurations);
+        Assert.Equal([new BackupDuration(BackupKind.Full, start.AddDays(2), 5000)], recreatedTaskDurations);
+
+        var durationAverages = new BackupDurationAverages(BackupType.Backup);
+        durationAverages.Add(BackupType.Backup, new BackupDuration(BackupKind.Full, start.AddDays(11), 12_000));
+        durationAverages.Add(BackupType.Backup, new BackupDuration(BackupKind.Full, start.AddDays(12).AddHours(1), 15_000));
+
+        durationAverages.AddFromHistory(BackupType.Snapshot, taskDurations);
+        Assert.False(durationAverages.IsLoadedFromHistory);
+        durationAverages.AddFromHistory(BackupType.Backup, taskDurations);
+        Assert.Equal((new BackupDurationEstimate(11_400, 5), new BackupDurationEstimate(120, 1)), durationAverages.GetAverages());
+
+        durationAverages.Add(BackupType.Backup, new BackupDuration(BackupKind.Full, start.AddDays(13), 20_000));
+        durationAverages.Add(BackupType.Backup, new BackupDuration(BackupKind.Full, start.AddDays(11), 12_000));
+        durationAverages.Add(BackupType.Snapshot, new BackupDuration(BackupKind.Full, start.AddDays(14), 1));
+        durationAverages.Add(BackupType.Backup, new BackupDuration(BackupKind.Incremental, start.AddDays(13).AddHours(1), 620));
+        Assert.Equal((new BackupDurationEstimate(13_120, 5), new BackupDurationEstimate(220, 2)), durationAverages.GetAverages());
+
+        durationAverages.Reset(BackupType.Snapshot);
+        Assert.False(durationAverages.IsLoadedFromHistory);
+        Assert.Equal(new BackupDurationEstimate(null, 0), durationAverages.GetAverages().Full);
+
+        var taskWithTwoRunsDurationAverages = new BackupDurationAverages(BackupType.Backup);
+        taskWithTwoRunsDurationAverages.AddFromHistory(BackupType.Backup, taskWithTwoRunsDurations);
+        Assert.Equal((new BackupDurationEstimate(2000, 2), new BackupDurationEstimate(null, 0)), taskWithTwoRunsDurationAverages.GetAverages());
+    }
+
     private static async Task<BackupHistory> CollectAndAssertBackupHistoryStructureAsync(BackupHistory expectedBackupHistory, RavenServer server, DocumentStore documentStore, BackupHistoryRequestParameters parameters)
     {
         BackupHistory actualBackupHistory = null;
@@ -3677,7 +3768,7 @@ public class BackupHistoryTests : ClusterTestBase
         if (parameters.RunType.HasValue)
             query["runType"] = parameters.RunType.ToString();
 
-        using var response = await PostToEndpointAsync(store, "history", [parameters.DatabaseName], query.ToString());
+        using var response = await PostToEndpointAsync(store, "periodic-backup/history", [parameters.DatabaseName], query.ToString());
         string result = await response.Content.ReadAsStringAsync();
 
         var bjro = context.Sync.ReadForMemory(result, "BackupHistory");
@@ -4011,7 +4102,7 @@ public class BackupHistoryTests : ClusterTestBase
 
     private static async Task<BackupResult> GetBackupResultFromEndpointAsync(JsonOperationContext context, DocumentStore store, string databaseName, long taskId, DateTime createdAt)
     {
-        using var response = await GetFromEndpointAsync(store, "result", $"database={databaseName}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt.ToString("O"))}");
+        using var response = await GetFromEndpointAsync(store, "periodic-backup/result", $"database={databaseName}&taskId={taskId}&createdAt={Uri.EscapeDataString(createdAt.ToString("O"))}");
         string result = await response.Content.ReadAsStringAsync();
 
         var resultBjro = context.Sync.ReadForMemory(result, "Result");
@@ -4057,20 +4148,6 @@ public class BackupHistoryTests : ClusterTestBase
         }
 
         return existingBackupHistory;
-    }
-
-    private RavenServer GetServerThatUnloadsIdleDatabases()
-    {
-        return GetNewServer(new ServerCreationOptions
-        {
-            RunInMemory = false,
-            CustomSettings = new Dictionary<string, string>
-            {
-                [RavenConfiguration.GetKey(x => x.Databases.MaxIdleTime)] = "10",
-                [RavenConfiguration.GetKey(x => x.Databases.FrequencyToCheckForIdle)] = "3",
-                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "1"
-            }
-        });
     }
 
     private async Task<(long TaskId, DateTime? LastFullBackup)> RunFullBackupAndWaitUntilIdleAsync(RavenServer server, DocumentStore store)
@@ -4156,13 +4233,6 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
-    private static Task StoreHistoryEntryAsync(RavenServer server, string databaseName, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull = true, string error = null,
-        string taskName = "RavenDB-19358", long durationInMs = 0, bool skipped = false, BackupTrigger trigger = BackupTrigger.Scheduled)
-    {
-        var entry = CreateHistoryEntry(server, taskId, createdAt, lastFullBackup, isFull, error, taskName, durationInMs, skipped, trigger);
-        return server.ServerStore.Engine.TxMerger.Enqueue(new UpdateBackupHistoryCommand([new BackupHistoryUpdate(databaseName, taskId, entry, new BackupResult())]));
-    }
-
     private static async Task StoreHistoryEntriesAsync(RavenServer server, string databaseName, IEnumerable<(long TaskId, DateTime CreatedAt)> runs, string taskName, long durationInMs,
         bool isFull = true, DateTime? lastFullBackup = null)
     {
@@ -4178,25 +4248,6 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
-    private static BackupHistoryEntry CreateHistoryEntry(RavenServer server, long taskId, DateTime createdAt, DateTime? lastFullBackup, bool isFull, string error, string taskName,
-        long durationInMs, bool skipped, BackupTrigger trigger)
-    {
-        var status = new PeriodicBackupStatus
-        {
-            TaskId = taskId,
-            IsFull = isFull,
-            BackupType = BackupType.Backup,
-            NodeTag = server.ServerStore.NodeTag,
-            DurationInMs = durationInMs,
-            LastFullBackup = lastFullBackup,
-            LastFullBackupInternal = isFull ? createdAt : lastFullBackup,
-            LastIncrementalBackupInternal = isFull ? null : createdAt,
-            Error = error == null ? null : new Error { Exception = error, At = createdAt }
-        };
-
-        return new BackupHistoryEntry(status, taskName, trigger, skipped);
-    }
-
     private static long CountStoredEntries(RavenServer server)
     {
         using (server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
@@ -4209,27 +4260,13 @@ public class BackupHistoryTests : ClusterTestBase
             return server.ServerStore.DatabaseInfoCache.BackupHistoryStorage.ForTestingPurposesOnly().BackupResultDetailsNumber(context);
     }
 
-    private static Task<HttpResponseMessage> GetFromEndpointAsync(DocumentStore store, string endpoint, string query)
+    private static Task<HttpResponseMessage> GetFromEndpointAsync(DocumentStore store, string path, string query)
     {
-        return store.GetRequestExecutor().HttpClient.GetAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}");
+        return store.GetRequestExecutor().HttpClient.GetAsync($"{store.Urls.First()}/{path}?{query}");
     }
 
-    private static Task<HttpResponseMessage> PostToEndpointAsync(DocumentStore store, string endpoint, string[] databases, string query, string[] overlapDatabases = null) =>
-        store.GetRequestExecutor().HttpClient.PostAsync($"{store.Urls.First()}/periodic-backup/{endpoint}?{query}",
-            CreateJsonBody(new { Databases = databases?.ToList(), OverlapDatabases = overlapDatabases?.ToList() }));
-
-    private static StringContent CreateJsonBody(object body) =>
-        new(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
-
-    private static async Task<BlittableJsonReaderObject> GetHistoryJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
-    {
-        using var response = await PostToEndpointAsync(store, "history", databases, query);
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.IsSuccessStatusCode, $"POST history?{query} for [{string.Join(", ", databases)}] returned {(int)response.StatusCode}: {body}");
-
-        var json = context.Sync.ReadForMemory(body, "backup-history");
-        return GetObject(json, nameof(BackupHistory));
-    }
+    private static Task<BlittableJsonReaderObject> GetHistoryJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query) =>
+        PostAndReadResultAsync(context, store, "periodic-backup/history", databases, query, nameof(BackupHistory));
 
     private (BackupHistoryTimeline Timeline, long AllocatedBytes) ReadTimeline(string requestedDatabase, string[] databaseNames, BackupHistoryQuery query,
         BackupTimelineBuckets buckets)
@@ -4276,15 +4313,8 @@ public class BackupHistoryTests : ClusterTestBase
         }
     }
 
-    private static async Task<BlittableJsonReaderObject> GetTimelineJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query)
-    {
-        using var response = await PostToEndpointAsync(store, "history/timeline", databases, query);
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.IsSuccessStatusCode, $"POST history/timeline?{query} for [{string.Join(", ", databases)}] returned {(int)response.StatusCode}: {body}");
-
-        var json = context.Sync.ReadForMemory(body, "backup-history-timeline");
-        return GetObject(json, nameof(BackupHistoryTimeline));
-    }
+    private static Task<BlittableJsonReaderObject> GetTimelineJsonAsync(JsonOperationContext context, DocumentStore store, string[] databases, string query) =>
+        PostAndReadResultAsync(context, store, "periodic-backup/history/timeline", databases, query, nameof(BackupHistoryTimeline));
 
     private static string GetTimelineQuery(DateTime from) =>
         $"from={Uri.EscapeDataString(from.ToString("O"))}&bucketSizeInMs=3600000";
@@ -4330,12 +4360,6 @@ public class BackupHistoryTests : ClusterTestBase
 
     private static string DescribeGroup(BackupGroup group) =>
         $"{group.DatabaseName}/{group.TaskId}/{group.FullBackup.CreatedAt:O}/{group.FullBackupInHistory}/{group.IncrementalBackupsCount}";
-
-    private static BlittableJsonReaderObject GetObject(BlittableJsonReaderObject json, string name)
-    {
-        Assert.True(json.TryGet(name, out BlittableJsonReaderObject value) && value != null, $"Missing `{name}` in {json}");
-        return value;
-    }
 
     private static List<BlittableJsonReaderObject> GetRowsWithRuns(BlittableJsonReaderObject timeline)
     {

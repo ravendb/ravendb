@@ -23,20 +23,42 @@ public class BackupDisabledPolicy : IDatabaseBackupPolicy
     {
         category = BackupDecisionCategory.Waiting;
 
-        if (configuration.Disabled)
+        var disabledState = GetDisabledState(configuration);
+        switch (disabledState)
         {
-            reason = "The task is disabled.";
-            return true;
+            case DisabledState.None:
+                reason = null;
+                return false;
+
+            case DisabledState.TaskDisabled:
+                reason = "The task is disabled.";
+                return true;
+
+            case DisabledState.AllDestinationsDisabled:
+                reason = "All destinations of the task are disabled.";
+                category = BackupDecisionCategory.HeldBack;
+                return true;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(disabledState), disabledState, $"Unknown disabled state '{disabledState}' of the backup task '{configuration.Name}'");
         }
+    }
+
+    internal static DisabledState GetDisabledState(PeriodicBackupConfiguration configuration)
+    {
+        if (configuration.Disabled)
+            return DisabledState.TaskDisabled;
 
         if (configuration.HasBackup() == false)
-        {
-            reason = "All destinations of the task are disabled.";
-            category = BackupDecisionCategory.HeldBack;
-            return true;
-        }
+            return DisabledState.AllDestinationsDisabled;
 
-        reason = null;
-        return false;
+        return DisabledState.None;
+    }
+
+    internal enum DisabledState
+    {
+        None,
+        TaskDisabled,
+        AllDestinationsDisabled
     }
 }

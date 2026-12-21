@@ -8,11 +8,13 @@ using JetBrains.Annotations;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Client.Util;
+using Raven.Server.Documents.PeriodicBackup;
 using Raven.Server.Logging;
 using Raven.Server.NotificationCenter.Notifications;
 using Raven.Server.NotificationCenter.Notifications.Details;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide.Commands;
+using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Sparrow.Logging;
 using Sparrow.Server.Logging;
@@ -53,6 +55,10 @@ namespace Raven.Server.ServerWide.Backups
 
         public RunningBackupTask RunningTask { get; set; }
 
+        internal RunningBackupStart RunningStart { get; set; }
+
+        internal BackupDurationAverages DurationAverages { get; }
+
         public OperationCancelToken RunningCancel { get; internal set; }
 
         private string _cancelReason;
@@ -74,6 +80,7 @@ namespace Raven.Server.ServerWide.Backups
                 LastFullBackup = null,
                 LastIncrementalBackup = null
             };
+            DurationAverages = new BackupDurationAverages(configuration.BackupType);
             CreatedAt = DateTime.UtcNow;
             OriginalDatabaseName = isSharded ? ShardHelper.ToDatabaseName(databaseName) : databaseName;
             _serverStore = serverStore;
@@ -142,8 +149,17 @@ namespace Raven.Server.ServerWide.Backups
 
         public PeriodicBackupStatus GetMostUpdatedLocalBackupStatus(PeriodicBackupStatus inMemoryBackupStatus)
         {
+            using (_serverStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+            using (context.OpenReadTransaction())
+            {
+                return GetMostUpdatedLocalBackupStatus(context, inMemoryBackupStatus);
+            }
+        }
+
+        internal PeriodicBackupStatus GetMostUpdatedLocalBackupStatus(ClusterOperationContext context, PeriodicBackupStatus inMemoryBackupStatus)
+        {
             var taskId = Configuration.TaskId;
-            var backupStatus = _serverStore.DatabaseInfoCache.BackupStatusStorage.GetBackupStatus(DatabaseName, taskId);
+            var backupStatus = BackupStatusStorage.GetBackupStatus(context, DatabaseName, taskId);
             return BackupUtils.ComparePeriodicBackupStatus(taskId, backupStatus, inMemoryBackupStatus);
         }
 
@@ -192,32 +208,18 @@ namespace Raven.Server.ServerWide.Backups
 
         internal NextBackup GetNextOccurrenceAfter(DateTime nowUtc)
         {
-            var nextFullBackup = BackupUtils.GetNextBackupOccurrence(new BackupUtils.NextBackupOccurrenceParameters
-            {
-                BackupFrequency = Configuration.FullBackupFrequency,
-                Configuration = Configuration,
-                LastBackupUtc = nowUtc
-            });
+            var nextOccurrenceUtc = BackupUtils.GetNextBackupOccurrenceUtc(BackupUtils.ParseBackupFrequency(Configuration.FullBackupFrequency),
+                BackupUtils.ParseBackupFrequency(Configuration.IncrementalBackupFrequency), lastFullBackupUtc: nowUtc, lastIncrementalBackupUtc: nowUtc, out var isFull);
 
-            var nextIncrementalBackup = BackupUtils.GetNextBackupOccurrence(new BackupUtils.NextBackupOccurrenceParameters
-            {
-                BackupFrequency = Configuration.IncrementalBackupFrequency,
-                Configuration = Configuration,
-                LastBackupUtc = nowUtc
-            });
-
-            if (nextFullBackup == null && nextIncrementalBackup == null)
+            if (nextOccurrenceUtc == null)
                 return null;
-
-            var nextOccurrence = BackupUtils.GetNextBackupDateTime(nextFullBackup, nextIncrementalBackup, delayUntil: null);
-            var nextOccurrenceUtc = nextOccurrence.ToUniversalTime();
 
             return new NextBackup
             {
                 TaskId = Configuration.TaskId,
-                IsFull = nextOccurrence == nextFullBackup,
-                DateTime = nextOccurrenceUtc,
-                TimeSpan = nextOccurrenceUtc - nowUtc
+                IsFull = isFull,
+                DateTime = nextOccurrenceUtc.Value,
+                TimeSpan = nextOccurrenceUtc.Value - nowUtc
             };
         }
 
