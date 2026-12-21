@@ -43,13 +43,9 @@ public sealed class BackupDecisionTracker
 
     private long _summaryVersion;
 
-    private long _failedCount;
+    private long _refreshGeneration;
 
-    private long _completedCount;
-
-    private BackupDecisionLogSummary.Outcome _latestFailure;
-
-    private BackupDecisionLogSummary.Outcome _latestCompletion;
+    private long _appliedRefreshGeneration;
 
     private DateTime _runnerStartTime;
 
@@ -65,7 +61,7 @@ public sealed class BackupDecisionTracker
     internal void Start()
     {
         _runnerStartTime = DateTime.UtcNow;
-        _runner.ConcurrentBackups.RunningBackupsChanged += _ => OnRunningBackupsChanged();
+        _runner.ConcurrentBackups.RunningBackupsChanged += _ => OnSummaryChanged();
     }
 
     internal static string GetCancelReasonText(string cancelReason)
@@ -88,7 +84,7 @@ public sealed class BackupDecisionTracker
         lock (_decisionEtagLock)
         {
             _serverHeldUntil = heldUntil;
-            decision = _serverDecisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag);
+            decision = _serverDecisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag, out _);
             isNewDecision = decision.Count == 1;
         }
 
@@ -107,15 +103,11 @@ public sealed class BackupDecisionTracker
 
         lock (_decisionEtagLock)
         {
-            var decision = decisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag);
+            var decision = decisionLog.Add(category, detail, reason, now, NextDecisionId, NextDecisionEtag, out var outcomesChanged);
             isNewDecision = decision.Count == 1;
 
-            if (category is BackupDecisionCategory.Completed or BackupDecisionCategory.Failed)
-            {
-                OnBackupOutcome(backupState, decision);
-                _summaryVersion++;
-                TaskExecutor.CompleteAndReplace(ref _changed);
-            }
+            if (outcomesChanged)
+                OnSummaryChanged();
         }
 
         if (isNewDecision == false)
@@ -173,11 +165,14 @@ public sealed class BackupDecisionTracker
 
         try
         {
+            var generation = Interlocked.Increment(ref _refreshGeneration);
             var scheduleSummary = GetScheduleSummary(DateTime.UtcNow);
 
             lock (_decisionEtagLock)
             {
-                _scheduleSummary = scheduleSummary;
+                if (TryStoreScheduleSummary(generation, scheduleSummary) == false)
+                    return;
+
                 _summaryVersion++;
                 TaskExecutor.CompleteAndReplace(ref _changed);
             }
@@ -189,30 +184,46 @@ public sealed class BackupDecisionTracker
         }
     }
 
-    private void OnBackupOutcome(DatabaseBackupState backupState, BackupDecision decision)
+    private static void AddTaskOutcomes(BackupDecisionLogSummary.OutcomeSummary total, DatabaseBackupState backupState, BackupDecisionLog.OutcomeSnapshot outcomes, BackupDecisionCategory category)
     {
-        var outcome = new BackupDecisionLogSummary.Outcome
-        {
-            Database = backupState.OriginalDatabaseName,
-            TaskId = backupState.Configuration.TaskId,
-            TaskName = backupState.Configuration.Name,
-            Time = decision.LastTime,
-            Error = decision.Category == BackupDecisionCategory.Failed ? decision.Reason : null
-        };
+        if (outcomes.Count == 0)
+            return;
 
-        if (decision.Category == BackupDecisionCategory.Failed)
+        total.Count += outcomes.Count;
+
+        if (total.Latest == null || outcomes.LastTime > total.Latest.Time)
         {
-            _failedCount++;
-            _latestFailure = outcome;
-        }
-        else
-        {
-            _completedCount++;
-            _latestCompletion = outcome;
+            total.Latest = new BackupDecisionLogSummary.Outcome
+            {
+                Database = backupState.OriginalDatabaseName,
+                TaskId = backupState.Configuration.TaskId,
+                TaskName = backupState.Configuration.Name,
+                Time = outcomes.LastTime,
+                Error = category == BackupDecisionCategory.Failed ? outcomes.Reason : null
+            };
         }
     }
 
-    private void OnRunningBackupsChanged()
+    internal void MarkSummaryOutdated()
+    {
+        if (Volatile.Read(ref _watchers) == 0)
+            return;
+
+        Interlocked.Increment(ref _refreshGeneration);
+        OnSummaryChanged();
+    }
+
+    private bool TryStoreScheduleSummary(long generation, BackupDecisionLogSummary scheduleSummary)
+    {
+        if (generation < _appliedRefreshGeneration)
+            return false;
+
+        _appliedRefreshGeneration = generation;
+        _scheduleSummary = scheduleSummary;
+        return true;
+    }
+
+    private void OnSummaryChanged()
     {
         lock (_decisionEtagLock)
         {
@@ -266,6 +277,10 @@ public sealed class BackupDecisionTracker
                     });
                 }
 
+                backupState.GetOutcomes(out var failed, out var completed);
+                AddTaskOutcomes(details.Summary.Failed, backupState, failed, BackupDecisionCategory.Failed);
+                AddTaskOutcomes(details.Summary.Completed, backupState, completed, BackupDecisionCategory.Completed);
+
                 if (filter.MatchesTask(backupState.OriginalDatabaseName, taskId) == false)
                     continue;
 
@@ -291,8 +306,7 @@ public sealed class BackupDecisionTracker
 
     private BackupDecisionLogSummary GetSummary(DateTime now)
     {
-        var cachedScheduleSummary = _scheduleSummary;
-        var scheduleSummary = Volatile.Read(ref _watchers) > 0 && cachedScheduleSummary != null ? cachedScheduleSummary : GetScheduleSummary(now);
+        var scheduleSummary = Volatile.Read(ref _watchers) > 0 ? GetWatchedScheduleSummary(now) : GetScheduleSummary(now);
         var counter = _runner.ConcurrentBackups;
 
         var summary = new BackupDecisionLogSummary
@@ -306,15 +320,38 @@ public sealed class BackupDecisionTracker
         summary.Running.Max = counter.MaxNumberOfConcurrentBackups;
         summary.Running.WaitingForSlot = scheduleSummary.Running.WaitingForSlot;
 
+        return summary;
+    }
+
+    private BackupDecisionLogSummary GetWatchedScheduleSummary(DateTime now)
+    {
+        var generation = Interlocked.Read(ref _refreshGeneration);
+        BackupDecisionLogSummary cachedScheduleSummary;
+
         lock (_decisionEtagLock)
         {
-            summary.Failed.Count = _failedCount;
-            summary.Failed.Latest = _latestFailure;
-            summary.Completed.Count = _completedCount;
-            summary.Completed.Latest = _latestCompletion;
+            cachedScheduleSummary = _scheduleSummary;
+            if (cachedScheduleSummary != null && _appliedRefreshGeneration == generation)
+                return cachedScheduleSummary;
         }
 
-        return summary;
+        BackupDecisionLogSummary scheduleSummary;
+        try
+        {
+            scheduleSummary = GetScheduleSummary(now);
+        }
+        catch (Exception e) when (cachedScheduleSummary != null)
+        {
+            if (_logger.IsWarnEnabled)
+                _logger.Warn("Failed to refresh the backup decision log summary, showing the previous summary.", e);
+
+            return cachedScheduleSummary;
+        }
+
+        lock (_decisionEtagLock)
+            TryStoreScheduleSummary(generation, scheduleSummary);
+
+        return scheduleSummary;
     }
 
     private BackupDecisionLogSummary GetScheduleSummary(DateTime now)

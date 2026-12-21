@@ -95,9 +95,9 @@ public class ServerBackupRunnerTests : ClusterTestBase
         long lastEtag = 0;
 
         for (var i = 0; i < 5; i++)
-            log.Add(BackupDecisionCategory.Waiting, $"detail {i}", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag);
+            log.Add(BackupDecisionCategory.Waiting, $"detail {i}", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out _);
 
-        log.Add(BackupDecisionCategory.Waiting, "detail 4", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag);
+        log.Add(BackupDecisionCategory.Waiting, "detail 4", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out _);
 
         var decisions = log.GetDecisions();
         Assert.Equal(new[] { "detail 4", "detail 3", "detail 2" }, decisions.Select(x => x.Detail));
@@ -114,13 +114,62 @@ public class ServerBackupRunnerTests : ClusterTestBase
         long lastId = 0;
         long lastEtag = 0;
 
-        log.Add(BackupDecisionCategory.Waiting, "detail", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag);
-        log.Add(BackupDecisionCategory.Waiting, "detail", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag);
+        log.Add(BackupDecisionCategory.Waiting, "detail", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out _);
+        log.Add(BackupDecisionCategory.Waiting, "detail", reason: null, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out _);
 
         var decisions = log.GetDecisions();
         Assert.Equal(2, decisions[0].Count);
         Assert.Equal(1, decisions[0].Etag);
         Assert.Empty(log.GetMatchingDecisions(afterEtag: 1, upToEtag: long.MaxValue, afterId: 0, upToId: long.MaxValue, new BackupDecisionLogFilter(), take: 10, out _));
+    }
+
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public void DecisionLogMustCountOnlyTheOutcomesItStillHolds()
+    {
+        var log = new BackupDecisionLog(maxSize: 3);
+        long lastId = 0;
+        long lastEtag = 0;
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "first failure"));
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "first failure"));
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "second failure"));
+        AssertFailed(expectedCount: 3, expectedReason: "second failure");
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "first wait", reason: null));
+        AssertFailed(expectedCount: 3, expectedReason: "second failure");
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "second wait", reason: null));
+        AssertFailed(expectedCount: 1, expectedReason: "second failure");
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "third wait", reason: null));
+        log.GetOutcomes(out var failed, out var completed);
+        Assert.Equal(default, failed);
+        Assert.Equal(default, completed);
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "fourth wait", reason: null));
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "third failure"));
+        AssertFailed(expectedCount: 1, expectedReason: "third failure");
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "fifth wait", reason: null));
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "sixth wait", reason: null));
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "fourth failure"));
+        AssertFailed(expectedCount: 1, expectedReason: "fourth failure");
+
+        bool AddAndGetOutcomesChanged(BackupDecisionCategory category, string detail, string reason)
+        {
+            log.Add(category, detail, reason, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out var outcomesChanged);
+            return outcomesChanged;
+        }
+
+        void AssertFailed(int expectedCount, string expectedReason)
+        {
+            log.GetOutcomes(out var failedOutcome, out var completedOutcome);
+            Assert.Equal(expectedCount, failedOutcome.Count);
+            Assert.Equal(expectedReason, failedOutcome.Reason);
+            Assert.Equal(default, completedOutcome);
+        }
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
@@ -481,6 +530,147 @@ public class ServerBackupRunnerTests : ClusterTestBase
             Assert.True(completedCount == completedBefore + 1,
                 $"The update that delivered the Completed entry should count it in its summary (before: {completedBefore}, in the update: {completedCount}).");
             break;
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.BackupExportImport)]
+    [InlineData(BackupDecisionCategory.Completed)]
+    [InlineData(BackupDecisionCategory.Failed)]
+    public async Task DecisionLogSummaryMustCountOnlyTheOutcomesTheLogShows(BackupDecisionCategory outcome)
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "3600"
+            }
+        });
+        using var store = GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+
+        var runner = server.ServerStore.ServerBackupRunner;
+        var opStatus = OperationStatus.Completed;
+
+        if (outcome == BackupDecisionCategory.Failed)
+        {
+            runner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[store.Database] = new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+            opStatus = OperationStatus.Faulted;
+        }
+
+        var keptTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store, opStatus: opStatus);
+        var deletedTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store, opStatus: opStatus);
+
+        Assert.Equal(deletedTaskId, GetOutcomeSummary(out _).Latest?.TaskId);
+
+        using var webSocket = new ClientWebSocket();
+        using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        {
+            await webSocket.ConnectAsync(new Uri($"{server.WebUrl.Replace("http", "ws")}/admin/periodic-backup/decision-log/watch?category={outcome}&take=10"), connectCts.Token);
+            using (var snapshot = await ReceiveJsonAsync(webSocket, connectCts.Token))
+            {
+                Assert.Equal(2, snapshot.RootElement.GetProperty("Summary").GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64());
+            }
+        }
+
+        await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(deletedTaskId, OngoingTaskType.Backup));
+        Assert.True(WaitForValue(() => BackupTestBase.GetBackupState(runner, store.Database, deletedTaskId) == null, true, timeout: 15_000, interval: 100),
+            "precondition: the runner stopped tracking the deleted task");
+
+        var summary = GetOutcomeSummary(out var shownInLog);
+
+        Assert.Equal(1, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
+        Assert.Equal(keptTaskId, summary.Latest?.TaskId);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1),
+            $"The watched page did not get the new {outcome} count after the task was deleted.");
+
+        using var deletedStore = GetDocumentStore(new Options { Server = server, DeleteDatabaseOnDispose = false });
+        await StoreDocument(deletedStore);
+
+        if (outcome == BackupDecisionCategory.Failed)
+            runner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[deletedStore.Database] = new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
+
+        var deletedDatabaseTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), deletedStore, opStatus: opStatus);
+        Assert.Equal(deletedStore.Database, GetOutcomeSummary(out _).Latest?.Database);
+
+        runner.Decisions.RefreshSummary();
+        Assert.True(await WaitForWatchedCountAsync(2, waitingForSchedule: 2),
+            $"precondition: the watched page counts the {outcome} outcome and the waiting task of the database to delete");
+
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(deletedStore.Database, hardDelete: true));
+        Assert.True(WaitForValue(() => BackupTestBase.GetBackupState(runner, deletedStore.Database, deletedDatabaseTaskId) == null, true, timeout: 15_000, interval: 100),
+            "precondition: the runner stopped tracking the deleted database");
+
+        summary = GetOutcomeSummary(out shownInLog);
+
+        Assert.Equal(1, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
+        Assert.Equal(store.Database, summary.Latest?.Database);
+        Assert.Equal(keptTaskId, summary.Latest?.TaskId);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1),
+            $"The watched page did not get the new {outcome} count after the database was deleted.");
+
+        var keptState = BackupTestBase.GetBackupState(runner, store.Database, keptTaskId);
+
+        if (outcome == BackupDecisionCategory.Failed)
+        {
+            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
+            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
+            Assert.Equal(2, keptState.GetDecisionLog()[0].Count);
+
+            summary = GetOutcomeSummary(out shownInLog);
+
+            Assert.Equal(3, summary.Count);
+            Assert.Equal(shownInLog, summary.Count);
+            Assert.True(await WaitForWatchedCountAsync(summary.Count),
+                $"The watched page did not get the new {outcome} count after a repeated outcome.");
+        }
+
+        for (var i = 0; i < BackupDecisionTracker.MaxDecisionLogSize; i++)
+            keptState.AddToDecisionLog(BackupDecisionCategory.Waiting, $"detail {i}", reason: null, DateTime.UtcNow, LogLevel.Debug);
+
+        summary = GetOutcomeSummary(out shownInLog);
+
+        Assert.Equal(0, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
+        Assert.Null(summary.Latest);
+        Assert.True(await WaitForWatchedCountAsync(0),
+            $"The watched page did not get the new {outcome} count after the outcomes left the log.");
+
+        async Task<bool> WaitForWatchedCountAsync(long expected, long? waitingForSchedule = null)
+        {
+            using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+            try
+            {
+                while (true)
+                {
+                    using var update = await ReceiveJsonAsync(webSocket, waitCts.Token);
+                    var updateSummary = update.RootElement.GetProperty("Summary");
+
+                    if (updateSummary.GetProperty(outcome.ToString()).GetProperty("Count").GetInt64() != expected)
+                        continue;
+
+                    if (waitingForSchedule == null || updateSummary.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64() == waitingForSchedule)
+                        return true;
+                }
+            }
+            catch (Exception) when (waitCts.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        BackupDecisionLogSummary.OutcomeSummary GetOutcomeSummary(out long shown)
+        {
+            var details = runner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter
+            {
+                Categories = new HashSet<BackupDecisionCategory> { outcome },
+                Take = BackupDecisionTracker.MaxDecisionLogSize
+            }, afterEtag: null);
+
+            shown = details.Entries.Sum(x => x.Count);
+            return outcome == BackupDecisionCategory.Failed ? details.Summary.Failed : details.Summary.Completed;
         }
     }
 
