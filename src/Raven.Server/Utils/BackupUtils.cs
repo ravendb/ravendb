@@ -285,8 +285,8 @@ public static class BackupUtils
     {
         var nowUtc = DateTime.UtcNow;
 
-        var lastFullBackupUtc = parameters.BackupStatus?.LastFullBackupInternal ?? parameters.Configuration.CreatedAt ?? nowUtc;
-        var lastIncrementalBackupUtc = parameters.BackupStatus?.LastIncrementalBackupInternal ?? parameters.BackupStatus?.LastFullBackupInternal ?? nowUtc;
+        var (lastFullBackupUtc, lastIncrementalBackupUtc) = GetLastBackupTimes(parameters.Configuration,
+            parameters.BackupStatus?.LastFullBackupInternal, parameters.BackupStatus?.LastIncrementalBackupInternal, nowUtc);
         var nextFullBackup = GetNextBackupOccurrence(new NextBackupOccurrenceParameters
         {
             BackupFrequency = parameters.Configuration.FullBackupFrequency,
@@ -370,6 +370,17 @@ public static class BackupUtils
         }
     }
 
+    internal static DateTime GetBackupStartTime(DateTime nowUtc, DateTime scheduledTimeUtc, TimeSpan backupRunnerFrequency)
+    {
+        return nowUtc - scheduledTimeUtc > backupRunnerFrequency ? nowUtc : scheduledTimeUtc;
+    }
+
+    internal static (DateTime LastFullBackupUtc, DateTime LastIncrementalBackupUtc) GetLastBackupTimes(PeriodicBackupConfiguration configuration,
+        DateTime? lastFullBackupUtc, DateTime? lastIncrementalBackupUtc, DateTime nowUtc)
+    {
+        return (lastFullBackupUtc ?? configuration.CreatedAt ?? nowUtc, lastIncrementalBackupUtc ?? lastFullBackupUtc ?? nowUtc);
+    }
+
     public static DateTime GetNextBackupDateTime(DateTime? nextFullBackup, DateTime? nextIncrementalBackup, DateTime? delayUntil)
     {
         Debug.Assert(nextFullBackup != null || nextIncrementalBackup != null);
@@ -390,10 +401,7 @@ public static class BackupUtils
         PeriodicBackupConfiguration configuration,
         DateTime? nextFullBackup, DateTime? nextIncrementalBackup)
     {
-        if (backupStatus == null ||
-            backupStatus?.LastFullBackup == null ||
-            backupStatus.BackupType != configuration.BackupType ||
-            backupStatus.LastEtag == null)
+        if (IsFullBackupRequiredByStatus(backupStatus, configuration))
         {
             // Reasons to start a new full backup:
             // 1. we never ran a backup on this node before
@@ -413,11 +421,16 @@ public static class BackupUtils
     internal static bool IsFullBackupRequired(PeriodicBackupStatus backupStatus, PeriodicBackupConfiguration configuration)
     {
         // check if we need to do a new full backup
-        return backupStatus.LastFullBackup == null || // no full backup was previously performed
-               backupStatus.BackupType != configuration.BackupType || // the backup type has changed
-               backupStatus.LastEtag == null || // last document etag wasn't updated
+        return IsFullBackupRequiredByStatus(backupStatus, configuration) ||
                BackupConfiguration.CanBackupUsing(configuration.LocalSettings) &&
                BackupTask.DirectoryContainsBackupFiles(backupStatus.LocalBackup?.BackupDirectory, Raven.Client.Documents.Smuggler.BackupUtils.IsFullBackupOrSnapshot) == false; // the local folder already includes a full backup or snapshot
+    }
+
+    internal static bool IsFullBackupRequiredByStatus(PeriodicBackupStatus backupStatus, PeriodicBackupConfiguration configuration)
+    {
+        return backupStatus?.LastFullBackup == null || // no full backup was previously performed
+               backupStatus.BackupType != configuration.BackupType || // the backup type has changed
+               backupStatus.LastEtag == null; // last document etag wasn't updated
     }
 
     internal static bool HasChangesSinceLastBackup(PeriodicBackupStatus backupStatus, long lastEtag, string lastChangeVector, long etagForBackup)

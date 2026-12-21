@@ -11,6 +11,7 @@ using Raven.Server.Documents.Replication.Senders;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide;
+using Raven.Server.ServerWide.Backups;
 using Raven.Server.ServerWide.Backups.Policies.Database;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
@@ -35,6 +36,7 @@ public class BackupHistoryStorage
     private static readonly Slice ByTimeInAllDatabasesSlice;
     private static readonly Slice ByTaskNameSlice;
     private static readonly Slice ByDurationSlice;
+    private static readonly Slice ByTaskStatusSlice;
 
     static BackupHistoryStorage()
     {
@@ -46,6 +48,7 @@ public class BackupHistoryStorage
             Slice.From(ctx, "ByTimeInAllDatabases", ByteStringType.Immutable, out ByTimeInAllDatabasesSlice);
             Slice.From(ctx, "ByTaskName", ByteStringType.Immutable, out ByTaskNameSlice);
             Slice.From(ctx, "ByDuration", ByteStringType.Immutable, out ByDurationSlice);
+            Slice.From(ctx, "ByTaskStatus", ByteStringType.Immutable, out ByTaskStatusSlice);
         }
 
         BackupHistoryTableSchema.DefineKey(new TableSchema.IndexDef
@@ -93,6 +96,13 @@ public class BackupHistoryStorage
         {
             Name = ByDurationSlice,
             StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.DurationKey,
+            Count = 1
+        });
+
+        BackupHistoryTableSchema.DefineIndex(new TableSchema.IndexDef
+        {
+            Name = ByTaskStatusSlice,
+            StartIndex = (int)BackupHistorySchema.BackupHistoryColumns.TaskStatusKey,
             Count = 1
         });
 
@@ -147,6 +157,7 @@ public class BackupHistoryStorage
         using (BackupHistorySchema.GetAllDatabasesGroupKey(context.Allocator, databaseName, entry.GetFullBackupTicks(), taskId, entry.BackupKind, out var allDatabasesGroupKeySlice))
         using (BackupHistorySchema.GetTaskNameKey(context.Allocator, databaseName, entry.BackupKind, entry.TaskName, entry.CreatedAt.Ticks, taskId, out var taskNameKeySlice))
         using (BackupHistorySchema.GetDurationKey(context.Allocator, databaseName, entry.BackupKind, entry.DurationInMs.Value, entry.CreatedAt.Ticks, taskId, out var durationKeySlice))
+        using (BackupHistorySchema.GetTaskStatusKey(context.Allocator, databaseName, taskId, entry.BackupType, entry.BackupKind, entry.Status.Value, entry.CreatedAt.Ticks, out var taskStatusKeySlice))
         using (Slice.From(context.Allocator, entry.NodeTag, out var nodeTagSlice))
         using (Slice.From(context.Allocator, entry.TaskName ?? string.Empty, out var taskNameSlice))
         using (Slice.From(context.Allocator, entry.Error ?? string.Empty, out var errorSlice))
@@ -171,6 +182,7 @@ public class BackupHistoryStorage
             tvb.Add(errorSlice);
             tvb.Add(lastSkippedAtTicks);
             tvb.Add(skippedCount);
+            tvb.Add(taskStatusKeySlice);
 
             table.Set(tvb);
         }
@@ -1419,6 +1431,33 @@ public class BackupHistoryStorage
         return fullBackupTicksByTask;
     }
 
+    internal static List<BackupDuration> GetNewestCompletedDurations(ClusterOperationContext context, string databaseName, long taskId, BackupType backupType)
+    {
+        var table = context.Transaction.InnerTransaction.OpenTable(BackupHistoryTableSchema, BackupHistorySchema.TableName);
+        var index = BackupHistoryTableSchema.Indexes[ByTaskStatusSlice];
+        var durations = new List<BackupDuration>();
+
+        foreach (var backupKind in new[] { BackupKind.Full, BackupKind.Incremental })
+        {
+            var take = BackupDurationAverages.RunsForAverage;
+
+            using (BackupHistorySchema.GetTaskStatusKeyPrefix(context.Allocator, databaseName, taskId, backupType, backupKind, BackupRunStatus.Completed, out var prefixSlice))
+            using (BackupHistorySchema.GetTaskStatusKey(context.Allocator, databaseName, taskId, backupType, backupKind, BackupRunStatus.Completed, long.MaxValue, out var lastSlice))
+            {
+                foreach (var result in table.SeekBackwardFrom(index, prefixSlice, lastSlice, skip: 0))
+                {
+                    if (take-- <= 0)
+                        break;
+
+                    var reader = result.Result.Reader;
+                    durations.Add(new BackupDuration(backupKind, ReadCreatedAt(reader), ReadDurationInMs(reader)));
+                }
+            }
+        }
+
+        return durations;
+    }
+
     private static BackupHistoryEntry GetBackupEntry(TableValueReader result)
     {
         var lastFullBackupTicks = result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup);
@@ -1492,7 +1531,8 @@ public class BackupHistoryStorage
             LastFullBackup = 15,
             Error = 16,
             LastSkippedAt = 17,
-            SkippedCount = 18
+            SkippedCount = 18,
+            TaskStatusKey = 19
         }
 
         public const long NoValue = -1;
@@ -1555,6 +1595,14 @@ public class BackupHistoryStorage
             return GetKey(allocator, leadingValue: null, databaseName, [(long)backupKind], endsWithSeparator: true, out keySlice, sortValue,
                 valuesAfterSortValue: [createdAtTicks, taskId]);
         }
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskStatusKeyPrefix(ByteStringContext allocator, string databaseName, long taskId, BackupType backupType,
+            BackupKind backupKind, BackupRunStatus status, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [taskId, (long)backupType, (long)backupKind, (long)status], endsWithSeparator: false, out keySlice);
+
+        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskStatusKey(ByteStringContext allocator, string databaseName, long taskId, BackupType backupType,
+            BackupKind backupKind, BackupRunStatus status, long createdAtTicks, out Slice keySlice) =>
+            GetKey(allocator, leadingValue: null, databaseName, [taskId, (long)backupType, (long)backupKind, (long)status, createdAtTicks], endsWithSeparator: false, out keySlice);
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetSortValuePrefix(ByteStringContext allocator, string databaseName, BackupKind backupKind, byte[] sortValue,
             out Slice keySlice) =>

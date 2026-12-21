@@ -3079,7 +3079,7 @@ namespace Raven.Server.ServerWide
 
             var lastAccessTime = database.LastAccessTime;
             var (lastEtag, lastChangeVector) = database.ReadLastEtagAndChangeVector();
-            idleSnapshot = new ServerBackupRunner.IdleDatabaseSnapshot(lastAccessTime, lastEtag, lastChangeVector);
+            idleSnapshot = new ServerBackupRunner.IdleDatabaseSnapshot(lastAccessTime, lastEtag, lastChangeVector, database.DisableOngoingTasks);
 
             return ServerBackupRunner.ShouldKeepLoadedForBackup(database, lastEtag, lastChangeVector);
         }

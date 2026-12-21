@@ -19,27 +19,35 @@ public class DatabaseStatePolicy : IDatabaseBackupPolicy
         category = BackupDecisionCategory.Waiting;
 
         using (var rawRecord = serverStore.Cluster.ReadRawDatabaseRecord(context, backupState.OriginalDatabaseName))
+            return GetBlockingState(rawRecord, out reason) == BlockingState.None;
+    }
+
+    internal static BlockingState GetBlockingState(RawDatabaseRecord rawRecord, out string reason)
+    {
+        reason = null;
+
+        if (rawRecord == null)
+            return BlockingState.None;
+
+        if (rawRecord.IsDisabled)
         {
-            if (rawRecord == null)
-            {
-                reason = null;
-                return true;
-            }
-
-            if (rawRecord.IsDisabled)
-            {
-                reason = "The database is disabled.";
-                return false;
-            }
-
-            if (rawRecord.DatabaseState == DatabaseStateStatus.RestoreInProgress)
-            {
-                reason = "The database is being restored.";
-                return false;
-            }
+            reason = "The database is disabled.";
+            return BlockingState.DatabaseDisabled;
         }
 
-        reason = null;
-        return true;
+        if (rawRecord.DatabaseState == DatabaseStateStatus.RestoreInProgress)
+        {
+            reason = "The database is being restored.";
+            return BlockingState.RestoreInProgress;
+        }
+
+        return BlockingState.None;
+    }
+
+    internal enum BlockingState
+    {
+        None,
+        DatabaseDisabled,
+        RestoreInProgress
     }
 }

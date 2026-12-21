@@ -53,6 +53,10 @@ namespace Raven.Server.ServerWide.Backups
 
         public RunningBackupTask RunningTask { get; set; }
 
+        internal RunningBackupStart RunningStart { get; set; }
+
+        internal BackupDurationAverages DurationAverages { get; }
+
         public OperationCancelToken RunningCancel { get; internal set; }
 
         private string _cancelReason;
@@ -74,6 +78,7 @@ namespace Raven.Server.ServerWide.Backups
                 LastFullBackup = null,
                 LastIncrementalBackup = null
             };
+            DurationAverages = new BackupDurationAverages(configuration.BackupType);
             CreatedAt = DateTime.UtcNow;
             OriginalDatabaseName = isSharded ? ShardHelper.ToDatabaseName(databaseName) : databaseName;
             _serverStore = serverStore;
