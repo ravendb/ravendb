@@ -16,13 +16,7 @@ namespace Raven.Server.Web.System.Processors.Backups;
 
 internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : AbstractBackupHistoryHandlerProcessor
 {
-    private const int MaxBucketsCount = 10_000;
-
-    private const long MaxBucketSizeInMs = 366L * 24 * 60 * 60 * 1000;
-
     private BackupHistoryTimelineRequest _request;
-
-    private HashSet<string> _overlapDatabaseNames;
 
     protected AbstractBackupHistoryTimelineHandlerProcessor([NotNull] RequestHandler requestHandler) : base(requestHandler)
     {
@@ -37,30 +31,16 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
 
     protected override string[] RequestedDatabaseNames => _request.Databases;
 
+    protected override string[] RequestedOverlapDatabaseNames => _request.OverlapDatabases;
+
     protected override DynamicJsonValue CreateRequestBodyForNode() =>
-        new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = _overlapDatabaseNames?.ToArray() ?? [] }.ToJson();
-
-    protected override async Task<bool> TryResolveDatabaseNamesAsync()
-    {
-        if (await base.TryResolveDatabaseNamesAsync() == false)
-            return false;
-
-        if (_request.OverlapDatabases.Length == 0)
-        {
-            var (hasAccess, allowedDatabaseNames) = await GetAllowedDatabaseNamesAsync();
-            _overlapDatabaseNames = allowedDatabaseNames;
-            return hasAccess;
-        }
-
-        _overlapDatabaseNames = new HashSet<string>(_request.OverlapDatabases, StringComparer.OrdinalIgnoreCase);
-        return await CanAccessDatabasesAsync(_overlapDatabaseNames, nameof(BackupHistoryTimelineRequest.OverlapDatabases));
-    }
+        new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = OverlapDatabaseNamesForNodes }.ToJson();
 
     protected override IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context)
     {
         IEnumerable<string> requestedDatabaseNames = IsAllDatabases ? ServerStore.Cluster.GetDatabaseNames(context) : DatabaseNames;
 
-        return (_overlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(requestedDatabaseNames, StringComparer.OrdinalIgnoreCase);
+        return (OverlapDatabaseNames ?? GetDatabaseNamesWithHistory(context)).Union(requestedDatabaseNames, StringComparer.OrdinalIgnoreCase);
     }
 
     protected override async ValueTask HandleCurrentNodeAsync()
@@ -94,27 +74,9 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
             throw new BadRequestException("'fullBackupCreatedAt' cannot be specified for the timeline");
 
         if (query.From.HasValue == false)
-            throw new BadRequestException("'from' must be specified");
+            throw new BadRequestException($"'{FromParameter}' must be specified");
 
-        var bucketSizeInMs = RequestHandler.GetLongQueryString("bucketSizeInMs", required: false);
-
-        if (bucketSizeInMs is null or <= 0 or > MaxBucketSizeInMs)
-            throw new BadRequestException($"'bucketSizeInMs' must be specified, between 1 and {MaxBucketSizeInMs}");
-
-        var bucketsStart = GetUtcDateTimeQueryString(RequestHandler, "bucketsStart", required: false) ?? query.From.Value;
-        if (bucketsStart > query.From.Value)
-            throw new BadRequestException("'bucketsStart' must not be later than 'from'");
-
-        var end = query.To ?? DateTime.UtcNow;
-        if (end < query.From.Value)
-            throw new BadRequestException("'to' must not be earlier than 'from'");
-
-        var bucketSizeInTicks = bucketSizeInMs.Value * TimeSpan.TicksPerMillisecond;
-        var bucketsCount = (end.Ticks - bucketsStart.Ticks) / bucketSizeInTicks + 1;
-        if (bucketsCount > MaxBucketsCount)
-            throw new BadRequestException($"The time from 'bucketsStart' to 'to' holds {bucketsCount} buckets of {bucketSizeInMs} ms, but the maximum is {MaxBucketsCount}");
-
-        return new BackupTimelineBuckets(bucketsStart, bucketSizeInTicks, query.From.Value, end);
+        return GetTimelineBuckets(RequestHandler, query.From.Value, query.To ?? DateTime.UtcNow);
     }
 
     private int GetRetentionPeriodInDays(List<RawDatabaseRecord> databaseRecords)

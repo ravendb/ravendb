@@ -50,7 +50,7 @@ public sealed class BackupHistoryCounts
         counts[key] = counts.GetValueOrDefault(key) + count;
     }
 
-    private static void AddCounts(Dictionary<string, long> counts, Dictionary<string, long> otherCounts)
+    internal static void AddCounts(Dictionary<string, long> counts, Dictionary<string, long> otherCounts)
     {
         foreach (var (key, count) in otherCounts)
             AddCount(counts, key, count);

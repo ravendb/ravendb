@@ -27,12 +27,12 @@ public sealed class BackupTimelineRow : IDynamicJson
         ServerWideTaskName = PutServerWideBackupConfigurationCommand.GetBackupConfigurationName(taskName);
     }
 
-    internal void Add(BackupHistoryEntry entry, string taskName, BackupTimelineBuckets buckets)
+    internal void Add(BackupTimelineCell cell, BackupTimelineBuckets buckets)
     {
-        SetTaskName(taskName);
+        SetTaskName(cell.TaskName);
 
-        var firstIndex = buckets.GetIndex(Math.Max(entry.CreatedAt.Ticks, buckets.From.Ticks));
-        var lastIndex = buckets.GetIndex(Math.Min((entry.LastSkippedAt ?? entry.CreatedAt).Ticks, buckets.To.Ticks));
+        var firstIndex = buckets.GetIndex(Math.Max(cell.FirstRunAt.Ticks, buckets.From.Ticks));
+        var lastIndex = buckets.GetIndex(Math.Clamp(cell.LastRunAt.Ticks, buckets.From.Ticks, buckets.To.Ticks));
 
         for (var index = firstIndex; index <= lastIndex; index++)
         {
@@ -40,11 +40,11 @@ public sealed class BackupTimelineRow : IDynamicJson
             var bucket = Buckets.Count > 0 && Buckets[^1].Start == start ? Buckets[^1] : null;
             if (bucket == null)
             {
-                bucket = new BackupTimelineBucket { Start = start, FirstRunAt = entry.CreatedAt > start ? entry.CreatedAt : start };
+                bucket = new BackupTimelineBucket { Start = start, FirstRunAt = cell.FirstRunAt > start ? cell.FirstRunAt : start };
                 Buckets.Add(bucket);
             }
 
-            bucket.Add(entry);
+            bucket.Add(cell);
         }
     }
 

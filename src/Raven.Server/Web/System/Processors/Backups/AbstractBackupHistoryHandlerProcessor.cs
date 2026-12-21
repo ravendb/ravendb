@@ -27,9 +27,13 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 {
     private const string DatabasesProperty = nameof(BackupHistoryRequest.Databases);
 
+    private const string OverlapDatabasesProperty = nameof(BackupHistoryTimelineRequest.OverlapDatabases);
+
     protected static readonly RavenLogger Logger = RavenLogManager.Instance.GetLoggerForServer<AbstractBackupHistoryHandlerProcessor>();
 
     private HashSet<string> _databaseNames;
+
+    private HashSet<string> _overlapDatabaseNames;
 
     private bool _databasesInRequest;
 
@@ -41,13 +45,21 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
 
     protected abstract string[] RequestedDatabaseNames { get; }
 
+    protected virtual string[] RequestedOverlapDatabaseNames => null;
+
     protected abstract DynamicJsonValue CreateRequestBodyForNode();
 
     protected HashSet<string> DatabaseNames => _databaseNames;
 
     protected string[] DatabaseNamesForNodes => _databaseNames?.ToArray() ?? [];
 
+    protected HashSet<string> OverlapDatabaseNames => _overlapDatabaseNames;
+
+    protected string[] OverlapDatabaseNamesForNodes => _overlapDatabaseNames?.ToArray() ?? [];
+
     protected bool IsAllDatabases => _databaseNames == null;
+
+    protected bool HasDatabasesInRequest => _databasesInRequest;
 
     private bool HasNoDatabases => _databaseNames is { Count: 0 };
 
@@ -65,7 +77,7 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         await base.ExecuteAsync();
     }
 
-    protected virtual async Task<bool> TryResolveDatabaseNamesAsync()
+    private async Task<bool> TryResolveDatabaseNamesAsync()
     {
         var requestedNames = new HashSet<string>(RequestedDatabaseNames, StringComparer.OrdinalIgnoreCase);
         _databasesInRequest = requestedNames.Count > 0;
@@ -73,24 +85,21 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         if (GetOptionalShardNumber(RequestHandler).HasValue && requestedNames.Count != 1)
             throw new BadRequestException($"'shardNumber' can be specified only with a single database in '{DatabasesProperty}'");
 
-        if (requestedNames.Count > 0)
-        {
-            if (await CanAccessDatabasesAsync(requestedNames, DatabasesProperty) == false)
-                return false;
-
-            _databaseNames = requestedNames;
-            return true;
-        }
-
-        var (hasAccess, allowedDatabaseNames) = await GetAllowedDatabaseNamesAsync();
+        var (hasAccess, databaseNames) = await ResolveAccessibleDatabaseNamesAsync(requestedNames, DatabasesProperty);
         if (hasAccess == false)
             return false;
 
-        _databaseNames = allowedDatabaseNames;
-        return true;
+        _databaseNames = databaseNames;
+
+        if (RequestedOverlapDatabaseNames == null)
+            return true;
+
+        (hasAccess, _overlapDatabaseNames) = await ResolveAccessibleDatabaseNamesAsync(new HashSet<string>(RequestedOverlapDatabaseNames, StringComparer.OrdinalIgnoreCase),
+            OverlapDatabasesProperty);
+        return hasAccess;
     }
 
-    protected async Task<bool> CanAccessDatabasesAsync(IEnumerable<string> databaseNames, string databasesParameterName)
+    private async Task<bool> CanAccessDatabasesAsync(IEnumerable<string> databaseNames, string databasesParameterName)
     {
         foreach (var databaseName in databaseNames)
         {
@@ -104,7 +113,15 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
         return true;
     }
 
-    protected async Task<(bool HasAccess, HashSet<string> DatabaseNames)> GetAllowedDatabaseNamesAsync()
+    private async Task<(bool HasAccess, HashSet<string> DatabaseNames)> ResolveAccessibleDatabaseNamesAsync(HashSet<string> requestedNames, string databasesParameterName)
+    {
+        if (requestedNames.Count == 0)
+            return await GetAllowedDatabaseNamesAsync();
+
+        return (await CanAccessDatabasesAsync(requestedNames, databasesParameterName), requestedNames);
+    }
+
+    private async Task<(bool HasAccess, HashSet<string> DatabaseNames)> GetAllowedDatabaseNamesAsync()
     {
         var allowedDbs = await RequestHandler.GetAllowedDbsAsync(null, requireAdmin: false, requireWrite: false);
         if (allowedDbs.HasAccess == false)
@@ -181,17 +198,17 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
             ShardNumber = shardNumber,
             TaskId = requestedTaskId,
             FullBackupTicks = fullBackupCreatedAt?.Ticks,
-            From = GetUtcDateTimeQueryString(RequestHandler, "from", required: false),
-            To = GetUtcDateTimeQueryString(RequestHandler, "to", required: false),
-            TaskName = RequestHandler.GetStringQueryString("taskName", required: false),
-            Triggers = RequestHandler.GetStringValuesQueryString("trigger", required: false).Select(x => Enum.Parse<BackupTrigger>(x, ignoreCase: true)).ToHashSet(),
-            RunTypes = RequestHandler.GetStringValuesQueryString("runType", required: false).Select(x => Enum.Parse<BackupRunType>(x, ignoreCase: true)).ToHashSet(),
-            NodeTags = new HashSet<string>(RequestHandler.GetStringValuesQueryString("node", required: false), StringComparer.OrdinalIgnoreCase),
-            Statuses = RequestHandler.GetStringValuesQueryString("status", required: false).Select(x => Enum.Parse<BackupRunStatus>(x, ignoreCase: true)).ToHashSet(),
+            From = GetUtcDateTimeQueryString(RequestHandler, FromParameter, required: false),
+            To = GetUtcDateTimeQueryString(RequestHandler, ToParameter, required: false),
+            TaskName = RequestHandler.GetStringQueryString(TaskNameParameter, required: false),
+            Triggers = GetEnumValuesQueryString<BackupTrigger>(RequestHandler, "trigger"),
+            RunTypes = GetEnumValuesQueryString<BackupRunType>(RequestHandler, RunTypeParameter),
+            NodeTags = GetNodeTagsQueryString(RequestHandler),
+            Statuses = GetEnumValuesQueryString<BackupRunStatus>(RequestHandler, StatusParameter),
             Start = RequestHandler.GetStart(),
             PageSize = RequestHandler.GetPageSize(),
-            SortBy = RequestHandler.GetEnumQueryString<BackupHistorySortBy>("sortBy", required: false),
-            Descending = RequestHandler.GetBoolValueQueryString("descending", required: false) ?? true,
+            SortBy = RequestHandler.GetEnumQueryString<BackupHistorySortBy>(SortByParameter, required: false),
+            Descending = RequestHandler.GetBoolValueQueryString(DescendingParameter, required: false) ?? true,
             GroupBy = RequestHandler.GetEnumQueryString<BackupHistoryGroupBy>("groupBy", required: false),
             CountTotal = RequestHandler.GetBoolValueQueryString("countTotal", required: false) ?? true
         };
@@ -234,6 +251,21 @@ internal abstract class AbstractBackupHistoryHandlerProcessor : AbstractServerHa
                 : e.AllInnerMessages();
 
             return (nodeTag, null, error);
+        }
+    }
+
+    protected static void JoinNodeResults<T>((string NodeTag, T Result, string Error)[] nodeResults, List<BackupHistoryUnreachableNode> unreachableNodes, Action<T> join)
+        where T : class
+    {
+        foreach (var (nodeTag, result, error) in nodeResults)
+        {
+            if (result == null)
+            {
+                unreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
+                continue;
+            }
+
+            join(result);
         }
     }
 

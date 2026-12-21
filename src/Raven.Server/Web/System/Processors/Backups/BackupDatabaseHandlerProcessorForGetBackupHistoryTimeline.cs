@@ -20,17 +20,10 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistoryTimeline 
         var otherNodeTags = GetOtherNodeTags();
         if (otherNodeTags.Count > 0)
         {
-            foreach (var (nodeTag, otherNodeTimeline, error) in await GetFromNodesAsync(otherNodeTags, GetPathAndQueryForNode(RequestHandler, NodePath),
-                         nameof(BackupHistoryTimeline), JsonDeserializationServer.BackupHistoryTimeline))
-            {
-                if (otherNodeTimeline == null)
-                {
-                    timeline.UnreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
-                    continue;
-                }
+            var otherNodesTimelines = await GetFromNodesAsync(otherNodeTags, GetPathAndQueryForNode(RequestHandler, NodePath), nameof(BackupHistoryTimeline),
+                JsonDeserializationServer.BackupHistoryTimeline);
 
-                timeline.Join(otherNodeTimeline);
-            }
+            JoinNodeResults(otherNodesTimelines, timeline.UnreachableNodes, timeline.Join);
         }
 
         if (timeline.RetentionPeriodInDays == 0)
