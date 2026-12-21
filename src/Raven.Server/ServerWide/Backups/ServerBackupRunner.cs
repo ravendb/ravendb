@@ -760,7 +760,7 @@ public class ServerBackupRunner : IDisposable
         databaseBackupState.BackupStatus.OriginalBackupTime = state.OriginalBackupTime;
     }
 
-    private void ApplyDatabaseRecordInternal(ClusterOperationContext context, string databaseName,
+    private bool ApplyDatabaseRecordInternal(ClusterOperationContext context, string databaseName,
         ConcurrentDictionary<long, DatabaseBackupState> backupStates, RawDatabaseRecord databaseRecord)
     {
         var configurations = databaseRecord.PeriodicBackups ?? [];
@@ -783,8 +783,7 @@ public class ServerBackupRunner : IDisposable
             removedBackupTask = true;
         }
 
-        if (removedBackupTask)
-            Decisions.RefreshSummary();
+        return removedBackupTask;
     }
 
     private void ApplyBackupConfiguration(ClusterOperationContext context, string databaseName, PeriodicBackupConfiguration configuration)
@@ -1179,7 +1178,7 @@ public class ServerBackupRunner : IDisposable
         _wakeUp.Dispose();
     }
 
-    private void StopTracking(string trackedName, ConcurrentDictionary<long, DatabaseBackupState> backupStates)
+    private bool StopTracking(string trackedName, ConcurrentDictionary<long, DatabaseBackupState> backupStates)
     {
         var hadBackupTasks = backupStates.IsEmpty == false;
 
@@ -1191,8 +1190,7 @@ public class ServerBackupRunner : IDisposable
         BackupsPerDatabasePerTaskId.TryRemove(new KeyValuePair<string, ConcurrentDictionary<long, DatabaseBackupState>>(trackedName, backupStates));
         _idleDatabases.TryRemove(trackedName, out _);
 
-        if (hadBackupTasks)
-            Decisions.RefreshSummary();
+        return hadBackupTasks;
     }
 
     public RunningBackup OnGoingBackup(string databaseName, long taskId)
@@ -1337,11 +1335,16 @@ public class ServerBackupRunner : IDisposable
 
     private void StopTrackingIfNotHosted(string trackedName, ConcurrentDictionary<long, DatabaseBackupState> backupStates)
     {
+        var removedBackupTasks = false;
+
         lock (backupStates)
         {
             if (IsTracked(trackedName, backupStates) && IsHosted(trackedName) == false)
-                StopTracking(trackedName, backupStates);
+                removedBackupTasks = StopTracking(trackedName, backupStates);
         }
+
+        if (removedBackupTasks)
+            Decisions.MarkSummaryOutdated();
     }
 
     private void ApplyDatabaseRecord(string trackedName)
@@ -1349,6 +1352,7 @@ public class ServerBackupRunner : IDisposable
         while (true)
         {
             var backupStates = BackupsPerDatabasePerTaskId.GetOrAdd(trackedName, static _ => new ConcurrentDictionary<long, DatabaseBackupState>());
+            var removedBackupTasks = false;
 
             lock (backupStates)
             {
@@ -1361,14 +1365,17 @@ public class ServerBackupRunner : IDisposable
                 {
                     var isHosted = IsHostedOnThisNode(record);
                     if (isHosted)
-                        ApplyDatabaseRecordInternal(context, trackedName, backupStates, record);
+                        removedBackupTasks = ApplyDatabaseRecordInternal(context, trackedName, backupStates, record);
 
                     if (isHosted == false || backupStates.IsEmpty)
-                        StopTracking(trackedName, backupStates);
-
-                    return;
+                        removedBackupTasks |= StopTracking(trackedName, backupStates);
                 }
             }
+
+            if (removedBackupTasks)
+                Decisions.MarkSummaryOutdated();
+
+            return;
         }
     }
 

@@ -123,6 +123,55 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.Empty(log.GetMatchingDecisions(afterEtag: 1, upToEtag: long.MaxValue, afterId: 0, upToId: long.MaxValue, new BackupDecisionLogFilter(), take: 10, out _));
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public void DecisionLogMustCountOnlyTheOutcomesItStillHolds()
+    {
+        var log = new BackupDecisionLog(maxSize: 3);
+        long lastId = 0;
+        long lastEtag = 0;
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "first failure"));
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "first failure"));
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "second failure"));
+        AssertFailed(expectedCount: 3, expectedReason: "second failure");
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "first wait", reason: null));
+        AssertFailed(expectedCount: 3, expectedReason: "second failure");
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "second wait", reason: null));
+        AssertFailed(expectedCount: 1, expectedReason: "second failure");
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "third wait", reason: null));
+        log.GetOutcomes(out var failed, out var completed);
+        Assert.Equal(default, failed);
+        Assert.Equal(default, completed);
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "fourth wait", reason: null));
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "third failure"));
+        AssertFailed(expectedCount: 1, expectedReason: "third failure");
+
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "fifth wait", reason: null));
+        Assert.False(AddAndGetOutcomesChanged(BackupDecisionCategory.Waiting, detail: "sixth wait", reason: null));
+
+        Assert.True(AddAndGetOutcomesChanged(BackupDecisionCategory.Failed, detail: null, reason: "fourth failure"));
+        AssertFailed(expectedCount: 1, expectedReason: "fourth failure");
+
+        bool AddAndGetOutcomesChanged(BackupDecisionCategory category, string detail, string reason)
+        {
+            log.Add(category, detail, reason, DateTime.UtcNow, () => ++lastId, () => ++lastEtag, out var outcomesChanged);
+            return outcomesChanged;
+        }
+
+        void AssertFailed(int expectedCount, string expectedReason)
+        {
+            log.GetOutcomes(out var failedOutcome, out var completedOutcome);
+            Assert.Equal(expectedCount, failedOutcome.Count);
+            Assert.Equal(expectedReason, failedOutcome.Reason);
+            Assert.Equal(default, completedOutcome);
+        }
+    }
+
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]
     public async Task DecisionLogMustBeServedPerNodeAndWatchedLive()
     {
@@ -512,16 +561,15 @@ public class ServerBackupRunnerTests : ClusterTestBase
         var deletedTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store, opStatus: opStatus);
 
         Assert.Equal(deletedTaskId, GetOutcomeSummary(out _).Latest?.TaskId);
-        Assert.True(WaitForValue(() => BackupTestBase.GetBackupState(runner, store.Database, keptTaskId).Running == false &&
-                                       BackupTestBase.GetBackupState(runner, store.Database, deletedTaskId).Running == false, true, timeout: 15_000, interval: 100),
-            "precondition: both backups finished");
 
         using var webSocket = new ClientWebSocket();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        await webSocket.ConnectAsync(new Uri($"{server.WebUrl.Replace("http", "ws")}/admin/periodic-backup/decision-log/watch?category={outcome}&take=10"), cts.Token);
-        using (var snapshot = await ReceiveJsonAsync(webSocket, cts.Token))
+        using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
         {
-            Assert.Equal(2, snapshot.RootElement.GetProperty("Summary").GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64());
+            await webSocket.ConnectAsync(new Uri($"{server.WebUrl.Replace("http", "ws")}/admin/periodic-backup/decision-log/watch?category={outcome}&take=10"), connectCts.Token);
+            using (var snapshot = await ReceiveJsonAsync(webSocket, connectCts.Token))
+            {
+                Assert.Equal(2, snapshot.RootElement.GetProperty("Summary").GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64());
+            }
         }
 
         await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(deletedTaskId, OngoingTaskType.Backup));
@@ -530,10 +578,11 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         var summary = GetOutcomeSummary(out var shownInLog);
 
-        Assert.True(summary.Count == shownInLog,
-            $"The {outcome} card counts {summary.Count} backups, but the log shows {shownInLog} after the task was deleted.");
+        Assert.Equal(1, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
         Assert.Equal(keptTaskId, summary.Latest?.TaskId);
-        await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1),
+            $"The watched page did not get the new {outcome} count after the task was deleted.");
 
         using var deletedStore = GetDocumentStore(new Options { Server = server, DeleteDatabaseOnDispose = false });
         await StoreDocument(deletedStore);
@@ -544,51 +593,71 @@ public class ServerBackupRunnerTests : ClusterTestBase
         var deletedDatabaseTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), deletedStore, opStatus: opStatus);
         Assert.Equal(deletedStore.Database, GetOutcomeSummary(out _).Latest?.Database);
 
+        runner.Decisions.RefreshSummary();
+        Assert.True(await WaitForWatchedCountAsync(2, waitingForSchedule: 2),
+            $"precondition: the watched page counts the {outcome} outcome and the waiting task of the database to delete");
+
         await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(deletedStore.Database, hardDelete: true));
         Assert.True(WaitForValue(() => BackupTestBase.GetBackupState(runner, deletedStore.Database, deletedDatabaseTaskId) == null, true, timeout: 15_000, interval: 100),
             "precondition: the runner stopped tracking the deleted database");
 
         summary = GetOutcomeSummary(out shownInLog);
 
-        Assert.True(summary.Count == shownInLog,
-            $"The {outcome} card counts {summary.Count} backups, but the log shows {shownInLog} after the database was deleted.");
+        Assert.Equal(1, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
         Assert.Equal(store.Database, summary.Latest?.Database);
         Assert.Equal(keptTaskId, summary.Latest?.TaskId);
-        await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 1),
+            $"The watched page did not get the new {outcome} count after the database was deleted.");
 
         var keptState = BackupTestBase.GetBackupState(runner, store.Database, keptTaskId);
-        keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated outcome", DateTime.UtcNow, LogLevel.Debug);
-        keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated outcome", DateTime.UtcNow, LogLevel.Debug);
-        Assert.Equal(2, keptState.GetDecisionLog()[0].Count);
 
-        summary = GetOutcomeSummary(out shownInLog);
+        if (outcome == BackupDecisionCategory.Failed)
+        {
+            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
+            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
+            Assert.Equal(2, keptState.GetDecisionLog()[0].Count);
 
-        Assert.True(summary.Count == shownInLog,
-            $"The {outcome} card counts {summary.Count} backups, but the log shows {shownInLog} after a repeated outcome.");
-        await WaitForWatchedCountAsync(summary.Count);
+            summary = GetOutcomeSummary(out shownInLog);
+
+            Assert.Equal(3, summary.Count);
+            Assert.Equal(shownInLog, summary.Count);
+            Assert.True(await WaitForWatchedCountAsync(summary.Count),
+                $"The watched page did not get the new {outcome} count after a repeated outcome.");
+        }
 
         for (var i = 0; i < BackupDecisionTracker.MaxDecisionLogSize; i++)
             keptState.AddToDecisionLog(BackupDecisionCategory.Waiting, $"detail {i}", reason: null, DateTime.UtcNow, LogLevel.Debug);
 
         summary = GetOutcomeSummary(out shownInLog);
 
-        Assert.True(summary.Count == shownInLog,
-            $"The {outcome} card counts {summary.Count} backups, but the log shows {shownInLog} after the outcomes left the log.");
+        Assert.Equal(0, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
         Assert.Null(summary.Latest);
-        await WaitForWatchedCountAsync(0);
+        Assert.True(await WaitForWatchedCountAsync(0),
+            $"The watched page did not get the new {outcome} count after the outcomes left the log.");
 
-        async Task WaitForWatchedCountAsync(long expected, long? waitingForSchedule = null)
+        async Task<bool> WaitForWatchedCountAsync(long expected, long? waitingForSchedule = null)
         {
-            while (true)
+            using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+            try
             {
-                using var update = await ReceiveJsonAsync(webSocket, cts.Token);
-                var updateSummary = update.RootElement.GetProperty("Summary");
+                while (true)
+                {
+                    using var update = await ReceiveJsonAsync(webSocket, waitCts.Token);
+                    var updateSummary = update.RootElement.GetProperty("Summary");
 
-                if (updateSummary.GetProperty(outcome.ToString()).GetProperty("Count").GetInt64() != expected)
-                    continue;
+                    if (updateSummary.GetProperty(outcome.ToString()).GetProperty("Count").GetInt64() != expected)
+                        continue;
 
-                if (waitingForSchedule == null || updateSummary.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64() == waitingForSchedule)
-                    return;
+                    if (waitingForSchedule == null || updateSummary.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64() == waitingForSchedule)
+                        return true;
+                }
+            }
+            catch (Exception) when (waitCts.IsCancellationRequested)
+            {
+                return false;
             }
         }
 

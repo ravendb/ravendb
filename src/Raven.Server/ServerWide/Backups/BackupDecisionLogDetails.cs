@@ -78,7 +78,8 @@ public sealed class BackupDecisionLog
         lock (_locker)
         {
             var outcome = GetOutcomeCounter(category);
-            outcome?.Count += 1;
+            if (outcome != null)
+                outcome.Count++;
 
             outcomesChanged = outcome != null;
 
@@ -123,7 +124,8 @@ public sealed class BackupDecisionLog
             }
 
             _decisions[_newestIndex] = decision;
-            outcome?.Latest = decision;
+            if (outcome != null)
+                outcome.Latest = decision;
 
             if (_count < _decisions.Length)
                 _count++;
