@@ -58,6 +58,34 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
+        [RavenAction("/periodic-backup/upcoming", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        public async Task GetUpcomingBackups()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetUpcomingBackups(this))
+                await processor.ExecuteAsync();
+        }
+
+        [RavenAction("/periodic-backup/upcoming/timeline", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+        public async Task GetUpcomingBackupsTimeline()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetUpcomingBackupsTimeline(this))
+                await processor.ExecuteAsync();
+        }
+
+        [RavenAction("/admin/periodic-backup/upcoming/node", "POST", AuthorizationStatus.ClusterAdmin)]
+        public async Task GetUpcomingBackupsOfNode()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetUpcomingBackupsOfNode(this))
+                await processor.ExecuteAsync();
+        }
+
+        [RavenAction("/admin/periodic-backup/upcoming/timeline/node", "POST", AuthorizationStatus.ClusterAdmin)]
+        public async Task GetUpcomingBackupsTimelineOfNode()
+        {
+            using (var processor = new BackupDatabaseHandlerProcessorForGetUpcomingBackupsTimelineOfNode(this))
+                await processor.ExecuteAsync();
+        }
+
         [RavenAction("/admin/debug/periodic-backup/timers", "GET", AuthorizationStatus.Operator)]
         public async Task GetAllPeriodicBackupsSchedule()
         {

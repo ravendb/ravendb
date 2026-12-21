@@ -73,6 +73,7 @@ using Raven.Server.NotificationCenter.BackgroundWork;
 using Raven.Server.NotificationCenter.Notifications.Server;
 using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.BackgroundTasks;
+using Raven.Server.ServerWide.Backups.Upcoming;
 using Raven.Server.ServerWide.Commands;
 using Raven.Server.ServerWide.Maintenance;
 using Raven.Server.Smuggler.Documents;
@@ -303,6 +304,14 @@ namespace Raven.Server.Json
         public static readonly Func<BlittableJsonReaderObject, BackupHistoryRequest> BackupHistoryRequest = GenerateJsonDeserializationRoutine<BackupHistoryRequest>();
 
         public static readonly Func<BlittableJsonReaderObject, BackupHistoryTimelineRequest> BackupHistoryTimelineRequest = GenerateJsonDeserializationRoutine<BackupHistoryTimelineRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, UpcomingBackupsRequest> UpcomingBackupsRequest = GenerateJsonDeserializationRoutine<UpcomingBackupsRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, UpcomingBackupsTimelineRequest> UpcomingBackupsTimelineRequest = GenerateJsonDeserializationRoutine<UpcomingBackupsTimelineRequest>();
+
+        public static readonly Func<BlittableJsonReaderObject, UpcomingBackups> UpcomingBackups = GenerateJsonDeserializationRoutine<UpcomingBackups>();
+
+        public static readonly Func<BlittableJsonReaderObject, UpcomingBackupsTimeline> UpcomingBackupsTimeline = GenerateJsonDeserializationRoutine<UpcomingBackupsTimeline>();
 
         public static readonly Func<BlittableJsonReaderObject, TestIndexParameters> TestIndexParameters = GenerateJsonDeserializationRoutine<TestIndexParameters>();
 
