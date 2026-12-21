@@ -23,8 +23,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     private readonly string _conversationId;
     private readonly RavenLogger _logger;
 
-    private Dictionary<string, string> _atThePreviousPoint;
-    private string _thePreviousPointWasTakenFrom;
     private string _outsideTheConversation;
 
     /// <summary>
@@ -44,20 +42,14 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     protected override long ExecuteCmd(DocumentsOperationContext context)
     {
         SnapshotToken = string.Empty;
-        _atThePreviousPoint = null;
-        _thePreviousPointWasTakenFrom = null;
         _outsideTheConversation = null;
 
         List<string> subConversationIds;
-        string thePreviousPoint;
 
         using (var storedConversation = _database.DocumentsStorage.Get(context, _conversationId))
         {
             subConversationIds = TheSubConversationsNamedIn(storedConversation?.Data);
-            thePreviousPoint = ThePointOnTheLastQuestionIn(storedConversation?.Data);
         }
-
-        ReadTheRevisionsItNames(context, thePreviousPoint);
 
         var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         FreezeTheSubConversations(context, subConversationIds, revisions);
@@ -115,29 +107,27 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
     }
 
     /// <summary>
-    /// Names the sub-conversation as it stood when the question was asked, and returns what it named
-    /// as its own sub-conversations then. The point the previous question carries was taken at the end
-    /// of the turn that answered it, which is the moment this question was asked, so the revision it
-    /// names is the state wanted here: this turn's sub-agents have run since, and a revision made now
-    /// would hold their work. A sub-conversation that point does not name is frozen as it stands.
+    /// Freezes the sub-conversation as this turn leaves it, and names in the point the state the
+    /// question found - two different states, and the turn is the only moment both can be had. What
+    /// the turn leaves is the live document, which the next question will be asked at; what this
+    /// question found is the revision the previous turn froze, the newest one standing here.
+    /// Returns the sub-conversations the named state held, to walk the tree as it stood then.
     /// </summary>
     private List<string> FreezeAsTheQuestionFoundIt(DocumentsOperationContext context, string subId, Dictionary<string, string> revisions)
     {
-        if (_atThePreviousPoint != null && _atThePreviousPoint.TryGetValue(subId, out var changeVector))
-        {
-            using var frozen = _database.DocumentsStorage.RevisionsStorage.GetRevision(context, changeVector);
-            if (frozen != null)
-            {
-                revisions[subId] = changeVector;
-                return UnderOurIds(TheSubConversationsNamedIn(frozen.Data));
-            }
-        }
+        using var theQuestionFoundIt = TheNewestRevisionOf(context, subId);
 
         // the sub-conversation can be gone of its own accord: it inherits the root's expiration,
         // and the root is written and given a new one on every turn
         var subDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
         if (subDocument == null)
             return null;
+
+        if (theQuestionFoundIt != null)
+        {
+            revisions[subId] = theQuestionFoundIt.ChangeVector;
+            return TheSubConversationsNamedIn(theQuestionFoundIt.Data);
+        }
 
         revisions[subId] = subDocument.ChangeVector;
 
@@ -146,35 +136,23 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         return TheSubConversationsNamedIn(stored?.Data);
     }
 
-    /// <summary>The revisions a point names, under this conversation's ids: an inherited point names another's.</summary>
-    private void ReadTheRevisionsItNames(DocumentsOperationContext context, string point)
+    /// <summary>
+    /// What the previous turn froze, or null when it froze nothing - the sub-conversation is new, or
+    /// what stands there is a deletion, which names no state to come back to. A point is the only
+    /// thing that makes revisions of these documents, one a turn, so the newest is the previous turn's.
+    /// </summary>
+    private Document TheNewestRevisionOf(DocumentsOperationContext context, string subId)
     {
-        if (Agents.SnapshotToken.TryParse(point, out var token) == false)
-            return;
+        var (revisions, _) = _database.DocumentsStorage.RevisionsStorage.GetRevisions(context, subId, start: 0, take: 1);
+        if (revisions.Length == 0)
+            return null;
 
-        var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < token.RevisionCount; i++)
-        {
-            using var revision = _database.DocumentsStorage.RevisionsStorage.GetRevisionByTokenKey(context, token.GetRevisionKey(i));
-            if (revision == null)
-                continue;
+        var newest = revisions[0];
+        if (newest.Flags.Contain(DocumentFlags.DeleteRevision) == false)
+            return newest;
 
-            revisions[ForkConversationCommand.AdjustId(revision.Id.ToString(), token.ConversationId, _conversationId)] = revision.ChangeVector;
-        }
-
-        _atThePreviousPoint = revisions;
-        _thePreviousPointWasTakenFrom = token.ConversationId;
-    }
-
-    private List<string> UnderOurIds(List<string> subConversationIds)
-    {
-        if (subConversationIds == null || string.Equals(_thePreviousPointWasTakenFrom, _conversationId, StringComparison.OrdinalIgnoreCase))
-            return subConversationIds;
-
-        for (var i = 0; i < subConversationIds.Count; i++)
-            subConversationIds[i] = ForkConversationCommand.AdjustId(subConversationIds[i], _thePreviousPointWasTakenFrom, _conversationId);
-
-        return subConversationIds;
+        newest.Dispose();
+        return null;
     }
 
     private static List<string> TheSubConversationsNamedIn(BlittableJsonReaderObject conversation)
@@ -187,21 +165,6 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
             ids.Add(subId.ToString());
 
         return ids;
-    }
-
-    private static string ThePointOnTheLastQuestionIn(BlittableJsonReaderObject conversation)
-    {
-        if (conversation?.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) != true || messages == null)
-            return null;
-
-        for (var i = messages.Length - 1; i >= 0; i--)
-        {
-            if (messages[i] is BlittableJsonReaderObject message &&
-                message.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string point))
-                return point;
-        }
-
-        return null;
     }
 
     public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)

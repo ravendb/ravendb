@@ -174,6 +174,52 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K27_EachPointHoldsTheSubConversationsAsItsOwnQuestionFoundThem()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            for (int turn = 2; turn <= 4; turn++)
+            {
+                await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", $"turn {turn}",
+                    documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
+            }
+
+            // the question of turn 4 found what turn 3 left, so a point that keeps naming an older
+            // revision falls further behind with every turn rather than staying one turn late
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+
+            Assert.Equal("written by turn 3", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K28_APointTakenOnACopy_NamesTheCopysOwnSubConversations()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+            Assert.True(DocumentExists(store, "forked/1/sub1"), "the copy was made without its sub-conversation");
+
+            // the copy carries the points it inherited, which name the original's revisions; the point
+            // this turn takes is the copy's own and has to name the copy's documents
+            await RunTurnAsync(database, "forked/1", "turn 4", snapshotEachTurn: true);
+
+            await store.AI.RewindConversationAsync("forked/1", await TheLastQuestionAsync(store, "forked/1"),
+                GetChangeVector(store, "forked/1"));
+
+            Assert.True(DocumentExists(store, "forked/1/sub1"), "the rewind left the copy naming a sub-conversation it deleted");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K24_ASnapshot_OfAConversationThatIsGone_NamesNoRevisions()
         {
             using var store = GetDocumentStore();
