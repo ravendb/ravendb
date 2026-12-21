@@ -1299,6 +1299,32 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B50_ARewindToAMessageNothingComesBefore_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            // a conversation document can be written by hand, and then its first message is whatever
+            // was put there - cutting at it would leave nothing at all
+            using (var session = store.OpenSession())
+            {
+                var conversation = session.Load<JObject>("chats/1");
+                ((JArray)conversation[nameof(ConversationDocument.Messages)]).RemoveAt(0);
+                session.SaveChanges();
+            }
+
+            var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("holds nothing before message", ex.Message);
+            Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B53_ARewindUnderSummarization_FindsThePointOfTheTurnBefore()
         {
             using var store = GetDocumentStore();

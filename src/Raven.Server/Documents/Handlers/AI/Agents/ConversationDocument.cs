@@ -245,6 +245,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             afterTheOpening++;
         }
 
+        if (afterTheOpening == 0)
+        {
+            throw new BadRequestException(
+                $"Conversation '{Id}' holds nothing before message {seq}: coming back to it would leave it without " +
+                "the system prompt it was created with, which nothing writes again.");
+        }
+
         Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
 
         // history documents are written by trimming, which happens inside a turn: at the opening the
