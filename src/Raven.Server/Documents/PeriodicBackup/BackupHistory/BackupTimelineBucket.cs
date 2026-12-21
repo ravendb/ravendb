@@ -12,14 +12,15 @@ public sealed class BackupTimelineBucket : IDynamicJson
     public long? MaxDurationInMs { get; set; }
     public Dictionary<string, long> ByStatus { get; set; } = [];
 
-    internal void Add(BackupHistoryEntry entry)
+    internal void Add(BackupTimelineCell cell)
     {
-        BackupHistoryCounts.AddCount(ByStatus, entry.Status.Value.ToString());
+        BackupHistoryCounts.AddCount(ByStatus, cell.Status);
 
-        if (entry.GetRunType() == BackupRunType.Snapshot)
+        if (cell.RunType == BackupRunType.Snapshot)
             SnapshotsCount++;
 
-        MaxDurationInMs = Math.Max(MaxDurationInMs ?? 0, entry.DurationInMs.Value);
+        if (cell.DurationInMs.HasValue)
+            MaxDurationInMs = Math.Max(MaxDurationInMs ?? 0, cell.DurationInMs.Value);
     }
 
     public DynamicJsonValue ToJson() =>

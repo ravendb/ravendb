@@ -33,8 +33,10 @@ public sealed class BackupHistoryQuery
     internal bool CanMatchSkipSeriesStartedBeforeFrom =>
         From.HasValue && MatchesRunType(BackupRunType.Incremental) && MatchesStatus(BackupRunStatus.Skipped);
 
-    internal bool MatchesTaskName(string taskName) =>
-        string.IsNullOrEmpty(TaskName) || (taskName?.Contains(TaskName, StringComparison.OrdinalIgnoreCase) ?? false);
+    internal bool MatchesTaskName(string taskName) => MatchesTaskName(TaskName, taskName);
+
+    internal static bool MatchesTaskName(string taskNameFilter, string taskName) =>
+        string.IsNullOrEmpty(taskNameFilter) || (taskName?.Contains(taskNameFilter, StringComparison.OrdinalIgnoreCase) ?? false);
 
     internal bool IsInTimeRange(DateTime createdAt, DateTime? lastSkippedAt) =>
         (From.HasValue == false || (lastSkippedAt ?? createdAt) >= From.Value) && (To.HasValue == false || createdAt <= To.Value);

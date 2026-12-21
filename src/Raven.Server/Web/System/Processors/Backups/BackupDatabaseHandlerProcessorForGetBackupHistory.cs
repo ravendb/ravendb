@@ -34,16 +34,8 @@ internal sealed class BackupDatabaseHandlerProcessorForGetBackupHistory : Abstra
 
         var pathAndQuery = GetPathAndQueryForNode(RequestHandler, NodePath, (RequestHandler.StartParameter, "0"), (RequestHandler.PageSizeParameter, pageSize.ToString()));
 
-        foreach (var (nodeTag, otherNodeHistory, error) in await GetFromNodesAsync(nodeTags, pathAndQuery, nameof(BackupHistory),
-                     JsonDeserializationServer.BackupHistory))
-        {
-            if (otherNodeHistory == null)
-            {
-                backupHistory.UnreachableNodes.Add(new BackupHistoryUnreachableNode { NodeTag = nodeTag, Error = error });
-                continue;
-            }
+        var otherNodesHistories = await GetFromNodesAsync(nodeTags, pathAndQuery, nameof(BackupHistory), JsonDeserializationServer.BackupHistory);
 
-            backupHistory.Join(otherNodeHistory);
-        }
+        JoinNodeResults(otherNodesHistories, backupHistory.UnreachableNodes, backupHistory.Join);
     }
 }
