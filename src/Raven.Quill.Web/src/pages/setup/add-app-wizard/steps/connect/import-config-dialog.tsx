@@ -63,7 +63,7 @@ export function ImportConfigDialog({ disabled }: ImportConfigDialogProps) {
                     <TooltipContent>Reuse a saved connection and table mapping.</TooltipContent>
                 </Tooltip>
             </TooltipProvider>
-            <DialogContent showCloseButton={!importMutation.isPending}>
+            <DialogContent showCloseButton={!importMutation.isPending} className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>Import configuration</DialogTitle>
                     <DialogDescription>

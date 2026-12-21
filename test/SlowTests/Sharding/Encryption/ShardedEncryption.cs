@@ -157,7 +157,7 @@ namespace SlowTests.Sharding.Encryption
 
             using (var store = GetDocumentStore(options))
             {
-                var shardingConfiguration = await Sharding.GetShardingConfigurationAsync(store);
+                var shardingConfiguration = await Sharding.AssertAllShardsHaveMembers(store);
                 Assert.Equal(2, shardingConfiguration.Shards.Count);
 
                 Assert.Equal(1, shardingConfiguration.Shards[0].Count);
@@ -184,6 +184,8 @@ namespace SlowTests.Sharding.Encryption
                     var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
                     return record.Sharding.Shards.Count;
                 }, 3);
+
+                await Sharding.AssertAllShardsHaveMembers(store);
 
                 var record = await store.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(store.Database));
                 var bucket = Sharding.GetBucket(record.Sharding, "foo/bar");
