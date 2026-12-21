@@ -166,6 +166,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 3",
                 documentToTouch: "chats/1/sub1", agentValue: "written by the turn being asked for");
 
+            Assert.Equal("written by the turn being asked for", GetDocumentAsJObject(store, "chats/1/sub1")?["Agent"]?.ToString());
+
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
 
             var forkedSub = GetDocumentAsJObject(store, "forked/1/sub1");

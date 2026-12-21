@@ -282,13 +282,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
             agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
             {
-                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 2, MessagesLengthAfterTruncate = 1 },
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 3, MessagesLengthAfterTruncate = 1 },
                 History = new AiAgentHistoryConfiguration()
             };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"), "the trim left the question in the live document");
 
             // the trim takes the question into history but leaves the opening where it is, so the
             // state the question was asked in is still there to copy
@@ -296,8 +299,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", lastQuestion, "copy/1");
 
             var messages = (JArray)GetDocumentAsJObject(store, "copy/1")[nameof(ConversationDocument.Messages)];
-            Assert.Single(messages);
+            Assert.Equal(2, messages.Count);
             Assert.Equal("system", messages[0]["role"]?.ToString());
+            Assert.True(messages[1]["opening"]?.Value<bool>());
+
+            // and it reads as the opening too: the history the source kept is not the copy's to show
+            var copy = await GetDetailedMessagesAsync(store, "copy/1");
+            Assert.DoesNotContain(copy.Messages, m => m.Role == AiMessageRole.User);
+            Assert.DoesNotContain(copy.Messages, m => m.Content?.Contains("turn 1") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1128,6 +1137,40 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B69_ReadingATrimmedConversationAtItsOpening_ShowsTheOpeningAlone()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            for (int i = 1; i <= 3; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent);
+
+            Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"), "the trim left the first question in the live document");
+
+            // reading at the opening cuts the live document back the way the rewind does, and the
+            // history it named belongs to what was cut
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
+
+            var atTheOpening = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                Seq = firstQuestion.Seq,
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                PageSize = 100
+            });
+
+            AssertExactMessageCount(atTheOpening, 0, "read at the opening");
+            Assert.Empty(atTheOpening.Attachments);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B67_ATranscriptOfASummarisedConversation_ComesBackInOrder()
         {
             using var store = GetDocumentStore();
@@ -1180,8 +1223,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(1, messages[0][ConversationDocument.SeqProperty]?.Value<long>());
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B65_TruncationKeepsTheOpening_ParametersIncluded()
+        // two message counts, because the trim takes a different route to each: with two it clears
+        // everything after the opening in one go, with three it walks the messages one at a time
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public async Task B65_TruncationKeepsTheOpening_ParametersIncluded(int messagesLengthAfterTruncate)
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1190,7 +1237,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
             agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
             {
-                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 }
+                Truncate = new AiAgentTruncateChat
+                {
+                    MessagesLengthBeforeTruncate = 4,
+                    MessagesLengthAfterTruncate = messagesLengthAfterTruncate
+                }
             };
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
@@ -1200,7 +1251,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // truncation cuts from the front, where the opening stands: the system prompt was always
             // spared, the block of parameters next to it was not
             var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
-            Assert.Contains(messages.Children<JObject>(), m => m["opening"]?.Value<bool>() == true);
+            var theParameters = Assert.Single(messages.Children<JObject>(), m => m["opening"]?.Value<bool>() == true);
+
+            // and it is the block the conversation was given, with the number it was given
+            Assert.Equal(2, theParameters[ConversationDocument.SeqProperty]?.Value<long>());
             Assert.DoesNotContain(messages.Children<JObject>(), m => m["content"]?.ToString().Contains("turn 1") == true);
         }
 
@@ -1311,6 +1365,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the question itself is in a history document by now; what it was asked at - the opening -
             // is still in the live one, because trimming is not allowed to take that
+            Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"), "the trim left the first question in the live document");
+
             var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
             Assert.Contains("turn 1", firstQuestion.Content);
 
