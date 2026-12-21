@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
@@ -21,8 +23,20 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
     private sealed class Collector
     {
         private readonly DocumentsOperationContext _context;
+        private readonly DocumentDatabase _database;
         private readonly DocumentsStorage _storage;
         private readonly ConversationDocument _conversation;
+
+        /// <summary>The document read from: the live conversation, or the revision the point names.</summary>
+        private readonly Document _document;
+
+        /// <summary>
+        /// The question named is the conversation's first, so what is collected is the opening, cut out
+        /// of the live document rather than read from a revision.
+        /// </summary>
+        private readonly bool _rebuildTheOpening;
+
+        private readonly long? _seq;
         private readonly int _pageSize;
         private readonly AiConversationDetailLevel _detailLevel;
         private readonly bool _forward;
@@ -34,17 +48,140 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
         private bool _hasMoreMessages;
 
-        public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
-            int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
+        private Collector(DocumentsOperationContext context, DocumentDatabase database, ConversationDocument conversation,
+            Document document, bool rebuildTheOpening, long? seq, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
         {
             _context = context;
-            _storage = storage;
+            _database = database;
+            _storage = database.DocumentsStorage;
             _conversation = conversation;
+            _document = document;
+            _rebuildTheOpening = rebuildTheOpening;
+            _seq = seq;
             _pageSize = pageSize;
             _detailLevel = detailLevel;
             _forward = after.HasValue;
             _after = after ?? DateTime.MinValue;
             _before = before ?? DateTime.MaxValue;
+        }
+
+        /// <summary>
+        /// Collects from the conversation as it stood when the question numbered <paramref name="seq"/> was
+        /// asked - from its live document when no question is named - or null when there is nothing to read
+        /// there. The point lives on the root, so <paramref name="pointInConversationId"/> names the
+        /// conversation holding the question, which is not <paramref name="conversationId"/> when a
+        /// sub-conversation is read.
+        /// </summary>
+        public static Collector ForTheConversationAt(DocumentsOperationContext context, DocumentDatabase database,
+            string conversationId, string pointInConversationId, long? seq, int pageSize, AiConversationDetailLevel detailLevel,
+            DateTime? before, DateTime? after)
+        {
+            var storage = database.DocumentsStorage;
+
+            Document document;
+            var rebuildTheOpening = false;
+            string pointTakenFrom = null;
+
+            if (seq.HasValue == false)
+            {
+                document = storage.Get(context, conversationId);
+            }
+            else
+            {
+                // not disposed: the opening path below reads on from it, and disposing one of two
+                // handles on the same document would release the decompressed buffer both share
+                var pointInDocument = storage.Get(context, pointInConversationId);
+                if (pointInDocument?.Data == null)
+                    return null;
+
+                var pointInConversation = ConversationDocument.ToDocument(pointInConversationId, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+                var pointToken = ConversationPoints.TokenOf(context, storage, pointInConversation, seq.Value);
+
+                if (pointToken == string.Empty)
+                {
+                    // only the conversation's own live document holds its opening, so a sub-conversation
+                    // read at that point has nothing to show
+                    rebuildTheOpening = string.Equals(conversationId, pointInConversationId, StringComparison.OrdinalIgnoreCase);
+                    document = rebuildTheOpening ? pointInDocument : null;
+                }
+                else
+                {
+                    var point = SnapshotToken.Parse(pointToken);
+                    pointTakenFrom = point.ConversationId;
+                    document = TheSnapshotRevision(context, storage, point, pointInConversationId, conversationId);
+                }
+            }
+
+            if (document == null)
+                return null;
+
+            // the revision of an inherited point names the original's sub-conversations; a reader of
+            // the copy has to be told its own, the way the fork rewrites them when it restores
+            var content = pointTakenFrom == null
+                ? document.Data
+                : ForkConversationCommand.AdjustDocumentIds(context, document.Data, pointTakenFrom, pointInConversationId);
+
+            // Intentionally not catching exceptions here — if the document is not a valid conversation
+            // (wrong format, missing fields, corrupted), we want to surface a clear error to the caller.
+            // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
+            // so we borrow the source array reference instead of paying for a full-array clone.
+            var conversation = ConversationDocument.ToDocument(conversationId, content, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+            if (rebuildTheOpening)
+                conversation.TakeBackToTheOpening(seq.Value);
+
+            return new Collector(context, database, conversation, document, rebuildTheOpening, seq, pageSize, detailLevel, before, after);
+        }
+
+        /// <summary>
+        /// The revision in the snapshot that becomes <paramref name="conversationId"/> once the point's own
+        /// conversation is mapped onto <paramref name="pointInConversationId"/>, or null. For an inherited
+        /// point the two differ, and the revision carries the id of the conversation the point was taken from.
+        /// </summary>
+        private static Document TheSnapshotRevision(DocumentsOperationContext context, DocumentsStorage storage,
+            SnapshotToken snapshot, string pointInConversationId, string conversationId)
+        {
+            for (var i = 0; i < snapshot.RevisionCount; i++)
+            {
+                var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
+
+                // an inherited point names the revisions of the conversation it was taken from, under its ids
+                if (revision != null &&
+                    string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
+                        StringComparison.OrdinalIgnoreCase))
+                    return revision;
+
+                revision?.Dispose();
+            }
+
+            return null;
+        }
+
+        /// <summary>The conversation the messages are collected from, which carries what the response says about it.</summary>
+        public ConversationDocument Conversation => _conversation;
+
+        /// <summary>
+        /// What hangs on the conversation where it is read: a revision keeps the names in its metadata,
+        /// the live document has them in storage, and coming back to the opening takes them with it,
+        /// the way the rewind does.
+        /// </summary>
+        public List<string> Attachments =>
+            _seq.HasValue == false
+                ? ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_database, _context, _conversation.Id)
+                : _rebuildTheOpening
+                    ? new List<string>()
+                    : TheAttachmentNamesIn(_document);
+
+        private static List<string> TheAttachmentNamesIn(Document document)
+        {
+            var names = new List<string>();
+            foreach (var attachment in AttachmentsStorage.GetAttachmentsFromDocumentMetadata(document.Data))
+            {
+                if (attachment.TryGet(nameof(AttachmentName.Name), out string name))
+                    names.Add(name);
+            }
+
+            return names;
         }
 
         public bool HasMoreMessages => _hasMoreMessages;
