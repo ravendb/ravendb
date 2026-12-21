@@ -59,6 +59,8 @@ namespace Raven.Server.ServerWide.Backups
 
         internal BackupDurationAverages DurationAverages { get; }
 
+        internal UpcomingIdleCheck LastUpcomingIdleCheck { get; set; }
+
         public OperationCancelToken RunningCancel { get; internal set; }
 
         private string _cancelReason;

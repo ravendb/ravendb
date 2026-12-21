@@ -166,11 +166,10 @@ namespace Raven.Server.Documents
                     _fileLocker = new FileLocker(Configuration.Core.DataDirectory.Combine("db.lock").FullPath);
                     _fileLocker.TryAcquireWriteLock(_logger);
 
-                    var disableFileMarkerPath = Configuration.Core.DataDirectory.Combine("disable.tasks.marker").FullPath;
-                    DisableOngoingTasks = File.Exists(disableFileMarkerPath);
+                    DisableOngoingTasks = HasDisableOngoingTasksMarker(Configuration);
                     if (DisableOngoingTasks)
                     {
-                        var msg = $"MAINTENANCE WARNING: Found disable.tasks.marker file. All tasks will not start. Please remove the file and restart the '{Name}' database.";
+                        var msg = $"MAINTENANCE WARNING: Found {DisableOngoingTasksMarkerFileName} file. All tasks will not start. Please remove the file and restart the '{Name}' database.";
                         _addToInitLog(LogLevel.Info, msg);
                         if (_logger.IsWarnEnabled)
                             _logger.Warn(msg);
@@ -226,6 +225,11 @@ namespace Raven.Server.Documents
                 throw;
             }
         }
+
+        private const string DisableOngoingTasksMarkerFileName = "disable.tasks.marker";
+
+        internal static bool HasDisableOngoingTasksMarker(RavenConfiguration configuration) =>
+            configuration.Core.RunInMemory == false && File.Exists(configuration.Core.DataDirectory.Combine(DisableOngoingTasksMarkerFileName).FullPath);
 
         public readonly bool DisableOngoingTasks;
 
