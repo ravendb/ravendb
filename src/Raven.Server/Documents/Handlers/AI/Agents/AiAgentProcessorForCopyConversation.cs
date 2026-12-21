@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client;
@@ -39,7 +40,7 @@ internal sealed class AiAgentProcessorForCopyConversation : AbstractDatabaseHand
             var expectedChangeVector = body.ExpectedChangeVector;
             var seq = body.Seq;
 
-            ConversationPoints.Point point;
+            List<SnapshotRevisionEntry> point;
 
             using (context.OpenReadTransaction())
             {
@@ -72,7 +73,7 @@ internal sealed class AiAgentProcessorForCopyConversation : AbstractDatabaseHand
                     RequestHandler.ServerStore, RequestHandler.Database, body.NewConversationId, RequestHandler.GetRaftRequestIdFromQuery());
             }
 
-            var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, targetId, point.Revisions, expectedChangeVector, seq);
+            var cmd = new ForkConversationCommand(RequestHandler.Database, sourceConversationId, targetId, point, expectedChangeVector, seq);
             await RequestHandler.Database.TxMerger.Enqueue(cmd);
 
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))

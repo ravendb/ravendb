@@ -13,18 +13,17 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 /// </summary>
 internal static class ConversationPoints
 {
-    internal readonly struct Point(List<SnapshotRevisionEntry> revisions)
-    {
-        public readonly List<SnapshotRevisionEntry> Revisions = revisions;
-    }
-
     /// <summary>
-    /// The state the conversation stood at when the named question was asked. An empty set of revisions
-    /// means the question was its first, and what stood before it is its opening.
+    /// The revisions that hold the state the conversation stood at when the named question was asked.
+    /// An empty set means the question was its first, and what stood before it is its opening.
     /// </summary>
-    internal static Point Of(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
+    internal static List<SnapshotRevisionEntry> Of(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
     {
-        return Resolve(context, storage, TokenOf(context, storage, conversation, seq));
+        var snapshotToken = TokenOf(context, storage, conversation, seq);
+
+        return snapshotToken == string.Empty
+            ? new List<SnapshotRevisionEntry>()
+            : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage);
     }
 
     /// <summary>The token <see cref="Of"/> resolves. Resolving throws on a revision the set names and storage no longer has.</summary>
@@ -63,13 +62,6 @@ internal static class ConversationPoints
         }
 
         return target.Point;
-    }
-
-    private static Point Resolve(DocumentsOperationContext context, DocumentsStorage storage, string snapshotToken)
-    {
-        return new Point(snapshotToken == string.Empty
-            ? new List<SnapshotRevisionEntry>()
-            : SnapshotToken.Parse(snapshotToken).GetRevisions(context, storage.RevisionsStorage));
     }
 
     private static Target FindTheMessage(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation, long seq)
