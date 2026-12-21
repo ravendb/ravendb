@@ -94,6 +94,14 @@ namespace Raven.Server.ServerWide.Backups
             return true;
         }
 
+        internal Dictionary<string, int> GetRunningBackupsPerDatabase()
+        {
+            lock (_locker)
+            {
+                return new Dictionary<string, int>(_runningBackupsPerDatabase);
+            }
+        }
+
         internal void GiveBackPlace(string databaseName)
         {
             RunningBackupsChanged?.Invoke(RemoveRunningBackup(databaseName));
