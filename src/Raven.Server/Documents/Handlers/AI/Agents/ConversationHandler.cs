@@ -138,10 +138,14 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             _theTurnTakesAPoint = _document.SnapshotEachTurn;
 
             _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
+
+            var theOpeningEndedHere = _document.Messages.Count;
             if (_document.InitialOperations(context, _configuration) is { } queries)
             {
                 // run initial tool calls...
                 await HandleQueryAndAgentCallsAsync(context, queries, token);
+
+                _document.TheOpeningGoesOnFrom(context, theOpeningEndedHere);
             }
         }
         else
@@ -746,9 +750,8 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     /// <summary>
     /// Removes up to <paramref name="truncateCount"/> messages from the beginning of the conversation in place,
-    /// while always preserving what it opens with: the system prompt and the block describing the agent's
-    /// parameters. A rewind to the conversation's first question rebuilds that block, and there is no
-    /// revision to rebuild it from.
+    /// while always preserving what it opens with. A rewind to the conversation's first question comes
+    /// back to that opening, and no revision holds it.
     ///
     /// If an assistant message containing <c>tool_calls</c> is removed, all matching
     /// <c>role = "tool"</c> result messages are also removed to keep the conversation valid.

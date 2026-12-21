@@ -191,9 +191,26 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
-    /// The index after what the conversation opens with: its system prompt and, when the agent has
-    /// parameters the model is told about, the block describing them. Everything a conversation holds
-    /// before it is asked anything.
+    /// Counts what the agent ran before the conversation was asked anything as part of its opening:
+    /// trimming leaves the opening alone, and a rewind to the first question comes back to it.
+    /// </summary>
+    public void TheOpeningGoesOnFrom(JsonOperationContext context, int index)
+    {
+        for (var i = index; i < Messages.Count; i++)
+        {
+            var message = Messages[i];
+            message.Modifications ??= new DynamicJsonValue(message);
+            message.Modifications[OpeningProperty] = true;
+
+            // written now rather than left pending: trimming reads the flag off the message, and it
+            // can run before the turn that adds these is written
+            Messages[i] = context.ReadObject(message, "opening/msg");
+        }
+    }
+
+    /// <summary>
+    /// The index after what the conversation opens with: its system prompt, the block describing the
+    /// parameters the model is told about, and whatever the agent ran before it was asked anything.
     /// </summary>
     public int WhereTheOpeningEnds() => WhereTheOpeningEnds(Messages);
 

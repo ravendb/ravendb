@@ -1082,6 +1082,53 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B66_ARewindToTheFirstQuestion_KeepsTheInitialContextThroughTrimming()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                await session.StoreAsync(new { Username = "jane", FirstName = "Jane" }, "users/1");
+                await session.SaveChangesAsync();
+            }
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("username", "the current user")];
+            agent.Queries =
+            [
+                new AiAgentToolQuery
+                {
+                    Name = "GetUserDetails",
+                    Description = "Gets the current user's first name",
+                    ParametersSampleObject = "{}",
+                    Query = "from @all_docs where Username = $username select FirstName",
+                    Options = new AiAgentToolQueryOptions { AddToInitialContext = true, AllowModelQueries = false }
+                }
+            ];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+                History = new AiAgentHistoryConfiguration()
+            };
+
+            var parameters = new Dictionary<string, object> { ["username"] = "jane" };
+
+            for (int i = 1; i <= 3; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // the agent runs its query before the first question, so that result is part of the state
+            // the question was asked in - and an agent cannot run it again, it is done once at creation
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
+            Assert.Contains("turn 1", firstQuestion.Content);
+
+            await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));
+
+            var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Contains("Jane", after.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B65_TruncationKeepsTheOpening_ParametersIncluded()
         {
             using var store = GetDocumentStore();
