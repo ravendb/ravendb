@@ -122,7 +122,7 @@ namespace SlowTests.Issues
                     // when ReplaceIndexes gets to RestartEnvironment and disposes the environment underneath it.
                     // in production this is StorageSpaceMonitor calling StorageEnvironment.Cleanup() on a background
                     // thread for every index environment, with nothing synchronising it against the teardown
-                    swapper = new Thread(() =>
+                    var thread = new Thread(() =>
                     {
                         try
                         {
@@ -139,7 +139,10 @@ namespace SlowTests.Issues
                         }
                     });
 
-                    swapper.Start();
+                    thread.Start();
+
+                    // the test thread joins whatever it reads from here, so publish the thread only once it is started
+                    Volatile.Write(ref swapper, thread);
 
                     swapperIsParked.Wait(TimeSpan.FromSeconds(30));
                 };
@@ -147,10 +150,9 @@ namespace SlowTests.Issues
                 // note that the replacement disappears from _indexes at the very start of ReplaceIndexes
                 // (_indexes.ReplaceIndex), so its absence says nothing about the swap being over - the rename, the old
                 // index deletion and RestartEnvironment all still lie ahead. wait for our own hooks instead
-                Assert.True(WaitForValue(() => Volatile.Read(ref armed), true, timeout: 120_000),
+                Assert.True(WaitForValue(() => Volatile.Read(ref swapper) != null, true, timeout: 120_000),
                     $"the swap never reached DuringIndexReplacement_OnOldIndexDeletion. events: {Log(events)}");
-                Assert.NotNull(swapper);
-                Assert.True(swapper.Join(TimeSpan.FromSeconds(30)), "the recreating thread did not finish");
+                Assert.True(Volatile.Read(ref swapper).Join(TimeSpan.FromSeconds(30)), "the recreating thread did not finish");
                 // without the fix the swap and the disposal are not mutually exclusive, so the swap can also blow up
                 // on a half torn down environment instead of getting far enough to leak its pager
                 Assert.True(swapperError == null,
