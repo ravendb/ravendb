@@ -216,19 +216,43 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     }
 
     /// <summary>
+    /// The index after what the conversation opens with: its system prompt and, when the agent has
+    /// parameters the model is told about, the block describing them. Everything a conversation holds
+    /// before it is asked anything.
+    /// </summary>
+    public int WhereTheOpeningEnds() => WhereTheOpeningEnds(Messages);
+
+    /// <inheritdoc cref="WhereTheOpeningEnds()"/>
+    public static int WhereTheOpeningEnds(MessagesList messages)
+    {
+        var afterTheOpening = messages.Count == 0 ? 0 : 1;
+        while (afterTheOpening < messages.Count && OpensTheConversation(messages[afterTheOpening]))
+            afterTheOpening++;
+
+        return afterTheOpening;
+    }
+
+    /// <summary>Drops everything the conversation was asked and answered, keeping what it opened with.</summary>
+    public void KeepOnlyTheOpening()
+    {
+        var afterTheOpening = WhereTheOpeningEnds();
+        Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
+    }
+
+    /// <summary>
     /// Callers must have established that only the opening comes before <paramref name="seq"/>;
     /// this does not check.
     /// </summary>
     public void TakeBackToTheOpening(long seq)
     {
-        var opening = 0;
-        while (opening < Messages.Count &&
-               (Messages[opening].TryGet(SeqProperty, out long messageSeq) == false || messageSeq < seq))
+        var afterTheOpening = 0;
+        while (afterTheOpening < Messages.Count &&
+               (Messages[afterTheOpening].TryGet(SeqProperty, out long messageSeq) == false || messageSeq < seq))
         {
-            opening++;
+            afterTheOpening++;
         }
 
-        Messages.RemoveRange(opening, Messages.Count - opening);
+        Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
         OpenActionCalls.Clear();
         SubConversationIds.Clear();
         CurrentUsage = new AiUsage();

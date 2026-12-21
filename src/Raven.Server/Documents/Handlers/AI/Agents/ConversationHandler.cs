@@ -696,12 +696,14 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         {
             if (_document.Messages.Count > reduction.Truncate.MessagesLengthBeforeTruncate)
             {
+                var afterTheOpening = ConversationDocument.WhereTheOpeningEnds(_document.Messages);
+
                 var truncateCount = _document.Messages.Count - reduction.Truncate.MessagesLengthAfterTruncate;
-                truncateCount = int.Min(truncateCount, _document.Messages.Count - 1); // prevent System.ArgumentException (out of bounds)
+                truncateCount = int.Min(truncateCount, _document.Messages.Count - afterTheOpening); // prevent System.ArgumentException (out of bounds)
 
                 // Avoid splitting a tool call group (assistant with tool_calls + subsequent tool responses).
                 // If the cut point lands inside a group, advance past the tool responses to keep the group together.
-                int cutIndex = 1 + truncateCount; // first message to keep (0 is system prompt)
+                int cutIndex = afterTheOpening + truncateCount; // first message to keep
                 while (cutIndex < _document.Messages.Count)
                 {
                     var msg = _document.Messages[cutIndex];
@@ -715,7 +717,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                         break;
                 }
 
-                truncateCount = int.Min(truncateCount, _document.Messages.Count - 1);
+                truncateCount = int.Min(truncateCount, _document.Messages.Count - afterTheOpening);
                 if (truncateCount > 0)
                 {
                     var chatBefore = reduction.History == null ? null : _document.ToHistoryBlittable(context, _configuration, historyExpiration);
@@ -744,7 +746,9 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
     /// <summary>
     /// Removes up to <paramref name="truncateCount"/> messages from the beginning of the conversation in place,
-    /// while always preserving the system prompt at index 0.
+    /// while always preserving what it opens with: the system prompt and the block describing the agent's
+    /// parameters. A rewind to the conversation's first question rebuilds that block, and there is no
+    /// revision to rebuild it from.
     ///
     /// If an assistant message containing <c>tool_calls</c> is removed, all matching
     /// <c>role = "tool"</c> result messages are also removed to keep the conversation valid.
@@ -757,13 +761,17 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         ConversationDocument.MessagesList messages,
         int truncateCount)
     {
-        if (messages == null || messages.Count <= 1 || truncateCount <= 0)
+        if (messages == null || truncateCount <= 0)
             return;
 
-        // Never remove the system prompt at index 0
-        if (truncateCount >= messages.Count - 1)
+        var afterTheOpening = ConversationDocument.WhereTheOpeningEnds(messages);
+        if (messages.Count <= afterTheOpening)
+            return;
+
+        // Never remove what the conversation opens with
+        if (truncateCount >= messages.Count - afterTheOpening)
         {
-            messages.RemoveRange(1, messages.Count - 1);
+            messages.RemoveRange(afterTheOpening, messages.Count - afterTheOpening);
             return;
         }
 
@@ -774,7 +782,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         // Bound by messages.Count (re-evaluated each iteration) so the access below is always safe
         // as the list shrinks. The break condition stops us once we've scheduled enough removals;
         // we don't bound by n+1 because that's the *original* target and the list is shrinking.
-        for (i = 1; i < messages.Count; i++)
+        for (i = afterTheOpening; i < messages.Count; i++)
         {
             if (removedCount + toolCallIds.Count >= truncateCount)
                 break;
@@ -893,9 +901,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         if (result.Result is not BlittableJsonReaderObject resultObj || resultObj.TryGet(nameof(SummarizationSampleObject.Answer), out string messagesSummary) == false)
             throw new UnexpectedResponseException($"Unable to get a summary from response of agent '{oldChat.Agent}'.") { RequestId = null };
 
-        oldChat.Messages.Clear();
+        // the opening is kept rather than written again: the numbers it was given are what a point on
+        // the conversation's first question comes back to, and a fresh one would carry numbers of its own
+        oldChat.KeepOnlyTheOpening();
 
-        oldChat.Initialize(context, configuration, resetRemainingToolIterations: false, _maxModelIterationsPerCall);
         oldChat.AddMessage(context,
             context.ReadObject(
                 new DynamicJsonValue

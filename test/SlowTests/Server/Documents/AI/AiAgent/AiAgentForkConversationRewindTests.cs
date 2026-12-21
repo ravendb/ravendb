@@ -1051,7 +1051,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B43_ARewindToTheParametersOfAnEarlierOpening_IsRefused()
+        public async Task B43_ASummaryKeepsTheOpeningTheConversationWasGiven()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -1065,19 +1065,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             };
             var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
-            // each turn ends in a summary, so the conversation is given a fresh block of parameters
-            // every time and the earlier ones are left behind in history
+            // every turn ends in a summary, and a summary used to write the conversation an opening of
+            // its own, numbered above the questions it replaced
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            var opening = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
+                .Single(m => m.Role == AiMessageRole.Parameters);
+
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var blocks = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
                 .Where(m => m.Role == AiMessageRole.Parameters).ToList();
-            Assert.True(blocks.Count > 1, "history holds the openings of the earlier turns");
 
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
-                store.AI.RewindConversationAsync("chats/1", blocks[0].Seq, GetChangeVector(store, "chats/1")));
-
-            Assert.Contains("is one the conversation opens with", ex.Message);
+            Assert.Equal(opening.Seq, Assert.Single(blocks).Seq);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1093,8 +1093,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 History = new AiAgentHistoryConfiguration()
             };
 
-            // the summary leaves the conversation with an opening of its own, numbered above the
-            // question it replaced, so the live document holds nothing that came before it
+            // the summary takes the question away and leaves its number behind as a gap, so the live
+            // document no longer holds what came before it
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
 
             var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
@@ -1104,6 +1104,30 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Contains("no longer holds", ex.Message);
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B65_TruncationKeepsTheOpening_ParametersIncluded()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 }
+            };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            for (int i = 1; i <= 3; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // truncation cuts from the front, where the opening stands: the system prompt was always
+            // spared, the block of parameters next to it was not
+            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.Contains(messages.Children<JObject>(), m => m["opening"]?.Value<bool>() == true);
+            Assert.DoesNotContain(messages.Children<JObject>(), m => m["content"]?.ToString().Contains("turn 1") == true);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
