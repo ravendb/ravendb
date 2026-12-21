@@ -195,18 +195,22 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             // traversal, which all make "messages scanned" an unreliable proxy for "results produced".
             //
             // The sentinel is always the last-appended result (forward: the newest extra;
-            // backward: the oldest extra), so we trim it BEFORE the reverse below.
+            // backward: the oldest extra), so we trim it BEFORE the ordering below.
             if (_results.Count > _pageSize)
             {
                 _hasMoreMessages = true;
                 _results.RemoveAt(_results.Count - 1);
             }
 
-            // Forward traversal collects oldest→newest (already chronological).
-            // Backward traversal collects newest→oldest, so flip to match the DTO contract
-            // ("Messages in chronological order (oldest first)").
-            if (_forward == false)
-                _results.Reverse();
+            // The DTO contract is "messages in chronological order (oldest first)", and the order they
+            // were collected in does not give it: one document can hold both the oldest messages and
+            // the newest, because a summary keeps the conversation's opening where it was and writes
+            // the summary after the questions it replaced.
+            _results.Sort(static (first, second) =>
+            {
+                var byTheMomentWritten = first.Timestamp.CompareTo(second.Timestamp);
+                return byTheMomentWritten != 0 ? byTheMomentWritten : first.Seq.CompareTo(second.Seq);
+            });
 
             return _results;
         }

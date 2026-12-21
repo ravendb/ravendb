@@ -1082,6 +1082,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B67_ATranscriptOfASummarisedConversation_ComesBackInOrder()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // the opening keeps the numbers it was given, and the history copy holds those messages too;
+            // whichever copy the reader takes, the transcript it returns is oldest first
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            Assert.Equal(messages.Select(m => m.Seq).OrderBy(seq => seq), messages.Select(m => m.Seq));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B66_ARewindToTheFirstQuestion_KeepsTheInitialContextThroughTrimming()
         {
             using var store = GetDocumentStore();
