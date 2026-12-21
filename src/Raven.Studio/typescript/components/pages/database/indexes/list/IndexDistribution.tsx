@@ -254,9 +254,6 @@ function getIcon(statusChecker: IndexDistributionStatusChecker): IconName {
     if (statusChecker.somePending()) {
         return iconForState("Pending");
     }
-    if (statusChecker.everyIdle()) {
-        return "check";
-    }
     if (statusChecker.someStale()) {
         return null;
     }
@@ -363,16 +360,8 @@ export function IndexProgress(props: IndexProgressProps) {
         );
     }
 
-    if (nodeInfo.details.state === "Idle") {
-        return (
-            <ProgressCircle state="success" icon="check" descClassName="d-flex align-items-center">
-                Idle
-                <IdleIndexInfoIcon />
-            </ProgressCircle>
-        );
-    }
-
     const icon = iconForState(nodeInfo.details.status);
+    const isIdle = nodeInfo.details.state === "Idle";
 
     if (nodeInfo.details.stale) {
         const progress = nodeInfo.progress
@@ -386,8 +375,10 @@ export function IndexProgress(props: IndexProgressProps) {
                 state="running"
                 icon={nodeInfo.details.status === "Running" ? null : icon}
                 progress={progress}
+                descClassName="d-flex align-items-center"
             >
                 {nodeInfo.details.status}
+                {isIdle && <IdleIndexInfoIcon />}
             </ProgressCircle>
         );
     }
@@ -398,8 +389,18 @@ export function IndexProgress(props: IndexProgressProps) {
         nodeInfo.details.status === "Pending"
     ) {
         return (
-            <ProgressCircle state="running" icon={icon}>
+            <ProgressCircle state="running" icon={icon} descClassName="d-flex align-items-center">
                 {nodeInfo.details.status}
+                {isIdle && <IdleIndexInfoIcon />}
+            </ProgressCircle>
+        );
+    }
+
+    if (isIdle) {
+        return (
+            <ProgressCircle state="success" icon="check" descClassName="d-flex align-items-center">
+                Idle
+                <IdleIndexInfoIcon />
             </ProgressCircle>
         );
     }
@@ -418,6 +419,9 @@ function IdleIndexInfoIcon() {
         <PopoverWithHoverWrapper
             message={
                 <>
+                    This auto-index is Idle.
+                    <br />
+                    <br />
                     An auto-index becomes Idle when the time difference between its last-query-time and the most recent
                     time the database was queried (using any other index) exceeds a configurable threshold (default 30
                     min).
