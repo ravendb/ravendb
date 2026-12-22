@@ -13,7 +13,7 @@ public sealed class BackupHistory
     public List<BackupGroup> Groups { get; init; } = [];
     public List<BackupHistoryRun> Runs { get; init; } = [];
     public long TotalResults { get; set; }
-    public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
+    public List<BackupActivityUnreachableNode> UnreachableNodes { get; init; } = [];
     public List<string> NonExistingDatabases { get; init; } = [];
 
     private readonly Dictionary<(string DatabaseName, long TaskId, int? ShardNumber, long FullBackupTicks), BackupGroup> _groupsByKey = [];
@@ -96,10 +96,10 @@ public sealed class BackupHistory
     {
         var ordered = query.SortBy switch
         {
-            BackupHistorySortBy.TaskName => OrderBy(items, item => GetTaskNameSortValue(getTaskName(item)), SortValueComparer, query.Descending),
-            BackupHistorySortBy.Database => OrderBy(items, getDatabaseName, StringComparer.OrdinalIgnoreCase, query.Descending),
-            BackupHistorySortBy.Node => OrderBy(items, item => getEntry(item).NodeTag, StringComparer.Ordinal, query.Descending),
-            BackupHistorySortBy.Duration => OrderBy(items, item => getEntry(item).DurationInMs, Comparer<long?>.Default, query.Descending),
+            BackupActivitySortBy.TaskName => OrderBy(items, item => GetTaskNameSortValue(getTaskName(item)), SortValueComparer, query.Descending),
+            BackupActivitySortBy.Database => OrderBy(items, getDatabaseName, StringComparer.OrdinalIgnoreCase, query.Descending),
+            BackupActivitySortBy.Node => OrderBy(items, item => getEntry(item).NodeTag, StringComparer.Ordinal, query.Descending),
+            BackupActivitySortBy.Duration => OrderBy(items, item => getEntry(item).DurationInMs, Comparer<long?>.Default, query.Descending),
             _ => OrderBy(items, item => getEntry(item).CreatedAt, Comparer<DateTime>.Default, query.Descending)
         };
 

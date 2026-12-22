@@ -14,7 +14,7 @@ public sealed class BackupTimelineBucket : IDynamicJson
 
     internal void Add(BackupTimelineCell cell)
     {
-        BackupHistoryCounts.AddCount(ByStatus, cell.Status);
+        BackupActivityCounts.AddCount(ByStatus, cell.Status);
 
         if (cell.RunType == BackupRunType.Snapshot)
             SnapshotsCount++;

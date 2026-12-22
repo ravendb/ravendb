@@ -21,7 +21,7 @@ import {
     getTriggerLabel,
     TrackLoading,
 } from "./backupHistoryUtils";
-import BackupHistoryUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryUnreachableNode;
+import BackupActivityUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupActivityUnreachableNode;
 
 const SHOW_COLUMN_WIDTH_IN_PX = 48;
 
@@ -36,7 +36,7 @@ interface BackupRunsTableProps {
 }
 
 interface BackupRunsResult extends pagedResult<BackupRunReference> {
-    unreachableNodes: BackupHistoryUnreachableNode[];
+    unreachableNodes: BackupActivityUnreachableNode[];
 }
 
 export function BackupRunsTable({
@@ -51,7 +51,7 @@ export function BackupRunsTable({
     const { tasksService } = useServices();
     const containerRef = useRef<HTMLDivElement>(null);
     const { width } = useResizeObserver({ ref: containerRef });
-    const [unreachableNodes, setUnreachableNodes] = useState<BackupHistoryUnreachableNode[]>([]);
+    const [unreachableNodes, setUnreachableNodes] = useState<BackupActivityUnreachableNode[]>([]);
 
     const lazyRows = useLazyRows<BackupRunReference, BackupRunsResult>({
         fetchMode: "continuationToken",

@@ -411,7 +411,7 @@ public class BackupHistoryStorage
 
     private static bool CanReadOnlyThePage(TransactionOperationContext context, BackupHistoryQuery query) =>
         query.FullBackupTicks.HasValue == false &&
-        (query.SortBy != BackupHistorySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
+        (query.SortBy != BackupActivitySortBy.Node || RachisConsensus.ReadPreviousNodeTag(context) == null);
 
     private static BackupHistory GetBackupHistoryPage(TransactionOperationContext context, IEnumerable<RawDatabaseRecord> databaseRecords, bool allDatabases, BackupHistoryQuery query)
     {
@@ -421,14 +421,14 @@ public class BackupHistoryStorage
         var fromTicks = query.From?.Ticks ?? 0;
         var toTicks = query.To?.Ticks ?? long.MaxValue;
         var sources = GetHistorySources(databaseRecords, query.ShardNumber).Select(source => new PageSource(source.DatabaseRecord, source.Source)).ToList();
-        var descendingByDate = query.SortBy == BackupHistorySortBy.Node || query.Descending;
+        var descendingByDate = query.SortBy == BackupActivitySortBy.Node || query.Descending;
         var groupsStartedBeforeRange = new List<GroupStartedBeforeRangeRow>();
 
         if (query.SortNeedsFullBackups)
         {
             AddGroupsSortedByFullBackup(context, table, sources, query, limit, fromTicks, toTicks, groupsStartedBeforeRange, backupHistory);
         }
-        else if (query.SortBy is BackupHistorySortBy.TaskName or BackupHistorySortBy.Duration)
+        else if (query.SortBy is BackupActivitySortBy.TaskName or BackupActivitySortBy.Duration)
         {
             var skipSeriesStartedBeforeRange = query.CanMatchSkipSeriesStartedBeforeFrom ? ReadSkipSeriesStartedBeforeRangeBySortValue(context, table, sources, query) : [];
             var runs = ReadBySortValue(context, table, sources, [BackupKind.Full, BackupKind.Incremental], skipSeriesStartedBeforeRange, query, fromTicks, toTicks)
@@ -436,7 +436,7 @@ public class BackupHistoryStorage
 
             AddRunsOfPage(runs, query, limit, backupHistory);
         }
-        else if (query.SortBy == BackupHistorySortBy.Database)
+        else if (query.SortBy == BackupActivitySortBy.Database)
         {
             var sourcesByDatabase = sources.GroupBy(source => source.DatabaseRecord.DatabaseName, StringComparer.OrdinalIgnoreCase);
             var pageIsFull = false;
@@ -592,7 +592,7 @@ public class BackupHistoryStorage
 
         AddGroupsOfPage(context, table, groupsWithoutFullBackup, query, limit: long.MaxValue, backupHistory);
 
-        var groupsWithFullBackup = query.SortBy == BackupHistorySortBy.Node
+        var groupsWithFullBackup = query.SortBy == BackupActivitySortBy.Node
             ? groupsInRange
                 .Where(group => group.HasFullBackup)
                 .OrderByDescending(group => group.FullBackupTicks)
@@ -680,7 +680,7 @@ public class BackupHistoryStorage
     }
 
     private static (Slice IndexName, BackupHistorySchema.BackupHistoryColumns SortKeyColumn) GetSortValueIndex(BackupHistoryQuery query) =>
-        query.SortBy == BackupHistorySortBy.TaskName
+        query.SortBy == BackupActivitySortBy.TaskName
             ? (ByTaskNameSlice, BackupHistorySchema.BackupHistoryColumns.TaskNameKey)
             : (ByDurationSlice, BackupHistorySchema.BackupHistoryColumns.DurationKey);
 

@@ -6,7 +6,7 @@ using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 using Raven.Server.ServerWide.Backups.Upcoming;
 using Sparrow.Extensions;
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 

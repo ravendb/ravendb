@@ -10,9 +10,8 @@ public sealed class UpcomingBackups : IDynamicJson
 {
     public List<UpcomingBackupRun> Runs { get; set; } = [];
     public long TotalResults { get; set; }
-    public UpcomingBackupsCounts Counts { get; set; } = new();
     public List<UpcomingBackupsNode> Nodes { get; set; } = [];
-    public List<BackupHistoryUnreachableNode> UnreachableNodes { get; set; } = [];
+    public List<BackupActivityUnreachableNode> UnreachableNodes { get; set; } = [];
     public List<string> NonExistingDatabases { get; set; } = [];
 
     private UpcomingBackupsQuery _query;
@@ -31,12 +30,7 @@ public sealed class UpcomingBackups : IDynamicJson
 
     internal void Add(UpcomingBackupRun run)
     {
-        if (_query.IsInTimeRange(run) == false || _query.MatchesTaskName(run) == false)
-            return;
-
-        Counts.Add(run, _query);
-
-        if (_query.MatchesValues(run) == false)
+        if (_query.IsInTimeRange(run) == false || _query.MatchesTaskName(run.TaskName) == false || _query.MatchesValues(run) == false)
             return;
 
         TotalResults++;
@@ -49,7 +43,6 @@ public sealed class UpcomingBackups : IDynamicJson
             KeepIfInPage(run);
 
         TotalResults += other.TotalResults;
-        Counts.Add(other.Counts);
         Nodes.AddRange(other.Nodes);
     }
 
@@ -87,10 +80,10 @@ public sealed class UpcomingBackups : IDynamicJson
     {
         Comparison<UpcomingBackupRun> compareSortValue = query.SortBy switch
         {
-            BackupHistorySortBy.TaskName => GetTaskNameComparison(),
-            BackupHistorySortBy.Database => (x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.DatabaseName, y.DatabaseName),
-            BackupHistorySortBy.Node => (x, y) => string.CompareOrdinal(x.NodeTag, y.NodeTag),
-            BackupHistorySortBy.Duration => (x, y) => Nullable.Compare(x.EstimatedDurationInMs, y.EstimatedDurationInMs),
+            BackupActivitySortBy.TaskName => GetTaskNameComparison(),
+            BackupActivitySortBy.Database => (x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.DatabaseName, y.DatabaseName),
+            BackupActivitySortBy.Node => (x, y) => string.CompareOrdinal(x.NodeTag, y.NodeTag),
+            BackupActivitySortBy.Duration => (x, y) => Nullable.Compare(x.EstimatedDurationInMs, y.EstimatedDurationInMs),
             _ => (x, y) => x.EstimatedStart.CompareTo(y.EstimatedStart)
         };
 
@@ -145,7 +138,6 @@ public sealed class UpcomingBackups : IDynamicJson
         {
             [nameof(Runs)] = new DynamicJsonArray(Runs.Select(run => run.ToJson())),
             [nameof(TotalResults)] = TotalResults,
-            [nameof(Counts)] = Counts.ToJson(),
             [nameof(Nodes)] = new DynamicJsonArray(Nodes.Select(node => node.ToJson())),
             [nameof(UnreachableNodes)] = new DynamicJsonArray(UnreachableNodes.Select(node => node.ToJson())),
             [nameof(NonExistingDatabases)] = new DynamicJsonArray(NonExistingDatabases)

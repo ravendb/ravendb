@@ -10,9 +10,9 @@ public sealed class UpcomingBackupsTimeline : IDynamicJson
 {
     public List<BackupTimelineRow> Rows { get; set; } = [];
     public List<BackupTimelineOverlap> Overlaps { get; set; } = [];
-    public UpcomingBackupsCounts Counts { get; set; } = new();
+    public BackupActivityCounts Counts { get; set; } = new();
     public List<UpcomingBackupsNode> Nodes { get; set; } = [];
-    public List<BackupHistoryUnreachableNode> UnreachableNodes { get; set; } = [];
+    public List<BackupActivityUnreachableNode> UnreachableNodes { get; set; } = [];
     public List<string> NonExistingDatabases { get; set; } = [];
 
     private UpcomingBackupsQuery _query;
@@ -27,7 +27,7 @@ public sealed class UpcomingBackupsTimeline : IDynamicJson
 
     internal void Add(UpcomingBackupRun run, bool isRequested)
     {
-        var matchesTaskName = _query.MatchesTaskName(run);
+        var matchesTaskName = _query.MatchesTaskName(run.TaskName);
         var isMatching = isRequested && matchesTaskName && _query.MatchesValues(run);
         if (run.Status is not (UpcomingBackupStatus.WillLikelyBeSkipped or UpcomingBackupStatus.WontRun))
             AddRunIfMayOverlapMatchingRun(run, isMatching);
@@ -36,7 +36,7 @@ public sealed class UpcomingBackupsTimeline : IDynamicJson
             return;
 
         if (matchesTaskName)
-            Counts.Add(run, _query);
+            Counts.Add(_query, run.GetRunType(), run.NodeTag, run.Status, runsCount: 1, matchesOtherFilters: true);
 
         if (isMatching)
             AddCell(run);

@@ -63,6 +63,7 @@ public class UpcomingBackupsTests : ClusterTestBase
             Assert.Equal(server.ServerStore.NodeTag, run.NodeTag);
             Assert.NotNull(run.EstimatedDurationInMs);
             Assert.Equal(1, run.EstimatedFromRunsCount);
+            Assert.Equal(UpcomingBackupStatus.OnTime, run.Status);
             Assert.Null(run.Reason);
             Assert.Equal(run.ScheduledStart, run.EstimatedStart);
 
@@ -73,9 +74,6 @@ public class UpcomingBackupsTests : ClusterTestBase
             Assert.Equal("Local", destination.Type);
             Assert.Equal(backupPath, destination.Location);
         });
-
-        Assert.Equal(upcomingBackups.Runs.Count, upcomingBackups.Counts.Total);
-        Assert.Equal(upcomingBackups.Runs.Count, upcomingBackups.Counts.ByStatus[nameof(UpcomingBackupStatus.OnTime)]);
 
         var node = Assert.Single(upcomingBackups.Nodes);
         Assert.Equal(server.ServerStore.NodeTag, node.NodeTag);
@@ -181,29 +179,36 @@ public class UpcomingBackupsTests : ClusterTestBase
             durationInMs: (long)TimeSpan.FromMinutes(61).TotalMilliseconds, taskName: hourlyTaskName);
 
         var all = await GetUpcomingBackupsAsync(store, [store.Database], "pageSize=1000");
-        var snapshotsCount = all.Counts.ByRunType[nameof(BackupRunType.Snapshot)];
-        var incrementalsCount = all.Counts.ByRunType[nameof(BackupRunType.Incremental)];
+        var snapshotsCount = all.Runs.Count(run => run.BackupType == BackupType.Snapshot);
+        var incrementalsCount = all.Runs.Count(run => run.BackupKind == BackupKind.Incremental);
         Assert.InRange(snapshotsCount, 4, 5);
         Assert.InRange(incrementalsCount, 22, 24);
-        Assert.Equal(all.TotalResults, all.Counts.Total);
         Assert.Equal(all.TotalResults, all.Runs.Count);
         Assert.Equal(all.Runs.Select(run => run.EstimatedStart).Order(), all.Runs.Select(run => run.EstimatedStart));
 
         var snapshots = await GetUpcomingBackupsAsync(store, [store.Database], "runType=Snapshot");
         Assert.Equal(snapshotsCount, snapshots.TotalResults);
         Assert.All(snapshots.Runs, run => Assert.Equal((BackupKind.Full, BackupType.Snapshot), (run.BackupKind, run.BackupType)));
-        Assert.Equal(incrementalsCount, snapshots.Counts.ByRunType[nameof(BackupRunType.Incremental)]);
+
+        var snapshotsTimeline = await GetUpcomingBackupsTimelineAsync(store, [store.Database], $"{OneHourBuckets}&runType=Snapshot");
+        Assert.Equal(all.TotalResults, snapshotsTimeline.Counts.Total);
+        Assert.Equal(snapshotsCount, snapshotsTimeline.Counts.ByRunType[nameof(BackupRunType.Snapshot)]);
+        Assert.Equal(incrementalsCount, snapshotsTimeline.Counts.ByRunType[nameof(BackupRunType.Incremental)]);
 
         var byName = await GetUpcomingBackupsAsync(store, [store.Database], "taskName=hourly&pageSize=1000");
         Assert.NotEmpty(byName.Runs);
         Assert.All(byName.Runs, run => Assert.Equal(hourlyTaskName, run.TaskName));
-        Assert.Equal(byName.TotalResults, byName.Counts.Total);
+
+        var byNameTimeline = await GetUpcomingBackupsTimelineAsync(store, [store.Database], $"{OneHourBuckets}&taskName=hourly");
+        Assert.Equal(byName.TotalResults, byNameTimeline.Counts.Total);
 
         var willLikelyWait = await GetUpcomingBackupsAsync(store, [store.Database], "status=WillLikelyWait&pageSize=1000");
         Assert.NotEmpty(willLikelyWait.Runs);
         Assert.All(willLikelyWait.Runs, run => Assert.Equal((hourlyTaskName, UpcomingBackupReason.PreviousBackupStillRunning), (run.TaskName, run.Reason)));
-        Assert.Equal(willLikelyWait.TotalResults, all.Counts.ByStatus[nameof(UpcomingBackupStatus.WillLikelyWait)]);
-        Assert.Equal(all.TotalResults - willLikelyWait.TotalResults, willLikelyWait.Counts.ByStatus[nameof(UpcomingBackupStatus.OnTime)]);
+
+        var willLikelyWaitTimeline = await GetUpcomingBackupsTimelineAsync(store, [store.Database], $"{OneHourBuckets}&status=WillLikelyWait");
+        Assert.Equal(willLikelyWait.TotalResults, willLikelyWaitTimeline.Counts.ByStatus[nameof(UpcomingBackupStatus.WillLikelyWait)]);
+        Assert.Equal(all.TotalResults - willLikelyWait.TotalResults, willLikelyWaitTimeline.Counts.ByStatus[nameof(UpcomingBackupStatus.OnTime)]);
 
         var firstPage = await GetUpcomingBackupsAsync(store, [store.Database], "sortBy=TaskName&descending=true&start=0&pageSize=3");
         Assert.Equal(all.TotalResults, firstPage.TotalResults);
@@ -1059,7 +1064,6 @@ public class UpcomingBackupsTests : ClusterTestBase
             Assert.Equal((UpcomingBackupStatus.WillLikelyBeSkipped, (UpcomingBackupReason?)UpcomingBackupReason.DatabaseIdle), (run.Status, run.Reason));
             Assert.NotNull(run.IdleSince);
         });
-        Assert.Equal(upcomingBackups.TotalResults, upcomingBackups.Counts.ByStatus[nameof(UpcomingBackupStatus.WillLikelyBeSkipped)]);
         Assert.True(server.ServerStore.IdleDatabases.ContainsKey(store.Database), "The database should still be idle");
 
         var incrementalMinute = DateTime.Now.AddMinutes(30).Minute;
@@ -1242,7 +1246,6 @@ public class UpcomingBackupsTests : ClusterTestBase
         var allNodes = await GetUpcomingBackupsAsync(store, [store.Database], string.Empty);
         Assert.Equal(nodeTags, allNodes.Nodes.Select(node => node.NodeTag));
         Assert.Equal(nodeTags, allNodes.Runs.Select(run => run.NodeTag).Distinct().Order());
-        Assert.Equal(nodeTags, allNodes.Counts.ByNode.Keys.Order());
         Assert.Empty(allNodes.UnreachableNodes);
 
         var firstPage = await GetUpcomingBackupsAsync(store, [store.Database], "pageSize=2");
@@ -1280,8 +1283,12 @@ public class UpcomingBackupsTests : ClusterTestBase
         Assert.Equal([otherNodeTag], onlyOtherNode.Nodes.Select(node => node.NodeTag));
         Assert.NotEmpty(onlyOtherNode.Runs);
         Assert.All(onlyOtherNode.Runs, run => Assert.Equal(otherNodeTag, run.NodeTag));
-        Assert.Equal(allNodes.Counts.ByNode[otherNodeTag], onlyOtherNode.TotalResults);
-        Assert.Equal([otherNodeTag], onlyOtherNode.Counts.ByNode.Keys);
+        Assert.Equal(allNodes.Runs.Count(run => run.NodeTag == otherNodeTag), onlyOtherNode.TotalResults);
+
+        var onlyOtherNodeTimeline = await GetUpcomingBackupsTimelineAsync(store, [store.Database], $"{OneHourBuckets}&node={otherNodeTag}");
+        Assert.Equal(otherNodeTag, Assert.Single(onlyOtherNodeTimeline.Rows).NodeTag);
+        Assert.Equal(nodeTags, onlyOtherNodeTimeline.Counts.ByNode.Keys.Order());
+        Assert.Equal(onlyOtherNode.TotalResults, onlyOtherNodeTimeline.Counts.ByNode[otherNodeTag]);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster)]

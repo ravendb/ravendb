@@ -6,7 +6,7 @@ using Raven.Server.Json;
 using Raven.Server.ServerWide.Backups.Upcoming;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
@@ -44,7 +44,7 @@ internal abstract class AbstractUpcomingBackupsListHandlerProcessor : AbstractUp
         {
             Start = start,
             PageSize = LimitPageSize(RequestHandler.GetPageSize(DefaultPageSize)),
-            SortBy = RequestHandler.GetEnumQueryString<BackupHistorySortBy>(SortByParameter, required: false),
+            SortBy = RequestHandler.GetEnumQueryString<BackupActivitySortBy>(SortByParameter, required: false),
             Descending = RequestHandler.GetBoolValueQueryString(DescendingParameter, required: false) ?? false
         };
         var nonExistingDatabases = GetNonExistingDatabases();

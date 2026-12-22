@@ -6,12 +6,12 @@ using Sparrow.Json;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
-internal sealed class GetBackupHistoryFromNodeCommand : RavenCommand<BlittableJsonReaderObject>
+internal sealed class GetBackupActivityFromNodeCommand : RavenCommand<BlittableJsonReaderObject>
 {
     private readonly string _pathAndQuery;
     private readonly BlittableJsonReaderObject _body;
 
-    public GetBackupHistoryFromNodeCommand(string nodeTag, string pathAndQuery, BlittableJsonReaderObject body)
+    public GetBackupActivityFromNodeCommand(string nodeTag, string pathAndQuery, BlittableJsonReaderObject body)
     {
         SelectedNodeTag = nodeTag;
         _pathAndQuery = pathAndQuery;

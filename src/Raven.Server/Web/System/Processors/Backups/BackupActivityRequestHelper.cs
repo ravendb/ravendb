@@ -11,7 +11,7 @@ using Sparrow.Json;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
-internal static class BackupHistoryRequestHelper
+internal static class BackupActivityRequestHelper
 {
     internal const string FromParameter = "from";
 
@@ -39,7 +39,7 @@ internal static class BackupHistoryRequestHelper
     {
         using (requestHandler.ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
         {
-            var json = await context.ReadForMemoryAsync(requestHandler.RequestBodyStream(), "backup-history/request");
+            var json = await context.ReadForMemoryAsync(requestHandler.RequestBodyStream(), "backup-activity/request");
             return deserialize(json);
         }
     }

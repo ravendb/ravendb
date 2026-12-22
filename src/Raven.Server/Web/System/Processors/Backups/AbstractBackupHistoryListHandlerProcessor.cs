@@ -5,7 +5,7 @@ using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
 
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
@@ -36,7 +36,7 @@ internal abstract class AbstractBackupHistoryListHandlerProcessor : AbstractBack
             BackupHistory backupHistory;
             List<string> nonExistingDatabases;
             using (context.OpenReadTransaction())
-            using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
+            using (var databaseRecords = ReadDatabaseRecords(context, DatabaseNames ?? GetDatabaseNamesWithHistory(context), shardNumber))
             {
                 backupHistory = query.MatchesNode(ServerStore.NodeTag)
                     ? BackupHistoryStorage.GetBackupHistory(context, databaseRecords, allDatabases: IsAllDatabases, query)
