@@ -54,10 +54,13 @@ export type ScenarioAnswers = {
     dataReach: string;
 };
 
+export type DataRule = { actsAs: string | null; dataReach: string };
+
 export type ScenarioDraft = {
     answers: ScenarioAnswers;
-    /** How many of the questions, in their order, the operator confirmed. */
+    /** How many of the questions before the data access rule, in their order, the operator confirmed. */
     confirmedCount: number;
+    acceptedRule: DataRule | null;
     refusal?: ScenarioRefusal;
 };
 

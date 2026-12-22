@@ -16,10 +16,6 @@ export function isAgentBuilt(entry: AgentPlanEntry): boolean {
     return Boolean(entry.config.systemPrompt?.trim());
 }
 
-export function countTools(config: AiAgentConfiguration): number {
-    return config.queries?.length ?? 0;
-}
-
 /** The parameters the model cannot set: the id of the person the agent acts as. */
 export function getScopeParameters(config: Pick<AiAgentConfiguration, "parameters">): string[] {
     const names = (config.parameters ?? [])

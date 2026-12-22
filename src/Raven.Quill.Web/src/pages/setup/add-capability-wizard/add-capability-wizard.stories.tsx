@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, screen, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { http, HttpResponse } from "msw";
@@ -27,6 +27,7 @@ import { suggestionToAgentConfiguration } from "./agent-config-form";
 import { getCapabilityFlow, useCapabilitySteps } from "./capability-wizard-flow";
 import { useCapabilityWizardStore, type AgentMode, type CreatedAgent } from "./capability-wizard-store";
 import { createAgentSchema, type AgentFormData, type AgentStepId } from "./capability-wizard-validation";
+import { SCENARIO_QUESTION_TITLES } from "./steps/plan/session/scenario-answers";
 
 const meta = {
     title: "Setup/Add Capability Wizard",
@@ -48,11 +49,22 @@ type Story = StoryObj<typeof meta>;
 const ORDERS_SCENARIO = sampleAgentScenarios[0].title ?? "";
 const PRODUCTS_SCENARIO = sampleAgentScenarios[1].title ?? "";
 
+const DATA_RULE_QUESTION = SCENARIO_QUESTION_TITLES.dataReach;
+
 const FAST_PLANNER = { frameDelayMs: 40 };
 
 // The wizard continues the plan the app has, so a story that starts in the middle of a plan gives it to the mock.
 function seedPlan(options: AgentPlannerMockOptions) {
     resetAgentPlannerMock(options);
+}
+
+function findChangeButton(canvas: ReturnType<typeof within>, question: string) {
+    return canvas.findByRole("button", { name: "Change", description: question });
+}
+
+async function acceptRuleAndBuild(canvas: ReturnType<typeof within>) {
+    await userEvent.click(await canvas.findByRole("button", { name: "Accept" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Build" }));
 }
 
 // The full wizard through the real entry component (form creation, store reset, and the
@@ -160,8 +172,7 @@ export const PlanContinues: Story = {
 
         const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
         expect(canvas.getByRole("article", { name: PRODUCTS_SCENARIO })).toBeInTheDocument();
-        expect(within(card).getByText("GetMyOrders")).toBeInTheDocument();
-        expect(within(card).getByText("ListProducts")).toBeInTheDocument();
+        expect(within(card).getByText("GetMyOrders, ListProducts")).toBeInTheDocument();
         expect(canvas.queryByRole("button", { name: "Start the AI Agent planner" })).not.toBeInTheDocument();
     },
 };
@@ -189,6 +200,199 @@ export const PlanProposed: Story = {
 export const PlanWithAgent: Story = {
     beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios, entries: builtAgentPlanEntries() }),
     render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: PRODUCTS_SCENARIO });
+
+        for (const question of sampleAgentScenarios[1].exampleQuestions) {
+            expect(within(card).getByText(question)).toBeVisible();
+        }
+
+        const agentCard = canvas.getByRole("article", { name: ORDERS_SCENARIO });
+        expect(within(agentCard).getByText("GetMyOrders, ListProducts")).toBeVisible();
+    },
+};
+
+// A suggested scenario opened: its answers are filled in, and Build waits until its data access rule is accepted.
+export const PlanScenario: Story = {
+    beforeEach: () =>
+        seedPlan({
+            ...FAST_PLANNER,
+            scenarios: [
+                {
+                    ...sampleAgentScenarios[0],
+                    dataReach: "A customer sees only their own `Orders`. Never show cost prices or other customers.",
+                },
+            ],
+        }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+
+        const rule = await canvas.findByRole("listitem", { name: DATA_RULE_QUESTION });
+        expect(within(rule).getByRole("button", { name: "Accept" })).toBeInTheDocument();
+        expect(within(rule).getByText("Orders", { selector: "code" })).toBeInTheDocument();
+        expect(canvas.getByRole("button", { name: "Build" })).toHaveAttribute("aria-disabled", "true");
+        expect(canvas.getByRole("button", { name: "Build" })).toHaveAccessibleDescription(
+            "Accept the data access rule to build.",
+        );
+    },
+};
+
+// Accept turns Build on. The rule needs it again once its text or the person the agent acts as changes, and not when
+// another answer does.
+export const AcceptDataRule: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+        const build = () => canvas.getByRole("button", { name: "Build" });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Accept" }));
+        const acceptedMark = await canvas.findByRole("img", { name: "Accepted" });
+        const { width, height } = acceptedMark.getBoundingClientRect();
+        expect(width).toBe(height);
+        expect(height).toBe((await findChangeButton(canvas, DATA_RULE_QUESTION)).getBoundingClientRect().height);
+        expect(canvas.getByRole("listitem", { name: DATA_RULE_QUESTION })).toHaveFocus();
+        expect(build()).not.toHaveAttribute("aria-disabled");
+
+        // Build moves under the pointer once the rule is accepted, so it gets the second click of a double click.
+        fireEvent.click(build(), { detail: 2 });
+
+        await userEvent.click(await findChangeButton(canvas, "Who uses the agent?"));
+        await userEvent.type(canvas.getByRole("textbox", { name: "Who uses the agent?" }), " and its partners");
+        await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+        await waitFor(() => expect(canvas.queryByRole("listitem", { current: "step" })).not.toBeInTheDocument());
+        expect(canvas.getByRole("img", { name: "Accepted" })).toBeInTheDocument();
+
+        await userEvent.click(await findChangeButton(canvas, "As whom does it act?"));
+        await userEvent.click(canvas.getByRole("radio", { name: /^No particular person/ }));
+        await userEvent.click(build());
+        expect(await canvas.findByRole("button", { name: "Accept" })).toBeInTheDocument();
+        expect(canvas.getByRole("listitem", { name: DATA_RULE_QUESTION })).toHaveFocus();
+        expect(build()).toHaveAttribute("aria-disabled", "true");
+
+        await userEvent.click(await findChangeButton(canvas, DATA_RULE_QUESTION));
+        const rule = canvas.getByRole("textbox", { name: DATA_RULE_QUESTION });
+        await userEvent.clear(rule);
+        await userEvent.click(canvas.getByRole("button", { name: "Accept" }));
+        expect(await canvas.findByText("Answer the question first.")).toBeInTheDocument();
+        await userEvent.type(rule, "Everyone sees the product catalog.");
+        await userEvent.click(canvas.getByRole("button", { name: "Accept" }));
+        expect(await canvas.findByRole("img", { name: "Accepted" })).toBeInTheDocument();
+        expect(build()).not.toHaveAttribute("aria-disabled");
+
+        await userEvent.click(canvas.getByRole("button", { name: "Plan" }));
+        await userEvent.click(
+            within(await canvas.findByRole("article", { name: ORDERS_SCENARIO })).getByRole("button", {
+                name: /open/i,
+            }),
+        );
+        expect(await canvas.findByText("Everyone sees the product catalog.")).toBeInTheDocument();
+        expect(canvas.getByRole("img", { name: "Accepted" })).toBeInTheDocument();
+    },
+};
+
+// A rule changed after it was accepted stays as typed when another question opens, and waits for Accept again.
+export const ChangedRuleWaitsAgain: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Accept" }));
+        await userEvent.click(await findChangeButton(canvas, DATA_RULE_QUESTION));
+        await userEvent.type(canvas.getByRole("textbox", { name: DATA_RULE_QUESTION }), " Never show addresses.");
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
+
+        expect(await canvas.findByRole("button", { name: "Accept" })).toBeInTheDocument();
+        expect(canvas.getByText(/Never show addresses\.$/)).toBeInTheDocument();
+        expect(canvas.getByRole("button", { name: "Build" })).toHaveAttribute("aria-disabled", "true");
+    },
+};
+
+// Save goes back to the answer it saved, while the rule still waits. Next goes on to the rule.
+export const SaveReturnsToAnswer: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
+        await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+        expect(await findChangeButton(canvas, "Agent name")).toHaveFocus();
+
+        await userEvent.click(await findChangeButton(canvas, "As whom does it act?"));
+        await userEvent.click(canvas.getByRole("button", { name: "Next" }));
+        expect(await findChangeButton(canvas, "As whom does it act?")).toBeInTheDocument();
+        expect(canvas.getByRole("listitem", { name: DATA_RULE_QUESTION })).toHaveFocus();
+    },
+};
+
+// The rule of the operator's own agent stays as typed when they leave the page, and accepted when the build stops.
+export const OwnScenarioKeepsRule: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const goToNext = () => userEvent.click(canvas.getByRole("button", { name: "Next" }));
+
+        await userEvent.click(await canvas.findByRole("button", { name: "Describe your own agent" }));
+        await userEvent.type(await canvas.findByRole("textbox", { name: "Agent name" }), "Recipes");
+        await goToNext();
+        await userEvent.type(await canvas.findByRole("textbox", { name: "Agent description" }), "Suggests recipes");
+        await goToNext();
+        await userEvent.type(await canvas.findByRole("textbox", { name: "Who uses the agent?" }), "Everyone");
+        await goToNext();
+        await userEvent.click(await canvas.findByRole("radio", { name: /^No particular person/ }));
+        await goToNext();
+        await userEvent.type(await canvas.findByRole("textbox", { name: DATA_RULE_QUESTION }), "Only the catalog.");
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
+
+        await userEvent.click(canvas.getByRole("button", { name: "Plan" }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Describe your own agent" }));
+        expect(await canvas.findByText("Only the catalog.")).toBeInTheDocument();
+
+        await acceptRuleAndBuild(canvas);
+        await userEvent.click(await canvas.findByRole("button", { name: /^Stop/ }));
+        await userEvent.click(await canvas.findByRole("button", { name: "Change the answers" }));
+        expect(await canvas.findByRole("img", { name: "Accepted" })).toBeInTheDocument();
+        expect(canvas.getByText("Only the catalog.")).toBeInTheDocument();
+    },
+};
+
+// Accept keeps the rule only: an answer still being changed is not confirmed by it.
+export const AcceptLeavesOpenAnswer: Story = {
+    tags: ["test-only"],
+    beforeEach: () => seedPlan({ ...FAST_PLANNER, scenarios: sampleAgentScenarios }),
+    render: () => <CapabilityWizardAtStep initialStep="plan" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
+
+        await userEvent.click(within(card).getByRole("button", { name: /open/i }));
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
+        await userEvent.type(canvas.getByRole("textbox", { name: "Agent name" }), " half typed");
+        await userEvent.click(canvas.getByRole("button", { name: "Accept" }));
+        expect(await canvas.findByRole("img", { name: "Accepted" })).toBeInTheDocument();
+        await userEvent.click(canvas.getByRole("button", { name: "Plan" }));
+
+        expect(await canvas.findByRole("article", { name: ORDERS_SCENARIO })).toBeInTheDocument();
+        expect(canvas.queryByRole("article", { name: /half typed/ })).not.toBeInTheDocument();
+    },
 };
 
 // Data is still loading into a collection, so the planner's counts are incomplete.
@@ -319,10 +523,12 @@ export const BuildOpensMissingAnswer: Story = {
         const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
 
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
-        await userEvent.click(await canvas.findByRole("button", { name: "Build" }));
+        await acceptRuleAndBuild(canvas);
 
         expect(await canvas.findByText("Answer the question first.")).toBeInTheDocument();
-        expect(canvas.queryByRole("button", { name: "Build" })).not.toBeInTheDocument();
+        expect(canvas.getByRole("button", { name: "Build" })).toHaveAccessibleDescription(
+            "Answer the questions first.",
+        );
     },
 };
 
@@ -354,7 +560,7 @@ export const BuildRetriesAfterServiceError: Story = {
         const card = await canvas.findByRole("article", { name: ORDERS_SCENARIO });
 
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
-        await userEvent.click(await canvas.findByRole("button", { name: "Build" }));
+        await acceptRuleAndBuild(canvas);
 
         await canvas.findByRole("textbox", { name: "Agent name" }, { timeout: 5000 });
         expect(canvas.getByText("The AI service could not be reached.")).toBeInTheDocument();
@@ -381,7 +587,7 @@ export const BuildRefusesNameOfAppAgent: Story = {
         await userEvent.clear(name);
         await userEvent.type(name, "sales assistant");
         await userEvent.click(canvas.getByRole("button", { name: "Next" }));
-        await userEvent.click(canvas.getByRole("button", { name: "Build" }));
+        await acceptRuleAndBuild(canvas);
 
         const refusedName = await canvas.findByRole("textbox", { name: "Agent name" }, { timeout: 5000 });
         expect(refusedName).toHaveValue("sales assistant");
@@ -398,7 +604,7 @@ export const BuildRefusesNameOfAppAgent: Story = {
         await userEvent.type(refusedName, "sales assistant");
         expect(canvas.getByText("the app already has an agent named 'Sales assistant'")).toBeInTheDocument();
         expect(canvas.getByRole("heading", { name: "sales assistant", level: 2 })).toBeInTheDocument();
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Who uses the agent?" }));
+        await userEvent.click(await findChangeButton(canvas, "Who uses the agent?"));
         expect(canvas.getByRole("textbox", { name: "Agent name" })).toHaveValue("sales assistant");
 
         await userEvent.click(canvas.getByRole("button", { name: "Plan" }));
@@ -421,11 +627,12 @@ export const ChangeScenarioAnswers: Story = {
 
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
         await canvas.findByRole("heading", { name: ORDERS_SCENARIO, level: 2 });
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Who uses the agent?" }));
+        await userEvent.click(canvas.getByRole("button", { name: "Accept" }));
+        await userEvent.click(await findChangeButton(canvas, "Who uses the agent?"));
         const usedBy = canvas.getByRole("textbox", { name: "Who uses the agent?" });
         await userEvent.clear(usedBy);
         await userEvent.type(usedBy, "Everyone");
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Agent name" }));
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
 
         expect(canvas.queryByRole("textbox", { name: "Who uses the agent?" })).not.toBeInTheDocument();
         expect(canvas.getByText("Customers of the shop")).toBeInTheDocument();
@@ -443,12 +650,12 @@ export const ChangeScenarioAnswers: Story = {
         );
 
         expect(canvas.queryByRole("listitem", { current: "step" })).not.toBeInTheDocument();
-        expect(canvas.getByRole("button", { name: "Change", description: "Agent name" })).toHaveFocus();
+        expect(await findChangeButton(canvas, "Agent name")).toHaveFocus();
         expect(canvas.getByRole("heading", { name: "Order tracker", level: 2 })).toBeInTheDocument();
         expect(canvas.getByText(/The Order tracker chat starts when you build this agent/)).toBeInTheDocument();
         expect(canvas.getByRole("button", { name: "Build" })).toBeInTheDocument();
 
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Agent description" }));
+        await userEvent.click(await findChangeButton(canvas, "Agent description"));
         await userEvent.click(
             within(canvas.getByRole("listitem", { current: "step" })).getByRole("button", { name: "Next" }),
         );
@@ -476,13 +683,13 @@ export const OwnScenarioSaveReturnsToOpenQuestion: Story = {
         await userEvent.click(canvas.getByRole("button", { name: "Next" }));
         await canvas.findByRole("textbox", { name: "Who uses the agent?" });
 
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Agent name" }));
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
         await userEvent.click(
             within(canvas.getByRole("listitem", { current: "step" })).getByRole("button", { name: "Next" }),
         );
         expect(await canvas.findByRole("textbox", { name: "Agent description" })).toBeInTheDocument();
 
-        await userEvent.click(canvas.getByRole("button", { name: "Change", description: "Agent name" }));
+        await userEvent.click(await findChangeButton(canvas, "Agent name"));
         await userEvent.click(
             within(canvas.getByRole("listitem", { current: "step" })).getByRole("button", { name: "Save" }),
         );
@@ -532,7 +739,7 @@ export const PlannerFlow: Story = {
         await waitFor(() => expect(canvas.getByText("The proposal is ready")).toBeInTheDocument());
 
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
-        await userEvent.click(await canvas.findByRole("button", { name: "Build" }));
+        await acceptRuleAndBuild(canvas);
 
         await canvas.findByRole("heading", { name: ORDERS_SCENARIO, level: 2 });
         await waitFor(() => expect(canvas.getByText("Built")).toBeInTheDocument(), { timeout: 5000 });
@@ -559,7 +766,7 @@ export const FixRefusedTool: Story = {
         const card = await canvas.findByRole("article", { name: PRODUCTS_SCENARIO });
 
         await userEvent.click(within(card).getByRole("button", { name: /open/i }));
-        await userEvent.click(await canvas.findByRole("button", { name: "Build" }));
+        await acceptRuleAndBuild(canvas);
 
         await waitFor(() => expect(canvas.getByText("1 error")).toBeInTheDocument(), { timeout: 5000 });
         expect(

@@ -95,12 +95,9 @@ function QueryToolItem({
             editTitle="Configure query tool"
             summary={
                 <>
-                    <span className="flex min-w-0 items-center gap-2">
-                        <Text variant="label" className="truncate">
-                            {tool.name || "(unnamed)"}
-                        </Text>
-                        {renderBadges?.(tool)}
-                    </span>
+                    <Text variant="label" className="truncate">
+                        {tool.name || "(unnamed)"}
+                    </Text>
                     {tool.description && (
                         <Text variant="caption" className="mt-0.5 truncate">
                             {tool.description}
@@ -108,6 +105,7 @@ function QueryToolItem({
                     )}
                 </>
             }
+            badges={renderBadges?.(tool)}
             onRemove={remove}
         >
             <FormInput

@@ -16,6 +16,7 @@ type ConfigItemCardProps = {
     editTitle: string;
     // Collapsed one-line summary of the item.
     summary: ReactNode;
+    badges?: ReactNode;
     onRemove: () => void;
     children: ReactNode;
 };
@@ -31,6 +32,7 @@ export function ConfigItemCard({
     path,
     editTitle,
     summary,
+    badges,
     onRemove,
     children,
 }: ConfigItemCardProps) {
@@ -48,6 +50,7 @@ export function ConfigItemCard({
                 ) : (
                     <div className="min-w-0 flex-1">{summary}</div>
                 )}
+                {badges && <div className="ml-auto flex max-w-1/2 min-w-0 empty:hidden">{badges}</div>}
                 <div className="flex shrink-0 items-center gap-1.5">
                     <FormErrorIcon
                         key={submitCount}

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ProposedScenario } from "@/api/generated/server-api";
 import type {
+    DataRule,
     ScenarioAnswers,
     ScenarioDraft,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
@@ -59,7 +60,15 @@ export const SCENARIO_QUESTION_FIELDS = [
     "dataReach",
 ] as const satisfies readonly (keyof ScenarioAnswers)[];
 
-export const SCENARIO_QUESTION_COUNT = SCENARIO_QUESTION_FIELDS.length;
+export const SCENARIO_QUESTION_TITLES: Record<keyof ScenarioAnswers, string> = {
+    name: "Agent name",
+    description: "Agent description",
+    usedBy: "Who uses the agent?",
+    actsAs: "As whom does it act?",
+    dataReach: "Which data may it reach, and what must it never show or do?",
+};
+
+export const DATA_RULE_STEP = SCENARIO_QUESTION_FIELDS.indexOf("dataReach");
 
 /** A suggested scenario comes with its answers filled in and confirmed; the operator's own starts empty. */
 export function createScenarioDraft(scenario: ProposedScenario | null): ScenarioDraft {
@@ -73,6 +82,7 @@ export function createScenarioDraft(scenario: ProposedScenario | null): Scenario
                 dataReach: "",
             },
             confirmedCount: 0,
+            acceptedRule: null,
         };
     }
 
@@ -86,8 +96,20 @@ export function createScenarioDraft(scenario: ProposedScenario | null): Scenario
                 : { kind: "nobody", collection: "" },
             dataReach: scenario.dataReach ?? "",
         },
-        confirmedCount: SCENARIO_QUESTION_COUNT,
+        confirmedCount: DATA_RULE_STEP,
+        acceptedRule: null,
     };
+}
+
+export function toDataRule({ actsAs, dataReach }: ScenarioAnswers): DataRule {
+    return { actsAs: actsAs.kind === "collection" ? actsAs.collection : null, dataReach: dataReach.trim() };
+}
+
+/** The operator accepts the rule for the person the agent acts as, so changing either asks for it again. */
+export function isDataRuleAccepted(answers: ScenarioAnswers, acceptedRule: DataRule | null): boolean {
+    const { actsAs, dataReach } = toDataRule(answers);
+
+    return acceptedRule !== null && acceptedRule.actsAs === actsAs && acceptedRule.dataReach === dataReach;
 }
 
 export function toProposedScenario(answers: ScenarioAnswers, suggested: ProposedScenario | null): ProposedScenario {
@@ -97,8 +119,7 @@ export function toProposedScenario(answers: ScenarioAnswers, suggested: Proposed
         usedBy: answers.usedBy.trim(),
         exampleQuestions: suggested?.exampleQuestions ?? [],
         collections: suggested?.collections ?? [],
-        actsAs: answers.actsAs.kind === "collection" ? answers.actsAs.collection : null,
-        dataReach: answers.dataReach.trim(),
+        ...toDataRule(answers),
     };
 }
 

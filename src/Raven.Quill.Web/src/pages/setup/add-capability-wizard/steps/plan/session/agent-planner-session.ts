@@ -38,7 +38,8 @@ import type {
     ScenarioRefusal,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
 import {
-    SCENARIO_QUESTION_COUNT,
+    DATA_RULE_STEP,
+    toDataRule,
     toProposedScenario,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { composeAnswersPrompt, composeContinuePrompt } from "@/pages/setup/planner/session/planner-prompts";
@@ -232,7 +233,12 @@ function returnRefusedAnswers(
     const isAgentShown = store.view.type === "agent" && store.view.name === name;
 
     store.dropRefusedAgent(name);
-    store.saveScenarioDraft(key, { answers, confirmedCount: SCENARIO_QUESTION_COUNT, refusal });
+    store.saveScenarioDraft(key, {
+        answers,
+        confirmedCount: DATA_RULE_STEP,
+        acceptedRule: toDataRule(answers),
+        refusal,
+    });
 
     if (isAgentShown) {
         store.showView({ type: "scenario", key });

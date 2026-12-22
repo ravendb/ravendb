@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
     createScenarioAnswersSchema,
     createScenarioDraft,
+    isDataRuleAccepted,
+    toDataRule,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 
 function validateName(name: string) {
@@ -32,5 +34,36 @@ describe("createScenarioAnswersSchema", () => {
 
     it("accepts a new name", () => {
         expect(validateName("Product questions")).toEqual([]);
+    });
+});
+
+describe("isDataRuleAccepted", () => {
+    const answers = {
+        ...createScenarioDraft(null).answers,
+        actsAs: { kind: "collection" as const, collection: "Customers" },
+        dataReach: "Only their own orders.",
+    };
+
+    it("starts not accepted, for a suggested scenario too", () => {
+        const draft = createScenarioDraft({ title: "Orders", exampleQuestions: [], collections: [] });
+
+        expect(isDataRuleAccepted(draft.answers, draft.acceptedRule)).toBe(false);
+    });
+
+    it("stays accepted while the rule and the person it is about stay the same", () => {
+        const renamed = { ...answers, name: "Order tracker", dataReach: " Only their own orders. " };
+
+        expect(isDataRuleAccepted(renamed, toDataRule(answers))).toBe(true);
+    });
+
+    it("is no longer accepted once the rule changes", () => {
+        expect(isDataRuleAccepted({ ...answers, dataReach: "All orders." }, toDataRule(answers))).toBe(false);
+    });
+
+    it.each([
+        { kind: "collection" as const, collection: "Employees" },
+        { kind: "nobody" as const, collection: "Customers" },
+    ])("is no longer accepted once the agent acts as someone else: $kind $collection", (actsAs) => {
+        expect(isDataRuleAccepted({ ...answers, actsAs }, toDataRule(answers))).toBe(false);
     });
 });

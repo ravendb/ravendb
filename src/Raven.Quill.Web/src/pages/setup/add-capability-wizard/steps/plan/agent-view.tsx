@@ -36,7 +36,10 @@ import type {
     AgentApplyFailure,
     AgentPlanEntry,
 } from "@/pages/setup/add-capability-wizard/steps/plan/session/agent-planner-types";
-import { createScenarioDraft } from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
+import {
+    createScenarioDraft,
+    toDataRule,
+} from "@/pages/setup/add-capability-wizard/steps/plan/session/scenario-answers";
 import { PlannerBreadcrumb } from "@/pages/setup/planner/planner-breadcrumb";
 import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
 import { PlannerEditsDisabledNote } from "@/pages/setup/planner/planner-unsaved-bar";
@@ -181,7 +184,8 @@ function UnregisteredAgent({ name, scenario }: { name: string; scenario: Propose
             return;
         }
 
-        saveScenarioDraft(null, createScenarioDraft(scenario ? { ...scenario, title: name } : null));
+        const draft = createScenarioDraft(scenario ? { ...scenario, title: name } : null);
+        saveScenarioDraft(null, scenario ? { ...draft, acceptedRule: toDataRule(draft.answers) } : draft);
         showView({ type: "scenario", key: null });
     };
 
@@ -353,11 +357,11 @@ function AgentTools({ entry }: { entry: AgentPlanEntry }) {
 function ToolCard({ name, reason, children }: { name: string; reason?: string; children: ReactNode }) {
     return (
         <article className="flex flex-col gap-1.5 rounded-lg border bg-card px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <Text as="span" variant="code" className="mr-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <Text as="span" variant="code">
                     {name}
                 </Text>
-                {children}
+                <div className="ml-auto flex flex-wrap gap-1.5">{children}</div>
             </div>
             {reason && (
                 <Text variant="caption" className="text-badge-warning-fg">

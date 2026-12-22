@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArrowRight, CircleX, PenLine, SearchCode } from "lucide-react";
+import { ArrowRight, CircleX, PenLine } from "lucide-react";
 import type { ProposedScenario } from "@/api/generated/server-api";
 import { Badge } from "@/components/shadcn/ui/badge";
 import { Button } from "@/components/shadcn/ui/button";
@@ -11,9 +11,8 @@ import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCanEditAgent } from "@/pages/setup/add-capability-wizard/steps/plan/agent-planner-context";
 import { PlannedAgentTestButton } from "@/pages/setup/add-capability-wizard/steps/plan/planned-agent-test-button";
-import { CodeChips, Fact, ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
+import { ScenarioFacts } from "@/pages/setup/add-capability-wizard/steps/plan/scenario-facts";
 import {
-    countTools,
     describeToolScope,
     isAgentBuilt,
     selectApplyFailure,
@@ -33,6 +32,7 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
     const isRemoved = useAgentPlannerStore((state) => state.removals.includes(entry.name));
     const applyFailure = useAgentPlannerStore((state) => selectApplyFailure(state, entry.name));
     const canEdit = useCanEditAgent(entry.name);
+    const toolNames = (entry.config.queries ?? []).map((tool) => tool.name ?? "");
     const titleId = useId();
 
     return (
@@ -72,33 +72,15 @@ export function AgentCard({ entry }: { entry: AgentPlanEntry }) {
                     </Button>
                 </div>
             </div>
-            {entry.scenario && <ScenarioFacts scenario={entry.scenario} />}
-            {isRemoved ? (
-                <Text className="text-text-soft">Save plan removes this agent.</Text>
-            ) : (
-                <AgentTools entry={entry} />
-            )}
+            <ScenarioFacts scenario={entry.scenario} toolNames={toolNames} />
+            {isRemoved && <Text className="mt-1.5 text-text-soft">Save plan removes this agent.</Text>}
             {applyFailure && !isRemoved && (
-                <Text className="flex items-start gap-2 wrap-anywhere text-badge-destructive-fg">
+                <Text className="mt-1.5 flex items-start gap-2 wrap-anywhere text-badge-destructive-fg">
                     <CircleX className="mt-0.75 size-3.5 shrink-0" aria-hidden="true" />
                     Not saved: {applyFailure.reason}
                 </Text>
             )}
         </article>
-    );
-}
-
-function AgentTools({ entry }: { entry: AgentPlanEntry }) {
-    const toolNames = (entry.config.queries ?? []).map((tool) => tool.name ?? "");
-
-    if (toolNames.length === 0) {
-        return <Text className="text-text-soft">{formatCount(countTools(entry.config), "query tool")}</Text>;
-    }
-
-    return (
-        <Fact icon={SearchCode} label={formatCount(toolNames.length, "query tool")}>
-            <CodeChips values={toolNames} />
-        </Fact>
     );
 }
 
@@ -133,8 +115,8 @@ export function ToolScopeBadge({ agentScope, query }: { agentScope: AgentScope; 
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <Badge variant={scope.isUnscoped ? "outline" : "primary"} tabIndex={0}>
-                    {scope.label}
+                <Badge variant={scope.isUnscoped ? "warning" : "success"} className="min-w-0 shrink" tabIndex={0}>
+                    <span className="truncate">{scope.label}</span>
                 </Badge>
             </TooltipTrigger>
             <TooltipContent>{scope.description}</TooltipContent>
@@ -218,11 +200,9 @@ export function ScenarioSkeletons() {
                         <Skeleton className="h-7 w-18" />
                     </div>
                     <Skeleton className="h-3 w-[78%]" />
-                    <div className="flex gap-1.5">
-                        <Skeleton className="h-5.5 w-16" />
-                        <Skeleton className="h-5.5 w-21" />
-                        <Skeleton className="h-5.5 w-14" />
-                    </div>
+                    <Skeleton className="h-3 w-[36%]" />
+                    <Skeleton className="h-3 w-[54%]" />
+                    <Skeleton className="h-3 w-[42%]" />
                 </div>
             ))}
         </div>
