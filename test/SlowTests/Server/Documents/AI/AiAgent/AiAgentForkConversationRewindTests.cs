@@ -1810,5 +1810,92 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 3, "the original is left alone");
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B72_ASummaryOfAConversationThatOpenedWithoutParameters_LeavesItWithout()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer", SendToModel = false }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            // the model is told about the parameter only now, so the conversation under way opened
+            // without a block: the numbers and the dates of its opening are spent, and a block written
+            // now would carry the moment it was written rather than the moment the conversation opened
+            agent.Parameters[0].SendToModel = true;
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
+
+            Assert.DoesNotContain(messages, TheBlockOfParameters);
+            Assert.Equal(messages.Select(m => m.Timestamp).OrderBy(timestamp => timestamp), messages.Select(m => m.Timestamp));
+            Assert.Equal(messages.Select(m => m.Seq).OrderBy(seq => seq), messages.Select(m => m.Seq));
+
+            // the prompt still says what the agent now describes, which is the half a summary can refresh
+            Assert.Contains("the customer", messages[0].Content);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B73_ReadingAtTheOpening_ReportsWhatItCostAndWhenItEnded()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            var live = await GetDetailedMessagesAsync(store, "chats/1");
+            Assert.True(live.TotalUsage.TotalTokens > 0, "the turns cost something to run");
+
+            var atTheOpening = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                Seq = await SeqOfTheQuestionAsync(store, "chats/1", "turn 1"),
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                PageSize = 100
+            });
+
+            // nothing was asked of a model to arrive at the opening, and the conversation stood at the
+            // moment the last of its opening messages was written
+            Assert.Equal(0, atTheOpening.TotalUsage.TotalTokens);
+            Assert.Equal(atTheOpening.Messages[^1].Timestamp, atTheOpening.LastMessageAt);
+            Assert.True(atTheOpening.LastMessageAt < live.LastMessageAt);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B74_ReadingAtAPointWhoseRevisionIsGone_SaysSoRatherThanThatThereIsNoConversation()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var questionOfTurnThree = await SeqOfTheQuestionAsync(store, "chats/1", "turn 3");
+
+            // what a retention policy does to a revision the point names, done at once
+            await store.Maintenance.SendAsync(new DeleteRevisionsOperation(["chats/1"], removeForceCreatedRevisions: true));
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+                store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+                {
+                    ConversationId = "chats/1",
+                    Seq = questionOfTurnThree,
+                    DetailLevel = AiConversationDetailLevel.Detailed,
+                    PageSize = 100
+                }));
+
+            Assert.Contains("no longer exists", ex.Message);
+        }
+
     }
 }

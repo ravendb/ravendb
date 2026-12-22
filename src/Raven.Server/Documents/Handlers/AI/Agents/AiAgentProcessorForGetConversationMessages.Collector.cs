@@ -5,6 +5,7 @@ using System.Text;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
@@ -104,7 +105,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 {
                     var point = SnapshotToken.Parse(pointToken);
                     pointTakenFrom = point.ConversationId;
-                    document = TheSnapshotRevision(context, storage, point, pointInConversationId, conversationId);
+                    document = TheSnapshotRevision(context, storage, point, pointInConversationId, conversationId, seq.Value);
                 }
             }
 
@@ -133,19 +134,27 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         /// point the two differ, and the revision carries the id of the conversation the point was taken from.
         /// </summary>
         private static Document TheSnapshotRevision(DocumentsOperationContext context, DocumentsStorage storage,
-            SnapshotToken snapshot, string pointInConversationId, string conversationId)
+            SnapshotToken snapshot, string pointInConversationId, string conversationId, long seq)
         {
             for (var i = 0; i < snapshot.RevisionCount; i++)
             {
                 var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
 
+                // every key the point names stood when it was taken, so one that resolves to nothing
+                // says the revision went - not that the conversation asked for does not exist
+                if (revision == null)
+                {
+                    throw new BadRequestException(
+                        $"The point on message {seq} references a revision that no longer exists (key: '{snapshot.GetRevisionKey(i)}'). " +
+                        "The revision may have been purged by the revisions retention policy or by an explicit purge operation.");
+                }
+
                 // an inherited point names the revisions of the conversation it was taken from, under its ids
-                if (revision != null &&
-                    string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
+                if (string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
                         StringComparison.OrdinalIgnoreCase))
                     return revision;
 
-                revision?.Dispose();
+                revision.Dispose();
             }
 
             return null;

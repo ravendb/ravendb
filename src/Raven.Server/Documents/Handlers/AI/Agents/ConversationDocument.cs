@@ -138,30 +138,20 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
         var theBlockOfParameters = Messages.Count > 1 && IsTheUsers(Messages[1]) && OpensTheConversation(Messages[1]) ? 1 : -1;
 
+        if (theBlockOfParameters < 0)
+        {
+            // a conversation that opened without a block does not grow one: the numbers and dates the
+            // opening was given are spent, and a block written now would carry the moment it was
+            // written - after everything the opening holds, and after the question a rewind to the
+            // conversation's first question brings back
+            return;
+        }
+
         if (modelParameters.Count == 0)
         {
             // nothing to tell the model any more: the block goes, and the gap it leaves in the numbers
             // is the kind trimming leaves anyway
-            if (theBlockOfParameters > 0)
-                Messages.RemoveAt(theBlockOfParameters);
-
-            return;
-        }
-
-        if (theBlockOfParameters < 0)
-        {
-            // the conversation opened without a block because the agent sent nothing then; it does now
-            AddMessage(context, context.ReadObject(new DynamicJsonValue
-            {
-                [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters),
-                [OpeningProperty] = true
-            }, "system/msg"), usage: null);
-
-            var added = Messages[^1];
-            Messages.RemoveAt(Messages.Count - 1);
-            Messages.Insert(1, added);
-
+            Messages.RemoveAt(theBlockOfParameters);
             return;
         }
 
@@ -336,6 +326,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         SubConversationIds.Clear();
         SubConversationRevisions.Clear();
         CurrentUsage = new AiUsage();
+
+        // nothing was asked of a model to arrive at the opening, and the conversation stands at the
+        // moment its last opening message was written - a reader is told what the state was, not what
+        // the conversation went on to spend
+        TotalUsage = new AiUsage();
+        if (Messages[^1].TryGet(DateProperty, out DateTime theOpeningEndedAt))
+            LastMessageAt = theOpeningEndedAt;
     }
 
     public static bool IsTheUsers(BlittableJsonReaderObject message)
