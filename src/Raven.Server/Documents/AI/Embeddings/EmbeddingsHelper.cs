@@ -55,6 +55,8 @@ public static class EmbeddingsHelper
     // user embedding field path written as a sibling into the same per-task object.
     public const string ChunkTextPropertyName = "@chunk-text";
 
+    public const string NullValueText = "null";
+
     public static string GetEmbeddingDocumentId(string documentId)
     {
         return $"embeddings/{documentId}";

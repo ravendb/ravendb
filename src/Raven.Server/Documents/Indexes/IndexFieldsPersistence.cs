@@ -25,8 +25,8 @@ namespace Raven.Server.Documents.Indexes
         private Dictionary<string, string> _embeddingsGenerationTaskIdentifiers;
         private Dictionary<string, string> _embeddingsGenerationTaskIdentifiersToWrite;
 
-        private Dictionary<string, string> _embeddingsGenerationPaths;
-        private Dictionary<string, string> _embeddingsGenerationPathsToWrite;
+        private Dictionary<string, string[]> _embeddingsGenerationPaths;
+        private Dictionary<string, string[]> _embeddingsGenerationPathsToWrite;
         
         public IndexFieldsPersistence(Index index)
         {
@@ -105,9 +105,9 @@ namespace Raven.Server.Documents.Indexes
             return _embeddingsGenerationTaskIdentifiers.TryGetValue(fieldName, out taskIdentifier);
         }
 
-        internal bool TryReadEmbeddingsGenerationPath(string fieldName, out string path)
+        internal bool TryReadEmbeddingsGenerationPaths(string fieldName, out string[] paths)
         {
-            return _embeddingsGenerationPaths.TryGetValue(fieldName, out path);
+            return _embeddingsGenerationPaths.TryGetValue(fieldName, out paths);
         }
 
         internal void SetEmbeddingsGenerationTaskIdentifier(string fieldName, string taskIdentifier)
@@ -131,19 +131,16 @@ namespace Raven.Server.Documents.Indexes
             _embeddingsGenerationTaskIdentifiersToWrite.Add(fieldName, taskIdentifier);
         }
 
-        internal void SetEmbeddingsGenerationPath(string fieldName, string path)
+        internal void AddEmbeddingsGenerationPath(string fieldName, string path)
         {
-            if ((_embeddingsGenerationPathsToWrite != null && _embeddingsGenerationPathsToWrite.TryGetValue(fieldName, out var storedPath))
-                || _embeddingsGenerationPaths.TryGetValue(fieldName, out storedPath))
-            {
-                if (storedPath == null || storedPath == path)
-                    return;
+            if (_embeddingsGenerationPathsToWrite == null || _embeddingsGenerationPathsToWrite.TryGetValue(fieldName, out var paths) == false)
+                _embeddingsGenerationPaths.TryGetValue(fieldName, out paths);
 
-                path = null;
-            }
+            if (paths != null && Array.IndexOf(paths, path) >= 0)
+                return;
 
-            _embeddingsGenerationPathsToWrite ??= new Dictionary<string, string>();
-            _embeddingsGenerationPathsToWrite[fieldName] = path;
+            _embeddingsGenerationPathsToWrite ??= new Dictionary<string, string[]>();
+            _embeddingsGenerationPathsToWrite[fieldName] = paths == null ? [path] : [.. paths, path];
         }
 
         internal void SetVectorSourceEmbeddingType(string fieldName, VectorEmbeddingType embeddingType)
@@ -259,7 +256,7 @@ namespace Raven.Server.Documents.Indexes
 
                 if (_embeddingsGenerationPathsToWrite != null)
                 {
-                    var embeddingsGenerationPaths = new Dictionary<string, string>(_embeddingsGenerationPaths);
+                    var embeddingsGenerationPaths = new Dictionary<string, string[]>(_embeddingsGenerationPaths);
                     foreach (var fieldPath in _embeddingsGenerationPathsToWrite)
                         embeddingsGenerationPaths[fieldPath.Key] = fieldPath.Value;
 
