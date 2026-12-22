@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.Attachments;
@@ -194,13 +195,15 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             // were collected in does not give it: one document can hold both the oldest messages and
             // the newest, because a summary keeps the conversation's opening where it was and writes
             // the summary after the questions it replaced.
-            _results.Sort(static (first, second) =>
-            {
-                var byTheMomentWritten = first.Timestamp.CompareTo(second.Timestamp);
-                return byTheMomentWritten != 0 ? byTheMomentWritten : first.Seq.CompareTo(second.Seq);
-            });
+            //
+            // Backwards collection runs newest first, so it is flipped before the ordering rather than
+            // after: a message written before this branch numbered them has nothing but the moment it
+            // was written, and two written in the same moment keep the order the conversation holds
+            // them in only while the ordering is stable.
+            if (_forward == false)
+                _results.Reverse();
 
-            return _results;
+            return _results.OrderBy(message => message.Timestamp).ThenBy(message => message.Seq).ToList();
         }
 
         /// <summary>

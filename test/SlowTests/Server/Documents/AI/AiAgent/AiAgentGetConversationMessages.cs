@@ -1324,6 +1324,67 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
         Assert.Contains("sub-agent called action-tool", internalMsg.Content);
     }
 
+    [RavenFact(RavenTestCategory.Ai)]
+    public async Task CanGetConversationMessages_MessagesWithNoNumber_ComeBackInTheOrderTheConversationHoldsThem()
+    {
+        // a build from before the numbering wrote only the moment a message was written, and the
+        // messages of one turn share it, so the order the document holds them in is all they have
+        using var store = GetDocumentStore();
+        var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+        var theOneMoment = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+        using (var tx = context.OpenWriteTransaction())
+        {
+            var messages = new Sparrow.Json.Parsing.DynamicJsonArray
+            {
+                MakeMsgWithNoNumber(context, "system", SystemPrompt, theOneMoment),
+                MakeMsgWithNoNumber(context, "user", "msg1", theOneMoment),
+                MakeMsgWithNoNumber(context, "assistant", "msg2", theOneMoment),
+                MakeMsgWithNoNumber(context, "user", "msg3", theOneMoment),
+                MakeMsgWithNoNumber(context, "assistant", "msg4", theOneMoment)
+            };
+
+            var doc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+            {
+                ["Agent"] = AgentName,
+                ["Parameters"] = null,
+                ["Messages"] = messages,
+                ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
+                ["TotalUsage"] = new Sparrow.Json.Parsing.DynamicJsonValue
+                    { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                ["OpenActionCalls"] = new Sparrow.Json.Parsing.DynamicJsonValue(),
+                ["LastMessageAt"] = theOneMoment,
+                ["CreatedAt"] = theOneMoment,
+                ["Expires"] = null,
+                ["RemainingToolIterations"] = 16,
+                ["SubConversationIds"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
+                [Raven.Client.Constants.Documents.Metadata.Key] = new Sparrow.Json.Parsing.DynamicJsonValue
+                {
+                    [Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection
+                }
+            }, "unnumbered-doc");
+
+            database.DocumentsStorage.Put(context, "chats/unnumbered", null, doc);
+            tx.Commit();
+        }
+
+        var result = await store.AI.GetConversationMessagesAsync(
+            new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/unnumbered",
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                PageSize = 50
+            });
+
+        Assert.Equal(5, result.Messages.Count);
+        Assert.Equal(AiMessageRole.System, result.Messages[0].Role);
+
+        for (int i = 1; i < result.Messages.Count; i++)
+            Assert.Equal($"msg{i}", result.Messages[i].Content);
+    }
+
     #region Test Message Helpers
 
     private static BlittableJsonReaderObject MakeMsg(DocumentsOperationContext context, string role, string content, DateTime date, long seq)
@@ -1334,6 +1395,16 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             ["content"] = content,
             ["date"] = date,
             ["seq"] = seq,
+        }, "msg");
+    }
+
+    private static BlittableJsonReaderObject MakeMsgWithNoNumber(DocumentsOperationContext context, string role, string content, DateTime date)
+    {
+        return context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+        {
+            ["role"] = role,
+            ["content"] = content,
+            ["date"] = date,
         }, "msg");
     }
 
