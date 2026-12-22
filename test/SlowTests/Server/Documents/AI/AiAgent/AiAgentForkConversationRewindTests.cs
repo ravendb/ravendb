@@ -1897,5 +1897,44 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("no longer exists", ex.Message);
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B75_TwoCopiesMadeAtTheSameQuestion_GoTheirOwnWays()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+
+            // a fork leaves the conversation it was made from alone, so one question can be carried on
+            // from as many times as the caller likes
+            await store.AI.ForkConversationAsync("chats/1", questionOfTurnTwo, "copy/a");
+            await store.AI.ForkConversationAsync("chats/1", questionOfTurnTwo, "copy/b");
+
+            await RunTurnAsync(database, "copy/a", "the way a");
+            await RunTurnAsync(database, "copy/b", "the way b");
+
+            var a = await GetDetailedMessagesAsync(store, "copy/a");
+            var b = await GetDetailedMessagesAsync(store, "copy/b");
+
+            Assert.Contains(a.Messages, m => m.Content?.Contains("the way a") == true);
+            Assert.DoesNotContain(a.Messages, m => m.Content?.Contains("the way b") == true);
+            Assert.Contains(b.Messages, m => m.Content?.Contains("the way b") == true);
+            Assert.DoesNotContain(b.Messages, m => m.Content?.Contains("the way a") == true);
+
+            // both stand where the question was asked: it and the turn after it are not theirs
+            foreach (var copy in new[] { a, b })
+            {
+                Assert.DoesNotContain(copy.Messages, m => m.Content?.Contains("turn 2") == true);
+                Assert.DoesNotContain(copy.Messages, m => m.Content?.Contains("turn 3") == true);
+                AssertExactMessageCount(copy, 2, "the copy holds the turn before the question and its own");
+            }
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 3, "the source is left alone");
+        }
+
     }
 }
