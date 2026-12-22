@@ -8,6 +8,7 @@ using JetBrains.Annotations;
 using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Documents.Operations.CompareExchange;
 using Raven.Client.Exceptions;
+using Raven.Client.Util;
 using Raven.Server.Config.Categories;
 using Raven.Server.Documents.Handlers.Batches;
 using Raven.Server.Documents.Handlers.Batches.Commands;
@@ -68,6 +69,8 @@ public abstract class AbstractClusterTransactionRequestProcessor<TRequestHandler
         var clusterTransactionCommand = CreateClusterTransactionCommand(parsedCommands, options, raftRequestId);
         clusterTransactionCommand.Timeout = Timeout.InfiniteTimeSpan; // we rely on the http token to cancel the command
 
+        await RemoveExpiredCompareExchangeValuesAsync(clusterTransactionCommand, token);
+
         using (RequestHandler.ServerStore.Cluster.ClusterTransactionWaiter.CreateTask(id: options.TaskId, out var tcs))
         await using (token.Register(() => tcs.TrySetCanceled()))
         {
@@ -86,6 +89,19 @@ public abstract class AbstractClusterTransactionRequestProcessor<TRequestHandler
 
             return (index, array);
         }
+    }
+
+    private async Task RemoveExpiredCompareExchangeValuesAsync(ClusterTransactionCommand command, CancellationToken token)
+    {
+        List<RemoveCompareExchangeCommand> expired;
+        using (RequestHandler.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+        using (context.OpenReadTransaction())
+        {
+            expired = command.GetExpiredCompareExchangeValuesToRemove(context);
+        }
+
+        if (expired.Count > 0)
+            await RequestHandler.ServerStore.SendToLeaderAsync(new AddOrUpdateCompareExchangeBatchCommand(expired, RaftIdGenerator.NewId()), token);
     }
 
     private async Task<DynamicJsonArray> GetClusterTransactionDatabaseCommandsResults(object result, long databaseCommandsCount, long index, ClusterTransactionOptions options, Task<HashSet<string>> onDatabaseCompletionTask, CancellationToken token)
