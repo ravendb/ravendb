@@ -117,18 +117,59 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return promptMessage;
     }
 
-    /// <summary>Rewrites the system prompt in place, keeping the number and the date it was given.</summary>
-    public void RefreshTheSystemPrompt(JsonOperationContext context, AiAgentConfiguration configuration)
+    /// <summary>
+    /// Rewrites what the conversation opens with from the agent as it reads now, keeping the numbers
+    /// and the dates those messages were given. The prompt says which parameters the model is told
+    /// about and the block below it says what they are, so they are rewritten together: an agent that
+    /// stops sending a parameter has to stop sending its value, not only its description.
+    /// </summary>
+    public void RefreshTheOpening(JsonOperationContext context, AiAgentConfiguration configuration)
     {
         if (Messages.Count == 0)
             return;
 
+        var modelParameters = TheParametersTheModelIsToldAbout(configuration);
+
         var systemPrompt = Messages[0];
         systemPrompt.Modifications ??= new DynamicJsonValue(systemPrompt);
-        systemPrompt.Modifications[ChatCompletionClient.Constants.RequestFields.Content] =
-            TheSystemPrompt(configuration, TheParametersTheModelIsToldAbout(configuration));
+        systemPrompt.Modifications[ChatCompletionClient.Constants.RequestFields.Content] = TheSystemPrompt(configuration, modelParameters);
 
         Messages[0] = context.ReadObject(systemPrompt, "system/msg");
+
+        var theBlockOfParameters = Messages.Count > 1 && IsTheUsers(Messages[1]) && OpensTheConversation(Messages[1]) ? 1 : -1;
+
+        if (modelParameters.Count == 0)
+        {
+            // nothing to tell the model any more: the block goes, and the gap it leaves in the numbers
+            // is the kind trimming leaves anyway
+            if (theBlockOfParameters > 0)
+                Messages.RemoveAt(theBlockOfParameters);
+
+            return;
+        }
+
+        if (theBlockOfParameters < 0)
+        {
+            // the conversation opened without a block because the agent sent nothing then; it does now
+            AddMessage(context, context.ReadObject(new DynamicJsonValue
+            {
+                [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
+                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters),
+                [OpeningProperty] = true
+            }, "system/msg"), usage: null);
+
+            var added = Messages[^1];
+            Messages.RemoveAt(Messages.Count - 1);
+            Messages.Insert(1, added);
+
+            return;
+        }
+
+        var block = Messages[theBlockOfParameters];
+        block.Modifications ??= new DynamicJsonValue(block);
+        block.Modifications[ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters);
+
+        Messages[theBlockOfParameters] = context.ReadObject(block, "system/msg");
     }
 
     public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, int maxModelIterationsPerCall)

@@ -1208,6 +1208,37 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task B71_ASummaryStopsSendingAParameterTheAgentStoppedSending()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgent();
+            agent.Parameters = [new AiAgentParameter("ssn") { Description = "the customer's social security number" }];
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
+            {
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
+            };
+            var parameters = new Dictionary<string, object> { ["ssn"] = "123-45-6789" };
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
+            Assert.Contains("123-45-6789", GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString());
+
+            // the value is hidden from the model from now on, and a conversation already under way
+            // has to stop sending it - the block carries the value, the prompt only describes it
+            agent.Parameters[0].SendToModel = false;
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
+
+            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
+            Assert.DoesNotContain("123-45-6789", messages.ToString());
+            Assert.DoesNotContain("social security", messages.ToString());
+
+            // and the conversation keeps the value it was given: it is only the model that stops seeing it
+            Assert.Equal("123-45-6789", (await GetDetailedMessagesAsync(store, "chats/1")).Parameters["ssn"]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task B68_ASummaryBringsTheAgentsPromptUpToDate_WithoutRenumberingTheOpening()
         {
             using var store = GetDocumentStore();

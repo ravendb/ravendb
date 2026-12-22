@@ -907,7 +907,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         // writing it again is what used to bring an edited agent prompt into a conversation already
         // under way, and that is worth keeping
-        oldChat.RefreshTheSystemPrompt(context, configuration);
+        oldChat.RefreshTheOpening(context, configuration);
 
         oldChat.AddMessage(context,
             context.ReadObject(
