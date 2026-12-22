@@ -430,7 +430,8 @@ public class BackupHistoryStorage
         else if (query.SortBy is BackupHistorySortBy.TaskName or BackupHistorySortBy.Duration)
         {
             var skipSeriesStartedBeforeRange = query.CanMatchSkipSeriesStartedBeforeFrom ? ReadSkipSeriesStartedBeforeRangeBySortValue(context, table, sources, query) : [];
-            var runs = ReadBySortValue(context, table, sources, [BackupKind.Full, BackupKind.Incremental], skipSeriesStartedBeforeRange, query, fromTicks, toTicks)
+            var sourcesWithRunsInRange = sources.Where(source => HasRunsCreatedInRange(context, table, source.Source.DatabaseName, fromTicks, toTicks));
+            var runs = ReadBySortValue(context, table, sourcesWithRunsInRange, [BackupKind.Full, BackupKind.Incremental], skipSeriesStartedBeforeRange, query, fromTicks, toTicks)
                 .Select(run => new RunRow(run.CreatedAtTicks, run.TaskId, run.Source, run.Reader));
 
             AddRunsOfPage(runs, query, limit, backupHistory);
@@ -517,14 +518,12 @@ public class BackupHistoryStorage
     private static void AddGroupsNotOnThePage(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query, long fromTicks, long toTicks,
         BackupHistory backupHistory)
     {
-        var databaseName = source.Source.DatabaseName;
-
         foreach (var group in ReadGroupsInRange(context, table, source, descending: false, fromTicks, toTicks))
         {
             if (TryGetTask(source, query, group.TaskId, out var task) == false || backupHistory.HasGroup(task, group.FullBackupTicks))
                 continue;
 
-            if (group.HasFullBackup || HasRunOfGroupUntilRangeEnd(context, table, databaseName, group.TaskId, group.FullBackupTicks, query))
+            if (group.HasFullBackup || HasRunOfGroupUntilRangeEnd(context, table, source.Source.DatabaseName, group.TaskId, group.FullBackupTicks, query))
                 backupHistory.AddGroupNotLoaded(task, group.FullBackupTicks);
         }
     }
@@ -532,7 +531,7 @@ public class BackupHistoryStorage
     private static bool HasRunOfGroupUntilRangeEnd(TransactionOperationContext context, Table table, string databaseName, long taskId, long fullBackupTicks,
         BackupHistoryQuery query) =>
         ReadTaskEntries(context, table, databaseName, taskId, from: new DateTime(fullBackupTicks, DateTimeKind.Utc), query.To)
-            .Any(reader => GetBackupEntry(reader).GetFullBackupTicks() == fullBackupTicks);
+            .Any(reader => ReadFullBackupTicks(reader) == fullBackupTicks);
 
     private static void AddGroupsStartedBeforeRangeNotOnThePage(TransactionOperationContext context, Table table, List<GroupStartedBeforeRangeRow> groupsStartedBeforeRange,
         BackupHistoryQuery query, BackupHistory backupHistory)
@@ -560,7 +559,7 @@ public class BackupHistoryStorage
         }
 
         var groupsWithoutFullBackup = groupsInRange
-            .Where(group => group.HasFullBackup == false)
+            .Where(group => group.HasFullBackup == false && TryGetTask(group.Source, query, group.TaskId, out _))
             .Select(group => new GroupRow(group.FullBackupTicks, group.TaskId, group.Source))
             .ToList();
         var fullBackupsStartedBeforeRange = new List<RunRow>();
@@ -579,9 +578,9 @@ public class BackupHistoryStorage
                 .Where(group => group.HasFullBackup)
                 .OrderByDescending(group => group.FullBackupTicks)
                 .Select(group => new GroupRow(group.FullBackupTicks, group.TaskId, group.Source))
-                .Concat(OrderGroupsStartedBeforeRange(fullBackupsStartedBeforeRange.Select(fullBackup => new GroupRow(fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source)),
+                .Concat(OrderGroupsByFullBackupTicks(fullBackupsStartedBeforeRange.Select(fullBackup => new GroupRow(fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source)),
                     descending: true));
-            var groupsWithoutFullBackupInPageOrder = OrderGroupsStartedBeforeRange(groupsWithoutFullBackup, descending: true);
+            var groupsWithoutFullBackupInPageOrder = OrderGroupsByFullBackupTicks(groupsWithoutFullBackup, descending: true);
 
             AddGroupsOfPage(context, table,
                 query.Descending ? groupsWithFullBackup.Concat(groupsWithoutFullBackupInPageOrder) : groupsWithoutFullBackupInPageOrder.Concat(groupsWithFullBackup),
@@ -589,27 +588,31 @@ public class BackupHistoryStorage
             return;
         }
 
-        var groupsNotInTheFullBackupSortValues = OrderBySortValue(
-            GetFullBackupsSortValues(context, fullBackupsStartedBeforeRange, query).Concat(GetGroupsWithoutFullBackupSortValues(context, table, groupsWithoutFullBackup, query)),
-            query);
-        var groups = ReadBySortValue(context, table, sources, [BackupKind.Full], groupsNotInTheFullBackupSortValues, query, fromTicks, toTicks)
+        var groupsNotReadFromTheSortIndex = BackupHistory.ThenByTask(
+            GetFullBackupsSortValues(context, fullBackupsStartedBeforeRange, query)
+                .Concat(GetGroupsWithoutFullBackupSortValues(context, table, groupsWithoutFullBackup, query))
+                .OrderBy(row => (row.SortValue, row.CreatedAtTicks), GetSortValueOrder(query)),
+            row => row.Source.DatabaseRecord.DatabaseName, row => row.TaskId, row => row.Source.Source.ShardNumber);
+        var sourcesWithFullBackupInRange = groupsInRange.Where(group => group.HasFullBackup).Select(group => group.Source).Distinct();
+        var groups = ReadBySortValue(context, table, sourcesWithFullBackupInRange, [BackupKind.Full], groupsNotReadFromTheSortIndex, query, fromTicks, toTicks)
             .Select(group => new GroupRow(group.CreatedAtTicks, group.TaskId, group.Source));
 
         AddGroupsOfPage(context, table, groups, query, limit, backupHistory);
     }
 
     private static IEnumerable<SortedRunRow> ReadBySortValue(TransactionOperationContext context,
-        Table table, List<PageSource> sources, BackupKind[] backupKinds,
-        IEnumerable<SortedRunRow> rowsStartedBeforeRange, BackupHistoryQuery query,
+        Table table, IEnumerable<PageSource> sources, BackupKind[] backupKinds,
+        IEnumerable<SortedRunRow> rowsNotReadFromTheSortIndex, BackupHistoryQuery query,
         long fromTicks, long toTicks)
     {
         var indexName = GetSortValueIndex(query).IndexName;
         var order = GetSortValueOrder(query);
+        var readRows = query.GroupBy == BackupHistoryGroupBy.None;
 
-        var rowsOfCursors = sources.Where(source => HasRunsInRange(context, table, source.Source.DatabaseName, fromTicks, toTicks)).SelectMany(source =>
-            backupKinds.Select(backupKind => ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks)));
+        var rowsOfCursors = sources.SelectMany(source =>
+            backupKinds.Select(backupKind => ReadSourceBySortValue(context, table, indexName, source, backupKind, query.Descending, fromTicks, toTicks, readRows)));
 
-        rowsOfCursors = rowsOfCursors.Append(rowsStartedBeforeRange);
+        rowsOfCursors = rowsOfCursors.Append(rowsNotReadFromTheSortIndex);
 
         var cursors = new List<IEnumerator<SortedRunRow>>();
         var cursorsByNextRow = new PriorityQueue<IEnumerator<SortedRunRow>, (byte[], long)>(order);
@@ -670,10 +673,6 @@ public class BackupHistoryStorage
             yield return new SortedRunRow(ReadSortValue(context, series.Reader, sortKeyColumn, backupKindPrefixSize), series.CreatedAtTicks, series.TaskId, series.Source, series.Reader);
     }
 
-    private static IEnumerable<SortedRunRow> OrderBySortValue(IEnumerable<SortedRunRow> rows, BackupHistoryQuery query) =>
-        BackupHistory.ThenByTask(rows.OrderBy(row => (row.SortValue, row.CreatedAtTicks), GetSortValueOrder(query)), row => row.Source.DatabaseRecord.DatabaseName,
-            row => row.TaskId, row => row.Source.Source.ShardNumber);
-
     private static IEnumerable<SortedRunRow> GetFullBackupsSortValues(TransactionOperationContext context, IEnumerable<RunRow> fullBackups, BackupHistoryQuery query)
     {
         var sortKeyColumn = GetSortValueIndex(query).SortKeyColumn;
@@ -684,31 +683,37 @@ public class BackupHistoryStorage
             {
                 var backupKindPrefixSize = GetBackupKindPrefixSize(context, fullBackupsOfSource.Key, BackupKind.Full);
                 return fullBackupsOfSource.Select(fullBackup => new SortedRunRow(ReadSortValue(context, fullBackup.Reader, sortKeyColumn, backupKindPrefixSize),
-                    fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source, fullBackup.Reader));
+                    fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source, Reader: default));
             });
     }
 
     private static IEnumerable<SortedRunRow> GetGroupsWithoutFullBackupSortValues(TransactionOperationContext context, Table table, IEnumerable<GroupRow> groups,
         BackupHistoryQuery query)
     {
-        foreach (var group in groups)
+        if (query.SortBy == BackupHistorySortBy.Duration)
         {
-            if (query.SortBy == BackupHistorySortBy.Duration)
-            {
+            foreach (var group in groups)
                 yield return new SortedRunRow(SortValue: [], group.FullBackupTicks, group.TaskId, group.Source, Reader: default);
-                continue;
-            }
 
-            foreach (var reader in ReadGroupEntries(context, table, group.Source.Source.DatabaseName, group.TaskId, group.FullBackupTicks))
+            yield break;
+        }
+
+        var sortKeyColumn = GetSortValueIndex(query).SortKeyColumn;
+
+        foreach (var groupsOfSource in groups.GroupBy(group => group.Source))
+        {
+            var backupKindPrefixSize = GetBackupKindPrefixSize(context, groupsOfSource.Key, BackupKind.Incremental);
+
+            foreach (var group in groupsOfSource)
             {
-                if (TryGetMatchingEntry(reader, query, out _) == false)
-                    continue;
+                foreach (var reader in ReadGroupEntries(context, table, group.Source.Source.DatabaseName, group.TaskId, group.FullBackupTicks))
+                {
+                    if (TryGetMatchingEntry(reader, query, out _) == false)
+                        continue;
 
-                var sortValue = ReadSortValue(context, reader, BackupHistorySchema.BackupHistoryColumns.TaskNameKey,
-                    GetBackupKindPrefixSize(context, group.Source, BackupKind.Incremental));
-
-                yield return new SortedRunRow(sortValue, group.FullBackupTicks, group.TaskId, group.Source, reader);
-                break;
+                    yield return new SortedRunRow(ReadSortValue(context, reader, sortKeyColumn, backupKindPrefixSize), group.FullBackupTicks, group.TaskId, group.Source, Reader: default);
+                    break;
+                }
             }
         }
     }
@@ -729,7 +734,8 @@ public class BackupHistoryStorage
     }
 
     private static IEnumerable<SortedRunRow> ReadSourceBySortValue(
-        TransactionOperationContext context, Table table, Slice indexName, PageSource source, BackupKind backupKind, bool descending, long fromTicks, long toTicks)
+        TransactionOperationContext context, Table table, Slice indexName, PageSource source, BackupKind backupKind, bool descending, long fromTicks, long toTicks,
+        bool readRows)
     {
         var index = BackupHistoryTableSchema.Indexes[indexName];
         var databaseName = source.Source.DatabaseName;
@@ -737,50 +743,54 @@ public class BackupHistoryStorage
         using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, [], out var backupKindPrefixSlice))
         {
             var sortValue = descending
-                ? FindPreviousSortValue(context, table, indexName, databaseName, backupKind, backupKindPrefixSlice, before: [byte.MaxValue])
-                : FindNextSortValue(table, indexName, backupKindPrefixSlice, backupKindPrefixSlice);
+                ? FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: [byte.MaxValue])
+                : FindNextSortValue(table, index, backupKindPrefixSlice, backupKindPrefixSlice);
 
             while (sortValue != null)
             {
                 using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, sortValue, out var sortValuePrefixSlice))
                 using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, toTicks, out var lastSlice))
                 {
-                    foreach (var result in table.SeekBackwardFrom(index, sortValuePrefixSlice, lastSlice, skip: 0))
+                    var runs = readRows
+                        ? table.SeekBackwardFrom(index, sortValuePrefixSlice, lastSlice, skip: 0).Select(result => (result.Key, result.Result.Reader))
+                        : SeekKeys(table, index, sortValuePrefixSlice, lastSlice, descending: true).Select(key => (Key: key, Reader: default(TableValueReader)));
+
+                    foreach (var (key, reader) in runs)
                     {
-                        var createdAtTicks = BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 1);
+                        var createdAtTicks = BackupHistorySchema.ReadValue(key, positionFromEnd: 1);
                         if (createdAtTicks < fromTicks)
                             break;
 
-                        yield return new SortedRunRow(sortValue, createdAtTicks, BackupHistorySchema.ReadValue(result.Key, positionFromEnd: 0), source, result.Result.Reader);
+                        yield return new SortedRunRow(sortValue, createdAtTicks, BackupHistorySchema.ReadValue(key, positionFromEnd: 0), source, reader);
                     }
                 }
 
                 if (descending)
                 {
-                    sortValue = FindPreviousSortValue(context, table, indexName, databaseName, backupKind, backupKindPrefixSlice, before: sortValue);
+                    sortValue = FindPreviousSortValue(context, table, index, databaseName, backupKind, backupKindPrefixSlice, before: sortValue);
                     continue;
                 }
 
                 using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, long.MaxValue, out var afterSortValueSlice))
-                    sortValue = FindNextSortValue(table, indexName, backupKindPrefixSlice, afterSortValueSlice);
+                    sortValue = FindNextSortValue(table, index, backupKindPrefixSlice, afterSortValueSlice);
             }
         }
     }
 
-    private static byte[] FindNextSortValue(Table table, Slice indexName, Slice backupKindPrefixSlice, Slice startSlice)
+    private static byte[] FindNextSortValue(Table table, TableSchema.IndexDef index, Slice backupKindPrefixSlice, Slice startSlice)
     {
-        foreach (var key in SeekKeys(table, indexName, backupKindPrefixSlice, startSlice, descending: false))
+        foreach (var key in SeekKeys(table, index, backupKindPrefixSlice, startSlice, descending: false))
             return BackupHistorySchema.ReadSortValue(key, backupKindPrefixSlice.Size);
 
         return null;
     }
 
-    private static byte[] FindPreviousSortValue(TransactionOperationContext context, Table table, Slice indexName, string databaseName, BackupKind backupKind,
+    private static byte[] FindPreviousSortValue(TransactionOperationContext context, Table table, TableSchema.IndexDef index, string databaseName, BackupKind backupKind,
         Slice backupKindPrefixSlice, byte[] before)
     {
         using (BackupHistorySchema.GetSortValuePrefix(context.Allocator, databaseName, backupKind, before, out var lastSlice))
         {
-            foreach (var key in SeekKeys(table, indexName, backupKindPrefixSlice, lastSlice, descending: true))
+            foreach (var key in SeekKeys(table, index, backupKindPrefixSlice, lastSlice, descending: true))
                 return BackupHistorySchema.ReadSortValue(key, backupKindPrefixSlice.Size);
         }
 
@@ -883,10 +893,10 @@ public class BackupHistoryStorage
             yield return group.Value;
     }
 
-    private static bool HasRunsInRange(TransactionOperationContext context, Table table, string databaseName, long fromTicks, long toTicks)
+    private static bool HasRunsCreatedInRange(TransactionOperationContext context, Table table, string databaseName, long fromTicks, long toTicks)
     {
         foreach (var key in SeekKeysByTicks(context.Allocator, table, ByTimeSlice, databaseName, descending: false, fromTicks, toTicks))
-            return BackupHistorySchema.ReadValue(key, positionFromEnd: 1) <= toTicks;
+            return IsBeyondRange(BackupHistorySchema.ReadValue(key, positionFromEnd: 1), descending: false, fromTicks, toTicks) == false;
 
         return false;
     }
@@ -894,10 +904,12 @@ public class BackupHistoryStorage
     private static IEnumerable<Slice> SeekKeysByTicks(ByteStringContext allocator, Table table, Slice indexName, string databaseName, bool descending, long fromTicks,
         long toTicks)
     {
+        var index = BackupHistoryTableSchema.Indexes[indexName];
+
         using (BackupHistorySchema.GetDatabaseKeyPrefix(allocator, databaseName, out var databasePrefixSlice))
         using (BackupHistorySchema.GetTicksSeekKey(allocator, databaseName, descending, fromTicks, toTicks, out var seekSlice))
         {
-            foreach (var key in SeekKeys(table, indexName, databasePrefixSlice, seekSlice, descending))
+            foreach (var key in SeekKeys(table, index, databasePrefixSlice, seekSlice, descending))
                 yield return key;
         }
     }
@@ -905,17 +917,19 @@ public class BackupHistoryStorage
     private static IEnumerable<Slice> SeekKeysByTicksInAllDatabases(TransactionOperationContext context, Table table, Slice indexName, bool descending, long fromTicks,
         long toTicks)
     {
+        var index = BackupHistoryTableSchema.Indexes[indexName];
+
         using (BackupHistorySchema.GetBackupsPrefix(context.Allocator, out var backupsPrefixSlice))
         using (BackupHistorySchema.GetAllDatabasesTicksSeekKey(context.Allocator, descending, fromTicks, toTicks, out var seekSlice))
         {
-            foreach (var key in SeekKeys(table, indexName, backupsPrefixSlice, seekSlice, descending))
+            foreach (var key in SeekKeys(table, index, backupsPrefixSlice, seekSlice, descending))
                 yield return key;
         }
     }
 
-    private static IEnumerable<Slice> SeekKeys(Table table, Slice indexName, Slice prefixSlice, Slice seekSlice, bool descending)
+    private static IEnumerable<Slice> SeekKeys(Table table, TableSchema.IndexDef index, Slice prefixSlice, Slice seekSlice, bool descending)
     {
-        using (var it = table.GetTree(BackupHistoryTableSchema.Indexes[indexName]).Iterate(prefetch: false))
+        using (var it = table.GetTree(index).Iterate(prefetch: false))
         {
             if (descending)
             {
@@ -991,14 +1005,14 @@ public class BackupHistoryStorage
         groupsStartedBeforeRange.AddRange(groupsOfSourcesStartedBeforeRange);
 
         var groupsStartedBeforeRangeInPageOrder =
-            OrderGroupsStartedBeforeRange(groupsOfSourcesStartedBeforeRange.Select(group => new GroupRow(group.FullBackupTicks, group.Task.TaskId, group.Source)), descending);
+            OrderGroupsByFullBackupTicks(groupsOfSourcesStartedBeforeRange.Select(group => new GroupRow(group.FullBackupTicks, group.Task.TaskId, group.Source)), descending);
 
         AddGroupsOfPage(context, table, descending ? groupsInRange.Concat(groupsStartedBeforeRangeInPageOrder) : groupsStartedBeforeRangeInPageOrder.Concat(groupsInRange),
             query, limit, backupHistory);
     }
 
-    private static IEnumerable<GroupRow> OrderGroupsStartedBeforeRange(IEnumerable<GroupRow> groupsStartedBeforeRange, bool descending) =>
-        BackupHistory.ThenByTask(BackupHistory.OrderBy(groupsStartedBeforeRange, group => group.FullBackupTicks, Comparer<long>.Default, descending),
+    private static IEnumerable<GroupRow> OrderGroupsByFullBackupTicks(IEnumerable<GroupRow> groups, bool descending) =>
+        BackupHistory.ThenByTask(BackupHistory.OrderBy(groups, group => group.FullBackupTicks, Comparer<long>.Default, descending),
             group => group.Source.DatabaseRecord.DatabaseName, group => group.TaskId, group => group.Source.Source.ShardNumber);
 
     private static IEnumerable<GroupStartedBeforeRangeRow> ReadGroupsStartedBeforeRange(TransactionOperationContext context, Table table, PageSource source, BackupHistoryQuery query)
@@ -1129,7 +1143,11 @@ public class BackupHistoryStorage
             return false;
 
         entry = GetBackupEntry(reader);
-        return query.Matches(entry);
+        if (query.Matches(entry))
+            return true;
+
+        entry = null;
+        return false;
     }
 
     private static IEnumerable<TableValueReader> ReadEntries(TransactionOperationContext context, Table table, string databaseName, BackupHistoryTask task, BackupHistoryQuery query)
@@ -1501,6 +1519,10 @@ public class BackupHistoryStorage
     private static DateTime ReadCreatedAt(TableValueReader result) =>
         new(result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.CreatedAt), DateTimeKind.Utc);
 
+    private static long ReadFullBackupTicks(TableValueReader result) =>
+        BackupHistoryEntry.GetFullBackupTicks((BackupKind)result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.BackupKind), ReadCreatedAt(result).Ticks,
+            result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.LastFullBackup));
+
     private static long ReadDurationInMs(TableValueReader result) =>
         result.ReadLong((int)BackupHistorySchema.BackupHistoryColumns.DurationInMs);
 
@@ -1572,13 +1594,10 @@ public class BackupHistoryStorage
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTicksKeyPrefix(ByteStringContext allocator, string databaseName, long ticks, out Slice keySlice) =>
             GetKey(allocator, leadingValue: null, databaseName, [ticks], endsWithSeparator: false, out keySlice);
 
-        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetLastKeyOfTicks(ByteStringContext allocator, string databaseName, long ticks, out Slice keySlice) =>
-            GetKey(allocator, leadingValue: null, databaseName, [ticks, long.MaxValue], endsWithSeparator: false, out keySlice);
-
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTicksSeekKey(ByteStringContext allocator, string databaseName, bool descending, long fromTicks,
             long toTicks, out Slice keySlice) =>
             descending
-                ? GetLastKeyOfTicks(allocator, databaseName, toTicks, out keySlice)
+                ? GetKey(allocator, leadingValue: null, databaseName, [toTicks, long.MaxValue], endsWithSeparator: false, out keySlice)
                 : GetTicksKeyPrefix(allocator, databaseName, fromTicks, out keySlice);
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetGroupKeyPrefix(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId, out Slice keySlice) =>
@@ -1597,18 +1616,6 @@ public class BackupHistoryStorage
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesGroupKey(ByteStringContext allocator, string databaseName, long fullBackupTicks, long taskId,
             BackupKind backupKind, out Slice keySlice) =>
             GetKey(allocator, fullBackupTicks, databaseName, [taskId, (long)backupKind], endsWithSeparator: false, out keySlice);
-
-        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksKeyPrefix(ByteStringContext allocator, long ticks, out Slice keySlice) =>
-            GetAllDatabasesTicksKey(allocator, ticks, afterAllKeysOfTicks: false, out keySlice);
-
-        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesLastKeyOfTicks(ByteStringContext allocator, long ticks, out Slice keySlice) =>
-            GetAllDatabasesTicksKey(allocator, ticks, afterAllKeysOfTicks: true, out keySlice);
-
-        public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksSeekKey(ByteStringContext allocator, bool descending, long fromTicks, long toTicks,
-            out Slice keySlice) =>
-            descending
-                ? GetAllDatabasesLastKeyOfTicks(allocator, toTicks, out keySlice)
-                : GetAllDatabasesTicksKeyPrefix(allocator, fromTicks, out keySlice);
 
         public static ByteStringContext<ByteStringMemoryCache>.InternalScope GetTaskNameKey(ByteStringContext allocator, string databaseName, BackupKind backupKind, string taskName,
             long createdAtTicks, long taskId, out Slice keySlice) =>
@@ -1658,15 +1665,15 @@ public class BackupHistoryStorage
             return Encoding.UTF8.GetString(nameStart, nameLength);
         }
 
-        private static unsafe ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksKey(ByteStringContext allocator, long ticks, bool afterAllKeysOfTicks,
-            out Slice keySlice)
+        public static unsafe ByteStringContext<ByteStringMemoryCache>.InternalScope GetAllDatabasesTicksSeekKey(ByteStringContext allocator, bool descending, long fromTicks,
+            long toTicks, out Slice keySlice)
         {
-            var scope = allocator.Allocate(BackupsPrefix.Length + sizeof(long) + (afterAllKeysOfTicks ? 1 : 0), out var buffer);
+            var scope = allocator.Allocate(BackupsPrefix.Length + sizeof(long) + (descending ? 1 : 0), out var buffer);
             var pos = WriteBackupsPrefix(buffer.Ptr);
 
-            *(long*)pos = Bits.SwapBytes(ticks);
+            *(long*)pos = Bits.SwapBytes(descending ? toTicks : fromTicks);
 
-            if (afterAllKeysOfTicks)
+            if (descending)
                 pos[sizeof(long)] = byte.MaxValue;
 
             keySlice = new Slice(buffer);
