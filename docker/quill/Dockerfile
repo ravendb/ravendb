@@ -2,6 +2,8 @@
 
 ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0.16
 ARG S6_OVERLAY_VERSION=3.2.1.0
+ARG NGINX_VERSION=1.30.9
+ARG NGINX_SHA256=ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039
 
 FROM ${RUNTIME_IMAGE} AS payload
 ARG QUILL_PAYLOAD
@@ -14,6 +16,36 @@ RUN mkdir -p /payload \
     && rm /tmp/quill.tar.bz2
 
 
+FROM ${RUNTIME_IMAGE} AS nginx-build
+ARG NGINX_VERSION
+ARG NGINX_SHA256
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gcc make libc6-dev libpcre2-dev libssl-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN <<EOF
+set -eu
+cd /tmp
+curl -fsSLo nginx.tar.gz "https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz"
+echo "${NGINX_SHA256}  nginx.tar.gz" | sha256sum -c -
+tar xzf nginx.tar.gz
+cd "nginx-${NGINX_VERSION}"
+./configure \
+    --prefix=/etc/nginx \
+    --sbin-path=/usr/sbin/nginx \
+    --http-client-body-temp-path=/var/lib/nginx/body \
+    --http-proxy-temp-path=/var/lib/nginx/proxy \
+    --without-http_fastcgi_module \
+    --without-http_uwsgi_module \
+    --without-http_scgi_module \
+    --with-http_ssl_module \
+    --with-http_realip_module \
+    --with-stream \
+    --with-stream_ssl_preread_module
+make -j"$(nproc)"
+make install
+EOF
+
+
 FROM ${RUNTIME_IMAGE} AS runtime
 ARG S6_OVERLAY_VERSION
 ARG TARGETARCH
@@ -22,15 +54,18 @@ ARG QUILL_USER_ID=999
 ARG QUILL_GROUP_ID=999
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends xz-utils curl ca-certificates nginx-full openssl jq libcap2-bin \
+    && apt-get install -y --no-install-recommends xz-utils curl ca-certificates openssl jq libcap2-bin \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=nginx-build /usr/sbin/nginx /usr/sbin/nginx
+COPY --from=nginx-build /tmp/nginx-*/LICENSE /usr/share/doc/nginx/
 
 # no top-level USER by design: s6/pid 1 needs root for setup, 
 # so each exposed daemon drops to this quill user via s6-setuidgid in its run script 
 RUN groupadd -r -g ${QUILL_GROUP_ID} quill
 RUN useradd -r -u ${QUILL_USER_ID} -g quill -d /var/lib/quill -s /usr/sbin/nologin quill
 
-RUN chown -R quill:quill /var/lib/nginx \
+RUN mkdir -p /var/lib/nginx && chown -R quill:quill /var/lib/nginx \
     && setcap 'cap_net_bind_service=+ep' /usr/sbin/nginx
 
 RUN <<EOF

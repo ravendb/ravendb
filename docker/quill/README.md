@@ -399,3 +399,16 @@ This is the local-run posture. For a real deployment:
   restart needed. `QUILL_API_KEY` stays authoritative for `api-keys/primary`: the first authentication
   after each start rewrites that document from the environment variable, so rotate or revoke the primary
   key by changing or unsetting `QUILL_API_KEY` and restarting.
+
+## Updating nginx
+
+For maintainers of the image. nginx is built from source in the `nginx-build` stage of the `Dockerfile`,
+pinned by `NGINX_VERSION` and `NGINX_SHA256`. The nightly `quill/docker-healthcheck` run fails when
+nginx.org has a newer stable release. To bump:
+
+1. Download `nginx-<version>.tar.gz` and `nginx-<version>.tar.gz.asc` from <https://nginx.org/download/>.
+2. Verify the signature against the keys listed at <https://nginx.org/en/pgp_keys.html>:
+   `gpg --verify nginx-<version>.tar.gz.asc nginx-<version>.tar.gz`.
+3. Set `NGINX_VERSION`, and set `NGINX_SHA256` to the output of `sha256sum nginx-<version>.tar.gz`.
+4. Read that release's entries in the nginx changelog (<https://nginx.org/en/CHANGES-1.30> for the 1.30
+   branch) against `nginx.conf`.
