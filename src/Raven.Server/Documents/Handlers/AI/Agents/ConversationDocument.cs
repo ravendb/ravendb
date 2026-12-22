@@ -64,8 +64,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public Dictionary<string, string> SubConversationRevisions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The agent's parameters that go to the model, the conversation's own among them. A parameter the
-    /// agent declares and the conversation was not given is missing, and the conversation cannot run.
+    /// The agent's parameters that go to the model, the conversation's own among them. One the agent
+    /// declares to be sent and the conversation was not given is missing, and the conversation cannot run.
     /// </summary>
     private List<AiAgentParameter> TheParametersTheModelIsToldAbout(AiAgentConfiguration configuration)
     {
@@ -282,8 +282,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (afterTheOpening == 0)
         {
             throw new BadRequestException(
-                $"Conversation '{Id}' holds nothing before message {seq}: coming back to it would leave it without " +
-                "the system prompt it was created with, which nothing writes again.");
+                $"Message {seq} is the first conversation '{Id}' holds, so nothing stands before it: what comes back " +
+                "at a conversation's first question is the opening it was created with, and there is none here.");
         }
 
         Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
@@ -391,8 +391,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public const string SeqProperty = "seq";
 
     /// <summary>
-    /// On the block of the agent's parameters, the one message the conversation opens with that
-    /// carries the user's role. Without it a rewind cannot tell it from a question.
+    /// On what the conversation opens with: the block of the agent's parameters, and whatever the
+    /// agent ran before it was asked anything. On the parameters block it is also what keeps a rewind
+    /// from taking it for a question, that being the one opening message of the user's role.
     /// </summary>
     public const string OpeningProperty = "opening";
     public const string UsageProperty = "usage";

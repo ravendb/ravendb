@@ -18,7 +18,7 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
 /// The server goes back to the state that question was asked in, which the question itself names;
 /// a conversation's first question names its opening, there being nothing before it to restore. A
-/// conversation created without <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps
+/// conversation created without <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/> keeps
 /// no points and is always refused.
 /// </para>
 ///

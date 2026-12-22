@@ -1257,7 +1257,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             var theParameters = Assert.Single(messages.Children<JObject>(), m => m["opening"]?.Value<bool>() == true);
 
-            // and it is the block the conversation was given, with the number it was given
             Assert.Equal(2, theParameters[ConversationDocument.SeqProperty]?.Value<long>());
             Assert.DoesNotContain(messages.Children<JObject>(), m => m["content"]?.ToString().Contains("turn 1") == true);
         }
@@ -1432,7 +1431,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
                 store.AI.RewindConversationAsync("chats/1", question.Seq, GetChangeVector(store, "chats/1")));
 
-            Assert.Contains("holds nothing before message", ex.Message);
+            Assert.Contains("is the first conversation", ex.Message);
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
         }
 

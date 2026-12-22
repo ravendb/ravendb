@@ -227,7 +227,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
     /// <summary>
     /// The state before the named message was never stored, so the opening is taken from the source's
-    /// live document, which trimming is not allowed to take it from.
+    /// live document, which trimming is not allowed to take the opening from.
     /// </summary>
     private long TakeTheOpeningFromTheSource(DocumentsOperationContext context, string targetId)
     {

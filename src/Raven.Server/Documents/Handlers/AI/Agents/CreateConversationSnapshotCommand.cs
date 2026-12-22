@@ -181,7 +181,14 @@ internal sealed class CreateConversationSnapshotCommand : MergedTransactionComma
         // and the root is written and given a new one on every turn
         var subDocument = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, subId, out _);
         if (subDocument == null)
+        {
+            // gone, but the question was asked while it was there, and the key it was recorded at
+            // still names that state - the point goes on naming it, and a rewind brings it back
+            if (_whatTheRequestBeforeLeft != null && _whatTheRequestBeforeLeft.TryGetValue(subId, out var beforeItWent))
+                TheRevisionsThisRequestLeaves[subId] = beforeItWent;
+
             return null;
+        }
 
         // a sub-conversation whose revision has no key is left out of the record and of the token,
         // and a token that does not name it would have it deleted rather than restored - so the

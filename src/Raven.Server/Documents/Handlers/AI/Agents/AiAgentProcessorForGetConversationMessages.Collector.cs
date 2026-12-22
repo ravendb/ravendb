@@ -138,6 +138,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             {
                 var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
 
+                // an inherited point names the revisions of the conversation it was taken from, under its ids
                 if (revision != null &&
                     string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
                         StringComparison.OrdinalIgnoreCase))
