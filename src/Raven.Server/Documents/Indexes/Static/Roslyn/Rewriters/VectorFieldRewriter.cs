@@ -20,6 +20,8 @@ namespace Raven.Server.Documents.Indexes.Static.Roslyn.Rewriters;
 internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referencedCollectionsRetriever, CSharpSyntaxRewriter collectionNameRetriever, bool isMapReduce = false) : CSharpSyntaxRewriter(true)
 {
     public bool HasVectorField { get; private set; }
+
+    public readonly Dictionary<string, bool> IsLoadVectorPathConstantByField = new Dictionary<string, bool>();
     
     public override SyntaxNode VisitInvocationExpression(InvocationExpressionSyntax node)
     {
@@ -61,7 +63,7 @@ internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referen
 
             var arguments = node.ArgumentList.Arguments.Insert(0, SyntaxFactory.Argument(variable));
             if (isLoadVectorPathConstant != null)
-                arguments = arguments.Insert(1, SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(isLoadVectorPathConstant.Value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression)));
+                IsLoadVectorPathConstantByField[name] = isLoadVectorPathConstant.Value && IsLoadVectorPathConstantByField.GetValueOrDefault(name, true);
 
             HasVectorField = true;
             return node.WithArgumentList(SyntaxFactory.ArgumentList(arguments));

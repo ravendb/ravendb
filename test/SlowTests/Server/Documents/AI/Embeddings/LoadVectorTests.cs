@@ -327,6 +327,55 @@ public class LoadVectorTests(ITestOutputHelper output) : EmbeddingsGenerationTes
         }
     }
 
+    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    public async Task LoadVectorPathIsNotConstantWhenAnotherMapLoadsTheFieldFromDynamicPath()
+    {
+        using var store = GetDocumentStore();
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { Name = "Name" });
+            session.SaveChanges();
+        }
+
+        await new IndexByConstantAndDynamicPath().ExecuteAsync(store);
+        await new IndexByConstantAndDynamicPathJs().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        var database = await GetDatabase(store.Database);
+
+        foreach (var indexName in new[] { nameof(IndexByConstantAndDynamicPath), nameof(IndexByConstantAndDynamicPathJs) })
+            Assert.False(database.IndexStore.GetIndex(indexName).IsLoadVectorPathConstant("Vector"));
+    }
+
+    private class IndexByConstantAndDynamicPath : AbstractMultiMapIndexCreationTask
+    {
+        public IndexByConstantAndDynamicPath()
+        {
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector("Name", "localaitask") });
+
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector(dto.Name, "localaitask") });
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByConstantAndDynamicPathJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByConstantAndDynamicPathJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                "map('Dtos', function (doc) { return { Vector: loadVector('Name', 'localaitask') }; })",
+                "map('Dtos', function (doc) { return { Vector: loadVector(doc.Name, 'localaitask') }; })"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
     private class IndexByDynamicPath : AbstractIndexCreationTask<Dto>
     {
         public IndexByDynamicPath()
