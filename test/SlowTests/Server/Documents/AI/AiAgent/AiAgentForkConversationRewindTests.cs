@@ -1131,6 +1131,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // the agent runs its query before the first question, so that result is part of the state
             // the question was asked in - and an agent cannot run it again, it is done once at creation
+            Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"), "the trim left the first question in the live document");
+
             var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
             Assert.Contains("turn 1", firstQuestion.Content);
 
@@ -1138,6 +1140,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Contains("Jane", after.ToString());
+
+            // and the conversation really came back: what it was asked after that question is gone
+            Assert.DoesNotContain("turn 2", after.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -1192,10 +1197,13 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
+            Assert.NotEmpty(GetLinkedConversations(store, "chats/1"));
+
             // the opening keeps the numbers it was given, and the history copy holds those messages too;
             // whichever copy the reader takes, the transcript it returns is oldest first
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
 
+            Assert.Equal(messages.Select(m => m.Timestamp).OrderBy(timestamp => timestamp), messages.Select(m => m.Timestamp));
             Assert.Equal(messages.Select(m => m.Seq).OrderBy(seq => seq), messages.Select(m => m.Seq));
         }
 
@@ -1208,23 +1216,28 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var agent = new AiAgentConfiguration("test-agent", "fake-connection", "the prompt it was created with")
             {
                 SampleObject = "{\"Answer\":\"response\"}",
+                Parameters = [new AiAgentParameter("customerId") { Description = "the customer being served" }],
                 ChatTrimming = new AiAgentChatTrimmingConfiguration
                 {
                     Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
                     History = new AiAgentHistoryConfiguration()
                 }
             };
+            var parameters = new Dictionary<string, object> { ["customerId"] = "42" };
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             // the opening is kept through a summary rather than written again, and writing it again is
             // what used to carry an edited prompt into a conversation already under way
             agent.SystemPrompt = "the prompt as it reads now";
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
             Assert.Contains("the prompt as it reads now", messages[0]["content"]?.ToString());
             Assert.Equal(1, messages[0][ConversationDocument.SeqProperty]?.Value<long>());
+
+            // the prompt is rewritten whole, so what it says about the parameters is rewritten with it
+            Assert.Contains("the customer being served", messages[0]["content"]?.ToString());
         }
 
         // two message counts, because the trim takes a different route to each: with two it clears
@@ -1433,6 +1446,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.Contains("is the first conversation", ex.Message);
             Assert.NotEmpty(GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)]);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task B70_ReadingAtAnOpeningTheConversationNoLongerHolds_IsRefusedToo()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            using (var session = store.OpenSession())
+            {
+                var conversation = session.Load<JObject>("chats/1");
+                ((JArray)conversation[nameof(ConversationDocument.Messages)]).RemoveAt(0);
+                session.SaveChanges();
+            }
+
+            var question = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Single(m => m.Role == AiMessageRole.User);
+
+            // the opening is cut out of the live document on the way out as well as on the way back,
+            // so a read at that point meets the same refusal the rewind does
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                Seq = question.Seq,
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                PageSize = 100
+            }));
+
+            Assert.Contains("is the first conversation", ex.Message);
         }
 
         [RavenFact(RavenTestCategory.Ai)]

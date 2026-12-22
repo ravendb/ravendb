@@ -290,20 +290,28 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            for (int turn = 2; turn <= 3; turn++)
+            {
+                await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", $"turn {turn}",
+                    documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
+            }
 
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
             Assert.True(DocumentExists(store, "forked/1/sub1"), "the copy was made without its sub-conversation");
 
             // the copy carries the points it inherited, which name the original's revisions; the point
             // this turn takes is the copy's own and has to name the copy's documents
-            await RunTurnAsync(database, "forked/1", "turn 4", snapshotEachTurn: true);
+            await RunTurnTouchingDuringTheCallAsync(database, store, "forked/1", "turn 4",
+                documentToTouch: "forked/1/sub1", agentValue: "written by turn 4");
 
             await store.AI.RewindConversationAsync("forked/1", await TheLastQuestionAsync(store, "forked/1"),
                 GetChangeVector(store, "forked/1"));
 
             Assert.True(DocumentExists(store, "forked/1/sub1"), "the rewind left the copy naming a sub-conversation it deleted");
+
+            // and it holds what the copy's own question found, which is the state it was copied at
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
         }
 
         [RavenFact(RavenTestCategory.Ai)]
