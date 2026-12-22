@@ -42,7 +42,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly Dictionary<(long Number, int Hash), AiConversationMessage> _messagesByKey = new();
+        private readonly HashSet<(long Number, int Hash)> _messagesSeen = new();
         private bool _hasMoreMessages;
 
         private Collector(DocumentsOperationContext context, DocumentDatabase database, ConversationDocument conversation,
@@ -386,9 +386,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         {
             var msg = messages[index];
 
-            var key = KeyOf(msg);
-
-            if (_messagesByKey.TryAdd(key, null) == false) // already seen this message - skip
+            if (_messagesSeen.Add(KeyOf(msg)) == false) // already seen this message - skip
                 return;
 
             if (TryCollectToolResponse(msg))
@@ -415,8 +413,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
             if (PassesDetailFilter(converted) == false)
                 return;
-
-            _messagesByKey[key] = converted;
 
             _results.Add(converted);
         }
