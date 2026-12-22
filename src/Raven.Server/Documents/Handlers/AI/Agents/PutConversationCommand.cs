@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
@@ -77,20 +78,50 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         {
             historyDocs = _historyDocs;
 
-            if (_thePointGoesOnMessage.HasValue == false)
+            // a request that carries the turn no further than its tool results asks no question, and
+            // stamps no point - but it writes the sub-conversations, so what it leaves has to be frozen
+            // all the same: that is the state the question after it will have been asked at
+            if (_conversation.SnapshotEachTurn == false)
                 return _expectedChangeVector;
 
             // the first revision of a document writes the document itself, so the version the turn was
             // built on is compared here and not by the write below
             VerifyTheConversationStandsWhereTheTurnLeftIt(context);
 
-            var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id);
+            var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id,
+                [.. _conversation.SubConversationIds], TheRevisionsTheConversationCarries(context),
+                aQuestionIsWaitingForThePoint: _thePointGoesOnMessage.HasValue);
+
             snapshotCommand.ExecuteDirectly(context);
 
-            if (snapshotCommand.SnapshotToken != null)
+            _conversation.SubConversationRevisions = snapshotCommand.TheRevisionsThisRequestLeaves;
+
+            if (_thePointGoesOnMessage.HasValue && snapshotCommand.SnapshotToken != null)
                 historyDocs = PutThePointWhereTheQuestionIs(context, snapshotCommand.SnapshotToken);
 
             return null;
+        }
+
+        /// <summary>
+        /// What the request before this one left, read from the conversation as it is stored: the turn
+        /// in hand has moved on from it, and this is the state its question was asked at.
+        /// </summary>
+        private Dictionary<string, string> TheRevisionsTheConversationCarries(DocumentsOperationContext context)
+        {
+            using var stored = _database.DocumentsStorage.Get(context, _conversation.Id);
+            if (stored?.Data == null ||
+                stored.Data.TryGet(nameof(ConversationDocument.SubConversationRevisions), out BlittableJsonReaderObject carried) == false ||
+                carried == null)
+                return null;
+
+            var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var subId in carried.GetPropertyNames())
+            {
+                if (carried.TryGet(subId, out string key))
+                    revisions[subId] = key;
+            }
+
+            return revisions;
         }
 
         /// <summary>

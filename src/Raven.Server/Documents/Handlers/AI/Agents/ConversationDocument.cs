@@ -55,6 +55,15 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public HashSet<string> SubConversationIds = new (StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The revision of each sub-conversation as this conversation was last written, by the key a
+    /// snapshot token names it with. A sub-conversation is written by its own turn, inside this one,
+    /// so the state a question finds can only be frozen by the request before it - and recorded here,
+    /// because the revisions of a document are no record of this conversation's turns: a revisions
+    /// configuration adds to them, and a rewind leaves behind the ones it discarded.
+    /// </summary>
+    public Dictionary<string, string> SubConversationRevisions = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The agent's parameters that go to the model, the conversation's own among them. A parameter the
     /// agent declares and the conversation was not given is missing, and the conversation cannot run.
     /// </summary>
@@ -284,6 +293,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         LinkedConversations.Clear();
         OpenActionCalls.Clear();
         SubConversationIds.Clear();
+        SubConversationRevisions.Clear();
         CurrentUsage = new AiUsage();
     }
 
@@ -362,6 +372,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(RemainingToolIterations)] = RemainingToolIterations,
             [nameof(SubConversationIds)] = new DynamicJsonArray(SubConversationIds)
         };
+
+        // a conversation with no sub-conversations records none, and that is most of them: the field
+        // is written only where it says something
+        if (SubConversationRevisions.Count > 0)
+            json[nameof(SubConversationRevisions)] = DynamicJsonValue.Convert(SubConversationRevisions);
 
         if (Debug)
             json[nameof(Debug)] = true;
@@ -459,6 +474,15 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (document.TryGet(nameof(SubConversationIds), out BlittableJsonReaderArray subConversationIds))
         {
             conversation.SubConversationIds = subConversationIds.Items.Select(m => ((LazyStringValue)m).ToString(CultureInfo.InvariantCulture)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (document.TryGet(nameof(SubConversationRevisions), out BlittableJsonReaderObject subConversationRevisions) && subConversationRevisions != null)
+        {
+            foreach (var subId in subConversationRevisions.GetPropertyNames())
+            {
+                if (subConversationRevisions.TryGet(subId, out string revisionKey))
+                    conversation.SubConversationRevisions[subId] = revisionKey;
+            }
         }
 
         // Eagerly materialize messages to decouple from the original document's

@@ -504,6 +504,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             copy.Remove("CreatedAt");
             copy.Remove("LastMessageAt");
             copy.Remove("LinkedConversations");
+
+            // a revision key names a revision of one document, so a copy's can never read as the
+            // original's; that the copy records its own is K31's to say
+            copy.Remove("SubConversationRevisions");
             if (copy["Messages"] is JArray messages)
             {
                 foreach (var message in messages.OfType<JObject>())

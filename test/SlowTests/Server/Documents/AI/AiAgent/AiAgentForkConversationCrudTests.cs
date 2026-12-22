@@ -198,6 +198,91 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task K29_APointHoldsTheSubConversationsAsTheQuestionFoundThem_UnderARevisionsConfiguration()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // with revisions configured the database makes one on every write, the sub-agent's own
+            // among them, so the revisions standing are no record of this conversation's turns
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Default = new RevisionsCollectionConfiguration()
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            for (int turn = 2; turn <= 4; turn++)
+            {
+                await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", $"turn {turn}",
+                    documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
+            }
+
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+
+            Assert.Equal("written by turn 3", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K31_TheFirstPointOfACopy_NamesTheStateItWasCopiedAt()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            for (int turn = 2; turn <= 3; turn++)
+            {
+                await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", $"turn {turn}",
+                    documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
+            }
+
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
+
+            // the copy keeps no key it inherited - they name the original's revisions - so its own
+            // first point stands on what the copy was restored at
+            await RunTurnTouchingDuringTheCallAsync(database, store, "forked/1", "turn 4",
+                documentToTouch: "forked/1/sub1", agentValue: "written by turn 4");
+
+            await store.AI.ForkConversationAsync("forked/1", await TheLastQuestionAsync(store, "forked/1"), "forked/2");
+
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "forked/2/sub1")?["Agent"]?.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task K30_APointTakenAfterARewind_NamesTheRestoredState()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            for (int turn = 2; turn <= 4; turn++)
+            {
+                await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", $"turn {turn}",
+                    documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
+            }
+
+            // back to where turn 3's question was asked: the sub-conversation holds what turn 2 left,
+            // while the revisions of turns 3 and 4 stay in storage - a rewind makes none and removes none
+            await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"),
+                GetChangeVector(store, "chats/1"));
+
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "chats/1/sub1")?["Agent"]?.ToString());
+
+            await RunTurnTouchingDuringTheCallAsync(database, store, "chats/1", "turn 5",
+                documentToTouch: "chats/1/sub1", agentValue: "written by turn 5");
+
+            await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "forked/1");
+
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task K28_APointTakenOnACopy_NamesTheCopysOwnSubConversations()
         {
             using var store = GetDocumentStore();
