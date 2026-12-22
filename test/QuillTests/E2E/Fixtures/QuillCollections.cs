@@ -33,12 +33,6 @@ public class QuillAiModelsCollection : ICollectionFixture<QuillAiModelsFixture>
 }
 
 [CollectionDefinition(Name)]
-public class QuillSuggestAgentCollection : ICollectionFixture<QuillAiHelperFixture>
-{
-    public const string Name = "quill-suggest-agent";
-}
-
-[CollectionDefinition(Name)]
 public class QuillAssistantCollection : ICollectionFixture<QuillAiHelperFixture>
 {
     public const string Name = "quill-assistant";

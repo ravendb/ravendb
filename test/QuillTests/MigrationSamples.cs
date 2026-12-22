@@ -236,10 +236,6 @@ public sealed class GatedConsentClient : IAiHelperClient
 
     public Task<AiHelperStatus> GiveConsentAsync(CancellationToken ct) => Task.FromResult(AiHelperStatus.Success);
 
-    public Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct) =>
-        throw new NotSupportedException();
-
     public Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct) =>
         throw new NotSupportedException();
 
@@ -309,10 +305,6 @@ public sealed class FakeConsentClient(AiHelperStatus consent) : IAiHelperClient
     public Task<AiHelperStatus> CheckConsentAsync(CancellationToken ct) => Task.FromResult(consent);
 
     public Task<AiHelperStatus> GiveConsentAsync(CancellationToken ct) => Task.FromResult(AiHelperStatus.Success);
-
-    public Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct) =>
-        throw new NotSupportedException();
 
     public Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct) =>
         throw new NotSupportedException();

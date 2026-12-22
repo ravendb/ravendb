@@ -325,22 +325,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/apps/{slug}/suggest/agent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["apps.suggestAgent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/apps/{slug}/connection-strings": {
         parameters: {
             query?: never;
@@ -2566,15 +2550,6 @@ export interface components {
             };
             signingSecret?: null | string;
         };
-        SuggestAgentRequest: {
-            intentPrompt: null | string;
-            mode: string;
-        };
-        SuggestAgentResponse: {
-            configurations: components["schemas"]["AiAgentConfiguration"][];
-            rationale: string[];
-            status: string;
-        };
         TelegramChannelMessages: {
             greeting?: null | string;
             conversationCleared?: null | string;
@@ -3465,59 +3440,6 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    "apps.suggestAgent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SuggestAgentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuggestAgentResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6117,8 +6039,6 @@ export type SlackChannelHealthResponse = components["schemas"]["SlackChannelHeal
 export type SlackProvisionRequest = components["schemas"]["SlackProvisionRequest"];
 export type SlackSummaryResponse = components["schemas"]["SlackSummaryResponse"];
 export type SlackUpdateRequest = components["schemas"]["SlackUpdateRequest"];
-export type SuggestAgentRequest = components["schemas"]["SuggestAgentRequest"];
-export type SuggestAgentResponse = components["schemas"]["SuggestAgentResponse"];
 export type TelegramChannelMessages = components["schemas"]["TelegramChannelMessages"];
 export type TelegramProvisionRequest = components["schemas"]["TelegramProvisionRequest"];
 export type TelegramSummaryResponse = components["schemas"]["TelegramSummaryResponse"];
@@ -6194,7 +6114,6 @@ export const API_ENDPOINTS = {
         list: "/apps",
         provisionAgent: (slug: string) => `/apps/${encodeURIComponent(slug)}/setup/agent`,
         setupTry: (slug: string) => `/apps/${encodeURIComponent(slug)}/setup/try`,
-        suggestAgent: (slug: string) => `/apps/${encodeURIComponent(slug)}/suggest/agent`,
     },
     assistant: {
         chat: "/assistant/chat",
@@ -6323,7 +6242,6 @@ export function createServerApi(client: ApiClient) {
             list: () => client.get<AppResponse[]>(API_ENDPOINTS.apps.list),
             provisionAgent: (slug: string, request: EditAgentRequest) => client.post<ProvisionAgentResponse, ApiErrorResponse>(API_ENDPOINTS.apps.provisionAgent(slug), request),
             setupTry: (slug: string, request: SetupTryRequest) => client.post<void, ApiErrorResponse>(API_ENDPOINTS.apps.setupTry(slug), request),
-            suggestAgent: (slug: string, request: SuggestAgentRequest) => client.post<SuggestAgentResponse, ApiErrorResponse>(API_ENDPOINTS.apps.suggestAgent(slug), request),
         },
         assistant: {
             chat: (request: AssistantChatRequest) => client.post<void, ApiErrorResponse>(API_ENDPOINTS.assistant.chat, request),
