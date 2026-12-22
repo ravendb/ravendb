@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -3342,12 +3342,6 @@ namespace Raven.Server.ServerWide
             {
                 throw new InvalidOperationException(
                     $"Expected to get result from raft command that should update a cluster-wide identity, but {id} was not in the result list. Leader is {LeaderTag}, Current node tag is {NodeTag}.");
-            }
-
-            if (newIdentityValue == -1)
-            {
-                throw new InvalidOperationException(
-                    $"Expected to get result from raft command that should update a cluster-wide identity, but {id} was set but not able to be read. shouldn't reach here. Leader is {LeaderTag}, Current node tag is {NodeTag}.");
             }
 
             return newIdentityValue;

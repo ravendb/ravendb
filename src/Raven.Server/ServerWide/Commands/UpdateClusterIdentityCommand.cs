@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Raven.Client.Extensions;
 using Raven.Client.ServerWide;
@@ -80,7 +80,6 @@ namespace Raven.Server.ServerWide.Commands
                         isSet = true;
 
                     var keyString = keySlice.ToString().ToLowerInvariant();
-                    resultDict.TryGetValue(keyString, out var oldVal);
                     long newVar;
 
                     if (isSet)
@@ -94,7 +93,7 @@ namespace Raven.Server.ServerWide.Commands
                         newVar = GetValue(tvr);
                     }
 
-                    resultDict[keyString] = Math.Max(oldVal, newVar);
+                    resultDict[keyString] = newVar;
                 }
             }
 

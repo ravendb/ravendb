@@ -1,4 +1,4 @@
-﻿using Raven.Client.Documents.Operations.Identities;
+using Raven.Client.Documents.Operations.Identities;
 using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
@@ -114,6 +114,24 @@ namespace FastTests.Client
 
                 var result3 = store.Maintenance.Send(new SeedIdentityForOperation("users", 1975, forceUpdate: true));
                 Assert.Equal(1975, result3);
+            }
+        }
+
+        [RavenTheory(RavenTestCategory.ClientApi)]
+        [RavenData(-699L, true, DatabaseMode = RavenDatabaseMode.All)]
+        [RavenData(-699L, false, DatabaseMode = RavenDatabaseMode.All)]
+        [RavenData(-1L, true, DatabaseMode = RavenDatabaseMode.All)]
+        [RavenData(-1L, false, DatabaseMode = RavenDatabaseMode.All)]
+        public void SeedIdentityForShouldReturnTheNegativeValueThatWasSet(Options options, long value, bool forceUpdate)
+        {
+            using (var store = GetDocumentStore(options))
+            {
+                Assert.Equal(value, store.Maintenance.Send(new SeedIdentityForOperation("users", value, forceUpdate)));
+                Assert.Equal(value + 1, store.Maintenance.Send(new NextIdentityForOperation("users")));
+
+                Assert.Equal(value + 1, store.Maintenance.Send(new SeedIdentityForOperation("users", value)));
+
+                Assert.Equal(value, store.Maintenance.Send(new SeedIdentityForOperation("users", value, forceUpdate: true)));
             }
         }
 
