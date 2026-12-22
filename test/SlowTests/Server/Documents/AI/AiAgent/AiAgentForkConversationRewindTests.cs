@@ -305,7 +305,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             // and it reads as the opening too: the history the source kept is not the copy's to show
             var copy = await GetDetailedMessagesAsync(store, "copy/1");
-            Assert.DoesNotContain(copy.Messages, m => m.Role == AiMessageRole.User);
+            Assert.DoesNotContain(copy.Messages, AQuestionOfTheUsers);
             Assert.DoesNotContain(copy.Messages, m => m.Content?.Contains("turn 1") == true);
         }
 
@@ -856,6 +856,14 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("42", (await GetDetailedMessagesAsync(store, "chats/1")).Parameters["customerId"]);
         }
 
+        /// <summary>The conversation's parameters, kept as the user's because that is the role a provider takes.</summary>
+        private static bool TheBlockOfParameters(AiConversationMessage message) =>
+            message.Role == AiMessageRole.User && message.Content?.StartsWith("AI Agent Parameters:") == true;
+
+        /// <summary>A question of the user's, which the block of parameters is not.</summary>
+        private static bool AQuestionOfTheUsers(AiConversationMessage message) =>
+            message.Role == AiMessageRole.User && TheBlockOfParameters(message) == false;
+
         [RavenFact(RavenTestCategory.Ai)]
         public async Task B35_ARewindToAMessageTheConversationOpensWith_IsRefused()
         {
@@ -868,9 +876,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
-            // stored with the user's role, because that is what a provider takes, and reported as its own
             var messages = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-            var parametersBlock = messages.Single(m => m.Role == AiMessageRole.Parameters);
+            var parametersBlock = Assert.Single(messages, TheBlockOfParameters);
             Assert.Contains("customerId = 42", parametersBlock.Content);
 
             var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
@@ -1057,12 +1064,12 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var opening = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Single(m => m.Role == AiMessageRole.Parameters);
+                .Single(TheBlockOfParameters);
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, parameters: parameters);
 
             var blocks = (await GetDetailedMessagesAsync(store, "chats/1")).Messages
-                .Where(m => m.Role == AiMessageRole.Parameters).ToList();
+                .Where(TheBlockOfParameters).ToList();
 
             Assert.Equal(opening.Seq, Assert.Single(blocks).Seq);
         }
@@ -1133,7 +1140,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the question was asked in - and an agent cannot run it again, it is done once at creation
             Assert.True(HistoryHoldsThePointOf(store, "chats/1", "turn 1"), "the trim left the first question in the live document");
 
-            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(m => m.Role == AiMessageRole.User);
+            var firstQuestion = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.First(AQuestionOfTheUsers);
             Assert.Contains("turn 1", firstQuestion.Content);
 
             await store.AI.RewindConversationAsync("chats/1", firstQuestion.Seq, GetChangeVector(store, "chats/1"));

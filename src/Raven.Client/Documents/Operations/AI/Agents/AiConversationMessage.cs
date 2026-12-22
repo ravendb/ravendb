@@ -10,13 +10,7 @@ public enum AiMessageRole
     User,
     Assistant,
     Summary,
-    Internal,
-
-    /// <summary>
-    /// The values the conversation was opened with. Stored as the user's, because that is the role a
-    /// provider understands, but it is not a question and cannot be come back to.
-    /// </summary>
-    Parameters
+    Internal
 }
 
 public class AiToolCallResult : IDynamicJson
