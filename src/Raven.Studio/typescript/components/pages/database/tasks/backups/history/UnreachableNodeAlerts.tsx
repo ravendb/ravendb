@@ -1,9 +1,9 @@
 import classNames from "classnames";
 import RichAlert from "components/common/RichAlert";
-import BackupHistoryUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryUnreachableNode;
+import BackupActivityUnreachableNode = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupActivityUnreachableNode;
 
 interface UnreachableNodeAlertsProps {
-    nodes: BackupHistoryUnreachableNode[];
+    nodes: BackupActivityUnreachableNode[];
     reportedNodeTags?: string[];
     className?: string;
 }

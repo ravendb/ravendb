@@ -2,7 +2,7 @@ import commandBase = require("commands/commandBase");
 import endpoints = require("endpoints");
 import BackupHistory = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistory;
 import BackupHistoryGroupBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistoryGroupBy;
-import BackupHistorySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy;
+import BackupActivitySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupActivitySortBy;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
@@ -22,7 +22,7 @@ export interface BackupHistoryFilterQuery {
 
 export interface BackupHistoryQuery extends BackupHistoryFilterQuery {
     groupBy?: BackupHistoryGroupBy;
-    sortBy?: BackupHistorySortBy;
+    sortBy?: BackupActivitySortBy;
     descending?: boolean;
     fullBackupCreatedAt?: string;
     start?: number;

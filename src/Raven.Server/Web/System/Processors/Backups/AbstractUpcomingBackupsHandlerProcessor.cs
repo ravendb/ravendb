@@ -8,11 +8,11 @@ using Raven.Server.ServerWide.Backups.Upcoming;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Extensions;
 using static Raven.Server.ServerWide.Backups.Upcoming.UpcomingBackupsCalculator;
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
-internal abstract class AbstractUpcomingBackupsHandlerProcessor : AbstractBackupHistoryHandlerProcessor
+internal abstract class AbstractUpcomingBackupsHandlerProcessor : AbstractBackupActivityHandlerProcessor
 {
     private static readonly TimeSpan DefaultTimeWindow = TimeSpan.FromHours(24);
 
@@ -90,7 +90,7 @@ internal abstract class AbstractUpcomingBackupsHandlerProcessor : AbstractBackup
 
         using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
         using (context.OpenReadTransaction())
-        using (var databaseRecords = ReadDatabaseRecords(context, GetOptionalShardNumber(RequestHandler)))
+        using (var databaseRecords = ReadDatabaseRecords(context, DatabaseNames, GetOptionalShardNumber(RequestHandler)))
             return databaseRecords.NonExistingDatabases;
     }
 

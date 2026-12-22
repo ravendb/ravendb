@@ -12,7 +12,7 @@ public sealed class BackupHistoryTimeline
     public List<BackupTimelineOverlap> Overlaps { get; init; } = [];
     public BackupHistoryCounts Counts { get; init; } = new();
     public int RetentionPeriodInDays { get; set; }
-    public List<BackupHistoryUnreachableNode> UnreachableNodes { get; init; } = [];
+    public List<BackupActivityUnreachableNode> UnreachableNodes { get; init; } = [];
     public List<string> NonExistingDatabases { get; init; } = [];
 
     private readonly Dictionary<(string NodeTag, string DatabaseName, long TaskId, int? ShardNumber), BackupTimelineRow> _rowsByKey = [];

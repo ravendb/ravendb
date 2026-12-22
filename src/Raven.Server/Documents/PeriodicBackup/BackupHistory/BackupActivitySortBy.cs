@@ -1,6 +1,6 @@
 namespace Raven.Server.Documents.PeriodicBackup.BackupHistory;
 
-public enum BackupHistorySortBy
+public enum BackupActivitySortBy
 {
     Date,
     TaskName,

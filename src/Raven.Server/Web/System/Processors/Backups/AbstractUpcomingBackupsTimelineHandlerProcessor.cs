@@ -4,7 +4,7 @@ using Raven.Server.Json;
 using Raven.Server.ServerWide.Backups.Upcoming;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 

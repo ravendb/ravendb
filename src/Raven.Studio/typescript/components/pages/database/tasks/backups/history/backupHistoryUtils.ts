@@ -30,7 +30,7 @@ import BackupHistoryTimeline = Raven.Server.Documents.PeriodicBackup.BackupHisto
 import BackupTimelineBucket = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineBucket;
 import BackupTimelineOverlap = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineOverlap;
 import BackupTimelineRow = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupTimelineRow;
-import BackupHistorySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupHistorySortBy;
+import BackupActivitySortBy = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupActivitySortBy;
 import BackupRunStatus = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunStatus;
 import BackupRunType = Raven.Server.Documents.PeriodicBackup.BackupHistory.BackupRunType;
 import BackupTrigger = Raven.Server.Documents.PeriodicBackup.BackupTrigger;
@@ -54,7 +54,7 @@ export type BackupHistoryFilterCounts = Record<BackupHistoryCheckboxFilter, Reco
 export type TrackLoading = <T>(load: Promise<T>) => Promise<T>;
 
 export interface BackupHistorySort {
-    sortBy: BackupHistorySortBy;
+    sortBy: BackupActivitySortBy;
     isDescending: boolean;
 }
 
@@ -110,14 +110,14 @@ export const COLUMN_LABELS = {
     status: "Status",
 };
 
-const SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
+const SORT_BY_OPTIONS: sortItem<BackupActivitySortBy>[] = [
     { value: "TaskName", label: COLUMN_LABELS.taskName },
     { value: "Node", label: COLUMN_LABELS.node },
     { value: "Date", label: COLUMN_LABELS.date },
     { value: "Duration", label: COLUMN_LABELS.duration },
 ];
 
-const SERVER_WIDE_SORT_BY_OPTIONS: sortItem<BackupHistorySortBy>[] = [
+const SERVER_WIDE_SORT_BY_OPTIONS: sortItem<BackupActivitySortBy>[] = [
     SORT_BY_OPTIONS[0],
     { value: "Database", label: COLUMN_LABELS.database },
     ...SORT_BY_OPTIONS.slice(1),

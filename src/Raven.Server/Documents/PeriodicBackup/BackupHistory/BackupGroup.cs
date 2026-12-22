@@ -45,7 +45,7 @@ public sealed class BackupGroup
         var runsCount = entry.GetRunsCount();
         IncrementalBackupsCount += runsCount;
 
-        BackupHistoryCounts.AddCount(IncrementalBackupsByStatus, entry.Status.Value.ToString(), runsCount);
+        BackupActivityCounts.AddCount(IncrementalBackupsByStatus, entry.Status.Value.ToString(), runsCount);
     }
 
     internal void SetFullBackup(BackupHistoryEntry fullBackup)

@@ -3,7 +3,7 @@ using JetBrains.Annotations;
 using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Json;
 
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 

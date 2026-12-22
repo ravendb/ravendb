@@ -1434,7 +1434,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(leaderTag, GetString(GetObject(Assert.Single(GetObjects(lastPage, "Groups")), "FullBackup"), "NodeTag"));
             Assert.Equal(3, GetLong(lastPage, "TotalResults"));
 
-            foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration, BackupHistorySortBy.Node })
+            foreach (var sortBy in new[] { BackupActivitySortBy.TaskName, BackupActivitySortBy.Duration, BackupActivitySortBy.Node })
                 Assert.Equal(3, GetLong(await GetHistoryJsonAsync(context, store, [store.Database], $"sortBy={sortBy}&pageSize=1"), "TotalResults"));
 
             var from = Uri.EscapeDataString(fullBackup.AddMinutes(5).ToString("O"));
@@ -1595,7 +1595,7 @@ public class BackupHistoryTests : ClusterTestBase
 
             async Task AssertEveryPageCountsAllGroupsAsync(string[] databases, string query, int expectedGroups)
             {
-                foreach (var (sortBy, descending) in Enum.GetValues<BackupHistorySortBy>().SelectMany(sortBy => new[] { (sortBy, true), (sortBy, false) }))
+                foreach (var (sortBy, descending) in Enum.GetValues<BackupActivitySortBy>().SelectMany(sortBy => new[] { (sortBy, true), (sortBy, false) }))
                 {
                     var groups = new List<string>();
                     for (var pageStart = 0; ; pageStart++)
@@ -1667,7 +1667,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(durationsOfRuns.OrderBy(durationInMs => durationInMs), durationsOfRuns);
 
             string[][] databaseSelections = [[], [firstStore.Database], [firstStore.Database, secondStore.Database], [shardedStore.Database]];
-            foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration, BackupHistorySortBy.Node })
+            foreach (var sortBy in new[] { BackupActivitySortBy.TaskName, BackupActivitySortBy.Duration, BackupActivitySortBy.Node })
             {
                 foreach (var databases in databaseSelections)
                 {
@@ -1774,7 +1774,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal([(nodeBTag, 1L), (nodeATag, 4L)], groups.Select(group => (GetString(GetObject(group, "FullBackup"), "NodeTag"), GetLong(group, "IncrementalBackupsCount"))));
             Assert.All(groups, group => Assert.True(GetBool(group, "FullBackupInHistory")));
 
-            foreach (var sortBy in Enum.GetValues<BackupHistorySortBy>())
+            foreach (var sortBy in Enum.GetValues<BackupActivitySortBy>())
                 Assert.Equal(2, GetLong(await GetHistoryJsonAsync(context, store, [store.Database], $"sortBy={sortBy}&pageSize=1"), "TotalResults"));
 
             foreach (var group in groups)
@@ -1849,7 +1849,7 @@ public class BackupHistoryTests : ClusterTestBase
             Assert.Equal(-1, GetLong(groups, "TotalResults"));
             Assert.Empty(GetObjects(groups, "UnreachableNodes"));
 
-            foreach (var sortBy in new[] { BackupHistorySortBy.Date, BackupHistorySortBy.Duration, BackupHistorySortBy.TaskName, BackupHistorySortBy.Node })
+            foreach (var sortBy in new[] { BackupActivitySortBy.Date, BackupActivitySortBy.Duration, BackupActivitySortBy.TaskName, BackupActivitySortBy.Node })
             {
                 foreach (var descending in new[] { true, false })
                 {
@@ -1973,7 +1973,7 @@ public class BackupHistoryTests : ClusterTestBase
         {
             foreach (var range in new[] { $"&from={from}", "" })
             {
-                foreach (var (sortBy, descending) in Enum.GetValues<BackupHistorySortBy>().SelectMany(sortBy => new[] { (sortBy, true), (sortBy, false) }))
+                foreach (var (sortBy, descending) in Enum.GetValues<BackupActivitySortBy>().SelectMany(sortBy => new[] { (sortBy, true), (sortBy, false) }))
                     await AssertPagesWithoutTheTotalAsync(context, store, [store.Database], $"sortBy={sortBy}&descending={descending}{range}", "Groups", DescribeGroup, expectTotal: true, pageSize: 1);
             }
 
@@ -2018,7 +2018,7 @@ public class BackupHistoryTests : ClusterTestBase
             $"{secondStore.Database}/2/{from.AddDays(-3):O}/True/24"
         ], ReadHistoryPage(server, databaseNames, allDatabases: false, new BackupHistoryQuery { From = from, To = to }).History.Groups.Select(DescribeGroup));
 
-        foreach (var sortBy in Enum.GetValues<BackupHistorySortBy>())
+        foreach (var sortBy in Enum.GetValues<BackupActivitySortBy>())
         {
             foreach (var descending in new[] { true, false })
             {
@@ -2038,7 +2038,7 @@ public class BackupHistoryTests : ClusterTestBase
                         var (page, loadedGroups) = ReadHistoryPage(server, databaseNames, allDatabases, Query(start, pageSize: 1, countTotal: false));
                         Assert.Equal([allGroups[start]], page.Groups.Select(DescribeGroup));
 
-                        if (sortBy != BackupHistorySortBy.Database || start == 0)
+                        if (sortBy != BackupActivitySortBy.Database || start == 0)
                         {
                             Assert.True(loadedGroups == start + 1,
                                 $"Sorted by {sortBy} (descending: {descending}, all databases: {allDatabases}), the page of 1 group at {start} loaded {loadedGroups} groups");
@@ -2091,7 +2091,7 @@ public class BackupHistoryTests : ClusterTestBase
             {
                 var query = new BackupHistoryQuery
                 {
-                    From = from, To = to, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupHistorySortBy.Date, Descending = true, Start = 0, PageSize = 1,
+                    From = from, To = to, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupActivitySortBy.Date, Descending = true, Start = 0, PageSize = 1,
                     CountTotal = false
                 };
 

@@ -10,7 +10,7 @@ using Raven.Server.ServerWide;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json.Parsing;
 
-using static Raven.Server.Web.System.Processors.Backups.BackupHistoryRequestHelper;
+using static Raven.Server.Web.System.Processors.Backups.BackupActivityRequestHelper;
 
 namespace Raven.Server.Web.System.Processors.Backups;
 
@@ -36,7 +36,7 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
     protected override DynamicJsonValue CreateRequestBodyForNode() =>
         new BackupHistoryTimelineRequest { Databases = DatabaseNamesForNodes, OverlapDatabases = OverlapDatabaseNamesForNodes }.ToJson();
 
-    protected override IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context)
+    private IEnumerable<string> GetDatabaseNamesToRead(TransactionOperationContext context)
     {
         IEnumerable<string> requestedDatabaseNames = IsAllDatabases ? ServerStore.Cluster.GetDatabaseNames(context) : DatabaseNames;
 
@@ -53,7 +53,7 @@ internal abstract class AbstractBackupHistoryTimelineHandlerProcessor : Abstract
         {
             BackupHistoryTimeline timeline;
             using (context.OpenReadTransaction())
-            using (var databaseRecords = ReadDatabaseRecords(context, shardNumber))
+            using (var databaseRecords = ReadDatabaseRecords(context, GetDatabaseNamesToRead(context), shardNumber))
             {
                 timeline = BackupHistoryStorage.GetBackupHistoryTimeline(context, databaseRecords, IsRequestedDatabase, ServerStore.NodeTag, query, buckets);
                 timeline.NonExistingDatabases.AddRange(databaseRecords.NonExistingDatabases);
