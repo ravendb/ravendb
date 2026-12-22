@@ -14,9 +14,29 @@ namespace Raven.Server.Documents.Indexes.Static
         public bool LoadVectorIsUsingDefaultCollection { get; private set; }
 
         public bool HasDynamicLoadVectorPath { get; private set; }
+
+        public readonly Dictionary<string, bool> IsLoadVectorPathConstantByField = new Dictionary<string, bool>();
         
         public bool HasCreateVector { get; private set; }
         public bool HasCompareExchangeReferences { get; private set; }
+
+        public override void VisitProperty(Property property)
+        {
+            var fieldName = property switch
+            {
+                { Computed: false, Key: Identifier identifier } => identifier.Name,
+                { Key: Literal { Value: string s } } => s,
+                _ => null
+            };
+
+            if (fieldName != null)
+            {
+                var isConstantLoadVectorPath = property.Value is CallExpression { Callee: Identifier { Name: JavaScriptIndex.LoadVectorMethodName }, Arguments: [Literal { Value: string }, ..] };
+                IsLoadVectorPathConstantByField[fieldName] = isConstantLoadVectorPath && IsLoadVectorPathConstantByField.GetValueOrDefault(fieldName, true);
+            }
+
+            base.VisitProperty(property);
+        }
 
         public override void VisitCallExpression(CallExpression callExpression)
         {

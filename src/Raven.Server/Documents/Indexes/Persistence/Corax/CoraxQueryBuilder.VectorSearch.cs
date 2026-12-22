@@ -66,7 +66,7 @@ public static partial class CoraxQueryBuilder
             foreach (var highlighting in builderParameters.Metadata.Highlightings)
             {
                 if (string.Equals(highlighting.Field.Value, highlightFieldName, StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException($"Highlighting of the vector field '{fieldName}' is not supported, because the path passed to LoadVector in the index '{builderParameters.Index.Name}' is not a constant.");
+                    throw new NotSupportedException($"Highlighting of the vector field '{fieldName}' is not supported, because LoadVector in the index '{builderParameters.Index.Name}' does not use a single constant path for this field.");
             }
 
             return;

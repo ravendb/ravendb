@@ -1076,6 +1076,13 @@ namespace Raven.Server.Documents.Indexes.Static
             ThrowIfInvocationNestingIsTooDeep(optimized ?? rewrittenExpression, "map");
 
             var results = new List<StatementSyntax>();
+            foreach (var (fieldName, isConstant) in mapRewriter.IsLoadVectorPathConstantByField)
+            {
+                results.Add(RoslynHelper.This(nameof(AbstractStaticIndexBase.SetLoadVectorPathConstant)).Invoke(
+                    SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(fieldName)),
+                    SyntaxFactory.LiteralExpression(isConstant ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression)).AsExpressionStatement());
+            }
+
             ExpressionSyntax mapExpression;
 
             if (optimized != null)

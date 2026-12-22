@@ -259,7 +259,12 @@ function map(name, lambda) {
                 var maps = GetMappingFunctions(modifyMappingFunctions);
 
                 var mapReferencedCollections = InitializeEngine(definition, maps, mapCode);
-                LoadVectorPathsAreConstant = mapReferencedCollections.Any(x => x.HasDynamicLoadVectorPath) == false;
+                if (mapReferencedCollections.Any(x => x.HasDynamicLoadVectorPath))
+                {
+                    _isLoadVectorPathConstantByField = new Dictionary<string, bool>();
+                    foreach (var (fieldName, isConstant) in mapReferencedCollections.SelectMany(x => x.IsLoadVectorPathConstantByField))
+                        SetLoadVectorPathConstant(fieldName, isConstant);
+                }
 
                 var definitions = GetDefinitions();
 
@@ -414,6 +419,7 @@ function map(name, lambda) {
                 HasLoadVector = loadVisitor.HasLoadVector,
                 LoadVectorIsUsingDefaultCollection = loadVisitor.LoadVectorIsUsingDefaultCollection,
                 HasDynamicLoadVectorPath = loadVisitor.HasDynamicLoadVectorPath,
+                IsLoadVectorPathConstantByField = loadVisitor.IsLoadVectorPathConstantByField,
                 HasCreateVector = loadVisitor.HasCreateVector,
             };
         }
@@ -692,6 +698,8 @@ function loadVector(pathToEmbedding, aiTaskIdentifier, embeddingSourceDocumentId
             public bool LoadVectorIsUsingDefaultCollection;
 
             public bool HasDynamicLoadVectorPath;
+
+            public Dictionary<string, bool> IsLoadVectorPathConstantByField;
         }
     }
 }
