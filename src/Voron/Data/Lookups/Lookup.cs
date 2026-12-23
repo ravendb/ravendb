@@ -1459,6 +1459,7 @@ public sealed unsafe partial class Lookup<TLookupKey> : IPrepareForCommit
 
             lookupKey = TLookupKey.FromLong<TLookupKey>(keys[i]);
             terms[i] = SearchNextPage(ref state, ref lookupKey);
+            state = ref _internalCursor._stk[_internalCursor._pos];
         }
 
         long SearchNextPage(ref CursorState state, ref TLookupKey key)
