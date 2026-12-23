@@ -139,7 +139,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                         ShardNumber = shardNumber,
                         BufferedCommand = bufferedCommand,
                         List = list,
-                        CommandStream = bufferedCommand.ModifyBatchPatchStream(list),
+                        CommandBytes = bufferedCommand.ModifyBatchPatch(list),
                         PositionInResponse = positionInResponse++
                     };
                 }
@@ -147,14 +147,13 @@ public sealed class ShardedBatchCommand : IBatchCommand
                 continue;
             }
 
-            var commandStream = bufferedCommand.CommandStream;
+            var commandBytes = bufferedCommand.CommandBytes;
             if (cmd.Type == CommandType.DELETE && cmd.IdPrefixed)
             {
                 if (behavior == ShardedBatchBehavior.TransactionalSingleBucketOnly)
                     throw new ShardedBatchBehaviorViolationException($"Batch command '{nameof(DeletePrefixedCommandData)}' (prefixed id : '{cmd.Id}') does not operate on a single bucket as this is a multi-shard operation," +
                                                                      "which violates the requested sharded batch behavior to operate on a single bucket only.");
                 // send delete-prefixed-command to all shards
-                // the requests to the shards are written in parallel, so each of them must have its own stream (and its own position in it)
                 var keys = _databaseContext.DatabaseRecord.Sharding.Shards.Keys;
                 foreach (var key in keys)
                 {
@@ -163,7 +162,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                     {
                         Id = cmd.Id,
                         ShardNumber = shardNumber,
-                        CommandStream = bufferedCommand.CreateReadOnlyStream(),
+                        CommandBytes = commandBytes,
                         PositionInResponse = positionInResponse++
                     };
                 }
@@ -177,7 +176,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
             if (bufferedCommand.ModifyIdentityStreamRequired)
             {
                 ModifyId(ref cmd, bufferedCommand.IsServerSideIdentity);
-                commandStream = bufferedCommand.ModifyIdentityStream(cmd);
+                commandBytes = bufferedCommand.ModifyIdentity(cmd);
             }
 
             result = GetShardNumberForCommandType(cmd, bufferedCommand.IsServerSideIdentity, out var documentId);
@@ -192,7 +191,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                 Id = cmd.Id,
                 ShardNumber = shardNumber,
                 AttachmentStream = stream,
-                CommandStream = commandStream,
+                CommandBytes = commandBytes,
                 PositionInResponse = positionInResponse++
             };
         }
