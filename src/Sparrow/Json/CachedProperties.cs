@@ -179,6 +179,7 @@ namespace Sparrow.Json
         }
 
         private const int CachedSortsSize = 512;
+        private static readonly int MaxCachedSortEntries = AbstractBlittableJsonDocumentBuilder.MaxRetainedPropertyBufferBytes / IntPtr.Size;
         public static int CachedPropertiesSize = 512;
 
         private CachedSort[] _cachedSorts;
@@ -269,8 +270,6 @@ namespace Sparrow.Json
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Sort(FastList<BlittableJsonDocumentBuilder.PropertyTag> properties)
         {
-            var index = GetPropertiesHashedIndex(properties);
-
             // Sort object properties metadata by property names.
             // Renumbering the global sort order walks every name this context has ever seen, so we only do it
             // once the names without an order are a sizable share of the total (amortized O(1) per new name).
@@ -281,10 +280,19 @@ namespace Sparrow.Json
                 UpdatePropertiesSortOrder();
             }
 
+            // Building the cached permutation searches the sorted list once per property.
+            // For wide objects this quadratic work also creates a buffer too large to pool.
+            if (properties.Count > MaxCachedSortEntries)
+            {
+                SortAndRemoveDuplicates(properties, null);
+                return;
+            }
+
+            var index = GetPropertiesHashedIndex(properties);
             var cachedSort = _cachedSorts[index];
             if (cachedSort?.Sorting.Count != properties.Count)
             {
-                UnlikelySortProperties(properties);
+                UnlikelySortProperties(properties, index);
                 return;
             }
 
@@ -304,7 +312,7 @@ namespace Sparrow.Json
                 }
                 else
                 {
-                    UnlikelySortProperties(properties);
+                    UnlikelySortProperties(properties, index);
                     return;
                 }
             }
@@ -343,12 +351,8 @@ namespace Sparrow.Json
             return hash;
         }
 
-        private void UnlikelySortProperties(FastList<BlittableJsonDocumentBuilder.PropertyTag> properties)
+        private void UnlikelySortProperties(FastList<BlittableJsonDocumentBuilder.PropertyTag> properties, int index)
         {
-            _hasDuplicates = false;
-
-            var index = GetPropertiesHashedIndex(properties);
-
             if (_cachedSorts[index] == null)
                 _cachedSorts[index] = new CachedSort();
 
@@ -363,31 +367,7 @@ namespace Sparrow.Json
 
             cachedSort.FinalCount = properties.Count;
 
-            properties.Sort(ref _sorter);
-
-            // The item comparison method has a side effect, which can modify the _hasDuplicates field.
-            // This can either be true or false at any given time. 
-            if (_hasDuplicates)
-            {
-                // leave just the latest
-                for (int i = 0; i < properties.Count - 1; i++)
-                {
-                    if (properties[i].Property.Equals(properties[i + 1].Property))
-                    {
-                        cachedSort.FinalCount--;
-                        sorting[i + 1] = new PropertyPosition(
-                            properties[i + 1].Property,
-                            // set it to the previous value, so it'll just overwrite
-                            // this saves us a check and more complex code
-                            sortedPosition: i
-                        );
-
-                        properties.RemoveAt(i + 1);
-
-                        i--;
-                    }
-                }
-            }            
+            SortAndRemoveDuplicates(properties, cachedSort);
 
             for (int i = 0; i < sorting.Count; i++)
             {
@@ -404,6 +384,30 @@ namespace Sparrow.Json
                 }
             }
 
+        }
+
+        private void SortAndRemoveDuplicates(FastList<BlittableJsonDocumentBuilder.PropertyTag> properties, CachedSort cachedSort)
+        {
+            _hasDuplicates = false;
+            properties.Sort(ref _sorter);
+            if (_hasDuplicates == false)
+                return;
+
+            // The comparer orders equal names by descending position, so keep the first one.
+            for (int i = 0; i < properties.Count - 1; i++)
+            {
+                if (properties[i].Property.Equals(properties[i + 1].Property) == false)
+                    continue;
+
+                if (cachedSort != null)
+                {
+                    cachedSort.FinalCount--;
+                    cachedSort.Sorting[i + 1] = new PropertyPosition(properties[i + 1].Property, sortedPosition: i);
+                }
+
+                properties.RemoveAt(i + 1);
+                i--;
+            }
         }
 
         private void UpdatePropertiesSortOrder()
