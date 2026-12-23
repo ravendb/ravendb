@@ -43,6 +43,12 @@ namespace Raven.Server.Integrations.PostgreSQL.Messages
                 var parameterLength = await messageReader.ReadInt32Async(reader, token);
                 len += sizeof(int);
 
+                if (parameterLength < 0)
+                {
+                    parameters.Add(null);
+                    continue;
+                }
+
                 parameters.Add(await messageReader.ReadBytesAsync(reader, parameterLength, token));
                 len += parameterLength;
             }

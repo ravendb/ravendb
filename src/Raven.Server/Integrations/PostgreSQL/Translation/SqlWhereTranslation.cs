@@ -20,6 +20,8 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
     internal sealed record ParsedBetween(IReadOnlyList<string> FieldPath, ParsedValue Lower, ParsedValue Upper) : ParsedWhere;
     internal sealed record ParsedIsNull(IReadOnlyList<string> FieldPath, bool Negated) : ParsedWhere;
 
+    internal sealed record ParsedConstant(bool Value) : ParsedWhere;
+
     internal enum ParsedValueKind { String, Long, Double, Bool, Null, Timestamp, Parameter }
 
     // For the Parameter kind, Raw holds the 1-based PG parameter index (int) from a $N
@@ -27,6 +29,15 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
     internal sealed record ParsedValue(object Raw, ParsedValueKind Kind);
 
     internal enum SqlLikeShape { Equals, StartsWith, EndsWith }
+
+    internal static class RqlNumberLiteral
+    {
+        public static string Format(IFormattable number)
+        {
+            var text = number.ToString(null, CultureInfo.InvariantCulture);
+            return text.AsSpan().ContainsAnyExcept("-0123456789") ? text : text + ".0";
+        }
+    }
 
     // LIKE / ILIKE pattern shapes that map onto an RQL predicate, and readable limitations for the ones
     // that don't. Shared by the translator (which emits the RQL) and UnhandledQueryDiagnoser (which turns
@@ -143,7 +154,20 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (whereNode.NullTest != null)
                 return TryParseNullTest(whereNode.NullTest, outerAliasToStrip, out result);
 
+            if (whereNode.ColumnRef != null)
+                return TryParseBooleanColumn(whereNode, outerAliasToStrip, expected: true, out result);
+
             return false;
+        }
+
+        private static bool TryParseBooleanColumn(Node column, string outerAliasToStrip, bool expected, out ParsedWhere result)
+        {
+            result = null;
+            if (TryExtractFieldPath(column, outerAliasToStrip, out var field) == false)
+                return false;
+
+            result = new ParsedBinary(field, "=", new ParsedValue(expected, ParsedValueKind.Bool));
+            return true;
         }
 
         private static bool TryParseBoolExpr(BoolExpr boolExpr, string outerAliasToStrip, out ParsedWhere result)
@@ -176,6 +200,9 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                     if (boolExpr.Args.Count != 1)
                         return false;
 
+                    if (boolExpr.Args[0]?.ColumnRef != null)
+                        return TryParseBooleanColumn(boolExpr.Args[0], outerAliasToStrip, expected: false, out result);
+
                     if (TryParse(boolExpr.Args[0], outerAliasToStrip, out var child) == false)
                         return false;
 
@@ -206,7 +233,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
                 if (TryExtractScalar(items[1], out var upper) == false)
                     return false;
 
-                result = new ParsedBetween(field, lower, upper);
+                result = new ParsedBetween(field, PromoteIntegerBound(lower), PromoteIntegerBound(upper));
                 return true;
             }
 
@@ -249,15 +276,30 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
             if (IsKnownBinaryOp(op) == false)
                 return false;
 
+            if (TryExtractScalar(aExpr.Lexpr, out var leftConst) && leftConst.Kind != ParsedValueKind.Parameter &&
+                TryExtractScalar(aExpr.Rexpr, out var rightConst) && rightConst.Kind != ParsedValueKind.Parameter &&
+                TryEvaluateConstComparison(leftConst, rightConst, op, out var constResult))
+            {
+                result = new ParsedConstant(constResult);
+                return true;
+            }
+
             if (TryExtractFieldPath(aExpr.Lexpr, outerAliasToStrip, out var leftField) == false)
                 return false;
 
             if (TryExtractScalar(aExpr.Rexpr, out var rightValue) == false)
                 return false;
 
-            result = new ParsedBinary(leftField, op, rightValue);
+            result = new ParsedBinary(leftField, op, PromoteIntegerBound(rightValue));
             return true;
         }
+
+        private const long MaxExactDoubleInteger = 1L << 53;
+
+        private static ParsedValue PromoteIntegerBound(ParsedValue value) =>
+            value.Kind == ParsedValueKind.Long && (long)value.Raw is >= -MaxExactDoubleInteger and <= MaxExactDoubleInteger
+                ? new ParsedValue((double)(long)value.Raw, ParsedValueKind.Double)
+                : value;
 
         private static bool TryParseNullTest(NullTest nullTest, string outerAliasToStrip, out ParsedWhere result)
         {
@@ -280,7 +322,7 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
         private static bool TryExtractFieldPath(Node node, string outerAliasToStrip, out IReadOnlyList<string> path)
         {
             path = null;
-            var fields = node?.ColumnRef?.Fields;
+            var fields = PgSqlAstHelpers.UnwrapTextCastOfColumn(node)?.ColumnRef?.Fields;
             if (fields == null || fields.Count == 0)
                 return false;
 
@@ -411,6 +453,40 @@ namespace Raven.Server.Integrations.PostgreSQL.Translation
 
         private static bool IsKnownBinaryOp(string op) =>
             op is "=" or "!=" or "<>" or "<" or "<=" or ">" or ">=";
+
+        private static bool TryEvaluateConstComparison(ParsedValue left, ParsedValue right, string op, out bool result)
+        {
+            result = false;
+
+            int cmp;
+            if (left.Kind == ParsedValueKind.Long && right.Kind == ParsedValueKind.Long)
+                cmp = ((long)left.Raw).CompareTo((long)right.Raw);
+            else if (IsNumeric(left) && IsNumeric(right))
+                cmp = ToDouble(left).CompareTo(ToDouble(right));
+            else if (left.Kind == ParsedValueKind.Bool && right.Kind == ParsedValueKind.Bool)
+                cmp = ((bool)left.Raw).CompareTo((bool)right.Raw);
+            else if (left.Kind == ParsedValueKind.String && right.Kind == ParsedValueKind.String)
+                cmp = string.CompareOrdinal((string)left.Raw, (string)right.Raw);
+            else
+                return false;
+
+            result = op switch
+            {
+                "="  => cmp == 0,
+                "!=" => cmp != 0,
+                "<>" => cmp != 0,
+                "<"  => cmp < 0,
+                "<=" => cmp <= 0,
+                ">"  => cmp > 0,
+                ">=" => cmp >= 0,
+                _    => false
+            };
+            return true;
+        }
+
+        private static bool IsNumeric(ParsedValue v) => v.Kind is ParsedValueKind.Long or ParsedValueKind.Double;
+
+        private static double ToDouble(ParsedValue v) => v.Kind == ParsedValueKind.Long ? (long)v.Raw : (double)v.Raw;
 
         private static bool IsAExprKind(A_Expr expr, A_Expr_Kind kind) =>
             expr?.Kind == kind;
