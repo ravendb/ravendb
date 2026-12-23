@@ -984,10 +984,22 @@ namespace Voron
                 }
             }
 
+            long allocatedSize, physicalSize;
+            try
+            {
+                using (var tx = ReadTransaction())
+                    (allocatedSize, physicalSize) = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState);
+            }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+            {
+                // this fails on environment shutdown (for example, a replaced index), we report the last state
+                allocatedSize = physicalSize = _currentStateRecord?.DataPagerState?.TotalAllocatedSize ?? 0;
+            }
+
             return new SizeReport
             {
-                DataFilePhysicalSizeInBytes = _currentStateRecord.DataPagerState.TotalPhysicalSpace,
-                DataFileAllocatedSizeInBytes = _currentStateRecord.DataPagerState.TotalAllocatedSize,
+                DataFilePhysicalSizeInBytes = physicalSize,
+                DataFileAllocatedSizeInBytes = allocatedSize,
                 JournalsInBytes = journalsSize,
                 HardLinkedJournalsInBytes = hardLinkedJournalsSize,
                 TempBuffersInBytes = tempBuffers,
@@ -1052,7 +1064,7 @@ namespace Voron
             return generator.Generate(new ReportInput
             {
                 AllocatedSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalAllocatedSize,
-                PhysicalSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalPhysicalSpace,
+                PhysicalSizeInBytes = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState).PhysicalSize,
                 NumberOfAllocatedPages = numberOfAllocatedPages,
                 NumberOfFreePages = numberOfFreePages,
                 NextPageNumber = NextPageNumber,
@@ -1368,7 +1380,7 @@ namespace Voron
             var detailedReportInput = new DetailedReportInput
             {
                 AllocatedSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalAllocatedSize,
-                PhysicalSizeInBytes = tx.LowLevelTransaction.CurrentStateRecord.DataPagerState.TotalPhysicalSpace,
+                PhysicalSizeInBytes = DataPager.GetFileSize(tx.LowLevelTransaction.CurrentStateRecord.DataPagerState).PhysicalSize,
                 NumberOfAllocatedPages = numberOfAllocatedPages,
                 NumberOfFreePages = numberOfFreePages,
                 NextPageNumber = NextPageNumber,
