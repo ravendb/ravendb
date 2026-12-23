@@ -533,6 +533,31 @@ namespace SlowTests.Cluster
             }
         }
 
+        // RavenDB-28498
+        [RavenFact(RavenTestCategory.ClusterTransactions | RavenTestCategory.CompareExchange)]
+        public async Task CanCreateCompareExchangeAgainBeforeTheExpiredOneIsRemoved()
+        {
+            using var server = GetNewServer();
+            using var store = GetDocumentStore(new Options { Server = server });
+            server.ServerStore.Observer.Suspended = true; // the expired value must still be there when it is created again
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var value = session.Advanced.ClusterTransaction.CreateCompareExchangeValue("key", "first");
+                value.Metadata[Constants.Documents.Metadata.Expires] = DateTime.UtcNow.AddMinutes(-5).ToString(DefaultFormat.DateTimeOffsetFormatsToWrite);
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                session.Advanced.ClusterTransaction.CreateCompareExchangeValue("key", "second");
+                await session.SaveChangesAsync();
+            }
+
+            var result = await store.Operations.SendAsync(new GetCompareExchangeValueOperation<string>("key"));
+            Assert.Equal("second", result.Value);
+        }
+
         private static async Task AssertCompareExchanges(Dictionary<string, User> compareExchangesWithExpiration, DocumentStore store, DateTime? expiry = null)
         {
             foreach ((string key, User user) in compareExchangesWithExpiration)
