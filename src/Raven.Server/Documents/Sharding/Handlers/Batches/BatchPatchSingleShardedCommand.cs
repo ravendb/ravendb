@@ -29,7 +29,7 @@ public sealed class BatchPatchSingleShardedCommand : SingleShardedCommand
                 ShardNumber = kvp.Key,
                 BufferedCommand = BufferedCommand,
                 List = list,
-                CommandStream = BufferedCommand.ModifyBatchPatchStream(list),
+                CommandBytes = BufferedCommand.ModifyBatchPatch(list),
                 PositionInResponse = PositionInResponse
             };
         }
