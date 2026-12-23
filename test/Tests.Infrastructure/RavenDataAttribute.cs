@@ -103,15 +103,24 @@ public class RavenDataAttribute : RavenDataAttributeBase
     {
         if (mode.HasFlag(RavenSearchEngineMode.Corax))
         {
-            var coraxOptions = options.Clone();
-            coraxOptions.SearchEngineMode = RavenSearchEngineMode.Corax;
-            coraxOptions.ModifyDatabaseRecord += record =>
+            foreach (var strategy in new[] { null, "FieldSortedScan", "BitmapPipeline" })
             {
-                record.Settings[RavenConfiguration.GetKey(x => x.Indexing.AutoIndexingEngineType)] = "Corax";
-                record.Settings[RavenConfiguration.GetKey(x => x.Indexing.StaticIndexingEngineType)] = "Corax";
-            };
-            coraxOptions.AddToDescription($", {nameof(RavenDataAttribute.SearchEngineMode)} = {nameof(RavenSearchEngineMode.Corax)}");
-            yield return (RavenSearchEngineMode.Corax, coraxOptions);
+                var coraxOptions = options.Clone();
+                coraxOptions.SearchEngineMode = RavenSearchEngineMode.Corax;
+                coraxOptions.ModifyDatabaseRecord += record =>
+                {
+                    record.Settings[RavenConfiguration.GetKey(x => x.Indexing.AutoIndexingEngineType)] = "Corax";
+                    record.Settings[RavenConfiguration.GetKey(x => x.Indexing.StaticIndexingEngineType)] = "Corax";
+                    if (strategy != null)
+                        record.Settings["rvn_corax_strategy"] = strategy;
+                    if (strategy == "BitmapPipeline")
+                        record.Settings["rvn_corax_entry_scan"] = "1";
+                };
+                coraxOptions.AddToDescription($", {nameof(RavenDataAttribute.SearchEngineMode)} = {nameof(RavenSearchEngineMode.Corax)}");
+                if (strategy != null)
+                    coraxOptions.AddToDescription($", Strategy = {strategy}");
+                yield return (RavenSearchEngineMode.Corax, coraxOptions);
+            }
         }
 
         if (mode.HasFlag(RavenSearchEngineMode.Lucene))

@@ -30,6 +30,8 @@ internal static partial class QueryPlanBuilder
             SelectExecutionStrategy(ref ctx);
 
         ExecutionStrategy? forced = TryGetForcedStrategy(ctx.PlanParams.QueryParameters); // $rvn_corax_strategy - user can force exec strategy
+        if (forced is null && Enum.TryParse(ForcedByDatabase(ForceStrategyParameterName), out ExecutionStrategy strategy) && (strategy == ExecutionStrategy.BitmapPipeline || strategy == compiledPlan.Strategy))
+            forced = strategy;
         ExecutionStrategy effective = forced ?? compiledPlan.Strategy;
 
         CoraxSortingStrategy? forcedSort = TryGetForcedSortStrategy(ctx.PlanParams.QueryParameters); //  $rvn_corax_sort - use can force sorting strategy
@@ -102,6 +104,8 @@ internal static partial class QueryPlanBuilder
                 var innerMatch = InstantiateBitmapPipeline(ctx.Plan, ctx.Exec, ctx.PlanParams, ctx.BuilderParams, walkerCtx, wantTimings, token);
                 if (innerMatch is CompiledQueryMatch forcedScanMatch)
                     forcedScanMatch.ForcedEntryScanGate = TryGetForcedEntryScanGate(ctx.PlanParams.QueryParameters); // $rvn_corax_entry_scan
+                if (innerMatch is CompiledQueryMatch { ForcedEntryScanGate: QueryPrimitives.EntryScanGateUnset } unforcedMatch && int.TryParse(ForcedByDatabase(ForceEntryScanParameterName), out int gate))
+                    unforcedMatch.ForcedEntryScanGate = gate;
                 // no ordering or already streams its results in right order — return the match as is.
                 if (ctx.OrderByFields == null || ctx.Exec.VectorPostFilterProvidesScoreOrder) 
                     return (innerMatch, innerMatch);
@@ -110,6 +114,9 @@ internal static partial class QueryPlanBuilder
                 return (ApplyForcedSort(OrderBy(ctx.BuilderParams, innerMatch, ctx.OrderByFields), forcedSort), innerMatch);
             }
         }
+
+        // set by RavenDataAttribute; a query that reads its plan stays as it is
+        string ForcedByDatabase(string name) => wantTimings ? null : planParams.Index?.DocumentDatabase?.Configuration.GetSetting(name);
 
         static void SelectExecutionStrategy(ref InstantiateContext ctx)
         {
