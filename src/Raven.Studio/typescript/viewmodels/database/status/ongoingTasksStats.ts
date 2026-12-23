@@ -2037,7 +2037,7 @@ class ongoingTasksStats extends shardViewModelBase {
         if (currentDatum !== itemInfo) {
             let tooltipHtml = `<div class="tooltip-header"> ${itemInfo.title} </div>`;
             tooltipHtml += `<div class="tooltip-li">Duration: <div class="value">${generalUtils.formatMillis(itemInfo.duration)} </div></div>`;
-            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${itemInfo.clientUri} </div></div>`;
+            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${generalUtils.escapeHtml(itemInfo.clientUri)} </div></div>`;
             this.handleTooltip(itemInfo, x, y, tooltipHtml);
         }
     }
@@ -2048,13 +2048,13 @@ class ongoingTasksStats extends shardViewModelBase {
         if (currentDatum !== itemInfo) {
             let tooltipHtml = `<div class="tooltip-header"> ${itemInfo.title} </div>`;
             tooltipHtml += `<div class="tooltip-li">Duration: <div class="value">${generalUtils.formatMillis(itemInfo.duration)} </div></div>`;
-            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${itemInfo.clientUri} </div></div>`;
+            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${generalUtils.escapeHtml(itemInfo.clientUri)} </div></div>`;
             tooltipHtml += `<div class="tooltip-li">Strategy: <div class="value">${itemInfo.strategy} </div></div>`;
             tooltipHtml += `<div class="tooltip-li">Number of batches acknowledged: <div class="value">${itemInfo.batchCount.toLocaleString()} </div></div>`;
             tooltipHtml += `<div class="tooltip-li">Size of all batches: <div class="value">${generalUtils.formatBytesToSize(itemInfo.totalBatchSize)} </div></div>`;
             
             if (itemInfo.exceptionText) {
-                tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.trimMessage(itemInfo.exceptionText, 1024)}</div>${ongoingTasksStats.showDetailsButton}</div>`;
+                tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.escapeHtml(generalUtils.trimMessage(itemInfo.exceptionText, 1024))}</div>${ongoingTasksStats.showDetailsButton}</div>`;
             }
             
             this.handleTooltip(itemInfo, x, y, tooltipHtml, itemInfo.exceptionText);
@@ -2066,9 +2066,9 @@ class ongoingTasksStats extends shardViewModelBase {
 
         if (currentDatum !== itemInfo) {
             let tooltipHtml = `<div class="tooltip-header">  ${itemInfo.title} </div>`;
-            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${itemInfo.clientUri} </div></div>`;
+            tooltipHtml += `<div class="tooltip-li">Client URI: <div class="value">${generalUtils.escapeHtml(itemInfo.clientUri)} </div></div>`;
             tooltipHtml += `<div class="tooltip-li">Strategy: <div class="value">${itemInfo.strategy} </div></div>`;
-            tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.trimMessage(itemInfo.exceptionText, 1024)} </div>${ongoingTasksStats.showDetailsButton}</div>`;
+            tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.escapeHtml(generalUtils.trimMessage(itemInfo.exceptionText, 1024))} </div>${ongoingTasksStats.showDetailsButton}</div>`;
             this.handleTooltip(itemInfo, x, y, tooltipHtml, itemInfo.exceptionText);
         }
     }
@@ -2188,7 +2188,7 @@ class ongoingTasksStats extends shardViewModelBase {
                         tooltipHtml += `<div class="tooltip-li">Included Time Series entries: <div class="value">${elementWithData.NumberOfIncludedTimeSeriesEntries.toLocaleString()} (size: ${generalUtils.formatBytesToSize(elementWithData.SizeOfIncludedTimeSeriesInBytes)})</div></div>`;
 
                         if (elementWithData.Exception) {
-                            tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.trimMessage(elementWithData.Exception, 1024)} </div></div>`;
+                            tooltipHtml += `<div class="tooltip-li">Message: <div class="value">${generalUtils.escapeHtml(generalUtils.trimMessage(elementWithData.Exception, 1024))} </div></div>`;
                             details = elementWithData.Exception;
                         }
                     }
@@ -2205,7 +2205,7 @@ class ongoingTasksStats extends shardViewModelBase {
                     if (baseElement.Errors) {
                         tooltipHtml += `<div class="tooltip-header text-danger">Errors:</div>`;
                         baseElement.Errors.forEach(err => 
-                            tooltipHtml += `<div class="tooltip-li">Errors: <div class="value">${generalUtils.trimMessage(err.Error, 1024)} </div></div>`);
+                            tooltipHtml += `<div class="tooltip-li">Errors: <div class="value">${generalUtils.escapeHtml(generalUtils.trimMessage(err.Error, 1024))} </div></div>`);
                         
                         details = baseElement.Errors.map(x => x.Timestamp + ": " + x.Error).join("\r\n");
                     }

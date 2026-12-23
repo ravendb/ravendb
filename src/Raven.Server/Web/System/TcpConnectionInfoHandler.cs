@@ -89,6 +89,10 @@ namespace Raven.Server.Web.System
                 throw new NodeIsPassiveException($"Can't fetch Tcp info from a passive node in url {this.HttpContext.Request.GetFullUrl()}");
             }
 
+            // authenticate before looking at the database, so an unauthorized caller can't tell whether it exists or make us load it (RavenDB-28279)
+            if (await AuthenticateAsync(HttpContext, ServerStore, database, remoteTask) == false)
+                return;
+
             if (ServerStore.IdleDatabases.TryGetValue(database, out _) && tag == ReplicationLoader.PullReplicationAsSinkTag)
             {
                 throw new DatabaseIdleException($"Cannot GetRemoteTaskTcp for PullReplicationAsSink connection because database '{database}' currently is idle.");
@@ -109,9 +113,6 @@ namespace Raven.Server.Web.System
                         throw new InvalidOperationException("Unexpected " + nameof(DatabasesLandlord.DatabaseSearchResult));
                 }
             }
-
-            if (await AuthenticateAsync(HttpContext, ServerStore, database, remoteTask) == false)
-                return;
 
             using (ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
             await using (var writer = new AsyncBlittableJsonTextWriter(context, ResponseBodyStream()))

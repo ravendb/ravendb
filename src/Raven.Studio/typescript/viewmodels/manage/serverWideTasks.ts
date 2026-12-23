@@ -9,6 +9,7 @@ import ongoingTaskListModel = require("models/database/tasks/ongoingTaskListMode
 import deleteServerWideTaskCommand = require("commands/serverWide/tasks/deleteServerWideTaskCommand");
 import toggleServerWideTaskCommand = require("commands/serverWide/tasks/toggleServerWideTaskCommand");
 import createServerWideTask = require("viewmodels/manage/createServerWideTask");
+import generalUtils = require("common/generalUtils");
 
 class serverWideTasks extends viewModelBase {
 
@@ -102,7 +103,7 @@ class serverWideTasks extends viewModelBase {
 
     confirmEnableServerWideTask(model: ongoingTaskModel) {
         this.confirmationMessage("Enable Server-Wide Task", 
-            `You're enabling Server-Wide ${model.taskType()} task:<br><strong>${model.taskName()}</strong>`, {
+            `You're enabling Server-Wide ${model.taskType()} task:<br><strong>${generalUtils.escapeHtml(model.taskName())}</strong>`, {
             buttons: ["Cancel", "Enable"], 
             html: true
         })
@@ -118,7 +119,7 @@ class serverWideTasks extends viewModelBase {
 
     confirmDisableServerWideTask(model: ongoingTaskModel) {
         this.confirmationMessage("Disable Server-Wide Task",
-            `You're disabling Server-Wide ${model.taskType()} task:<br><strong>${model.taskName()}</strong>`, {
+            `You're disabling Server-Wide ${model.taskType()} task:<br><strong>${generalUtils.escapeHtml(model.taskName())}</strong>`, {
             buttons: ["Cancel", "Disable"],
             html: true
         })
