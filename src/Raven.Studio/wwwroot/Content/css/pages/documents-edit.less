@@ -1,12 +1,3 @@
-
-.fullScreen {
-    .edit-document {
-        .left-editor {
-            transform: none !important; // get rid of transform in fullscreen mode, as position fixed, does't work with transform    
-        }
-    }
-}
-
 .edit-document {
     display: flex;
     .absolute-fill;
@@ -24,6 +15,20 @@
     .editors-container {
         z-index: 0;
         overflow-x: hidden;
+
+        &:has(.fullScreen-editor) {
+            z-index: auto;
+
+            // the transform on .left-editor would confine the position: fixed editor to its half of the view
+            .left-editor {
+                display: contents;
+            }
+        }
+
+        // above the navbar, but below the dialogs opened with keyboard shortcuts
+        .fullScreen-editor {
+            z-index: @zindex-modal-background;
+        }
 
         .right-editor {
             left: 0;
