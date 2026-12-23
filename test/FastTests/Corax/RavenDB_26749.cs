@@ -386,7 +386,7 @@ public class RavenDB_26749 : RavenTestBase
     // drop the doc. The cache-key fold forces a re-plan to the looping IL, which walks both terms and matches.
     // The dangerous case: a wrong plan here silently returns incomplete results rather than throwing.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task ResidualScan_FieldFlipsToMultiValued_StillMatchesViaSecondTerm(Options options)
     {
         using var store = GetDocumentStore(options);

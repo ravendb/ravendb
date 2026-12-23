@@ -248,7 +248,7 @@ public class RavenDB_25281_KnownTotalAndMultiValuedSortTests : RavenTestBase
     // must drive the compound tree walk (CompoundSortedScan / DirectScan), NOT bitmap pipeline + SortingMatch.
     // Also checks the rows are correct, in ascending sort order.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task EqualityDrivenCompoundSort_UsesCompoundSortedScan(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -309,7 +309,7 @@ public class RavenDB_25281_KnownTotalAndMultiValuedSortTests : RavenTestBase
     // Backward), not the bitmap pipeline. The backward StartsWith provider seeks to successor(prefix) (end of the
     // field1 block) and walks down. Verifies plan, descending order, and paging.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task DescendingEqualityDrivenCompoundSort_UsesBackwardCompoundSortedScan(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -380,7 +380,7 @@ public class RavenDB_25281_KnownTotalAndMultiValuedSortTests : RavenTestBase
     // must resolve TotalResults from the driving term's cardinality and stop at the page, not drain the whole
     // driving set to count it, even under statistics.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task EqualityDrivenCompoundSort_ResolvesKnownTotalAndEarlyExitsUnderStatistics(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -433,7 +433,7 @@ public class RavenDB_25281_KnownTotalAndMultiValuedSortTests : RavenTestBase
     // would wrap the scan in a SortingMatch that drains and re-sorts already-ordered output). On a sorted scan
     // the hint is a no-op; it only matters where a real SortingMatch exists (bitmap pipeline).
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task EqualityDrivenCompoundSort_WithIndexOrderStreamingHint_StillElidesAndEarlyExits(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -734,7 +734,7 @@ public class RavenDB_25281_KnownTotalAndMultiValuedSortTests : RavenTestBase
     // CoraxOrderPreservingCompoundNumericEncoding or higher) encode signed longs order-preserving, so the
     // CompoundSortedScan walk/range over a field with negative values is correct. Cross-engine pins it to Lucene.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.All, ForceCoraxStrategies = false)]
     public async Task CompoundSort_NegativeNumericValues_OrderedCorrectly(Options options)
     {
         using var store = GetDocumentStore(options);

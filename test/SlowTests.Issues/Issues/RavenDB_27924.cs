@@ -17,7 +17,7 @@ public class RavenDB_27924 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void TotalsTakenWithoutReadingEqualTheEntriesRead(Options options)
     {
         using var store = GetDocumentStore(options);
