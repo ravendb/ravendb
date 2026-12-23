@@ -361,7 +361,7 @@ public class LimitEarlyExitTests(ITestOutputHelper output) : RavenTestBase(outpu
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task FullScanOrderByReportsExactTotalFromPostingCount(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -391,7 +391,7 @@ public class LimitEarlyExitTests(ITestOutputHelper output) : RavenTestBase(outpu
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task RangeDrivingOrderByReportsExactTotalFromPostingCount(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -422,7 +422,7 @@ public class LimitEarlyExitTests(ITestOutputHelper output) : RavenTestBase(outpu
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task FullScanOrderByStringWithNullsReportsExactTotalIncludingNulls(Options options)
     {
         using var store = GetDocumentStore(options);

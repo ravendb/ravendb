@@ -137,7 +137,7 @@ public class DirectScanResidualTests : RavenTestBase
     // Proves the direct-scan path is actually exercised (not silently demoted to a bitmap sort) so the
     // two correctness tests above are guarding the intended code. Corax-only: Lucene has no DirectScan.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task DirectScanResidual_PlanUsesDirectScan(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -185,7 +185,7 @@ public class DirectScanResidualTests : RavenTestBase
     // This pins the contrast: the SAME query picks DirectScan without statistics (page-bounded, a few entries)
     // and the bitmap pipeline with statistics (no stored-entry read per scanned entry), returning identical rows.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task DirectScanResidual_StatisticsRequested_RejectsFullTreeScan(Options options)
     {
         using var store = GetDocumentStore(options);

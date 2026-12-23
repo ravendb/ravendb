@@ -111,7 +111,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void DirectScanIsStillUsedWhenTheSortFieldIsHomogeneous(Options options)
     {
         using (var store = GetDocumentStore(options))
@@ -147,7 +147,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void DirectScanIsStillUsedWhenTheSortFieldIsAllStrings(Options options)
     {
         using (var store = GetDocumentStore(options))
@@ -672,7 +672,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void AnIndexWithDynamicFieldsThatRecordsTheMarkerPerEntryKeepsTheOrderByOptimizations(Options options)
     {
         using var store = GetDocumentStore(options);

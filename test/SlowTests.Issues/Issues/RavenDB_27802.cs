@@ -712,7 +712,7 @@ public class RavenDB_27802 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void TwoKeyWalkTruncatesAGroupAmongTheEntriesThatPassTheResidual(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -766,7 +766,7 @@ public class RavenDB_27802 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void TwoKeyCostGatePricesTheGroupsTheWalkReaches(Options options)
     {
         var index = new IndexDefinition { Name = "Products/ByCatPrice", Maps = { "from p in docs.Products select new { p.Cat, p.Rank, p.Price, p.Grp, p.Tier }" } };
