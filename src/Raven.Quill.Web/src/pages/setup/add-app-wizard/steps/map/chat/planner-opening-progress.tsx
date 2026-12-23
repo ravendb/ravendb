@@ -9,8 +9,8 @@ import {
     PendingIcon,
     PlannerWorkingActivity,
     WorkingIcon,
-} from "@/pages/setup/add-app-wizard/steps/map/chat/planner-activity-parts";
-import { PlannerMessage } from "@/pages/setup/add-app-wizard/steps/map/chat/planner-message";
+} from "@/pages/setup/planner/chat/planner-activity-parts";
+import { PlannerMessage } from "@/pages/setup/planner/chat/planner-message";
 import { PlannerSelectedTables } from "@/pages/setup/add-app-wizard/steps/map/chat/planner-selected-tables";
 import { usePlannerWorkspace } from "@/pages/setup/add-app-wizard/steps/map/planner-workspace-context";
 import type { PlannerReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";

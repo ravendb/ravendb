@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircleX, CornerDownRight, Link, Table, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CornerDownRight, Link, Table, TriangleAlert, type LucideIcon } from "lucide-react";
 import { StatusIndicator, type StatusTone } from "@/components/data/status-indicator";
 import { Alert, AlertDescription } from "@/components/shadcn/ui/alert";
 import { Badge } from "@/components/shadcn/ui/badge";
@@ -54,23 +54,6 @@ export function PlanStatusBadge({ collection, className }: { collection: PlanCol
             label={collection.retryErrors.length > 0 ? "Retrying" : PLAN_STATE_LABELS[collection.state]}
             className={className}
         />
-    );
-}
-
-export function PlanProblems({ problems, className }: { problems: string[]; className?: string }) {
-    if (problems.length === 0) {
-        return null;
-    }
-
-    return (
-        <ul className={cn("flex flex-col gap-1.5 rounded-md bg-badge-destructive-bg px-2.5 py-2", className)}>
-            {problems.map((problem, index) => (
-                <li key={index} className="flex items-start gap-2">
-                    <CircleX className="mt-0.5 size-3.5 shrink-0 text-badge-destructive-fg" aria-hidden="true" />
-                    <Text as="span">{problem}</Text>
-                </li>
-            ))}
-        </ul>
     );
 }
 

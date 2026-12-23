@@ -1,13 +1,9 @@
-import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/shadcn/ui/button";
-import { Spinner } from "@/components/shadcn/ui/spinner";
-import { Text } from "@/components/typography";
-import { formatCount } from "@/lib/format";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import { tablesSchema } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import { mapDtoTableToForm } from "@/pages/setup/add-app-wizard/steps/map-tables/map-tables-dto";
-import { PlanProblems, PlanWarning } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
+import { PlanWarning } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
 import { usePlannerWorkspace } from "@/pages/setup/add-app-wizard/steps/map/planner-workspace-context";
 import { WHOLE_PLAN_ISSUES } from "@/pages/setup/add-app-wizard/steps/map/session/planner-edits";
 import {
@@ -15,6 +11,8 @@ import {
     selectUnsavedCount,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import { usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
+import { PlannerEditsDisabledNote, PlannerUnsavedBar } from "@/pages/setup/planner/planner-unsaved-bar";
+import { PlannerProblems } from "@/pages/setup/planner/planner-problems";
 
 export function PlannerUnsavedChanges() {
     const { isBusy } = usePlannerWorkspace();
@@ -62,44 +60,25 @@ export function PlannerUnsavedChanges() {
     }
 
     return (
-        <div role="status" className="flex flex-col gap-3 rounded-lg border border-primary/50 bg-primary/8 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-                <div className="flex min-w-0 flex-[1_1_15rem] flex-col">
-                    <Text as="span" variant="label">
-                        You have {formatCount(unsavedCount, "unsaved change")}
-                    </Text>
-                    <Text as="span" variant="muted">
-                        {isWorking
-                            ? "Save once the conversation is done; the planner is working on the plan."
-                            : "Nothing reaches the plan until you save."}
-                    </Text>
-                </div>
-                <div className="flex gap-2">
-                    <Button variant="outline" disabled={isSaving} onClick={discardPlannerEdits}>
-                        Discard
-                    </Button>
-                    <Button disabled={isSaving || isWorking || isBusy} onClick={save}>
-                        {isSaving && <Spinner />}
-                        Save plan
-                    </Button>
-                </div>
-            </div>
-            {planIssues && <PlanProblems problems={planIssues.map((issue) => issue.message)} />}
-        </div>
+        <PlannerUnsavedBar
+            unsavedCount={unsavedCount}
+            note={
+                isWorking
+                    ? "Save once the conversation is done; the planner is working on the plan."
+                    : "Nothing reaches the plan until you save."
+            }
+            isSaving={isSaving}
+            isSaveDisabled={isWorking || isBusy}
+            onDiscard={discardPlannerEdits}
+            onSave={save}
+        >
+            {planIssues && <PlannerProblems problems={planIssues.map((issue) => issue.message)} />}
+        </PlannerUnsavedBar>
     );
 }
 
 export function EditsDisabledNote() {
     const isWorking = useSetupWizardStore(selectIsAnyChatWorking);
 
-    if (!isWorking) {
-        return null;
-    }
-
-    return (
-        <Text variant="caption" className="flex items-center gap-1.5">
-            <Pencil className="size-3" aria-hidden="true" />
-            Manual edits are off while a conversation is working.
-        </Text>
-    );
+    return isWorking ? <PlannerEditsDisabledNote /> : null;
 }

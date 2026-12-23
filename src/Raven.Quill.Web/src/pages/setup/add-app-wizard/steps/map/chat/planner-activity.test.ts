@@ -9,8 +9,8 @@ import {
     getTurnOutcomes,
     hasActivityToShow,
 } from "@/pages/setup/add-app-wizard/steps/map/chat/planner-activity";
-import { createReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
 import type { PlannerActivity, PlannerReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { createReplyTurn } from "@/pages/setup/planner/session/planner-turns";
 
 function turn(activity: PlannerActivity[], status: PlannerReplyTurn["status"] = "done") {
     return { ...createReplyTurn(false), activity, status };

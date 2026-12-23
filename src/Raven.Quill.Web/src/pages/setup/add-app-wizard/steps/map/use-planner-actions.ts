@@ -4,12 +4,12 @@ import { usePlannerWorkspace } from "@/pages/setup/add-app-wizard/steps/map/plan
 import type { PlanArea, PlanCollection } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
 import { composeFixCollectionPrompt } from "@/pages/setup/add-app-wizard/steps/map/session/planner-prompts";
 import {
-    getChatPhase,
     PLAN_VIEW,
     selectHasUnsavedEdits,
     selectWorkingChat,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import { usePlannerSession } from "@/pages/setup/add-app-wizard/steps/map/session/use-planner-session";
+import { getChatPhase } from "@/pages/setup/planner/session/planner-turns";
 
 export function usePlannerActions() {
     const session = usePlannerSession();

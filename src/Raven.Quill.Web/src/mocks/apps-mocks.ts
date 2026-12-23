@@ -1,12 +1,12 @@
 import { delay, http, HttpResponse, ws } from "msw";
 import { MS_IN } from "@/lib/time";
 import type {
+    AiAgentConfiguration,
     AiConnectionString,
     AppCdcConfigurationResponse,
     AppResponse,
     CdcError,
     ProvisionAgentResponse,
-    SuggestAgentResponse,
 } from "@/api/generated/server-api";
 import type { AgentStreamEvent } from "@/api/custom-services/agent-stream";
 import type { CdcLiveRawFrame } from "@/pages/apps/use-cdc-live-performance";
@@ -55,14 +55,6 @@ export const appsMocks = {
             });
 
             return new HttpResponse(stream, { headers: { "Content-Type": "application/x-ndjson" } });
-        }),
-    suggestAgent: (suggestion: SuggestAgentResponse = sampleAgentSuggestion) =>
-        apiHttp.post("/api/apps/{slug}/suggest/agent", ({ response }) => response(200).json(suggestion)),
-    /** Never answers, so the create step stays in its "suggesting" state. */
-    suggestAgentPending: () =>
-        apiHttp.post("/api/apps/{slug}/suggest/agent", async ({ response }) => {
-            await delay("infinite");
-            return response(200).json(sampleAgentSuggestion);
         }),
     aiConnectionStringsList: (connectionStrings: AiConnectionString[] = samplePropagatedConnectionStrings) =>
         apiHttp.get("/api/apps/{slug}/connection-strings", ({ response }) => response(200).json(connectionStrings)),
@@ -153,82 +145,20 @@ export function sampleCdcProgressFrame(): CdcLiveRawFrame {
     };
 }
 
-export const sampleAgentSuggestion: SuggestAgentResponse = {
-    configurations: [
+export const sampleAgentConfiguration: AiAgentConfiguration = {
+    identifier: "sales-assistant",
+    name: "Sales assistant",
+    connectionStringName: "openai-chat",
+    systemPrompt: "You help customers of the Demo Shop find products and check their orders.",
+    sampleObject: JSON.stringify({ reply: "A helpful answer to the customer's question." }, null, 4),
+    queries: [
         {
-            identifier: "sales-assistant",
-            name: "Sales assistant",
-            connectionStringName: "openai-chat",
-            systemPrompt: "You help customers of the Demo Shop find products and check their orders.",
-            sampleObject: JSON.stringify(
-                {
-                    reply: "A helpful answer to the customer's question.",
-                    relatedProducts: "Up to three product names worth suggesting.",
-                },
-                null,
-                4,
-            ),
-            queries: [
-                {
-                    name: "search-products",
-                    description: "Search products by name.",
-                    query: "from Products where search(Name, $searchTerm)",
-                },
-            ],
-            parameters: [{ name: "customerId", description: "Id of the signed-in customer." }],
-        },
-        {
-            identifier: "order-tracker",
-            name: "Order tracker",
-            connectionStringName: "openai-chat",
-            systemPrompt: "You answer questions about the status, contents, and shipping of a customer's orders.",
-            sampleObject: JSON.stringify(
-                {
-                    reply: "A summary of the order status.",
-                    estimatedDelivery: "Expected delivery date, if known.",
-                },
-                null,
-                4,
-            ),
-            queries: [
-                {
-                    name: "recent-orders",
-                    description: "List the customer's most recent orders.",
-                    query: "from Orders where CustomerId == $customerId order by OrderedAt desc limit 5",
-                },
-                {
-                    name: "order-details",
-                    description: "Load a single order with its lines.",
-                    query: "from Orders where id() == $orderId",
-                },
-            ],
-            parameters: [{ name: "customerId", description: "Id of the signed-in customer." }],
-        },
-        {
-            identifier: "inventory-analyst",
-            name: "Inventory analyst",
-            connectionStringName: "openai-chat",
-            systemPrompt: "You help the shop staff spot low stock and summarize how products are selling.",
-            sampleObject: JSON.stringify(
-                {
-                    reply: "An analysis of the requested products or stock levels.",
-                    lowStockProducts: "Product names that need restocking soon.",
-                },
-                null,
-                4,
-            ),
-            queries: [
-                {
-                    name: "low-stock",
-                    description: "Find products running low on stock.",
-                    query: "from Products where UnitsInStock < $threshold order by UnitsInStock",
-                },
-            ],
-            parameters: [],
+            name: "search-products",
+            description: "Search products by name.",
+            query: "from Products where search(Name, $searchTerm)",
         },
     ],
-    rationale: ["The database contains products and orders, so a shopping assistant fits well."],
-    status: "Success",
+    parameters: [{ name: "customerId", description: "Id of the signed-in customer." }],
 };
 
 export const sampleAgentTestEvents: AgentStreamEvent[] = [

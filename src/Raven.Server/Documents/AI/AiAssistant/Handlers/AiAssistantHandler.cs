@@ -59,6 +59,48 @@ public class AiAssistantHandler : ServerRequestHandler
             await processor.ExecuteAsync();
     }
 
+    [RavenAction("/assistant/ai-agent-planner/proposal/start", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerProposalStart()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/proposal/start"))
+            await processor.ExecuteAsync();
+    }
+
+    [RavenAction("/assistant/ai-agent-planner/proposal/ask", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerProposalAsk()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/proposal/ask"))
+            await processor.ExecuteAsync();
+    }
+
+    [RavenAction("/assistant/ai-agent-planner/agent/start", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerAgentStart()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/agent/start"))
+            await processor.ExecuteAsync();
+    }
+
+    [RavenAction("/assistant/ai-agent-planner/agent/ask", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerAgentAsk()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/agent/ask"))
+            await processor.ExecuteAsync();
+    }
+
+    [RavenAction("/assistant/ai-agent-planner/plan/get", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerPlanGet()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/plan/get"))
+            await processor.ExecuteAsync();
+    }
+
+    [RavenAction("/assistant/ai-agent-planner/plan/save", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
+    public async Task AiAgentPlannerPlanSave()
+    {
+        using (var processor = new AiAssistantMigrationProcessor(this, "/api/v1/ai/quill/ai-agent-planner/plan/save"))
+            await processor.ExecuteAsync();
+    }
+
     [RavenAction("/assistant/give-consent", "POST", AuthorizationStatus.ValidUser, EndpointType.Read)]
     public async Task GiveConsent()
     {

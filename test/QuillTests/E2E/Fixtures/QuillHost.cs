@@ -197,10 +197,6 @@ public sealed class QuillHost : IAsyncDisposable
     public Task DeleteAgentAsync(string slug, string agentId) =>
         QuillHttp.DeleteAsync(Client, QuillRoutes.Agent(slug, agentId));
 
-    /// A non-success AI status still returns HTTP 200 with the status on the payload.
-    public Task<SuggestAgentResponse> SuggestAgentAsync(string slug, SuggestAgentRequest body) =>
-        QuillHttp.PostAsync<SuggestAgentResponse>(Client, QuillRoutes.SuggestAgent(slug), body);
-
     public Task<ProvisionChannelResponse> ProvisionChannelAsync(string slug, ProvisionChannelRequest body) =>
         QuillHttp.PostAsync<ProvisionChannelResponse>(Client, QuillRoutes.SetupChannel(slug), body);
 

@@ -12,6 +12,7 @@ type FormCardSwitchProps<TFieldValues extends FieldValues, TName extends FieldPa
     disabled?: boolean;
     title: ReactNode;
     description: ReactNode;
+    afterChange?: (isChecked: boolean) => void;
 };
 
 export function FormCardSwitch<TFieldValues extends FieldValues, TName extends FieldPath<TFieldValues>>({
@@ -22,6 +23,7 @@ export function FormCardSwitch<TFieldValues extends FieldValues, TName extends F
     title,
     description,
     name,
+    afterChange,
 }: FormCardSwitchProps<TFieldValues, TName>) {
     const generatedId = useId();
     const {
@@ -44,7 +46,10 @@ export function FormCardSwitch<TFieldValues extends FieldValues, TName extends F
                 <Switch
                     id={generatedId}
                     checked={!!value}
-                    onCheckedChange={onChange}
+                    onCheckedChange={(isChecked) => {
+                        onChange(isChecked);
+                        afterChange?.(isChecked);
+                    }}
                     disabled={disabled || formState.isSubmitting}
                     aria-invalid={invalid}
                 />

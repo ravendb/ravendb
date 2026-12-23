@@ -102,12 +102,12 @@ public abstract class QuillTestBase : RavenTestBase
     }
 
 
-    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null)
+    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null, CdcSinkConfiguration? cdc = null)
     {
         var slug = "app-" + Guid.NewGuid().ToString("N");
         host ??= Host;
 
-        var cdc = AiHelperSamples.BuildCdcConfig();
+        cdc ??= AiHelperSamples.BuildCdcConfig();
         cdc.Name = $"{slug}-cdc";
         cdc.SkipInitialLoad = true;
 

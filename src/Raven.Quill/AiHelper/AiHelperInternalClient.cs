@@ -1,8 +1,6 @@
 ﻿using System.Net;
 using System.Text;
 using Raven.Client.Documents;
-using Raven.Client.Documents.Operations.AI.Agents;
-using Raven.Client.Documents.Operations.CdcSink;
 using Microsoft.Extensions.Logging;
 using Raven.Server.ServerWide;
 using Sparrow.Json;
@@ -21,34 +19,6 @@ public sealed class AiHelperInternalClient(
     private const string CheckConsentPath = "/assistant/check-consent";
 
     private const string GiveConsentPath = "/assistant/give-consent";
-
-    public async Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct)
-    {
-        var request = new SuggestAiAgentApiRequest
-        {
-            CdcConfig = cdcConfig,
-            CollectionsSample = collectionsSample,
-            Mode = mode,
-            Prompt = prompt,
-        };
-
-        var (transport, content) = await SendAsync(AssistPath, "POST", request, ct);
-        if (transport != AiHelperStatus.Success)
-            return new SuggestAiAgentInternalResult(transport, [], [], 0, 0);
-
-        var wire = await DeserializeAsync<SuggestAiAgentApiResponse>(content, ct);
-        if (wire is null)
-            return new SuggestAiAgentInternalResult(AiHelperStatus.InternalError, [], [], 0, 0);
-
-        var status = ParseStatus(wire.Status);
-        return new SuggestAiAgentInternalResult(
-            status,
-            status == AiHelperStatus.Success ? wire.Configurations ?? [] : [],
-            wire.Rationale ?? [],
-            wire.InputTokenCount,
-            wire.OutputTokenCount);
-    }
 
     public async Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct)
     {
@@ -194,29 +164,4 @@ public sealed class AiHelperInternalClient(
         public string? ConversationId { get; set; }
         public int RavenVersion { get; set; }
     }
-
-    private sealed class SuggestAiAgentApiRequest
-    {
-        public string OperationType { get; set; } = "CdcBasedAgentConfigSetup";
-        public CdcSinkConfiguration CdcConfig { get; set; } = null!;
-        public object? CollectionsSample { get; set; }
-        public string Mode { get; set; } = null!;
-        public string? Prompt { get; set; }
-    }
-
-    private sealed class SuggestAiAgentApiResponse
-    {
-        public string? Status { get; set; }
-        public AiAgentConfiguration[]? Configurations { get; set; }
-        public string[]? Rationale { get; set; }
-        public int InputTokenCount { get; set; }
-        public int OutputTokenCount { get; set; }
-    }
 }
-
-public sealed record SuggestAiAgentInternalResult(
-    AiHelperStatus Status,
-    IReadOnlyList<AiAgentConfiguration> Configurations,
-    IReadOnlyList<string> Rationale,
-    int InputTokenCount,
-    int OutputTokenCount);

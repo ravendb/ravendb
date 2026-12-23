@@ -1,10 +1,12 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/api/api";
 import { ApiState } from "@/components/data/api-state";
 import { EnabledStatus } from "@/components/data/status-indicator";
 import { Button } from "@/components/shadcn/ui/button";
+import { Spinner } from "@/components/shadcn/ui/spinner";
 import { TableCell, TableRow } from "@/components/shadcn/ui/table";
 import { SectionTable, SectionTableSkeleton } from "@/components/table/section-table";
 import { Timestamp } from "@/components/data/timestamp";
@@ -95,13 +97,26 @@ export function AgentsTable({ slug }: { slug: string }) {
     );
 }
 
+/** Every other way into the wizard continues the app's AI Agent plan; this one starts a new plan. */
 export function AddAgentButton({ slug, variant = "default" }: { slug: string; variant?: "default" | "outline" }) {
+    const navigate = useNavigate();
+    const discardPlanMutation = useMutation({
+        mutationFn: () => api.services.aiAgentPlanner.planDiscard(slug),
+        onSuccess: () => navigate(appRoutes.addCapability(slug, "agent")),
+        onError: (error) => {
+            toast.error(error instanceof Error ? error.message : "Could not start a new plan.");
+        },
+    });
+
     return (
-        <Button asChild variant={variant} size="sm">
-            <Link to={appRoutes.addCapability(slug, "agent")}>
-                <Plus className="size-3.5" aria-hidden="true" />
-                Add agent
-            </Link>
+        <Button
+            variant={variant}
+            size="sm"
+            disabled={discardPlanMutation.isPending}
+            onClick={() => discardPlanMutation.mutate()}
+        >
+            {discardPlanMutation.isPending ? <Spinner /> : <Plus className="size-3.5" aria-hidden="true" />}
+            Add agent
         </Button>
     );
 }

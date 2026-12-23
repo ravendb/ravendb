@@ -1,26 +1,12 @@
-import type { ReactNode } from "react";
-import { ArrowRight, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CirclePause } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/shadcn/ui/button";
-import { Spinner } from "@/components/shadcn/ui/spinner";
-import { Text } from "@/components/typography";
 import { formatCount, joinList } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
-import { BuildButton } from "@/pages/setup/add-app-wizard/steps/map/plan/build-button";
+import { PlannerBuildButton } from "@/pages/setup/planner/planner-build-button";
 import { countBuilt, type Plan, type PlanArea } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
-import { getChatPhase, getPendingQuestions } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import { useBuildBlockReason, usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
-
-type StatusTone = "working" | "ask" | "problem" | "next" | "idle" | "done";
-
-const TONE_ICONS: Record<StatusTone, ReactNode> = {
-    working: <Spinner className="text-primary-strong" />,
-    ask: <CircleHelp className="size-4 text-primary-strong" />,
-    problem: <CircleAlert className="size-4 text-badge-destructive-fg" />,
-    next: <CircleDashed className="size-4 text-muted-foreground" />,
-    idle: <CirclePause className="size-4 text-muted-foreground" />,
-    done: <CircleCheck className="size-4 text-badge-success-fg" />,
-};
+import { PlannerStatusLine } from "@/pages/setup/planner/planner-status-line";
+import { getChatPhase, getPendingQuestions } from "@/pages/setup/planner/session/planner-turns";
 
 export function PlanStatusLine({ plan }: { plan: Plan }) {
     const actions = usePlannerActions();
@@ -40,7 +26,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
     const failed = collections.filter((collection) => collection.state === "failed");
     const buildFirst = (area: PlanArea | undefined, isPrimary: boolean) =>
         area && (
-            <BuildButton
+            <PlannerBuildButton
                 label={`Build ${area.name}`}
                 blockReason={buildBlockReason}
                 isPrimary={isPrimary}
@@ -50,9 +36,9 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
 
     if (phase === "working") {
         return hasProposal ? (
-            <StatusLine tone="working" title="Updating the plan" text="The planner is working on the plan." />
+            <PlannerStatusLine tone="working" title="Updating the plan" text="The planner is working on the plan." />
         ) : (
-            <StatusLine
+            <PlannerStatusLine
                 tone="working"
                 title={`Reading ${formatCount(tableCount, "table")}${catalogName ? ` from ${catalogName}` : ""}`}
                 text="The planner reads names, columns, types and keys, never your data. Collections show up here as it suggests them."
@@ -61,14 +47,16 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
     }
 
     if (!hasProposal) {
-        return <StatusLine tone="idle" title="The planner stopped" text="It stopped before it proposed a plan." />;
+        return (
+            <PlannerStatusLine tone="idle" title="The planner stopped" text="It stopped before it proposed a plan." />
+        );
     }
 
     if (phase === "awaitingAnswers") {
         const questionCount = getPendingQuestions(proposalChat).length;
 
         return (
-            <StatusLine
+            <PlannerStatusLine
                 tone="ask"
                 title={
                     questionCount === 1 ? "The planner has a question" : `The planner has ${questionCount} questions`
@@ -86,7 +74,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
 
     if (buildingAreas.length > 0) {
         return (
-            <StatusLine
+            <PlannerStatusLine
                 tone="working"
                 title={`Building ${describeAreas(buildingAreas)}`}
                 text="Open the area to watch it build. Areas build one at a time, so the others wait until it is done."
@@ -98,7 +86,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
         const failedArea = failed[0].area;
 
         return (
-            <StatusLine
+            <PlannerStatusLine
                 tone="problem"
                 title={`${built}, ${joinList(failed.map((collection) => collection.name))} failed`}
                 text={`Fix it in its area, or carry on without it${areasToBuild.length > 0 ? " and build the next area" : ""}. Only built collections go to the app.`}
@@ -117,7 +105,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
 
     if (builtCount === 0) {
         return (
-            <StatusLine
+            <PlannerStatusLine
                 tone="next"
                 title="The plan is ready"
                 text="Build an area to map its collections. Each area builds in its own chat, one area at a time."
@@ -131,7 +119,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
         const pronoun = areasToBuild.length === 1 ? "it" : "them";
 
         return (
-            <StatusLine
+            <PlannerStatusLine
                 tone="next"
                 title={built}
                 text={`${describeAreas(areasToBuild)} ${verb} not built yet. Build ${pronoun}, or create the app without ${pronoun}.`}
@@ -141,7 +129,7 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
     }
 
     return (
-        <StatusLine
+        <PlannerStatusLine
             tone="done"
             title="Ready to create the app"
             text={`${formatCount(builtCount, "collection")} ${builtCount === 1 ? "goes" : "go"} to the app.`}
@@ -151,40 +139,4 @@ export function PlanStatusLine({ plan }: { plan: Plan }) {
 
 function describeAreas(areas: PlanArea[]): string {
     return areas.length <= 2 ? joinList(areas.map((area) => area.name)) : formatCount(areas.length, "area");
-}
-
-function StatusLine({
-    tone,
-    title,
-    text,
-    action,
-}: {
-    tone: StatusTone;
-    title: string;
-    text: string;
-    action?: ReactNode;
-}) {
-    return (
-        <div
-            role="status"
-            className={cn(
-                "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-foreground/5 py-2.5 pr-2.5 pl-3",
-                tone === "problem" && "bg-badge-destructive-bg",
-                tone === "done" && "bg-badge-success-bg",
-            )}
-        >
-            <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-                {TONE_ICONS[tone]}
-            </span>
-            <div className="flex min-w-0 flex-[1_1_15rem] flex-col">
-                <Text as="span" variant="label">
-                    {title}
-                </Text>
-                <Text as="span" variant="muted">
-                    {text}
-                </Text>
-            </div>
-            {action && <div className="flex flex-wrap gap-2">{action}</div>}
-        </div>
-    );
 }

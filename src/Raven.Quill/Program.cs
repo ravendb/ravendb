@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using Polly;
 using Raven.Quill.Agents;
 using Raven.Quill.AiHelper;
+using Raven.Quill.AiHelper.AiAgentPlanner;
 using Raven.Quill.AiHelper.Migration;
 using Raven.Quill.Auth;
 using Raven.Quill.Channels;
@@ -85,24 +86,31 @@ builder.Services.AddOpenApi(options =>
     options.AddSchemaTransformer((schema, context, _) =>
     {
         var type = context.JsonTypeInfo.Type;
-        var polymorphicBase = type.BaseType;
-        while (polymorphicBase is not null && polymorphicBase.GetCustomAttribute<JsonPolymorphicAttribute>() is null)
-            polymorphicBase = polymorphicBase.BaseType;
+        foreach (var polymorphicBase in type.GetInterfaces())
+        {
+            var polymorphic = polymorphicBase.GetCustomAttribute<JsonPolymorphicAttribute>();
+            if (polymorphic is null)
+                continue;
 
-        var derivedType = polymorphicBase?
-            .GetCustomAttributes<JsonDerivedTypeAttribute>()
-            .FirstOrDefault(attribute => attribute.DerivedType == type);
+            var derivedType = polymorphicBase
+                .GetCustomAttributes<JsonDerivedTypeAttribute>()
+                .FirstOrDefault(attribute => attribute.DerivedType == type);
 
-        if (derivedType?.TypeDiscriminator is null)
-            return Task.CompletedTask;
+            if (derivedType?.TypeDiscriminator is null)
+                continue;
 
-        var propertyName = polymorphicBase!.GetCustomAttribute<JsonPolymorphicAttribute>()?.TypeDiscriminatorPropertyName ?? "$type";
-
-        schema.Required ??= new HashSet<string>();
-        schema.Required.Add(propertyName);
+            schema.Required ??= new HashSet<string>();
+            schema.Required.Add(polymorphic.TypeDiscriminatorPropertyName ?? "$type");
+        }
 
         return Task.CompletedTask;
     });
+
+    options.CreateSchemaReferenceId = typeInfo =>
+    {
+        var id = Microsoft.AspNetCore.OpenApi.OpenApiOptions.CreateDefaultSchemaReferenceId(typeInfo);
+        return typeInfo.Type.IsInterface && typeInfo.PolymorphismOptions is not null ? id![1..] : id;
+    };
 });
 
 // Nothing bridges ILogger to NLog - everything Quill logs goes through QuillLogger - so the framework's
@@ -195,9 +203,14 @@ builder.Services.AddHttpClient(WebhookActionExecutor.ClientName,
 builder.Services.AddHttpClient<IAiHelperClient, AiHelperInternalClient>(ConfigureRavenServerClient)
     .ConfigurePrimaryHttpMessageHandler(CreateRavenServerHandler);
 
-builder.Services.AddSingleton<MigrationTurns>();
+builder.Services.AddKeyedSingleton<MigrationTurns>(MigrationService.TurnsKey);
 
 builder.Services.AddHttpClient<MigrationService>(ConfigureRavenServerClient)
+    .ConfigurePrimaryHttpMessageHandler(CreateRavenServerHandler);
+
+builder.Services.AddKeyedSingleton<MigrationTurns>(AiAgentPlannerService.TurnsKey);
+
+builder.Services.AddHttpClient<AiAgentPlannerService>(ConfigureRavenServerClient)
     .ConfigurePrimaryHttpMessageHandler(CreateRavenServerHandler);
 
 builder.Services.AddSingleton<ILicenseClient, LicenseHttpClient>();
@@ -348,6 +361,7 @@ EmbedLinksEndpoints.Map(app);
 AiConnectionStringsEndpoints.Map(app);
 AiModelsEndpoints.Map(app);
 AgentsEndpoints.Map(app);
+AiAgentPlannerEndpoints.Map(app);
 StatsEndpoints.Map(app);
 SettingsEndpoints.Map(app);
 DnsEndpoints.Map(app);

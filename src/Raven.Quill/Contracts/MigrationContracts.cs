@@ -19,10 +19,11 @@ public sealed record MigrationAreaAskRequest(string Slug, string Area, string Pr
 public enum PlannerAgent
 {
     Proposal,
-    Area
+    Area,
+    Agent
 }
 
-public sealed record MigrationStopRequest(string Slug, [property: JsonRequired] PlannerAgent Agent, string? Area = null);
+public sealed record MigrationStopRequest(string Slug, [property: JsonRequired] PlannerAgent Agent, string? Name = null);
 
 public sealed record MigrationPlanGetRequest(string Slug);
 

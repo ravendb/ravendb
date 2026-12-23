@@ -68,6 +68,22 @@ export const sampleAgentConfiguration: AiAgentConfiguration = {
             query: "from Products where search(Name, $searchTerm)",
             parametersSampleObject: "{}",
         },
+        {
+            name: "recent-orders",
+            description: "List the customer's most recent orders.",
+            query: "from Orders where Company == $customerId order by OrderedAt desc limit $count",
+            parametersSchema: JSON.stringify(
+                {
+                    type: "object",
+                    properties: { count: { type: "number", description: "How many orders to list." } },
+                    required: ["count"],
+                    additionalProperties: false,
+                },
+                null,
+                4,
+            ),
+            strict: true,
+        },
     ],
     parameters: [
         {
@@ -86,6 +102,17 @@ export const sampleAgentConfiguration: AiAgentConfiguration = {
         },
     ],
     subAgents: [],
+    maxModelIterationsPerCall: 8,
+    chatTrimming: {
+        tokens: {
+            maxTokensBeforeSummarization: 32768,
+            maxTokensAfterSummarization: 4096,
+            summarizationTaskBeginningPrompt: "Summarize the conversation so far for the agent that continues it.",
+            summarizationTaskEndPrompt: "Write the summary now.",
+            resultPrefix: "Summary of the earlier conversation: ",
+        },
+        history: { historyExpirationInSec: 30 * 24 * 60 * 60 },
+    },
     disabled: false,
 };
 

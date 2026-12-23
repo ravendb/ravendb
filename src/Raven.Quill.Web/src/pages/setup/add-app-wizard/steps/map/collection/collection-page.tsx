@@ -4,8 +4,8 @@ import { Button } from "@/components/shadcn/ui/button";
 import { Heading, Text } from "@/components/typography";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import { CollectionMappingEditor } from "@/pages/setup/add-app-wizard/steps/map/collection/collection-mapping-editor";
-import { PlanProblems, PlanSourceList } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
-import { PlannerBreadcrumb } from "@/pages/setup/add-app-wizard/steps/map/planner-breadcrumb";
+import { PlanSourceList } from "@/pages/setup/add-app-wizard/steps/map/plan/plan-collection-parts";
+import { PlannerBreadcrumb } from "@/pages/setup/planner/planner-breadcrumb";
 import {
     EditsDisabledNote,
     PlannerUnsavedChanges,
@@ -19,6 +19,7 @@ import {
 import { getCollectionSources, type PlanCollection } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
 import { usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
 import { useToggleRemoval } from "@/pages/setup/add-app-wizard/steps/map/use-toggle-removal";
+import { PlannerProblems } from "@/pages/setup/planner/planner-problems";
 
 const NO_ISSUES: never[] = [];
 
@@ -64,7 +65,7 @@ export function CollectionPage({ collection }: { collection: PlanCollection }) {
             <dl className="flex flex-col divide-y border-y">
                 {problems.length > 0 && (
                     <SummaryRow label="Problems">
-                        <PlanProblems problems={problems} />
+                        <PlannerProblems problems={problems} />
                     </SummaryRow>
                 )}
                 {sources.table && (
@@ -158,7 +159,11 @@ function CollectionActions({ collection }: { collection: PlanCollection }) {
                 </Button>
             )}
             <Button variant="outline" disabled={!canEdit} onClick={toggleRemoval}>
-                {isRemoving ? <Undo2 data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}
+                {isRemoving ? (
+                    <Undo2 data-icon="inline-start" />
+                ) : (
+                    <Trash2 data-icon="inline-start" className="text-destructive" />
+                )}
                 {isRemoving ? "Keep in the plan" : "Remove"}
             </Button>
         </div>

@@ -27,35 +27,35 @@ internal static class AgentConfigValidator
 
     /// <summary>
     /// Validates and prepares <paramref name="request"/>'s configuration in place. Returns <c>null</c>
-    /// on success; otherwise the error <see cref="IResult"/> the caller should return.
+    /// on success; otherwise the error the caller should report.
     /// </summary>
-    public static async Task<IResult?> ValidateAndPrepareAsync(
+    public static async Task<ApiErrorResponse?> ValidateAndPrepareAsync(
         IDocumentStore store, string slug, EditAgentRequest? request, CancellationToken ct)
     {
         // STJ uses the param-less ctor, bypassing the 3-arg guards; validate here
         if (request?.Configuration is not { } body)
-            return Results.BadRequest(new ApiErrorResponse("request body is required"));
+            return new ApiErrorResponse("request body is required");
 
         if (string.IsNullOrWhiteSpace(body.Name))
-            return Results.BadRequest(new ApiErrorResponse("name is required"));
+            return new ApiErrorResponse("name is required");
 
         if (string.IsNullOrWhiteSpace(body.SystemPrompt))
-            return Results.BadRequest(new ApiErrorResponse("systemPrompt is required"));
+            return new ApiErrorResponse("systemPrompt is required");
 
         if (string.IsNullOrWhiteSpace(body.ConnectionStringName))
-            return Results.BadRequest(new ApiErrorResponse("connectionStringName is required"));
+            return new ApiErrorResponse("connectionStringName is required");
 
         if (TryValidateActions(body, request.ActionBindings, out var actionErrors) == false)
-            return Results.BadRequest(new ApiErrorResponse(Errors: actionErrors.ToArray()));
+            return new ApiErrorResponse(Errors: actionErrors.ToArray());
 
         if (TryValidateJsonShapes(body, out var shapeErrors) == false)
-            return Results.BadRequest(new ApiErrorResponse(Errors: shapeErrors.ToArray()));
+            return new ApiErrorResponse(Errors: shapeErrors.ToArray());
 
         if (TryPrepareChatTrimming(body, out var trimmingErrors) == false)
-            return Results.BadRequest(new ApiErrorResponse(Errors: trimmingErrors.ToArray()));
+            return new ApiErrorResponse(Errors: trimmingErrors.ToArray());
 
         if (body.SubAgents is { Count: > 0 })
-            return Results.BadRequest(new ApiErrorResponse("subAgents are not supported in demo"));
+            return new ApiErrorResponse("subAgents are not supported in demo");
 
         foreach (var query in body.Queries ?? [])
         {
@@ -66,13 +66,13 @@ internal static class AgentConfigValidator
         if (result.AiConnectionStrings is null ||
             result.AiConnectionStrings.TryGetValue(body.ConnectionStringName, out var aiCs) == false)
         {
-            return Results.BadRequest(new ApiErrorResponse(
-                $"connection string '{body.ConnectionStringName}' not found in app '{slug}'."));
+            return new ApiErrorResponse(
+                $"connection string '{body.ConnectionStringName}' not found in app '{slug}'.");
         }
 
         if (aiCs.ModelType != AiModelType.Chat)
-            return Results.BadRequest(new ApiErrorResponse(
-                $"connection string '{aiCs.Name}' has ModelType={aiCs.ModelType}; agent provisioning requires Chat"));
+            return new ApiErrorResponse(
+                $"connection string '{aiCs.Name}' has ModelType={aiCs.ModelType}; agent provisioning requires Chat");
 
         var provider = aiCs.GetActiveProvider();
         switch (provider)
@@ -83,7 +83,7 @@ internal static class AgentConfigValidator
                 // supported providers
                 break;
             default:
-                return Results.BadRequest(new ApiErrorResponse($"unsupported provider '{provider}'"));
+                return new ApiErrorResponse($"unsupported provider '{provider}'");
         }
 
         body.Disabled = false;

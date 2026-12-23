@@ -24,7 +24,7 @@ internal static class NdjsonStream
 
     private static readonly byte[] Newline = "\n"u8.ToArray();
 
-    public static async Task WriteLineAsync(HttpContext ctx, object payload)
+    public static async Task WriteLineAsync<T>(HttpContext ctx, T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOpts);
         await ctx.Response.Body.WriteAsync(bytes, ctx.RequestAborted);

@@ -6,7 +6,6 @@ import { isEditorMapping, type MapOrigin } from "@/pages/setup/add-app-wizard/st
 import {
     applyPlannerFrame,
     applyStoredPlan,
-    createReplyTurn,
     endPlannerTurn,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
 import {
@@ -17,14 +16,17 @@ import {
     updateChat,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type {
-    PlannerAnswersTurn,
     PlannerChatId,
     PlannerEdit,
     PlannerPromptTurn,
-    PlannerTurnEnding,
     PlannerView,
     SelectedTables,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import {
+    createReplyTurn,
+    type PlannerAnswersTurn,
+    type PlannerTurnEnding,
+} from "@/pages/setup/planner/session/planner-turns";
 
 export type PlannerSessionInput = {
     slug: string;
@@ -245,6 +247,6 @@ function stopTurnOnServer(slug: string | null, chatId: PlannerChatId): Promise<v
     }
 
     return api.services.setup.migrationStop(
-        chatId === null ? { slug, agent: "Proposal" } : { slug, agent: "Area", area: chatId },
+        chatId === null ? { slug, agent: "Proposal" } : { slug, agent: "Area", name: chatId },
     );
 }

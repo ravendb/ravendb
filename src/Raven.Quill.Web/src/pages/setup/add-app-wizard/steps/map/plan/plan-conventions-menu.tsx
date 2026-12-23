@@ -18,9 +18,9 @@ import { composeConventionsPrompt } from "@/pages/setup/add-app-wizard/steps/map
 import {
     selectAreConventionsLocked,
     selectHasUnsavedEdits,
-    type PlannerChatPhase,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import { usePlannerSession } from "@/pages/setup/add-app-wizard/steps/map/session/use-planner-session";
+import type { PlannerChatPhase } from "@/pages/setup/planner/session/planner-turns";
 
 type CaseOption = { value: Exclude<PropertyCase, "Unspecified">; label: string; example: string };
 
