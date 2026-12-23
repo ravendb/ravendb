@@ -25,6 +25,8 @@ namespace Raven.Server.Documents.Indexes.Static.Roslyn
         public HashSet<string> ReferencedCollections => _refCollectionsRetriever.ReferencedCollections;
 
         public bool HasLoadCompareExchangeValue => _compareExchangeReferenceDetector.HasLoadCompareExchangeValue;
+
+        public Dictionary<string, bool> IsLoadVectorPathConstantByField => _vectorFieldRewriter.IsLoadVectorPathConstantByField;
         
         public override SyntaxNode Visit(SyntaxNode node)
         {

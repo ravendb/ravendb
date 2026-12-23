@@ -1,4 +1,4 @@
-import React, { JSX, UIEvent, useEffect, useRef } from "react";
+import React, { JSX, ReactNode, UIEvent, useEffect, useRef } from "react";
 import classNames from "classnames";
 import "./ImportResultModal.scss";
 import Alert from "react-bootstrap/Alert";
@@ -37,6 +37,7 @@ interface ImportResultRow {
 
 interface ImportResultModalProps {
     title?: string;
+    isDocumentsOnly?: boolean;
     progress: ImportProgress | null;
     error?: OperationExceptionResult | null;
     status: OperationStatus;
@@ -44,10 +45,12 @@ interface ImportResultModalProps {
     endTime: Date | null;
     onClose: () => void;
     onAbort?: () => Promise<boolean>;
+    footerActions?: ReactNode;
 }
 
 export default function ImportResultModal({
     title,
+    isDocumentsOnly = false,
     progress,
     error,
     status,
@@ -55,10 +58,11 @@ export default function ImportResultModal({
     endTime,
     onClose,
     onAbort,
+    footerActions,
 }: ImportResultModalProps) {
     const t = useStudioTranslation("importData");
     const commonT = useStudioTranslation("common");
-    const rows = buildRows(progress, t);
+    const rows = buildRows(progress, isDocumentsOnly, t);
     const duration = genUtils.formatAsTimeSpan(moment(endTime ?? undefined).diff(moment(startTime)));
 
     const { value: isDetailsVisible, setTrue: showDetails, toggle: toggleDetails } = useBoolean(false);
@@ -115,7 +119,7 @@ export default function ImportResultModal({
                 </div>
                 <div className="import-result-row">
                     <span className="text-muted">{t("resultModal.status")}</span>
-                    <OperationStatusBadge status={status} />
+                    <OperationStatusBadge status={status} hasErrors={rows.some((row) => row.counts.ErroredCount > 0)} />
                 </div>
                 {status === "InProgress" && progress?.ShardNumber != null && (
                     <Alert variant="info" className="mt-3 mb-0">
@@ -152,29 +156,39 @@ export default function ImportResultModal({
                     </div>
                 </Collapse>
             </Modal.Body>
-            <Modal.Footer>
-                <Button onClick={onClose} variant="link" className="link-muted">
+            <Modal.Footer className="flex-nowrap">
+                <Button onClick={onClose} variant="link" className="link-muted flex-shrink-0">
                     {t("close")}
                 </Button>
                 {onAbort && status === "InProgress" && (
-                    <Button variant="danger" onClick={() => asyncAbort.execute()} disabled={isAbortDisabled}>
+                    <Button
+                        variant="danger"
+                        onClick={() => asyncAbort.execute()}
+                        disabled={isAbortDisabled}
+                        className="flex-shrink-0 text-nowrap"
+                    >
                         <Icon icon="stop" /> {commonT("abort")}
                     </Button>
                 )}
-                <Button variant="secondary" onClick={toggleDetails}>
+                <Button variant="secondary" onClick={toggleDetails} className="flex-shrink-0 text-nowrap">
                     <Icon icon="preview" /> {t("resultModal.details", { context: isDetailsVisible ? "hide" : "show" })}
                 </Button>
+                {footerActions}
             </Modal.Footer>
         </Modal>
     );
 }
 
-function OperationStatusBadge({ status }: { status: OperationStatus }) {
+function OperationStatusBadge({ status, hasErrors }: { status: OperationStatus; hasErrors: boolean }) {
     const t = useStudioTranslation("importData");
 
     switch (status) {
         case "Completed":
-            return (
+            return hasErrors ? (
+                <Badge bg="warning">
+                    <Icon icon="warning" /> {t("resultModal.operationStatus.completedWithErrors")}
+                </Badge>
+            ) : (
                 <Badge bg="success">
                     <Icon icon="check" /> {t("resultModal.operationStatus.completed")}
                 </Badge>
@@ -222,13 +236,25 @@ function ImportResultTableRow({ row, operationStatus }: { row: ImportResultRow; 
     );
 }
 
-function buildRows(progress: ImportProgress | null, t: StudioTranslate<"importData">): ImportResultRow[] {
+function buildRows(
+    progress: ImportProgress | null,
+    isDocumentsOnly: boolean,
+    t: StudioTranslate<"importData">
+): ImportResultRow[] {
     if (!progress) {
         return [];
     }
+    const documentsRow: ImportResultRow = {
+        name: t("resultModal.rows.documents"),
+        isNested: false,
+        counts: progress.Documents,
+    };
+    if (isDocumentsOnly) {
+        return progress.Documents ? [documentsRow] : [];
+    }
     return [
         { name: t("resultModal.rows.databaseRecord"), isNested: false, counts: progress.DatabaseRecord },
-        { name: t("resultModal.rows.documents"), isNested: false, counts: progress.Documents },
+        documentsRow,
         {
             name: t("resultModal.rows.attachments"),
             isNested: true,

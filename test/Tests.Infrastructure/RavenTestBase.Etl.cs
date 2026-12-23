@@ -318,12 +318,16 @@ namespace FastTests
                 if (await etlDone.WaitAsync(timeout) == false)
                 {
                     var loadErrors = (await GetItemLoadErrorsAsync(databaseName, config)).ToList();
+                    var processLoadErrors = (await GetProcessLoadErrorsAsync(databaseName, config)).ToList();
                     var transformationErrors = (await GetItemTransformationErrorsAsync(databaseName, config)).ToList();
 
                     var errorMessage = new StringBuilder("ETL wasn't done.");
 
                     if (loadErrors.Count != 0)
                         errorMessage.Append($"First load error: {loadErrors.First().Error}");
+
+                    if (processLoadErrors.Count != 0)
+                        errorMessage.Append($"First process load error: {processLoadErrors.First().Error}");
                     
                     if (transformationErrors.Count != 0)
                         errorMessage.Append($"First transformation error: {transformationErrors.First().Error}");

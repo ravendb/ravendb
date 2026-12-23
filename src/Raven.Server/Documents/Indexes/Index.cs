@@ -687,6 +687,8 @@ namespace Raven.Server.Documents.Indexes
         public virtual bool HasBoostedFields => false;
         public virtual bool HasVectorFields => false;
 
+        public virtual bool IsLoadVectorPathConstant(string fieldName) => true;
+
         public virtual bool IsMultiMap => false;
 
         public virtual void ResetIsSideBySideAfterReplacement()

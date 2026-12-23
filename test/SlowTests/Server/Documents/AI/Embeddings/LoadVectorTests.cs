@@ -281,6 +281,227 @@ public class LoadVectorTests(ITestOutputHelper output) : EmbeddingsGenerationTes
         AssertEmbeddingsForPath(store, new EmbeddingsGenerationTaskIdentifier(config2.Identifier), new AiConnectionStringIdentifier(connectionString2.Identifier), "Names", ["Jimmy"], id);
     }
 
+    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    public async Task LoadVectorPathIsKnownOnlyWhenItIsConstant()
+    {
+        using var store = GetDocumentStore(new Options { RunInMemory = false });
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { Name = "Name" });
+            session.Store(new Dto { Name = "Names" });
+            session.SaveChanges();
+        }
+
+        await new IndexByName().ExecuteAsync(store);
+        await new IndexByNameJs().ExecuteAsync(store);
+        await new IndexByLoadVectorInVariableJs().ExecuteAsync(store);
+        await new IndexByTwoPaths().ExecuteAsync(store);
+        await new IndexByTwoPathsJs().ExecuteAsync(store);
+        await new IndexByDynamicPath().ExecuteAsync(store);
+        await new IndexByDynamicPathJs().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        var errors = await store.Maintenance.SendAsync(new GetIndexErrorsOperation());
+        Assert.All(errors, x => Assert.Empty(x.Errors));
+
+        await AssertPaths();
+
+        Server.ServerStore.DatabasesLandlord.UnloadDirectly(store.Database);
+
+        await AssertPaths();
+
+        async Task AssertPaths()
+        {
+            var database = await GetDatabase(store.Database);
+
+            foreach (var indexName in new[] { nameof(IndexByName), nameof(IndexByNameJs), nameof(IndexByLoadVectorInVariableJs) })
+            {
+                Assert.True(database.IndexStore.GetIndex(indexName).IndexFieldsPersistence.TryReadEmbeddingsGenerationPaths("Vector", out var paths));
+                Assert.Equal(["Name"], paths);
+            }
+
+            foreach (var indexName in new[] { nameof(IndexByTwoPaths), nameof(IndexByTwoPathsJs) })
+            {
+                Assert.True(database.IndexStore.GetIndex(indexName).IndexFieldsPersistence.TryReadEmbeddingsGenerationPaths("Vector", out var paths));
+                Assert.Equal(["Name", "Names"], paths.Order());
+            }
+
+            foreach (var indexName in new[] { nameof(IndexByDynamicPath), nameof(IndexByDynamicPathJs) })
+                Assert.False(database.IndexStore.GetIndex(indexName).IndexFieldsPersistence.TryReadEmbeddingsGenerationPaths("Vector", out _));
+        }
+    }
+
+    private class IndexByTwoPaths : AbstractMultiMapIndexCreationTask
+    {
+        public IndexByTwoPaths()
+        {
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector("Name", "localaitask") });
+
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector("Names", "localaitask") });
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByTwoPathsJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByTwoPathsJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                "map('Dtos', function (doc) { return { Vector: loadVector('Name', 'localaitask') }; })",
+                "map('Dtos', function (doc) { return { Vector: loadVector('Names', 'localaitask') }; })"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    public async Task LoadVectorPathIsNotConstantWhenAnotherMapLoadsTheFieldFromDynamicPath()
+    {
+        using var store = GetDocumentStore();
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { Name = "Name" });
+            session.SaveChanges();
+        }
+
+        await new IndexByConstantAndDynamicPath().ExecuteAsync(store);
+        await new IndexByConstantAndDynamicPathJs().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        var database = await GetDatabase(store.Database);
+
+        foreach (var indexName in new[] { nameof(IndexByConstantAndDynamicPath), nameof(IndexByConstantAndDynamicPathJs) })
+            Assert.False(database.IndexStore.GetIndex(indexName).IsLoadVectorPathConstant("Vector"));
+    }
+
+    private class IndexByConstantAndDynamicPath : AbstractMultiMapIndexCreationTask
+    {
+        public IndexByConstantAndDynamicPath()
+        {
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector("Name", "localaitask") });
+
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { Vector = LoadVector(dto.Name, "localaitask") });
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByConstantAndDynamicPathJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByConstantAndDynamicPathJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                "map('Dtos', function (doc) { return { Vector: loadVector('Name', 'localaitask') }; })",
+                "map('Dtos', function (doc) { return { Vector: loadVector(doc.Name, 'localaitask') }; })"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    public Task LoadVectorPathIsNotConstantWhenOneMapLoadsTheFieldFromDynamicAndConstantPath() => LoadVectorPathIsNotConstant<IndexByDynamicOrConstantPath>();
+
+    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    public Task LoadVectorPathIsNotConstantWhenOneMapOfJsIndexLoadsTheFieldFromDynamicAndConstantPath() => LoadVectorPathIsNotConstant<IndexByDynamicOrConstantPathJs>();
+
+    private async Task LoadVectorPathIsNotConstant<TIndex>() where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore();
+
+        var index = new TIndex();
+        await index.ExecuteAsync(store);
+
+        var database = await GetDatabase(store.Database);
+        Assert.False(database.IndexStore.GetIndex(index.IndexName).IsLoadVectorPathConstant("Vector"));
+    }
+
+    private class IndexByDynamicOrConstantPath : AbstractIndexCreationTask<Dto>
+    {
+        public IndexByDynamicOrConstantPath()
+        {
+            Map = dtos => from dto in dtos
+                          select new { Vector = dto.Names != null ? LoadVector(dto.Name, "localaitask") : LoadVector("Name", "localaitask") };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByDynamicOrConstantPathJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByDynamicOrConstantPathJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                @"map('Dtos', function (doc) {
+                if (doc.Names != null)
+                    return { Vector: loadVector(doc.Name, 'localaitask') };
+                return { Vector: loadVector('Name', 'localaitask') };
+            })"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByDynamicPath : AbstractIndexCreationTask<Dto>
+    {
+        public IndexByDynamicPath()
+        {
+            Map = dtos => from dto in dtos
+                          select new { Vector = LoadVector(dto.Name, "localaitask") };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByDynamicPathJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByDynamicPathJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                $@"map('Dtos', function (doc) {{
+                return {{
+                    Id: id(doc),
+                    Vector: loadVector(doc.Name, 'localaitask'),
+                }};
+            }})"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
+    private class IndexByLoadVectorInVariableJs : AbstractJavaScriptIndexCreationTask
+    {
+        public IndexByLoadVectorInVariableJs()
+        {
+            Maps = new HashSet<string>()
+            {
+                $@"map('Dtos', function (doc) {{
+                var vector = loadVector('Name', 'localaitask');
+                return {{
+                    Id: id(doc),
+                    Vector: vector,
+                }};
+            }})"
+            };
+
+            SearchEngineType = Raven.Client.Documents.Indexes.SearchEngineType.Corax;
+        }
+    }
+
     private class IndexByName : AbstractIndexCreationTask<Dto>
     {
         public IndexByName()

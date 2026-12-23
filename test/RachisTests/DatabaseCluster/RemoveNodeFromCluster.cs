@@ -242,13 +242,14 @@ namespace RachisTests.DatabaseCluster
                     await session.StoreAsync(new User { Name = "Karmel" }, "foo/bar/2");
                     await session.SaveChangesAsync();
                 }
-                using (var session = store2.OpenAsyncSession())
+                // The other node is left alone in the old cluster: once its election timeout elapses the reset node rejects its
+                // vote request with a topology mismatch and it moves to passive, which refuses database requests over HTTP
+                var followerDatabase = await node.ServerStore.DatabasesLandlord.TryGetOrCreateResourceStore(dbName);
+                using (followerDatabase.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+                using (context.OpenReadTransaction())
                 {
-                    var user = await session.LoadAsync<User>("foo/bar");
-                    var user2 = await session.LoadAsync<User>("foo/bar/2");
-
-                    Assert.NotNull(user);
-                    Assert.Null(user2);
+                    Assert.NotNull(followerDatabase.DocumentsStorage.Get(context, "foo/bar"));
+                    Assert.Null(followerDatabase.DocumentsStorage.Get(context, "foo/bar/2"));
                 }
             }
         }

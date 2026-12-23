@@ -792,7 +792,6 @@ public static class QueryBuilderHelper
         FieldsToFetch queryMapping, bool hasDynamics, Lazy<List<string>> dynamicFields, bool isForQuery = true,
         bool exact = false, bool isSorting = false, bool hasBoost = false, bool handleSearch = false, bool forceDefaultSearchAnalyzer = false)
     {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
         FieldMetadata metadata;
 
         //Sometimes index can contains Id property and its different than real document ID. We've to 
