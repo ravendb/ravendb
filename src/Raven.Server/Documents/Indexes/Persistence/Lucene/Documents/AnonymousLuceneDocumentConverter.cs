@@ -78,11 +78,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Lucene.Documents
 
             var storedValue = _storeValue ? new DynamicJsonValue() : null;
 
-            // the property accessor of anonymous types has a struct enumerator, iterating over it directly avoids boxing it per entry
-            if (accessor is PropertyAccessor propertyAccessor)
-                newFields += GetPropertiesFields(propertyAccessor.GetProperties(documentToProcess));
-            else
-                newFields += GetPropertiesFields(accessor.GetProperties(documentToProcess));
+            newFields += GetPropertiesFields(accessor.GetProperties(documentToProcess));
 
             if (_storeValue)
             {

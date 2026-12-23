@@ -55,10 +55,7 @@ public abstract class AnonymousCoraxDocumentConverterBase : CoraxDocumentConvert
         if (CompoundFields != null)
             HandleCompoundFields();
 
-        // the property accessor of anonymous types has a struct enumerator, iterating over it directly avoids boxing it per entry
-        bool hasFields = accessor is PropertyAccessor propertyAccessor
-            ? InsertPropertiesFields(propertyAccessor.GetProperties(documentToProcess))
-            : InsertPropertiesFields(accessor.GetProperties(documentToProcess));
+        bool hasFields = InsertPropertiesFields(accessor.GetProperties(documentToProcess));
 
         if (hasFields is false && _indexEmptyEntries is false)
             return false;
