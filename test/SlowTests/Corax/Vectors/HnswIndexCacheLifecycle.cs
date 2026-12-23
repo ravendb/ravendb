@@ -15,10 +15,10 @@ public class HnswIndexCacheLifecycle(ITestOutputHelper output) : RavenTestBase(o
     // After the upper-level node cache has been warmed at index open, updating documents whose
     // vectors participate in the graph must not leave the cache pointing at stale topology:
     // a subsequent query must return correct results, not throw and not read freed slots.
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax)]
-    public void VectorSearchRemainsConsistentAfterUpdatingCachedDocuments()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void VectorSearchRemainsConsistentAfterUpdatingCachedDocuments(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.RunInMemory = false;
         options.Path = NewDataPath();
         options.ModifyDocumentStore = s => s.Conventions.MaxNumberOfRequestsPerSession = 10_000;
@@ -61,10 +61,10 @@ public class HnswIndexCacheLifecycle(ITestOutputHelper output) : RavenTestBase(o
     // commit that populates the graph. A database that started empty and then ingested vector
     // data should serve subsequent queries through the cache without needing an index or
     // database restart to materialize it.
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax)]
-    public void VectorCacheIsAvailableAfterFirstCommitWithoutRestart()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void VectorCacheIsAvailableAfterFirstCommitWithoutRestart(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.RunInMemory = false;
         options.Path = NewDataPath();
         using var store = GetDocumentStore(options);

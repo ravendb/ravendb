@@ -107,8 +107,9 @@ public class RavenDB_27565 : RavenTestBase
     }
 
     // the snapshot holds an index built by 7.2.6, before the marker was recorded per entry
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void IndexBuiltBeforeThePerEntryMarkerScansEveryTermOfAField()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void IndexBuiltBeforeThePerEntryMarkerScansEveryTermOfAField(Options options)
     {
         var backupPath = NewDataPath(forceCreateDir: true);
         using (var file = File.Create(Path.Combine(backupPath, "RavenDB_27565.ravendb-snapshot")))
@@ -119,7 +120,7 @@ public class RavenDB_27565 : RavenTestBase
         }
 
         var databaseName = GetDatabaseName();
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = databaseName }))
         {
             using var session = store.OpenSession(databaseName);

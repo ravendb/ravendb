@@ -54,9 +54,9 @@ namespace SlowTests.Issues
             }
         }
 
-        private IDocumentStore GetSeededStore()
+        private IDocumentStore GetSeededStore(Options options)
         {
-            IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            IDocumentStore store = GetDocumentStore(options);
 
             using (var bulk = store.BulkInsert())
             {
@@ -148,10 +148,11 @@ namespace SlowTests.Issues
             Assert.Equal(baseline.OrderedIds, forced.OrderedIds);
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void TieBreakHeap_LongSecondaryDesc_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void TieBreakHeap_LongSecondaryDesc_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // The motivating shape: ORDER BY <frequent primary>, <numeric secondary> DESC with a small
             // page. All 25 results come from the dominant "AAA" group (>1024), so the per-group heap
             // picks the top-25 by Score descending.
@@ -159,26 +160,29 @@ namespace SlowTests.Issues
                 "from index 'Recs/Index' order by Grp, Score as long desc limit 25");
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void TieBreakHeap_LongSecondaryAsc_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void TieBreakHeap_LongSecondaryAsc_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             AssertFieldSortedScanMatchesBitmap(store,
                 "from index 'Recs/Index' order by Grp, Score as long limit 25");
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void TieBreakHeap_DoubleSecondaryDesc_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void TieBreakHeap_DoubleSecondaryDesc_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             AssertFieldSortedScanMatchesBitmap(store,
                 "from index 'Recs/Index' order by Grp, Rating as double desc limit 25");
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void TieBreakHeap_StringSecondaryAsc_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void TieBreakHeap_StringSecondaryAsc_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             AssertFieldSortedScanMatchesBitmap(store,
                 "from index 'Recs/Index' order by Grp, Label limit 25");
         }

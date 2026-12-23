@@ -210,10 +210,11 @@ public class RavenDB_22561 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CompoundAlphanumeric()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundAlphanumeric(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Advanced.MaxNumberOfRequestsPerSession = int.MaxValue;
         var list = new Dto[20];
@@ -265,10 +266,11 @@ public class RavenDB_22561 : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CompoundAlphanumericAsSecond()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundAlphanumericAsSecond(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Advanced.MaxNumberOfRequestsPerSession = int.MaxValue;
         var list = new Dto[20];
@@ -320,10 +322,11 @@ public class RavenDB_22561 : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void NullAlphanumerical()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void NullAlphanumerical(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Advanced.MaxNumberOfRequestsPerSession = int.MaxValue;
 

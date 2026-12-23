@@ -9,10 +9,11 @@ namespace FastTests.Corax;
 
 public class ExistsQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Querying)]
-    public void ExistsInsideBoostedOrGroupKeepsResultSetAndBoostOrdering()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExistsInsideBoostedOrGroupKeepsResultSetAndBoostOrdering(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Item { Id = "items/searched", Title = "red apple", Content = "fruit" });
@@ -43,10 +44,11 @@ public class ExistsQueryScoring(ITestOutputHelper output) : RavenTestBase(output
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void BoostedExistsContributesConstantScoreScaledByBoost()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedExistsContributesConstantScoreScaledByBoost(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         StoreItem(store, "items/with", optional: "anything");
         StoreItem(store, "items/withNull", optional: null, storeNullValue: true);
         StoreItem(store, "items/without", optional: null);
@@ -69,10 +71,11 @@ public class ExistsQueryScoring(ITestOutputHelper output) : RavenTestBase(output
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void MultiValuedExistsContributesConstantOncePerDocument()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MultiValuedExistsContributesConstantOncePerDocument(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var session = store.OpenSession())
         {
             session.Store(new Item { Id = "items/many", Content = "fruit", Tags = ["a", "b", "c", "d", "e"] });
@@ -96,10 +99,11 @@ public class ExistsQueryScoring(ITestOutputHelper output) : RavenTestBase(output
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void ExistsUnderScoringKeepsResultSetOfUnscoredExists()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExistsUnderScoringKeepsResultSetOfUnscoredExists(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         StoreItem(store, "items/1", optional: "x");
         StoreItem(store, "items/2", optional: "y");
         StoreItem(store, "items/3", optional: null);

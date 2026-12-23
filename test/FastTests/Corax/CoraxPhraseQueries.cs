@@ -17,10 +17,11 @@ public class CoraxPhraseQueries : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void BackwardCompatibilityForIndexesBeforePhraseQuery()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BackwardCompatibilityForIndexesBeforePhraseQuery(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Item(){FtsField = "dog puppy cat puppy horse"});
         session.SaveChanges();
@@ -134,10 +135,11 @@ public class CoraxPhraseQueries : RavenTestBase
     [RavenData(SearchEngineMode = RavenSearchEngineMode.All)]
     public void DynamicFieldPhraseQuery(Options options) => StaticPhraseQuery<DynamicIndex>(options);
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void CanUpdateTermsVector()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanUpdateTermsVector(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
 
         var entity = new Item {FtsField = "First second third fourth"};
@@ -157,10 +159,11 @@ public class CoraxPhraseQueries : RavenTestBase
         Assert.Equal(1, count);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CoraxAutoIndexWillPutCorrectTermsForDocumentWhenFieldIsNotPresent()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxAutoIndexWillPutCorrectTermsForDocumentWhenFieldIsNotPresent(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var requestExecutor = store.GetRequestExecutor();
 
         // Create scenario:

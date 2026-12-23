@@ -14,10 +14,11 @@ public class RavenDB_27594 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public async Task OrderByAMultiValuedFieldReturns()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrderByAMultiValuedFieldReturns(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         await new Docs_ByCategoryAndTags().ExecuteAsync(store);
 
         // 5000 matches * 5 tags: the first 8192-id chunk of the Tags walk finds every document, the next chunks only meet them again

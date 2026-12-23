@@ -11,16 +11,18 @@ namespace SlowTests.Issues;
 
 public class RavenDB_23466(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void ProjectionOfVectorFieldWillAlwaysResultInValueNotFound() => ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<Index>();
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ProjectionOfVectorFieldWillAlwaysResultInValueNotFound(Options options) => ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<Index>(options);
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    private void ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundJs() => ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<IndexJs>();
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    private void ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundJs(Options options) => ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<IndexJs>(options);
     
-    private void ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<TIndex>()
+    private void ProjectionOfVectorFieldWillAlwaysResultInValueNotFoundBase<TIndex>(Options options)
     where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         string id;
         using (var session = store.OpenSession())
         {

@@ -37,10 +37,11 @@ public class RavenDB_25281_NestedOrSpatialVector(ITestOutputHelper output) : Rav
     // north unit vector — cosine similarity 0.0 against a [1,0] query.
     private static readonly float[] North = [0f, 1f];
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void NestedOrWithSpatialAndVectorLeavesReturnsUnionOfBothBranches()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void NestedOrWithSpatialAndVectorLeavesReturnsUnionOfBothBranches(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         // Branch A := (Tag == "A" AND vector.search(Embedding, [1,0], 0.9))  -> tag A AND an east-pointing embedding
         // Branch B := (Tag == "B" AND spatial.within(Coordinates, circle(60mi @ (0,0)))) -> tag B AND inside the circle

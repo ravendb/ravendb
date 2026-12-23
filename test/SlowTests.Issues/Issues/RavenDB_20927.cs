@@ -13,10 +13,11 @@ public class RavenDB_20927 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CanStoreEmptyOrNullAndCanDeleteIt()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanStoreEmptyOrNullAndCanDeleteIt(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             new EmptyStoredIndex().Execute(store);

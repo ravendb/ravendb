@@ -10,10 +10,11 @@ namespace FastTests.Corax;
 
 public class MultiTermQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void ScoresOfEveryTermProviderMatchRecordedValues()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoresOfEveryTermProviderMatchRecordedValues(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var bulkInsert = store.BulkInsert())
         {
             for (var i = 0; i < 6_000; i++)

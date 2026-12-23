@@ -11,10 +11,11 @@ namespace SlowTests.Corax;
 
 public class AndQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void AndGroupUnderOrIsScored()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AndGroupUnderOrIsScored(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         StoreAndIndex(store,
             new Product { Id = "products/1", Name = "laptop", Tags = ["sale"], Category = "electronics" },
             new Product { Id = "products/2", Name = "phone", Tags = ["new"], Category = "books" },
@@ -27,10 +28,11 @@ public class AndQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal("products/1", results[0].Id);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void EveryClauseOfAndContributesToScore()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void EveryClauseOfAndContributesToScore(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         StoreAndIndex(store,
             new Product { Id = "products/1", Name = "laptop", Tags = ["sale", "sale", "sale"] },
             new Product { Id = "products/2", Name = "laptop", Tags = ["sale"] },
@@ -43,10 +45,11 @@ public class AndQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
         Assert.True(scores["products/1"] > scores["products/2"], $"products/1: {scores["products/1"]}, products/2: {scores["products/2"]}");
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void AndUnderOrReachedViaAndWithDoesNotScoreDocumentsItRejects()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AndUnderOrReachedViaAndWithDoesNotScoreDocumentsItRejects(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var bulk = store.BulkInsert())
         {
             bulk.Store(new Doc { A = "a1", B = "b1", C = "cx", D = "d1", E = "e1" }, "docs/T");
@@ -74,10 +77,11 @@ public class AndQueryScoring(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(scores["docs/K"], scores["docs/L"], 4);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying, Skip = "Corax 2.0 MoreLikeThis does not rank its results yet (RavenDB-27536)")]
-    public void MoreLikeThisKeepsFilterBoostWithFieldOrderBy()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying, Skip = "Corax 2.0 MoreLikeThis does not rank its results yet (RavenDB-27536)")]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MoreLikeThisKeepsFilterBoostWithFieldOrderBy(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Article { Category = "src", Title = "a", Body = "ravendb corax scoring engine ranking" }, "articles/1");

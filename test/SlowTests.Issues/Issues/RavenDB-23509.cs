@@ -17,96 +17,106 @@ public class RavenDB_23509 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexTextualCreateVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexTextualCreateVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCompilationException>(() => new MapReduceTextualCreateVectorInReduce().Execute(store));
         Assert.Contains("The 'CreateVector' method is not supported in map-reduce indexes.", exception.Message);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexLoadVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexLoadVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCompilationException>(() => new MapReduceLoadVectorInReduce().Execute(store));
         Assert.Contains("The 'LoadVector' method is not supported in map-reduce indexes.", exception.Message);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexTextualCreateVectorInMapShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexTextualCreateVectorInMapShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCompilationException>(() => new MapReduceIndexWithCreateVectorInMap().Execute(store));
         Assert.Contains("'CreateMethod' and 'LoadVector' are not supported in the map of a map-reduce index.", exception.Message);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexLoadVectorInMapShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexLoadVectorInMapShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCompilationException>(() => new MapReduceLoadVectorInMap().Execute(store));
         Assert.Contains("'CreateMethod' and 'LoadVector' are not supported in the map of a map-reduce index.", exception.Message);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexJsLoadVectorInMapShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexJsLoadVectorInMapShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCreationException>(() => new MapReduceLoadVectorInMapJs().Execute(store));
         Assert.Contains("Vector fields are not supported for map-reduces indexes.", exception.Message);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexJsTextualCreateVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexJsTextualCreateVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         new MapReduceTextualCreateVectorInReduceJs().Execute(store);
         var errors = Indexes.WaitForIndexingErrors(store, errorsShouldExists: true);
         Assert.NotNull(errors);
         Assert.Contains("'createVector' is not supported in  MapReduce indexes.", errors[0].Errors[0].Error);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexJsLoadVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexJsLoadVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         new MapReduceLoadVectorInReduceJs().Execute(store);
         var errors = Indexes.WaitForIndexingErrors(store, errorsShouldExists: true);
         Assert.NotNull(errors);
         Assert.Contains("'loadVector' is not supported in MapReduce indexes.", errors[0].Errors[0].Error);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexJsNumericalCreateVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexJsNumericalCreateVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         new MapReduceNumericalCreateVectorInReduceJs().Execute(store);
         var errors = Indexes.WaitForIndexingErrors(store, errorsShouldExists: true);
         Assert.NotNull(errors);
         Assert.Contains("'createVector' is not supported in  MapReduce indexes.", errors[0].Errors[0].Error);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void MapReduceIndexJsNumericalCreateVectorInMapShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void MapReduceIndexJsNumericalCreateVectorInMapShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         
         var exception = Assert.Throws<IndexCreationException>(() => new MapReduceNumericalCreateVectorInMapJs().Execute(store));
         Assert.Contains("Vector fields are not supported for map-reduces indexes.", exception.Message);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    private void MapReduceIndexNumericalCreateVectorInReduceShouldThrow()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    private void MapReduceIndexNumericalCreateVectorInReduceShouldThrow(Options options)
     {
-        using var store = GetDocumentStoreWithDocuments(out _);
+        using var store = GetDocumentStoreWithDocuments(options, out _);
         var exception = Assert.Throws<IndexCompilationException>(() => new MapReduceNumericalCreateVectorInReduce().Execute(store));
         Assert.Contains("The 'CreateVector' method is not supported in map-reduce indexes.", exception.Message);
     }
 
-    private IDocumentStore GetDocumentStoreWithDocuments(out Dictionary<string, string> identifies)
+    private IDocumentStore GetDocumentStoreWithDocuments(Options options, out Dictionary<string, string> identifies)
     {
-        var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         var dogObject = new Dto() { Text = "dog", VectorSingles = [0.1f, 0.2f] };
         var carObject = new Dto() { Text = "car", VectorSingles = [-0.1f, -0.2f] };

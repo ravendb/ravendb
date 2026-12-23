@@ -18,13 +18,13 @@ namespace SlowTests.Corax;
 public class RavenDB_23453_Integration(ITestOutputHelper output) : RavenTestBase(output)
 {
     [RavenMultiplatformTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task VectorAnd(bool disableScanning, bool isExact)
+    [RavenData(true, true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(true, false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task VectorAnd(Options options, bool disableScanning, bool isExact)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         InsertDocumentsAndIndex(store, out var indexName);
         if (disableScanning)
             await DisableScanning(store, indexName);

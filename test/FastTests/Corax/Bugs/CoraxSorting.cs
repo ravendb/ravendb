@@ -19,10 +19,11 @@ public class CoraxSorting : RavenTestBase
 
     private record User(string Name);
     
-    [RavenFact(RavenTestCategory.Corax)]
-    public void CanProperlySort()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanProperlySort(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         using (var s = store.OpenSession())
         {

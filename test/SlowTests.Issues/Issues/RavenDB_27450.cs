@@ -33,10 +33,11 @@ public class RavenDB_27450(ITestOutputHelper output) : RavenTestBase(output)
         "(Tags all in ('clearance', 'sale') and not (Tags all in ('sale', 'sale') and (Region = 'eu' or Category != 'electronics'))) " +
         "and (Region = 'us' and (Price > 15 and not Tags all in ('new', 'sale')))";
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void NestedGroupsAreScannedWithTheirOwnValues()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void NestedGroupsAreScannedWithTheirOwnValues(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var products = Products();
         Store(store, products);

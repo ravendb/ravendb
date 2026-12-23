@@ -16,12 +16,12 @@ namespace SlowTests.Corax.Vectors;
 // errors and queries must resolve from disk.
 public class VectorIndexOnEncryptedDatabase(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Encryption, RavenArchitecture.AllX64, LicenseRequired = true)]
-    public async Task VectorIndexOnEncryptedDatabaseIndexesAndQueries()
+    [RavenMultiplatformTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Encryption, RavenArchitecture.AllX64, LicenseRequired = true)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task VectorIndexOnEncryptedDatabaseIndexesAndQueries(Options options)
     {
         var databaseName = Encryption.SetupEncryptedDatabase(out var certificates, out _);
 
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.AdminCertificate = certificates.ServerCertificate.Value;
         options.ClientCertificate = certificates.ServerCertificate.Value;
         options.ModifyDatabaseName = _ => databaseName;

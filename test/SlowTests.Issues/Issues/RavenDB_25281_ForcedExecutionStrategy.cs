@@ -51,9 +51,9 @@ namespace SlowTests.Issues
             }
         }
 
-        private IDocumentStore GetSeededStore()
+        private IDocumentStore GetSeededStore(Options options)
         {
-            IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            IDocumentStore store = GetDocumentStore(options);
 
             var cities = new[] { "London", "Paris", "Berlin", "Madrid", "Rome" };
             var names = new[] { "alice", "bob", "carol", "dave", "erin" };
@@ -152,10 +152,11 @@ namespace SlowTests.Issues
             }
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void CompoundKeyLookup_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void CompoundKeyLookup_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // City = $c AND Age = $a, where (City, Age) is exactly the compound field and together they ARE
             // the whole query — the two-equality collapse into a single composite-key seek.
             AssertForcedMatchesBitmap(store,
@@ -164,10 +165,11 @@ namespace SlowTests.Issues
                 q => { q.AddParameter("c", "London"); q.AddParameter("a", 40); });
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void CompoundSortedScan_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void CompoundSortedScan_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // City = $c AND Age > $a ORDER BY Age — equality on the compound prefix plus a range on the
             // ordered second member. Uses the rare city so the seeked prefix is small. This is the shape that
             // historically returned 0 rows for the rare-city prefix seek; the baseline comparison catches that.
@@ -177,10 +179,11 @@ namespace SlowTests.Issues
                 q => { q.AddParameter("c", RareCity); q.AddParameter("a", 18); });
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void FieldSortedScan_NoResidual_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void FieldSortedScan_NoResidual_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // Age > $a ORDER BY Age, no second filter: a no-residual sorted tree walk.
             AssertForcedMatchesBitmap(store,
                 "from index 'Items/Compound' where Age > $a order by Age as long",
@@ -188,10 +191,11 @@ namespace SlowTests.Issues
                 q => q.AddParameter("a", 18));
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void FieldSortedScan_FullScan_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void FieldSortedScan_FullScan_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // Pure ORDER BY with no WHERE: a full-scan direct sort over the Age tree.
             AssertForcedMatchesBitmap(store,
                 "from index 'Items/Compound' order by Age as long",
@@ -199,10 +203,11 @@ namespace SlowTests.Issues
                 bind: null);
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void FieldSortedScan_WithResidual_MatchesBitmapBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void FieldSortedScan_WithResidual_MatchesBitmapBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
             // Age > $a (the sort-driving range) plus a Name equality residual that the sort tree does not
             // encode — the direct scan walks Age in order and applies Name = $n as a per-entry residual.
             AssertForcedMatchesBitmap(store,

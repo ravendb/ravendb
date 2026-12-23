@@ -38,10 +38,11 @@ public class RavenDB_25281_MixedNegatedPostFilter(ITestOutputHelper output) : Ra
 
     private static readonly float[] Query = [1f, 0f];
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Negated_spatial_and_negated_vector_subtract_through_one_wrapper()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Negated_spatial_and_negated_vector_subtract_through_one_wrapper(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             // All are City = NYC (the candidate universe R = {1,2,3,4}). Embeddings are distinct (no ties) so

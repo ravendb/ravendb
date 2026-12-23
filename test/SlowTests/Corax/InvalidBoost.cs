@@ -11,15 +11,15 @@ namespace SlowTests.Corax;
 public class InvalidBoost(ITestOutputHelper output) : RavenTestBase(output)
 {
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("NaN")]
-    [InlineData("Infinity")]
-    [InlineData("-Infinity")]
-    [InlineData(1e39)]
-    [InlineData(-1)]
-    [InlineData("-0.5")]
-    public void QueryBoostIsRejected(object boost)
+    [RavenData("NaN", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("Infinity", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("-Infinity", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1e39, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(-1, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("-0.5", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void QueryBoostIsRejected(Options options, object boost)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Item { Name = "a" }, "items/1");
@@ -36,10 +36,11 @@ public class InvalidBoost(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
-    public void DocumentBoostIsRejected()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DocumentBoostIsRejected(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Item { Name = "a" }, "items/1");

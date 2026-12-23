@@ -19,18 +19,20 @@ namespace SlowTests.Issues;
 
 public class RavenDB_23473(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
-    public void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfiguration()
-    => CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<DtoIndex>();
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfiguration(Options options)
+    => CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<DtoIndex>(options);
 
-    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
-    public void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationJs()
-        => CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<DtoIndexJs>();
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationJs(Options options)
+        => CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<DtoIndexJs>(options);
     
-    private void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<TIndex>()
+    private void CanIndexVectorWhenPreviousElementsAreNullWithoutExplicitVectorFieldConfigurationBase<TIndex>(Options options)
     where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         string id;
         using (var session = store.OpenSession())
         {
@@ -55,18 +57,20 @@ public class RavenDB_23473(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Null(errors);
     }
     
-    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
-    public async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocument()
-    => await CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<VectorIndex>();
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocument(Options options)
+    => await CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<VectorIndex>(options);
 
-    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
-    public async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentJs()
-        => await CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<VectorIndexJs>();
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentJs(Options options)
+        => await CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<VectorIndexJs>(options);
     
-    private async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<TIndex>()
+    private async Task CanUpdateNoExplicitlyConfiguredVectorFieldViaSubscriptionWithLoadDocumentBase<TIndex>(Options options)
     where TIndex : AbstractIndexCreationTask, new()
     {
-        using (var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax)))
+        using (var store = GetDocumentStore(options))
         {
             await store.ExecuteIndexAsync(new TIndex());
 

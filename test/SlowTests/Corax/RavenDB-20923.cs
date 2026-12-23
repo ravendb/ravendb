@@ -12,10 +12,11 @@ public class RavenDB_20923 : RavenTestBase
     {
     }
     
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void SortingBigSetReturnsCorrectOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void SortingBigSetReturnsCorrectOrder(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var expectedValues = Enumerable.Range(0, 10_000).Select(i => new Dto(-2500D + (i * 0.5D))).ToList();
 
         using (var bulkInsert = store.BulkInsert())

@@ -15,18 +15,18 @@ namespace SlowTests.Server.Documents.AI.Embeddings;
 public class RavenDB_24620(ITestOutputHelper output) : EmbeddingsGenerationTestBase(output)
 {
     [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying, RavenArchitecture.AllX64)]
-    [InlineData(null, null)]
-    [InlineData(null, VectorEmbeddingType.Single)]
-    [InlineData(null, VectorEmbeddingType.Int8)]
-    [InlineData(null, VectorEmbeddingType.Binary)]
-    [InlineData(VectorEmbeddingType.Single, VectorEmbeddingType.Single)]
-    [InlineData(VectorEmbeddingType.Single, VectorEmbeddingType.Int8)]
-    [InlineData(VectorEmbeddingType.Single, VectorEmbeddingType.Binary)]
-    [InlineData(VectorEmbeddingType.Int8, VectorEmbeddingType.Int8)]
-    [InlineData(VectorEmbeddingType.Binary, VectorEmbeddingType.Binary)]
-    public async Task CanUseTaskToQueryPregeneratedEmbedding(VectorEmbeddingType? source, VectorEmbeddingType? destination)
+    [RavenData(null, null, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(null, VectorEmbeddingType.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(null, VectorEmbeddingType.Int8, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(null, VectorEmbeddingType.Binary, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Single, VectorEmbeddingType.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Single, VectorEmbeddingType.Int8, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Single, VectorEmbeddingType.Binary, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Int8, VectorEmbeddingType.Int8, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Binary, VectorEmbeddingType.Binary, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanUseTaskToQueryPregeneratedEmbedding(Options options, VectorEmbeddingType? source, VectorEmbeddingType? destination)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         PrepareDocumentsWithAttachments(store, source);
         var aiTaskDone = Etl.WaitForEtlToComplete(store);
         var (aiIntegrationConfiguration, aiConnectionString) = AddEmbeddingsGenerationTask(store, targetQuantization: source ?? VectorEmbeddingType.Single);

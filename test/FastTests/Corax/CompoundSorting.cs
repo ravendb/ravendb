@@ -16,11 +16,11 @@ public class CompoundSorting : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompoundSorting_Spatial(bool boxedComparer)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundSorting_Spatial(Options options, bool boxedComparer)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName);
+        using var store = GetDatabaseWithDocuments(options, out var indexName);
         using var session = store.OpenSession();
 
         var spatialAsc = GetBaseQuery(session, indexName, boxedComparer)
@@ -40,11 +40,11 @@ public class CompoundSorting : RavenTestBase
     }
     
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompoundSorting_Alphanumerical(bool boxedComparer)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundSorting_Alphanumerical(Options options, bool boxedComparer)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName);
+        using var store = GetDatabaseWithDocuments(options, out var indexName);
         using var session = store.OpenSession();
 
         var alphaNumericalAsc = GetBaseQuery(session, indexName, boxedComparer)
@@ -65,11 +65,11 @@ public class CompoundSorting : RavenTestBase
     
      
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompoundSorting_Int(bool boxedComparer)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundSorting_Int(Options options, bool boxedComparer)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName);
+        using var store = GetDatabaseWithDocuments(options, out var indexName);
         using var session = store.OpenSession();
 
         var intAsc = GetBaseQuery(session, indexName, boxedComparer)
@@ -89,11 +89,11 @@ public class CompoundSorting : RavenTestBase
     }
     
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompoundSorting_String_Floating(bool boxedComparer)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundSorting_String_Floating(Options options, bool boxedComparer)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName);
+        using var store = GetDatabaseWithDocuments(options, out var indexName);
         using var session = store.OpenSession();
 
         var queryStrAscFloatAsc = GetBaseQuery(session, indexName, boxedComparer)
@@ -109,9 +109,9 @@ public class CompoundSorting : RavenTestBase
         Assert.Equal(new[]{"2", "1", "3"}, queryStrAscFloatDesc);
     }
 
-    private IDocumentStore GetDatabaseWithDocuments(out string indexName, bool includeScoresAndDistances = false)
+    private IDocumentStore GetDatabaseWithDocuments(Options options, out string indexName, bool includeScoresAndDistances = false)
     { 
-        var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances));
+        var store = GetDocumentStore(includeScoresAndDistances ? Options.IncludeDistancesAndScores(options) : options);
         var index = new SortingIndex();
         index.Execute(store);
         indexName = index.IndexName;
@@ -158,10 +158,11 @@ public class CompoundSorting : RavenTestBase
         return store;
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void GetIndexScoreAsMetadataCompound()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void GetIndexScoreAsMetadataCompound(Options options)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName, includeScoresAndDistances: true);
+        using var store = GetDatabaseWithDocuments(options, out var indexName, includeScoresAndDistances: true);
         using var session = store.OpenSession();
         var queryResults = session.Advanced
             .DocumentQuery<Dto, SortingIndex>()
@@ -177,10 +178,11 @@ public class CompoundSorting : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void GetIndexScoreAsMetadataSingle()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void GetIndexScoreAsMetadataSingle(Options options)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName, includeScoresAndDistances: true);
+        using var store = GetDatabaseWithDocuments(options, out var indexName, includeScoresAndDistances: true);
         using var session = store.OpenSession();
         var queryResults = session.Advanced
             .DocumentQuery<Dto, SortingIndex>()
@@ -195,10 +197,11 @@ public class CompoundSorting : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void CompoundAndNonCompoundShouldReturnExactlyTheSameScore()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundAndNonCompoundShouldReturnExactlyTheSameScore(Options options)
     {
-        using var store = GetDatabaseWithDocuments(out var indexName, includeScoresAndDistances: true);
+        using var store = GetDatabaseWithDocuments(options, out var indexName, includeScoresAndDistances: true);
         using var session = store.OpenSession();
         var singleCmp = session.Advanced
             .DocumentQuery<Dto, SortingIndex>()

@@ -20,21 +20,25 @@ public class CompoundFieldsOnIndex : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanDefineIndexWithCompoundFieldAndReadItBack() => CanDefineIndexWithCompoundFieldAndReadItBackInternal<Users_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanDefineIndexWithCompoundFieldAndReadItBack(Options options) => CanDefineIndexWithCompoundFieldAndReadItBackInternal<Users_Idx>(options);
 
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanDefineIndexWithCompoundFieldAndReadItBackMapReduce() => CanDefineIndexWithCompoundFieldAndReadItBackInternal<MapReduceUsers_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanDefineIndexWithCompoundFieldAndReadItBackMapReduce(Options options) => CanDefineIndexWithCompoundFieldAndReadItBackInternal<MapReduceUsers_Idx>(options);
     
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanDefineIndexWithCompoundFieldAndReadItBackJavaScript() => CanDefineIndexWithCompoundFieldAndReadItBackInternal<Js_Users_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanDefineIndexWithCompoundFieldAndReadItBackJavaScript(Options options) => CanDefineIndexWithCompoundFieldAndReadItBackInternal<Js_Users_Idx>(options);
     
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanDefineIndexWithCompoundFieldAndReadItBackMapReduceJavaScript() => CanDefineIndexWithCompoundFieldAndReadItBackInternal<MapReduceUsers_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanDefineIndexWithCompoundFieldAndReadItBackMapReduceJavaScript(Options options) => CanDefineIndexWithCompoundFieldAndReadItBackInternal<MapReduceUsers_Idx>(options);
     
-    private void CanDefineIndexWithCompoundFieldAndReadItBackInternal<TIndex>() where TIndex : AbstractIndexCreationTask, new()
+    private void CanDefineIndexWithCompoundFieldAndReadItBackInternal<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var index = new TIndex();
         index.Execute(store);
         var definition = store.Maintenance.Send(new GetIndexOperation(index.IndexName));
@@ -42,21 +46,25 @@ public class CompoundFieldsOnIndex : RavenTestBase
     }
 
 
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanIndexWithCompoundField() => CanIndexWithCompoundFieldInternal<Users_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexWithCompoundField(Options options) => CanIndexWithCompoundFieldInternal<Users_Idx>(options);
     
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanIndexWithCompoundFieldMapReduce() => CanIndexWithCompoundFieldInternal<MapReduceUsers_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexWithCompoundFieldMapReduce(Options options) => CanIndexWithCompoundFieldInternal<MapReduceUsers_Idx>(options);
 
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanIndexWithCompoundFieldJavaScript() => CanIndexWithCompoundFieldInternal<Js_Users_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexWithCompoundFieldJavaScript(Options options) => CanIndexWithCompoundFieldInternal<Js_Users_Idx>(options);
     
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void CanIndexWithCompoundFieldJavaScriptMapReduce() => CanIndexWithCompoundFieldInternal<MapReduceJs_Users_Idx>();
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexWithCompoundFieldJavaScriptMapReduce(Options options) => CanIndexWithCompoundFieldInternal<MapReduceJs_Users_Idx>(options);
     
-    private void CanIndexWithCompoundFieldInternal<TIndex>() where TIndex : AbstractIndexCreationTask, new()
+    private void CanIndexWithCompoundFieldInternal<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var index = new TIndex();
         var i2 = new Users_Idx();
         i2.Execute(store);
@@ -144,15 +152,16 @@ public class CompoundFieldsOnIndex : RavenTestBase
         );
     }
 
-    [RavenFact(RavenTestCategory.Querying)]
-    public void CompoundExactMustApplyResidualClause()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundExactMustApplyResidualClause(Options options)
     {
         // (Location, Name) is a compound field. A query with THREE equals clauses
         // (Location, Name, Birthday) is a CompoundExact candidate: the (Location, Name) pair
         // forms the compound. The third clause (Birthday) is a residual that the compound
         // TermQuery does not encode, so it must still be applied — otherwise rows that match
         // the compound but not the residual leak into the result.
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         new Users_Idx().Execute(store);
         using (var s = store.OpenSession())
         {
@@ -214,13 +223,14 @@ public class CompoundFieldsOnIndex : RavenTestBase
         return StreamingOptimization_QueryBuilder.TestQueryBuilder<TExpected,TIndex>(this, false, query);
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CompoundFieldRejectsFirstFieldTokenizedByCustomAnalyzerWithoutExplicitIndexing()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundFieldRejectsFirstFieldTokenizedByCustomAnalyzerWithoutExplicitIndexing(Options options)
     {
         // A custom analyzer with no explicit Indexing is promoted to FieldIndexing.Search (tokenized) by
         // IndexField.Create. The first source field of a compound field must stay an order-preserving keyword,
         // so this must be rejected - even though options.Indexing is itself null.
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var definition = CompoundDefinition(new IndexFieldOptions { Analyzer = "StandardAnalyzer" });
 
@@ -228,14 +238,15 @@ public class CompoundFieldsOnIndex : RavenTestBase
         Assert.Contains("not compatible with compound fields", ex.Message);
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CompoundFieldRejectsFirstFieldWithCustomAnalyzerEvenWhenIndexingIsDefault()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundFieldRejectsFirstFieldWithCustomAnalyzerEvenWhenIndexingIsDefault(Options options)
     {
         // FieldIndexing.Default is normalized to null on the client before the definition is sent, so
         // 'Default + custom analyzer' reaches the server as 'no indexing + analyzer' and IndexField.Create then
         // promotes the field to Search (tokenized). Setting Default therefore does NOT make the analyzer safe -
         // the compound field must still be rejected.
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var definition = CompoundDefinition(new IndexFieldOptions { Indexing = FieldIndexing.Default, Analyzer = "StandardAnalyzer" });
 
@@ -243,12 +254,13 @@ public class CompoundFieldsOnIndex : RavenTestBase
         Assert.Contains("not compatible with compound fields", ex.Message);
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CompoundFieldAllowsFirstFieldWithExactIndexing()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundFieldAllowsFirstFieldWithExactIndexing(Options options)
     {
         // Exact survives client normalization and binds the order-preserving Keyword analyzer, so it is a valid
         // compound first field - guards against over-rejecting the safe case.
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var definition = CompoundDefinition(new IndexFieldOptions { Indexing = FieldIndexing.Exact });
 
@@ -256,10 +268,11 @@ public class CompoundFieldsOnIndex : RavenTestBase
         Assert.NotNull(store.Maintenance.Send(new GetIndexOperation(definition.Name)));
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CompoundFieldRejectsFirstFieldExplicitlyConfiguredAsSearch()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundFieldRejectsFirstFieldExplicitlyConfiguredAsSearch(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var definition = CompoundDefinition(new IndexFieldOptions { Indexing = FieldIndexing.Search });
 

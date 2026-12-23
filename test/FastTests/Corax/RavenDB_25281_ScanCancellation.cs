@@ -271,10 +271,11 @@ public class RavenDB_25281_ScanCancellation_StatsLoop : RavenTestBase
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task StatsCountLoop_HonorsTokenCancelledAfterMainLoopCompletes()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task StatsCountLoop_HonorsTokenCancelledAfterMainLoopCompletes(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var index = new Items_Index();
         index.Execute(store);
         var items = BuildSeed(4000);
@@ -305,10 +306,11 @@ public class RavenDB_25281_ScanCancellation_StatsLoop : RavenTestBase
 
     // Regression guard for the normal (uncancelled) path: the identical query/writer shape, but the
     // token is never cancelled - the stats loop must run to completion and report the true total.
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task StatsCountLoop_UncancelledTokenStillCompletes()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task StatsCountLoop_UncancelledTokenStillCompletes(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var index = new Items_Index();
         index.Execute(store);
         var items = BuildSeed(4000);

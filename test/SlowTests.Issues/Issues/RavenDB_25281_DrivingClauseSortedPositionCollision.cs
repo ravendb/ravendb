@@ -51,9 +51,9 @@ namespace SlowTests.Issues
             }
         }
 
-        private IDocumentStore GetSeededStore()
+        private IDocumentStore GetSeededStore(Options options)
         {
-            var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            var store = GetDocumentStore(options);
 
             // Age in [18,80), Height in [150,200). The two executions only swap the RELATIVE selectivity rank of
             // Age vs Height — never the Age driving clause's absolute cardinality bucket. In BOTH executions the Age
@@ -143,10 +143,11 @@ namespace SlowTests.Issues
         // clause lands at sorted position 0 (Age threshold selective) and then position 1 (Height threshold
         // selective). Keyed by sorted position they get distinct plans and both are correct; keyed by OriginalIndex
         // (the regression) they collide and the second silently drops/swaps the Height residual.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void DrivingClauseAtDifferentSortedPositions_MustNotShareOnePlan()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void DrivingClauseAtDifferentSortedPositions_MustNotShareOnePlan(Options options)
         {
-            using var store = GetSeededStore();
+            using var store = GetSeededStore(options);
             List<Item> all;
             using (var session = store.OpenSession())
                 all = session.Query<Item>().Customize(x => x.WaitForNonStaleResults()).Take(DocCount).ToList();
@@ -163,7 +164,7 @@ namespace SlowTests.Issues
 
             // Run them again in the reverse warm-up order in a fresh store, so the collision is caught regardless
             // of which sorted-position plan was baked first.
-            using var store2 = GetSeededStore();
+            using var store2 = GetSeededStore(options);
             List<Item> all2;
             using (var session = store2.OpenSession())
                 all2 = session.Query<Item>().Customize(x => x.WaitForNonStaleResults()).Take(DocCount).ToList();

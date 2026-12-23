@@ -36,10 +36,11 @@ public class RavenDB_25281_NegatedPlanGraphRendering : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Negated_post_filter_is_rendered_distinctly_in_the_plan_graph()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Negated_post_filter_is_rendered_distinctly_in_the_plan_graph(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var s = store.OpenSession())
         {
             s.Store(new Place { Name = "Inside-Keep", Tag = "keep", Lat = 0, Lon = 0 });

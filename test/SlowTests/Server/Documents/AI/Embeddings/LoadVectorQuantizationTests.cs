@@ -13,10 +13,11 @@ namespace SlowTests.Server.Documents.AI.Embeddings;
 
 public class LoadVectorQuantizationTests(ITestOutputHelper output) : EmbeddingsGenerationTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task CanIndexAlreadyQuantizedVectorAndQueryItProperly_Int8()
+    [RavenMultiplatformTheory(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanIndexAlreadyQuantizedVectorAndQueryItProperly_Int8(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         string id;
         using (var session = store.OpenSession())
         {
@@ -61,10 +62,11 @@ public class LoadVectorQuantizationTests(ITestOutputHelper output) : EmbeddingsG
         }
     }
     
-    [RavenMultiplatformFact(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task CanPerformQuantizationInIndexFromEtl()
+    [RavenMultiplatformTheory(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanPerformQuantizationInIndexFromEtl(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var id = "dtos/1";
         using (var session = store.OpenSession())
         {
@@ -102,10 +104,11 @@ public class LoadVectorQuantizationTests(ITestOutputHelper output) : EmbeddingsG
         }
     }
 
-    [RavenMultiplatformFact(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task CanIndexAlreadyQuantizedVectorAndQueryItProperly_Int1()
+    [RavenMultiplatformTheory(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanIndexAlreadyQuantizedVectorAndQueryItProperly_Int1(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var id = "dtos/1";
         using (var session = store.OpenSession())
         {
@@ -140,10 +143,11 @@ public class LoadVectorQuantizationTests(ITestOutputHelper output) : EmbeddingsG
         }
     }
     
-    [RavenMultiplatformFact(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task QuantizedValuesInCacheAreSeparated()
+    [RavenMultiplatformTheory(RavenTestCategory.Indexes | RavenTestCategory.Querying | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task QuantizedValuesInCacheAreSeparated(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         string id = "Dtos/1";
         using (var session = store.OpenSession())
         {

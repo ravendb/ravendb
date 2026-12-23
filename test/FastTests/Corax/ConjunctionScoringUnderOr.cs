@@ -10,21 +10,15 @@ namespace FastTests.Corax;
 public class ConjunctionScoringUnderOr(ITestOutputHelper output) : RavenTestBase(output)
 {
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(RavenSearchEngineMode.Lucene, "Tag in ('x', 'y') and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Corax, "Tag in ('x', 'y') and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Lucene, "Tag in ('x', 'y') and exists(Optional)")]
-    [InlineData(RavenSearchEngineMode.Corax, "Tag in ('x', 'y') and exists(Optional)")]
-    [InlineData(RavenSearchEngineMode.Lucene, "Name = 'maciej' and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Corax, "Name = 'maciej' and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Lucene, "startsWith(Name, 'mar') and not Optional = 'x'")]
-    [InlineData(RavenSearchEngineMode.Corax, "startsWith(Name, 'mar') and not Optional = 'x'")]
-    [InlineData(RavenSearchEngineMode.Lucene, "Optional = 'y' and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Corax, "Optional = 'y' and startsWith(Name, 'mar')")]
-    [InlineData(RavenSearchEngineMode.Lucene, "Tag = 'b' and not startsWith(Name, 'mac')")]
-    [InlineData(RavenSearchEngineMode.Corax, "Tag = 'b' and not startsWith(Name, 'mac')")]
-    public void ConjunctionUnderOrScoresOnlyItsOwnMatches(RavenSearchEngineMode engine, string conjunction)
+    [RavenData("Tag in ('x', 'y') and startsWith(Name, 'mar')", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("Tag in ('x', 'y') and exists(Optional)", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("Name = 'maciej' and startsWith(Name, 'mar')", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("startsWith(Name, 'mar') and not Optional = 'x'", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("Optional = 'y' and startsWith(Name, 'mar')", SearchEngineMode = RavenSearchEngineMode.All)]
+    [RavenData("Tag = 'b' and not startsWith(Name, 'mac')", SearchEngineMode = RavenSearchEngineMode.All)]
+    public void ConjunctionUnderOrScoresOnlyItsOwnMatches(Options options, string conjunction)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(engine, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var commands = store.Commands())
         {
             var metadata = new Dictionary<string, object> { [Raven.Client.Constants.Documents.Metadata.Collection] = "Items" };

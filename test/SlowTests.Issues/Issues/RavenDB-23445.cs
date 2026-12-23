@@ -45,21 +45,20 @@ public class RavenDB_23445 : RavenTestBase
     }
     
     [RavenMultiplatformTheory(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    [InlineData(VectorEmbeddingType.Binary, 0.65f)]
-    [InlineData(VectorEmbeddingType.Int8, 0.80f)]
-    [InlineData(VectorEmbeddingType.Single, 0.80f)]
-    public void CanCreateVectorIndexFromCSharp(VectorEmbeddingType vectorEmbeddingType, float similarity) => CanCreateVectorIndexFromBase<TextVectorIndex>(vectorEmbeddingType, similarity);
+    [RavenData(VectorEmbeddingType.Binary, 0.65f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Int8, 0.80f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Single, 0.80f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanCreateVectorIndexFromCSharp(Options options, VectorEmbeddingType vectorEmbeddingType, float similarity) => CanCreateVectorIndexFromBase<TextVectorIndex>(options, vectorEmbeddingType, similarity);
     
     [RavenMultiplatformTheory(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    [InlineData(VectorEmbeddingType.Binary, 0.65f)]
-    [InlineData(VectorEmbeddingType.Int8, 0.80f)]
-    [InlineData(VectorEmbeddingType.Single, 0.80f)]
-    public void CanCreateVectorIndexFromJs(VectorEmbeddingType vectorEmbeddingType, float similarity) => CanCreateVectorIndexFromBase<TextVectorIndexJs>(vectorEmbeddingType, similarity);
+    [RavenData(VectorEmbeddingType.Binary, 0.65f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Int8, 0.80f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(VectorEmbeddingType.Single, 0.80f, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanCreateVectorIndexFromJs(Options options, VectorEmbeddingType vectorEmbeddingType, float similarity) => CanCreateVectorIndexFromBase<TextVectorIndexJs>(options, vectorEmbeddingType, similarity);
     
-    private void CanCreateVectorIndexFromBase<TIndex>(VectorEmbeddingType vectorEmbeddingType, float similarity)
+    private void CanCreateVectorIndexFromBase<TIndex>(Options options, VectorEmbeddingType vectorEmbeddingType, float similarity)
     where TIndex : AbstractIndexCreationTask, new()
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         
         using (var store = GetDocumentStore(options))
         {

@@ -40,10 +40,11 @@ public class RavenDB_25281_FoldedLeafScore : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void FirstFoldedScoredLeaf_KeepsScoreForRanking()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void FirstFoldedScoredLeaf_KeepsScoreForRanking(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         new Items_ByBody().Execute(store);
 
         using (var s = store.OpenSession())
@@ -95,16 +96,17 @@ public class RavenDB_25281_FoldedLeafScore : RavenTestBase
     //     that surviving term -> docBoth is no longer strictly greater than both single-term docs.
     // The strict-greater-than-BOTH relation therefore fails regardless of which leaf the planner folds first, so the
     // assertion is inherently fold-order-independent. We run it with both clause orders as belt-and-suspenders.
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void DocMatchingBothScoredLeaves_ScoresStrictlyAboveEitherSingleTerm()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DocMatchingBothScoredLeaves_ScoresStrictlyAboveEitherSingleTerm(Options options)
     {
-        AssertDocBothScoresAboveBothSingles(rareFirst: true);
-        AssertDocBothScoresAboveBothSingles(rareFirst: false);
+        AssertDocBothScoresAboveBothSingles(options, rareFirst: true);
+        AssertDocBothScoresAboveBothSingles(options, rareFirst: false);
     }
 
-    private void AssertDocBothScoresAboveBothSingles(bool rareFirst)
+    private void AssertDocBothScoresAboveBothSingles(Options options, bool rareFirst)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         new Items_ByBody().Execute(store);
 
         using (var s = store.OpenSession())

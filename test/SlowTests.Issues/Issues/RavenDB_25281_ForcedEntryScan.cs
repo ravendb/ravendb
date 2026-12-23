@@ -41,9 +41,9 @@ namespace SlowTests.Issues
             public string Note { get; set; }
         }
 
-        private IDocumentStore GetSeededStore()
+        private IDocumentStore GetSeededStore(Options options)
         {
-            IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            IDocumentStore store = GetDocumentStore(options);
 
             using (var bulk = store.BulkInsert())
             {
@@ -136,10 +136,11 @@ namespace SlowTests.Issues
             return null;
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void ForceRunsScan_DisableSuppressesIt_AllMatchBaseline()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void ForceRunsScan_DisableSuppressesIt_AllMatchBaseline(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
 
             // -1 disables every gate: pure bitmap pipeline, no scan reported. This is the correctness baseline.
             (List<string> Ids, int EntryScanAt) rareBaseline = Run(store, RareCategory, force: -1);
@@ -165,10 +166,11 @@ namespace SlowTests.Issues
             AssertSameIds(commonBaseline.Ids, commonForced.Ids, commonForced.EntryScanAt);
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void ForcingNonGateIndex_IsGracefulNoOp()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void ForcingNonGateIndex_IsGracefulNoOp(Options options)
         {
-            using IDocumentStore store = GetSeededStore();
+            using IDocumentStore store = GetSeededStore(options);
 
             (List<string> Ids, int EntryScanAt) baseline = Run(store, RareCategory, force: -1);
             Assert.Equal(-1, baseline.EntryScanAt);
@@ -186,10 +188,11 @@ namespace SlowTests.Issues
         // on IsNull / IsNonExisting (no concrete term equalled the null target), so this pins that forcing
         // the entry scan over a `!= null` clause still drops the null documents the bitmap baseline drops —
         // i.e. the IsNull/IsNonExisting "pass" branches do not wrongly admit them.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void ForcedScan_NotEqualNull_ExcludesNullDocuments()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void ForcedScan_NotEqualNull_ExcludesNullDocuments(Options options)
         {
-            using IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using IDocumentStore store = GetDocumentStore(options);
 
             int rareWithNote = 0;
             using (var bulk = store.BulkInsert())
@@ -244,10 +247,11 @@ namespace SlowTests.Issues
         // IsNull / IsNonExisting, so this pins that forcing the entry scan over a `= null` clause keeps exactly the
         // null documents the bitmap baseline keeps — i.e. the concrete-term path does not wrongly admit them and
         // the no-term path does not wrongly drop them.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void ForcedScan_EqualNull_IncludesOnlyNullDocuments()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void ForcedScan_EqualNull_IncludesOnlyNullDocuments(Options options)
         {
-            using IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using IDocumentStore store = GetDocumentStore(options);
 
             int rareWithNullNote = 0;
             using (var bulk = store.BulkInsert())

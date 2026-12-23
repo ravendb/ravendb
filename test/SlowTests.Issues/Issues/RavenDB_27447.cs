@@ -31,10 +31,11 @@ public class RavenDB_27447(ITestOutputHelper output) : RavenTestBase(output)
         public double Score { get; set; }
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void EntryScanMustNotDropClausesFromTheScore()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void EntryScanMustNotDropClausesFromTheScore(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         using (var bulk = store.BulkInsert())
         {

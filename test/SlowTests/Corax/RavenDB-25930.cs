@@ -10,10 +10,11 @@ namespace SlowTests.Corax;
 
 public class RavenDB_25930(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void CompoundFieldShouldNotImpactQueryBuilderPlanWhenIsNotUsed()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundFieldShouldNotImpactQueryBuilderPlanWhenIsNotUsed(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession(new SessionOptions() { NoCaching = true }))
         {
             session.Store(new Dto { Name = "1", Count = 1 });

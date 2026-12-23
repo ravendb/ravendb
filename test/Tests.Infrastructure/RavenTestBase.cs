@@ -1068,7 +1068,7 @@ namespace FastTests
                     : options;
             }
 
-            private static Options IncludeDistancesAndScores(Options options)
+            public static Options IncludeDistancesAndScores(Options options)
             {
                 options.ModifyDatabaseRecord += record =>
                 {

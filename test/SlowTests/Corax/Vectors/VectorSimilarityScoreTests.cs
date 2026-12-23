@@ -21,37 +21,37 @@ namespace SlowTests.Corax.Vectors;
 public class VectorSimilarityScoreTests(ITestOutputHelper output) : RavenTestBase(output)
 {
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    public void TestSinglesSimilarity(int seed) => TestSinglesSimilarityBase<Index>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestSinglesSimilarity(Options options, int seed) => TestSinglesSimilarityBase<Index>(options, seed);
     
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    public void TestSinglesSimilarityJs(int seed) => TestSinglesSimilarityBase<IndexJs>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestSinglesSimilarityJs(Options options, int seed) => TestSinglesSimilarityBase<IndexJs>(options, seed);
     
-    private void TestSinglesSimilarityBase<TIndex>(int seed)
+    private void TestSinglesSimilarityBase<TIndex>(Options options, int seed)
         where TIndex : AbstractIndexCreationTask, new()
     {
         var random = new Random(seed);
         var dimensions = random.Next(7, 1600);
-        using var store = GetDocumentStoreWithDocument<TIndex>(random, dimensions);
+        using var store = GetDocumentStoreWithDocument<TIndex>(options, random, dimensions);
 
         using var session = store.OpenSession();
         var doc = session.Advanced.DocumentQuery<Dto>().NoTracking().NoCaching().First();
@@ -76,42 +76,42 @@ public class VectorSimilarityScoreTests(ITestOutputHelper output) : RavenTestBas
     }
 
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineData(1253422244)]
-    [InlineData(1351777189)]
-    [InlineData(1833646005)]
-    public void TestInt8Similarity(int seed) => TestInt8SimilarityBase<Index>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1253422244, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1351777189, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1833646005, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestInt8Similarity(Options options, int seed) => TestInt8SimilarityBase<Index>(options, seed);
     
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineData(1253422244)]
-    [InlineData(1351777189)]
-    public void TestInt8SimilarityJs(int seed) => TestInt8SimilarityBase<IndexJs>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1253422244, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1351777189, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestInt8SimilarityJs(Options options, int seed) => TestInt8SimilarityBase<IndexJs>(options, seed);
     
-    private void TestInt8SimilarityBase<TIndex>(int seed)
+    private void TestInt8SimilarityBase<TIndex>(Options options, int seed)
         where TIndex : AbstractIndexCreationTask, new()
     {
         var random = new Random(seed);
         var dimensions = random.Next(7, 1600);
-        using var store = GetDocumentStoreWithDocument<TIndex>(random, dimensions);
+        using var store = GetDocumentStoreWithDocument<TIndex>(options, random, dimensions);
 
         using var session = store.OpenSession();
         var doc = session.Advanced.DocumentQuery<Dto>().NoTracking().NoCaching().First();
@@ -138,37 +138,37 @@ public class VectorSimilarityScoreTests(ITestOutputHelper output) : RavenTestBas
     }
     
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    public void TestBinarySimilarity(int seed) => TestBinarySimilarityBase<Index>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestBinarySimilarity(Options options, int seed) => TestBinarySimilarityBase<Index>(options, seed);
     
     [RavenTheory(RavenTestCategory.Vector)]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    [InlineDataWithRandomSeed]
-    public void TestBinarySimilarityJs(int seed) => TestBinarySimilarityBase<IndexJs>(seed);
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenDataWithRandomSeed(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void TestBinarySimilarityJs(Options options, int seed) => TestBinarySimilarityBase<IndexJs>(options, seed);
     
-    private void TestBinarySimilarityBase<TIndex>(int seed)
+    private void TestBinarySimilarityBase<TIndex>(Options options, int seed)
     where TIndex : AbstractIndexCreationTask, new()
     {
         var random = new Random(seed);
         var dimensions = random.Next(7, 1600);
-        using var store = GetDocumentStoreWithDocument<TIndex>(random, dimensions);
+        using var store = GetDocumentStoreWithDocument<TIndex>(options, random, dimensions);
 
         using var session = store.OpenSession();
         var doc = session.Advanced.DocumentQuery<Dto>().NoTracking().NoCaching().First();
@@ -196,10 +196,9 @@ public class VectorSimilarityScoreTests(ITestOutputHelper output) : RavenTestBas
         Assert.Equal(hammingBitDistance, similarity, 0.0001f);
     }
 
-    private IDocumentStore GetDocumentStoreWithDocument<TIndex>(Random random, int dimension)
+    private IDocumentStore GetDocumentStoreWithDocument<TIndex>(Options options, Random random, int dimension)
     where TIndex : AbstractIndexCreationTask, new()
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = true.ToString();

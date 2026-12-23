@@ -20,11 +20,11 @@ public class RavenDB_21818 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(OrderingType.AlphaNumeric)]
-    [InlineData(OrderingType.String)]
-    public void ScoreAsSecondaryComparer(OrderingType type)
+    [RavenData(OrderingType.AlphaNumeric, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.String, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoreAsSecondaryComparer(Options options, OrderingType type)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Dto(1, new []{1, 1}, "Maciej", 2));
         session.Store(new Dto(1, new []{1, 1, 1}, "Maciej", 1));
@@ -45,12 +45,12 @@ public class RavenDB_21818 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(OrderingType.AlphaNumeric)]
-    [InlineData(OrderingType.String)]
-    [InlineData(OrderingType.Long)]
-    public void ScoreAsBoxedComparer(OrderingType type)
+    [RavenData(OrderingType.AlphaNumeric, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.String, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.Long, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoreAsBoxedComparer(Options options, OrderingType type)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Dto(1, new []{1, 1}, "Maciej", 2));
         session.Store(new Dto(1, new []{1, 1, 1}, "Maciej", 1));
@@ -73,12 +73,12 @@ public class RavenDB_21818 : RavenTestBase
     }
     
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(OrderingType.AlphaNumeric)]
-    [InlineData(OrderingType.String)]
-    [InlineData(OrderingType.Long)]
-    public void ScoreAsSecondaryComparerWithIndexBoost(OrderingType type)
+    [RavenData(OrderingType.AlphaNumeric, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.String, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.Long, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoreAsSecondaryComparerWithIndexBoost(Options options, OrderingType type)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Dto(1, new []{1, 1, 1}, "Maciej", 2));
         session.Store(new Dto(1, new []{1, 1}, "Maciej", 1));
@@ -103,12 +103,11 @@ public class RavenDB_21818 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(OrderingType.AlphaNumeric)]
-    [InlineData(OrderingType.String)]
-    [InlineData(OrderingType.Long)]
-    public void ScoreAsSecondaryComparerWithIndexBoostAndIncludeScore(OrderingType type)
+    [RavenData(OrderingType.AlphaNumeric, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.String, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.Long, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoreAsSecondaryComparerWithIndexBoostAndIncludeScore(Options options, OrderingType type)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = true.ToString();
@@ -178,12 +177,11 @@ public class RavenDB_21818 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(OrderingType.AlphaNumeric)]
-    [InlineData(OrderingType.String)]
-    [InlineData(OrderingType.Long)]
-    public void ScoreAsSecondaryComparerWithIndexBoostAndIncludeScorePaging(OrderingType type)
+    [RavenData(OrderingType.AlphaNumeric, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.String, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(OrderingType.Long, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ScoreAsSecondaryComparerWithIndexBoostAndIncludeScorePaging(Options options, OrderingType type)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = true.ToString();

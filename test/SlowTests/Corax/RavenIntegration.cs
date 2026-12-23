@@ -16,10 +16,11 @@ public class RavenIntegration : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CanIndexAndDeleteDoubleWithOneBitSet()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexAndDeleteDoubleWithOneBitSet(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         var dto = new Dto(51.00000000000001);
         Assert.True(dto.Value.AlmostEquals(51L));

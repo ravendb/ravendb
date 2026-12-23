@@ -11,10 +11,10 @@ namespace SlowTests.Corax;
 
 public class ImplicitScoreOrdering(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void BoostedQueryIsNotOrderedByScoreWhenAutomaticOrderingIsDisabled()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedQueryIsNotOrderedByScoreWhenAutomaticOrderingIsDisabled(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.OrderByScoreAutomaticallyWhenBoostingIsInvolved)] = false.ToString();
 

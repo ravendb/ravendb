@@ -15,11 +15,11 @@ public class RavenDB_27579 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Facets | RavenTestCategory.Corax)]
-    [InlineData("from index 'Products/ByAttribute' select facet(Size)")]
-    [InlineData("from index 'Products/ByAttribute' where Category = 'x' select facet(Size)")]
-    public void FacetOnAFieldNoDocumentWroteIsEmpty(string rql)
+    [RavenData("from index 'Products/ByAttribute' select facet(Size)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("from index 'Products/ByAttribute' where Category = 'x' select facet(Size)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void FacetOnAFieldNoDocumentWroteIsEmpty(Options options, string rql)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Product { Category = "x", Attributes = new List<Attribute> { new() { Key = "Color", Value = "red" } } });

@@ -15,13 +15,13 @@ public class RavenDB_21609 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [InlineData(218827642)] // 7228 docs
-    [InlineData(1635325874)] // 12187 docs
-    [InlineData(650027346)] // 12256 docs
-    [InlineData(2116002769)] // 15834 docs
-    public void SortingWillReturnExactlySameResultsAndQueryWithoutSortingMatch(int seed)
+    [RavenData(218827642, SearchEngineMode = RavenSearchEngineMode.Corax)] // 7228 docs
+    [RavenData(1635325874, SearchEngineMode = RavenSearchEngineMode.Corax)] // 12187 docs
+    [RavenData(650027346, SearchEngineMode = RavenSearchEngineMode.Corax)] // 12256 docs
+    [RavenData(2116002769, SearchEngineMode = RavenSearchEngineMode.Corax)] // 15834 docs
+    public void SortingWillReturnExactlySameResultsAndQueryWithoutSortingMatch(Options options, int seed)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var random = new Random(seed);
 
         var howManyTerms = random.Next(3, 20);

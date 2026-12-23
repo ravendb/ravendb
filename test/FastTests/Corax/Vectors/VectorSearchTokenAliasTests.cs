@@ -60,10 +60,11 @@ public class VectorSearchTokenAliasTests(ITestOutputHelper output) : RavenTestBa
         Indexes.WaitForIndexing(store);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void VectorSearchTokenSurvivesFromAliasWhenProjectionIsJsObject()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void VectorSearchTokenSurvivesFromAliasWhenProjectionIsJsObject(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         SeedDocs(store);
 
         using var session = store.OpenSession();
@@ -91,10 +92,11 @@ public class VectorSearchTokenAliasTests(ITestOutputHelper output) : RavenTestBa
         Assert.True(results[0].Score > 0);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void ExactVectorSearchTokenSurvivesFromAliasWhenProjectionIsJsObject()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExactVectorSearchTokenSurvivesFromAliasWhenProjectionIsJsObject(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         SeedDocs(store);
 
         using var session = store.OpenSession();

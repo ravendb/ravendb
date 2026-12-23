@@ -19,11 +19,12 @@ public class RavenDB_23495(ITestOutputHelper output) : RavenTestBase(output)
 {
     private const string EmbeddingName = "embedding";
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void CanIndexEmbeddingStoredInAttachmentInJavaScriptIndex()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexEmbeddingStoredInAttachmentInJavaScriptIndex(Options options)
     {
         var v1 = new[] { 0.1f, 0.2f, 0.3f };
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
 
         var doc1 = new Document { };
@@ -48,11 +49,12 @@ public class RavenDB_23495(ITestOutputHelper output) : RavenTestBase(output)
         Assert.NotNull(doc);
     }
     
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void CanIndexEmbeddingStoredInAttachmentInCsharpIndex()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanIndexEmbeddingStoredInAttachmentInCsharpIndex(Options options)
     {
         var v1 = new[] { 0.1f, 0.2f, 0.3f };
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
 
         var doc1 = new Document { };
@@ -76,11 +78,12 @@ public class RavenDB_23495(ITestOutputHelper output) : RavenTestBase(output)
         Assert.NotNull(doc);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void CreateVectorFromMultipleAttachments()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CreateVectorFromMultipleAttachments(Options options)
     {
         var v1 = new[] { 0.1f, 0.2f, 0.3f };
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
 
         var doc1 = new Document { };

@@ -37,9 +37,9 @@ public class RavenDB_27433(ITestOutputHelper output) : RavenTestBase(output)
     // the query decreases monotonically with the doc number. No assertion here depends on the HNSW graph layout.
     private static readonly float[] QueryVector = [1f, 0f];
 
-    private IDocumentStore SetupStore()
+    private IDocumentStore SetupStore(Options options)
     {
-        var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = GetDocumentStore(options);
 
         using (var session = store.OpenSession())
         {
@@ -106,11 +106,11 @@ public class RavenDB_27433(ITestOutputHelper output) : RavenTestBase(output)
         long.Parse(vectorNode.Parameters["NumberOfCandidatesScanned"], NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
 
     [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ExactVectorSearchMustBruteForceAndNotFallBackToApproximateSearch(bool approximateFirst)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExactVectorSearchMustBruteForceAndNotFallBackToApproximateSearch(Options options, bool approximateFirst)
     {
-        using var store = SetupStore();
+        using var store = SetupStore(options);
 
         // Both orders are exercised on purpose: exact() is part of the structural plan key, so whichever form runs
         // first must not hand its compiled plan (and its search mode) to the other.
@@ -139,10 +139,11 @@ public class RavenDB_27433(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void ExactMultiVectorSearchMustBruteForce()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExactMultiVectorSearchMustBruteForce(Options options)
     {
-        using var store = SetupStore();
+        using var store = SetupStore(options);
 
         float[][] vectors = [[1f, 0f], [0f, 1f]];
 

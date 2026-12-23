@@ -78,12 +78,13 @@ namespace SlowTests.Corax
             }
         }
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-        public void BackwardCompatibilityForOldLowercaseAnalyzer()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void BackwardCompatibilityForOldLowercaseAnalyzer(Options options)
         {
             var backupPath = NewDataPath(forceCreateDir: true);
             ExtractFile(backupPath);
-            using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using var store = GetDocumentStore(options);
             var db = GetDatabaseName();
             using var _ = Backup.RestoreDatabase(store, new RestoreBackupConfiguration {BackupLocation = backupPath, DatabaseName = db});
             
