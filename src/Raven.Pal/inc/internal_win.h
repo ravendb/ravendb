@@ -16,7 +16,6 @@ struct handle_global_state
     //
     // We explicitly want to deny concurrent writes to the file, because:
     // * Voron doesn't need that
-    // * We want to use io_ring, which requires single threaded access to the ring
     // * Avoid race conditions between writes extending the file & writes to the file past the eof
     //
     // Voron already ensures that you are either single threaded when writing or extending the file.
@@ -26,17 +25,22 @@ struct handle_global_state
 
     uint32_t ref_count;
     int32_t open_flags;
-    HANDLE notify;
-    char* file_path;
-    void* arena;
-    size_t arena_size;
+    
+    // a mapped OPEN_FILE_DATA_FILE is written using a private writable mmap, to better control the writeback from Windows kernel
+    bool write_through_view;
 
+    char* file_path;
     struct dirty_bitmap* dirty_bitmap;
 
-    // slot in the write ring's file table, -1 when the file does not use the ring
-    int32_t io_ring_file;
     // OPEN_FILE_ANONYMOUS: the size the section was created with, no pager may map more
     int64_t anonymous_max_size;
+};
+
+struct journal_handle
+{
+    HANDLE file;
+    // opened with FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED, as WriteFileGather requires
+    bool can_gather;
 };
 
 // This state represent a single handle to the pager on a file
@@ -70,19 +74,6 @@ _truncate_file(HANDLE handle, int64_t size, int32_t *detailed_error_code);
 
 PRIVATE int32_t
 _read_file(HANDLE handle, void* buffer, int64_t required_size, int64_t offset, int64_t* actual_size, int32_t* detailed_error_code);
-
-PRIVATE
-int32_t rvn_write_io_ring(
-    void* handle,
-    struct page_to_write* buffers,
-    int32_t count,
-    int32_t* detailed_error_code);
-
-PRIVATE int32_t
-rvn_io_ring_register_file(struct handle_global_state *global_state, HANDLE file, int32_t *detailed_error_code);
-
-PRIVATE void
-rvn_io_ring_unregister_file(struct handle_global_state *global_state);
 
 PRIVATE void
 _mark_dirty_pages(void *handle, struct page_to_write *buffers, int32_t count);

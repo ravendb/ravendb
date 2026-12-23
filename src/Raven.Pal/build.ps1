@@ -34,7 +34,6 @@ $win_files = `
 "src/win/getsysteminformation.c",
 "src/win/journal.c",
 "src/win/mapping.c",
-"src/win/ioring.c",
 "src/win/pager.c",
 "src/win/virtualmemory.c",
 "src/win/writefileheader.c"
