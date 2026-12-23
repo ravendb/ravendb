@@ -608,7 +608,7 @@ namespace Raven.Server.Documents.Queries
                     else
                     {
                         // an exact string range on an auto index queries the exact field, as a single comparison does
-                        if (exact && metadata.IsDynamic)
+                        if (exact && metadata.IsDynamic && fieldName.Value != Constants.Documents.Indexing.Fields.DocumentIdFieldName)
                             luceneFieldName = AutoIndexField.GetExactAutoIndexFieldName(luceneFieldName);
 
                         var valueFirstAsString = QueryBuilderHelper.GetValueAsString(valueFirst);
