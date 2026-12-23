@@ -49,6 +49,8 @@ const agentQueryToolSchema = z.object({
     query: z.string().trim().min(1, "Query is required"),
     parametersSampleObject: z.string(),
     parametersSchema: z.string(),
+    // No field edits it yet; it is kept so that saving does not clear a value set outside Quill.
+    isStrict: z.boolean(),
     allowModelQueries: z.enum(QUERY_TOOL_OPTION_CHOICES),
     addToInitialContext: z.enum(QUERY_TOOL_OPTION_CHOICES),
     isExpanded: z.boolean(),
@@ -67,6 +69,7 @@ const agentActionSchema = z
         description: z.string().trim().min(1, "Description is required"),
         parametersSampleObject: z.string(),
         parametersSchema: z.string(),
+        isStrict: z.boolean(),
         url: z
             .string()
             .trim()

@@ -79,6 +79,7 @@ namespace Raven.Server.Documents.Replication
 
         public sealed class TestingStuff
         {
+            public Action<ReplicationNode> BeforeRequeueingNotMyExternalReplication;
             public Action<DatabaseOutgoingReplicationHandler> OnOutgoingReplicationStart;
             public Action<Exception> OnIncomingReplicationHandlerFailure;
             public Action OnIncomingReplicationHandlerStart;

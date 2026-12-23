@@ -65,6 +65,7 @@ namespace Tests.Infrastructure
 
             // SQL / external databases - env var names
             public const string MsSqlConnectionStringEnvName = "RAVEN_MSSQL_CONNECTION_STRING";
+            public const string AzureSqlDatabaseConnectionStringEnvName = "RAVEN_AZURE_SQL_DATABASE_CONNECTION_STRING";
             public const string MySqlConnectionStringEnvName = "RAVEN_MYSQL_CONNECTION_STRING";
             public const string NpgSqlConnectionStringEnvName = "RAVEN_NPGSQL_CONNECTION_STRING";
             public const string OracleSqlConnectionStringEnvName = "RAVEN_ORACLESQL_CONNECTION_STRING";
@@ -159,6 +160,7 @@ namespace Tests.Infrastructure
 
             // SQL / external databases - values
             public static readonly string MsSqlConnectionString;
+            public static readonly string AzureSqlDatabaseConnectionString;
             public static readonly string MySqlConnectionString;
             public static readonly string NpgSqlConnectionString;
             public static readonly string OracleSqlConnectionString;
@@ -168,6 +170,7 @@ namespace Tests.Infrastructure
 
             // SQL / external databases - HasXxx
             public static readonly bool HasMsSqlConnectionString;
+            public static readonly bool HasAzureSqlDatabaseConnectionString;
             public static readonly bool HasMySqlConnectionString;
             public static readonly bool HasNpgSqlConnectionString;
             public static readonly bool HasOracleSqlConnectionString;
@@ -277,6 +280,7 @@ namespace Tests.Infrastructure
 
                 // SQL / external databases
                 (MsSqlConnectionString, HasMsSqlConnectionString) = ParseString(MsSqlConnectionStringEnvName);
+                (AzureSqlDatabaseConnectionString, HasAzureSqlDatabaseConnectionString) = ParseString(AzureSqlDatabaseConnectionStringEnvName);
                 (MySqlConnectionString, HasMySqlConnectionString) = ParseString(MySqlConnectionStringEnvName);
                 (NpgSqlConnectionString, HasNpgSqlConnectionString) = ParseString(NpgSqlConnectionStringEnvName);
                 (OracleSqlConnectionString, HasOracleSqlConnectionString) = ParseString(OracleSqlConnectionStringEnvName);

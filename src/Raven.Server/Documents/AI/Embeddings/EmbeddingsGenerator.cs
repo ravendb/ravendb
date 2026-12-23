@@ -7,7 +7,6 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
-using Microsoft.IdentityModel.Protocols.Configuration;
 using Microsoft.SemanticKernel;
 using Raven.Client;
 using Raven.Client.Documents.Attachments;
@@ -514,7 +513,7 @@ public class EmbeddingsGenerator(DocumentDatabase database, RavenLogger logger, 
             return new AiWorker(this, _database.DocumentsStorage, configuration, connectionString, maxConcurrentBatches, CancellationToken);
 
         string message = $"{RavenConfiguration.GetKey(x => x.Ai.EmbeddingsMaxConcurrentBatches)} must be a positive value: {connectionString.Identifier}";
-        throw new InvalidConfigurationException(message);
+        throw new InvalidOperationException(message);
     }
 
     private static AiConnectionString GetConnectionString(DatabaseRecord record, EmbeddingsGenerationConfiguration task)

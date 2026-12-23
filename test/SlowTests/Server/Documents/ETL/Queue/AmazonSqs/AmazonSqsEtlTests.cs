@@ -68,10 +68,12 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
     {
         using (var store = GetDocumentStore())
         {
+            var usersQueueName = $"users{QueueNameSuffix}.fifo";
+
             IAmazonSQS queueClient = CreateQueueClient();
             await queueClient.CreateQueueAsync(new CreateQueueRequest
             {
-                QueueName = "users.fifo",
+                QueueName = usersQueueName,
                 Attributes = new Dictionary<string, string>
                 {
                     // required attribute for FIFO queue
@@ -81,8 +83,8 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
 
 
             var config = SetupQueueEtlToAmazonSqsOnline(store,
-                @$"loadTo('users.fifo', this)", new[] { "users" },
-                new[] { new EtlQueue { Name = "users.fifo" } }, skipAutomaticQueueDeclaration: true);
+                @$"loadTo('{usersQueueName}', this)", new[] { "users" },
+                new[] { new EtlQueue { Name = usersQueueName } }, skipAutomaticQueueDeclaration: true);
 
             var etlDone = Etl.WaitForEtlToComplete(store);
 
@@ -104,7 +106,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
             await AssertEtlDoneAsync(etlDone, TimeSpan.FromMinutes(1), store.Database, config);
 
 
-            var queueUrl = AsyncHelpers.RunSync(() => queueClient.GetQueueUrlAsync("users.fifo")).QueueUrl;
+            var queueUrl = AsyncHelpers.RunSync(() => queueClient.GetQueueUrlAsync(usersQueueName)).QueueUrl;
             var messagesReadResult = AsyncHelpers.RunSync(() => queueClient.ReceiveMessageAsync(new ReceiveMessageRequest
             {
                 QueueUrl = queueUrl,
@@ -127,8 +129,8 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
         using (var store = GetDocumentStore())
         {
             var config = SetupQueueEtlToAmazonSqsOnline(store,
-                @$"loadToUsers(this)", new[] { "users" },
-                new[] { new EtlQueue { Name = $"users" } });
+                @$"loadToUsers{QueueNameSuffix}(this)", new[] { "users" },
+                new[] { new EtlQueue { Name = $"users{QueueNameSuffix}" } });
 
             using (var session = store.OpenSession())
             {
@@ -161,8 +163,8 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
         using (var store = GetDocumentStore())
         {
             var config = SetupQueueEtlToAmazonSqsOnline(store,
-                @$"loadToUsers(this)", new[] { "users" },
-                new[] { new EtlQueue { Name = $"users" } }, skipAutomaticQueueDeclaration: true);
+                @$"loadToUsers{QueueNameSuffix}(this)", new[] { "users" },
+                new[] { new EtlQueue { Name = $"users{QueueNameSuffix}" } }, skipAutomaticQueueDeclaration: true);
 
             using (var session = store.OpenSession())
             {
@@ -407,7 +409,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
                         {
                             Name = "simulate",
                             ConnectionStringName = "simulate",
-                            Queues = { new EtlQueue() { Name = "Orders" } },
+                            Queues = { new EtlQueue() { Name = OrdersQueueName } },
                             BrokerType = QueueBrokerType.AmazonSqs,
                             Transforms =
                             {
@@ -425,7 +427,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
 
                     Assert.Equal(1, result.Summary.Count);
 
-                    Assert.Equal("Orders", result.Summary[0].QueueName);
+                    Assert.Equal(OrdersQueueName, result.Summary[0].QueueName);
                     Assert.Equal("orders/1-A", result.Summary[0].Messages[0].Attributes.Id);
                     Assert.Equal("com.github.users", result.Summary[0].Messages[0].Attributes.Type);
                     Assert.Equal("/registrations/direct-signup",
@@ -444,8 +446,8 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
         using (var store = GetDocumentStore())
         {
             var config = SetupQueueEtlToAmazonSqsOnline(store,
-                @$"loadToUsers(this)", new[] { "Users" },
-                new[] { new EtlQueue { Name = $"Users", DeleteProcessedDocuments = true } });
+                @$"loadToUsers{QueueNameSuffix}(this)", new[] { "Users" },
+                new[] { new EtlQueue { Name = $"Users{QueueNameSuffix}", DeleteProcessedDocuments = true } });
 
             var etlDone = Etl.WaitForEtlToComplete(store);
 
@@ -458,7 +460,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
             await AssertEtlDoneAsync(etlDone, TimeSpan.FromMinutes(1), store.Database, config);
 
             IAmazonSQS queueClient = CreateQueueClient();
-            var queueUrl = AsyncHelpers.RunSync(() => queueClient.GetQueueUrlAsync("Users")).QueueUrl;
+            var queueUrl = AsyncHelpers.RunSync(() => queueClient.GetQueueUrlAsync($"Users{QueueNameSuffix}")).QueueUrl;
             var messagesReadResult = AsyncHelpers.RunSync(() => queueClient.ReceiveMessageAsync(queueUrl));
             var user = JsonConvert.DeserializeObject<CloudEventUserData>(messagesReadResult.Messages.First().Body).Data;
 
@@ -482,7 +484,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
         {
             var config = SetupQueueEtlToAmazonSqsOnline(srcStore,
                 DefaultScript, DefaultCollections,
-                new List<EtlQueue>() { new() { Name = "Orders", DeleteProcessedDocuments = true } });
+                new List<EtlQueue>() { new() { Name = OrdersQueueName, DeleteProcessedDocuments = true } });
 
             var exportFile = GetTempFileName();
 
@@ -502,7 +504,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
             Assert.Equal(DefaultCollections, destinationRecord.QueueEtls[0].Transforms[0].Collections);
 
             Assert.Equal(1, destinationRecord.QueueEtls[0].Queues.Count);
-            Assert.Equal("Orders", destinationRecord.QueueEtls[0].Queues[0].Name);
+            Assert.Equal(OrdersQueueName, destinationRecord.QueueEtls[0].Queues[0].Name);
             Assert.True(destinationRecord.QueueEtls[0].Queues[0].DeleteProcessedDocuments);
         }
     }
@@ -515,7 +517,7 @@ public class AmazonSqsEtlTests : AmazonSqsEtlTestBase
         {
             var config = SetupQueueEtlToAmazonSqsOnline(srcStore,
                 DefaultScript, DefaultCollections,
-                new List<EtlQueue>() { new() { Name = "Orders", DeleteProcessedDocuments = true } });
+                new List<EtlQueue>() { new() { Name = OrdersQueueName, DeleteProcessedDocuments = true } });
 
             var record = await srcStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(srcStore.Database));
 

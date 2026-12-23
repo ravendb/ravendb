@@ -36,6 +36,10 @@ public abstract class AbstractExecutor : IDisposable
         // the event handler holds a strong reference to this object, so it will not be collected by the gc
         ServerStore.Server.ServerCertificateChanged -= OnCertificateChange;
         ForgetAboutExecutors();
+
+        // the request executors we handed out can still be in use (e.g. by sharded subscription workers),
+        // so our finalizer must not dispose them, each one is disposed by its own finalizer once it is unreachable
+        GC.SuppressFinalize(this);
     }
 
     protected abstract void ForgetAboutExecutors();

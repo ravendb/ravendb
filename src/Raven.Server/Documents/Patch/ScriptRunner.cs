@@ -1394,7 +1394,7 @@ namespace Raven.Server.Documents.Patch
             {
                 if (string.IsNullOrWhiteSpace(id))
                 {
-                    id = $"{Guid.NewGuid()}${OriginalDocumentId}";
+                    id = $"{Guid.CreateVersion7()}${OriginalDocumentId}";
                 }
 
                 if (id[^1] != _database.IdentityPartsSeparator)

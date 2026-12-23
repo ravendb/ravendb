@@ -17,7 +17,7 @@ import connectionStringsSlice = require("components/pages/database/settings/conn
 import storeCompat = require("components/storeCompat");
 import getExpirationConfigurationCommand = require("commands/database/documents/getExpirationConfigurationCommand");
 import saveExpirationConfigurationCommand = require("commands/database/documents/saveExpirationConfigurationCommand");
-import DocumentExpiration = require("components/pages/database/settings/documentExpiration/DocumentExpiration");
+import maxItemsToProcess = require("common/constants/maxItemsToProcess");
 import activeDatabaseTracker = require("common/shell/activeDatabaseTracker");
 import licenseModel = require("models/auth/licenseModel");
 import TimeInSeconds = require("common/constants/timeInSeconds");
@@ -73,6 +73,7 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
     isDocumentExpirationEnabled = ko.observable<boolean>(false);
     enableDocumentExpiration = ko.observable<boolean>(false);
     isCommunityLicense = licenseModel.getStatusValue("Type") === "Community";
+    isSharded = this.db.isSharded();
 
     testConnectionResult = ko.observable<Raven.Server.Documents.AI.AiConnectionTestResult>();
 
@@ -220,6 +221,22 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
                           </small>`
             });
 
+        popoverUtils.longWithHover($(".store-chunk-text"),
+            {
+                content: this.isSharded
+                    ? `<small class="margin-top-xs no-padding-left">
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search highlighting can return matching chunk text in query results only on non-sharded databases.
+                              On sharded databases, you can inspect the stored text in the embeddings documents.<br/>
+                              Storing the text uses more disk space.
+                          </small>`
+                    : `<small class="margin-top-xs no-padding-left">
+                              When enabled, the task stores chunk text alongside embeddings.<br/>
+                              Vector search queries that request highlighting can return the stored text of matching chunks.<br/>
+                              This uses more disk space.
+                          </small>`
+            });
+
         popoverUtils.longWithHover($(".querying"),
             {
                 content: `<small class="margin-top-xs no-padding-left">
@@ -344,7 +361,7 @@ class editEmbeddingsGenerationTask extends shardViewModelBase {
                 await new saveExpirationConfigurationCommand(this.db, {
                     Disabled: false,
                     DeleteFrequencyInSec: this.isCommunityLicense ? minimumCommunityDeleteFrequencyInSec : null,
-                    MaxItemsToProcess: DocumentExpiration.defaultItemsToProcess
+                    MaxItemsToProcess: maxItemsToProcess.DEFAULT_ITEMS_TO_PROCESS
                 }).execute();
 
                 activeDatabaseTracker.default.database().hasExpirationConfiguration(true);

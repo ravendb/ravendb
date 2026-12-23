@@ -85,7 +85,7 @@ internal sealed class CdcSinkHandlerProcessorForSchema : AbstractCdcSinkHandlerP
         // structured error.
         try
         {
-            await CdcSinkSourceVerifier.AnnotateAsync(connection, schema, ct);
+            await CdcSinkSourceVerifier.AnnotateAsync(connection, schema, RequestHandler.Database.Loggers.GetLogger(typeof(CdcSinkSourceVerifier)), ct);
         }
         catch (Exception e)
         {

@@ -14,7 +14,7 @@ type FormData = ConnectionFormData<AiConnection>;
 interface PromptCacheFieldProps {
     baseName: Extract<
         FormData["connectorType"],
-        "azureOpenAiSettings" | "googleSettings" | "openAiSettings" | "anthropicSettings"
+        "azureOpenAiSettings" | "googleSettings" | "openAiSettings" | "anthropicSettings" | "ollamaSettings"
     >;
     serverDefaultValue: boolean;
     label?: string;
@@ -24,7 +24,7 @@ interface PromptCacheFieldProps {
 export default function PromptCacheField({
     baseName,
     serverDefaultValue,
-    label = "Prompt Cache Key",
+    label = "Prompt cache key",
     description,
 }: PromptCacheFieldProps) {
     const { control } = useFormContext<FormData>();
@@ -46,19 +46,19 @@ export default function PromptCacheField({
                         description ?? (
                             <>
                                 Controls whether RavenDB includes the <code>prompt_cache_key</code> field in chat
-                                completion requests sent to the AI provider.
+                                requests sent to the AI provider.
                                 <br />
                                 <br />
-                                This allows the provider to reuse cached prompt prefixes instead of reprocessing the
-                                entire conversation history across turns in the same conversation, reducing latency and
-                                cost.
+                                Where supported, this allows the provider to reuse cached prompt prefixes instead of
+                                reprocessing the entire conversation history across turns in the same conversation,
+                                reducing latency and cost.
                                 <br />
                                 <br />
                                 <ul className="mb-0">
                                     <li>
                                         <strong>Default:</strong>{" "}
                                         {serverDefaultValue ? (
-                                            "sent for AI agents, and for GenAI tasks only when they have query tools. A GenAI task without query tools sends each document once, so the key wouldn't help there."
+                                            "Sent for AI agents, and for GenAI tasks only when they have query tools. A GenAI task without query tools sends each document once, so the key wouldn't help there."
                                         ) : (
                                             <>
                                                 <code>False</code>

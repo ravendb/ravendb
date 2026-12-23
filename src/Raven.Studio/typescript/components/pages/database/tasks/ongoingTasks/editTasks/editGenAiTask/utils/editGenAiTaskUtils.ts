@@ -1,4 +1,5 @@
 import { TimeInSeconds } from "common/constants/timeInSeconds";
+import { schemaFieldUtils } from "components/common/sampleObjectAndSchemaFields/schemaFieldUtils";
 import { EditGenAiTaskFormData } from "./editGenAiTaskValidation";
 
 const DEFAULT_TRACING_EXPIRATION_IN_SECONDS = TimeInSeconds.Day * 14;
@@ -62,12 +63,11 @@ const getDefaultValues = (dto: Raven.Client.Documents.Operations.OngoingTasks.Ge
                 name: x.Name,
                 description: x.Description,
                 isAllowModelQueries: x.Options?.AllowModelQueries ?? null,
-                isAllowModelQueriesOverride: x.Options?.AllowModelQueries != null,
                 isAddToInitialContext: x.Options?.AddToInitialContext ?? null,
-                isAddToInitialContextOverride: x.Options?.AddToInitialContext != null,
                 query: x.Query,
                 parametersSchema: x.ParametersSchema ?? "",
                 parametersSampleObject: x.ParametersSampleObject ?? "",
+                isStrict: schemaFieldUtils.getIsStrictFromSaved(x.ParametersSchema, x.Strict),
                 canRegenerateSchema: false,
                 isEditing: false,
             })) ?? [],
@@ -112,10 +112,11 @@ const mapToDto = (
                 Description: x.description,
                 Query: x.query,
                 ParametersSampleObject: x.parametersSampleObject || null,
-                ParametersSchema: x.parametersSchema || null,
+                ParametersSchema: schemaFieldUtils.getWrittenSchemaOrNull(x.parametersSchema),
+                Strict: schemaFieldUtils.getIsStrictToSave(x.parametersSchema, x.isStrict),
                 Options: {
-                    AddToInitialContext: x.isAddToInitialContextOverride ? x.isAddToInitialContext : null,
-                    AllowModelQueries: x.isAllowModelQueriesOverride ? x.isAllowModelQueries : null,
+                    AddToInitialContext: x.isAddToInitialContext,
+                    AllowModelQueries: x.isAllowModelQueries,
                 },
             })) ?? [],
         EnableTracing: data.isEnableTracing,

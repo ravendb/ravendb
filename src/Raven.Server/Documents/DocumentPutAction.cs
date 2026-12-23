@@ -390,7 +390,7 @@ namespace Raven.Server.Documents
             if (string.IsNullOrWhiteSpace(id))
             {
                 knownNewId = true;
-                id = Guid.NewGuid().ToString();
+                id = Guid.CreateVersion7().ToString();
             }
             else
             {

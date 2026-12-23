@@ -202,7 +202,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var request = new AiChatRequest
                 {
                     Messages = [Msg(ctx, "user", "Hi")],
-                    Tools = client.PrepareTools(ctx, [new AiToolDescriptor("get_weather", "Get the weather", toolSchema)]),
+                    Tools = client.PrepareTools(ctx, [new AiToolDescriptor("get_weather", "Get the weather", toolSchema, strict: true)]),
                     UseTools = false,
                     Schema = EmptySchema()
                 };
@@ -451,19 +451,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await WithClient(_ => Ok(TextResponse), async (client, ctx) =>
             {
                 var parsedJson = new ParsedJsonCache(ctx);
-                var broken = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":"));
+                var broken = new AiChatRequest
+                {
+                    Messages = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":")),
+                    Schema = EmptySchema(),
+                    ParsedJson = parsedJson
+                };
+
                 var e = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                    client.CompleteAsync(ctx, new AiChatRequest { Messages = broken, Schema = EmptySchema(), ParsedJson = parsedJson }, new AiUsage(), null, CancellationToken.None));
-                Assert.Contains("{\"City\":", e.Message); // the parser quotes the broken arguments
+                    client.CompleteAsync(ctx, broken, new AiUsage(), null, CancellationToken.None));
+                Assert.Contains("the arguments of tool call 'call_1'", e.Message);
+                Assert.Contains("{\"City\":", e.Message);
                 Assert.Equal(1, parsedJson.ParseCount); // it failed on the arguments, before the schema
+
+                // the same broken arguments fail the same way: the failure left nothing behind to be served from the cache
+                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                    client.CompleteAsync(ctx, broken, new AiUsage(), null, CancellationToken.None));
+                Assert.Equal(2, parsedJson.ParseCount);
 
                 var valid = new AiChatRequest { Messages = SingleToolCallHistory(ctx, ToolCall("call_1", "find_city", "{\"City\":\"Rome\"}")), Schema = EmptySchema(), ParsedJson = parsedJson };
                 await client.CompleteAsync(ctx, valid, new AiUsage(), null, CancellationToken.None);
                 await client.CompleteAsync(ctx, valid, new AiUsage(), null, CancellationToken.None);
 
                 Assert.Equal("Rome", (string)ToolUseInputs(client.LastRequestBody).Single()["City"]);
-                // the failed attempt, then the valid arguments and the schema once
-                Assert.Equal(3, parsedJson.ParseCount);
+                // the two failed attempts, then the valid arguments and the schema once
+                Assert.Equal(4, parsedJson.ParseCount);
             });
         }
 
@@ -814,6 +826,29 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Contains($"stop_reason='{stopReason}'", e.Message);
                 if (stopReason == "max_tokens")
                     Assert.Contains(nameof(AnthropicSettings.MaxOutputTokens), e.Message);
+            });
+        }
+
+        // an empty answer would be stored and re-sent with the history, which the provider rejects
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task PlainText_NoContent_ThrowsInsteadOfReturningAnEmptyAnswer(bool streaming)
+        {
+            var empty = streaming
+                ? Event("message_start", """{"type":"message_start","message":{"usage":{"input_tokens":3}}}""") +
+                  Event("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""") +
+                  Event("content_block_stop", """{"type":"content_block_stop","index":0}""") +
+                  Event("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0}}""") +
+                  Event("message_stop", """{"type":"message_stop"}""")
+                : """{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":""}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+
+            await WithClient(_ => streaming ? Sse(empty) : Ok(empty), async (client, ctx) =>
+            {
+                var ex = await Assert.ThrowsAsync<UnexpectedResponseException>(() =>
+                    RunAsync(client, ctx, new AiChatRequest { Messages = [Msg(ctx, "user", "hi")], Schema = null }, streaming));
+
+                Assert.Contains(streaming ? "No content in streamed response" : "No text content in response", ex.Message);
             });
         }
 

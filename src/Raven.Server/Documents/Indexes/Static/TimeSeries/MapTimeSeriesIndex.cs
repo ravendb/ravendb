@@ -51,6 +51,8 @@ namespace Raven.Server.Documents.Indexes.Static.TimeSeries
 
         public override bool HasBoostedFields => _compiled.HasBoostedFields;
 
+        public override bool IsLoadVectorPathConstant(string fieldName) => _compiled.IsLoadVectorPathConstant(fieldName);
+
         public override bool IsMultiMap => _compiled.Maps.Count > 1 || _compiled.Maps.Any(x => x.Value.Count > 1 || x.Value.Any(y => y.Value.Count > 1));
 
         public override IQueryResultRetriever GetQueryResultRetriever(IndexQueryServerSide query, QueryTimingsScope queryTimings, DocumentsOperationContext documentsContext, SearchEngineType searchEngineType, FieldsToFetch fieldsToFetch, IncludeDocumentsCommand includeDocumentsCommand, IncludeCompareExchangeValuesCommand includeCompareExchangeValuesCommand, IncludeRevisionsCommand includeRevisionsCommand)

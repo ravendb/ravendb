@@ -126,7 +126,7 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax
                         return;
                     }
 
-                    Delete(key, stats);
+                    _indexWriter.ReduceModificationCount();
                 }
 
                 builder.EndWriting();

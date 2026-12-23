@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,7 +10,6 @@ using Raven.Client.Documents.Indexes.Counters;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.Indexes;
 using Raven.Client.Documents.Operations.Revisions;
-using Raven.Client.Exceptions.Documents.Indexes;
 using Raven.Server.Config;
 using Raven.Server.Utils;
 using Tests.Infrastructure;
@@ -60,6 +58,17 @@ public class ControlCharacterTests  : MixedClusterTestBase
         await CreateDatabase(stores[0], replicationFactor: nodes.Count, dbName: database, customSettings: customSettings);
         var counterIndex = new CounterIndex();
         await stores[0].ExecuteIndexAsync(counterIndex);
+
+        foreach (var store in stores)
+        {
+            var indexCreated = await WaitForValueAsync(async () =>
+            {
+                var index = await store.Maintenance.SendAsync(new GetIndexOperation(counterIndex.IndexName));
+                return index != null;
+            }, true, timeout: 15_000);
+            Assert.True(indexCreated, $"{counterIndex.IndexName} was not created on {store.Urls[0]}");
+        }
+
         await DefineRevision(stores[0]);
 
         using (var session = stores[0].OpenAsyncSession())
@@ -117,7 +126,8 @@ public class ControlCharacterTests  : MixedClusterTestBase
         }
 
         await UpgradeServerAsync("current", nodes[0]);
-        await Indexes.WaitForIndexingAsync(stores[0], database);
+        foreach (var store in stores)
+            await Indexes.WaitForIndexingAsync(store, database);
 
         for (int i = 0; i < 2; i++)
         {
@@ -139,47 +149,12 @@ public class ControlCharacterTests  : MixedClusterTestBase
                 Assert.Equal(1, counter.Value);
             }
 
-            try
+            var indexResult = await session.Query<CounterIndex.Result, CounterIndex>().Select(x => new
             {
-                var indexResult = (await session.Query<CounterIndex.Result, CounterIndex>().Select(x => new
-                {
-                    x.Name,
-                }).SingleAsync());
-                //Should be `counterName` but we decided to not deal with that and reject control characters in new databases
-                Assert.True(indexResult.Name == counterName || indexResult.Name == escapedCounterName);
-            }
-            catch (IndexDoesNotExistException)
-            {
-                // RavenDB-26891 DEBUG: capture which node failed, and retry the actual query for up to a minute to see whether the index comes back.
-                var names = await stores[i].Maintenance.SendAsync(new GetIndexNamesOperation(0, int.MaxValue));
-                var indexesVisibleAtFailure = names.Contains(counterIndex.IndexName);
-
-                var sw = Stopwatch.StartNew();
-                var recovered = false;
-                Exception lastError = null;
-                while (sw.Elapsed < TimeSpan.FromMinutes(1))
-                {
-                    try
-                    {
-                        using var retrySession = stores[i].OpenAsyncSession();
-                        await retrySession.Query<CounterIndex.Result, CounterIndex>().Select(x => new { x.Name }).SingleAsync();
-                        recovered = true;
-                        break;
-                    }
-                    catch (Exception e)
-                    {
-                        lastError = e;
-                    }
-
-                    await Task.Delay(500);
-                }
-
-                throw new InvalidOperationException(
-                    $"[RavenDB-26891] CounterIndex query threw IndexDoesNotExist on node i={i} url={stores[i].Urls[0]}. " +
-                    $"GetIndexNames-saw-it-at-failure={indexesVisibleAtFailure}; query-recovered={recovered} after {sw.ElapsedMilliseconds}ms; " +
-                    $"lastError={lastError?.GetType().Name}: {lastError?.Message}");
-            }
-            
+                x.Name,
+            }).SingleAsync();
+            //Should be `counterName` but we decided to not deal with that and reject control characters in new databases
+            Assert.True(indexResult.Name == counterName || indexResult.Name == escapedCounterName);
 
             var resetIndexCommand = new ResetIndexOperation.ResetIndexCommand(counterIndex.IndexName, IndexResetMode.InPlace);
             await stores[i].Commands().ExecuteAsync(resetIndexCommand);

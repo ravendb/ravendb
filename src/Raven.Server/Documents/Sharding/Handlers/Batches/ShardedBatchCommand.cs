@@ -225,7 +225,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
             cmd.Id = ShardHelper.GenerateStickyId(cmd.Id, _databaseContext.IdentityPartsSeparator); // generated id is 'users/$BASE26$/'
 
         if (string.IsNullOrEmpty(cmd.Id))
-            cmd.Id = Guid.NewGuid().ToString();
+            cmd.Id = Guid.CreateVersion7().ToString();
     }
 
     private (int ShardNumber, int Bucket) GetShardNumberForCommandType(BatchRequestParser.CommandData cmd, bool isServerSideIdentity, out string documentId)

@@ -123,18 +123,22 @@ public class RavenDB_23380 : RavenTestBase
     
     private void InvalidDefinitionShouldThrow(Options options, bool isSharded)
     {
+        const int numberOfDocs = IndexFailureInformation.SufficientNumberOfAttemptsToCheckFailureRate + 1;
+
         var payload = new TestIndexParameters()
         {
             IndexDefinition = new IndexDefinition() { Maps = new HashSet<string> { "from dto in docs.Dtos select new { Value = dto.Value / (dto.Value - dto.Value) }" } },
-            Query = "from index '<TestIndexName>' select Value"
+            Query = "from index '<TestIndexName>' select Value",
+            MaxDocumentsToProcess = numberOfDocs
         };
         
         using (var store = GetDocumentStore(options))
         {
             using (var session = store.OpenSession())
             {
-                var dto1 = new Dto() { Value = 21 };
-                session.Store(dto1);
+                for (var i = 0; i < numberOfDocs; i++)
+                    session.Store(new Dto() { Value = 21 }, $"dtos/{i}$dtos");
+
                 session.SaveChanges();
                 
                 using (var commands = store.Commands())
@@ -143,7 +147,7 @@ public class RavenDB_23380 : RavenTestBase
                     
                     if (isSharded)
                     {
-                        var shardNumber = Sharding.GetShardNumberForAsync(store, dto1.Id).GetAwaiter().GetResult();
+                        var shardNumber = Sharding.GetShardNumberForAsync(store, "dtos/0$dtos").GetAwaiter().GetResult();
                         cmd = new PutTestIndexCommand(payload, isSharded: true, shardNumber: shardNumber);
                     }
                     else

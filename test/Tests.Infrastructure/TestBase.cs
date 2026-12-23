@@ -294,7 +294,10 @@ namespace FastTests
                 {
                     if (_globalServer == null || _globalServer.Disposed)
                     {
-                        var globalServer = GetNewServer(new ServerCreationOptions { RegisterForDisposal = false }, "Global");
+                        var globalServerDataDirectory = RavenTestHelper.NewDataPath("GetNewServer-Global", 0, forceCreateDir: true);
+                        GlobalPathsToDelete.Add(globalServerDataDirectory);
+
+                        var globalServer = GetNewServer(new ServerCreationOptions { RegisterForDisposal = false, DataDirectory = globalServerDataDirectory }, "Global");
                         using (var currentProcess = Process.GetCurrentProcess())
                         {
                             Console.WriteLine(

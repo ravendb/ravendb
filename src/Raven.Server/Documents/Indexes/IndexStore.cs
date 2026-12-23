@@ -203,6 +203,11 @@ namespace Raven.Server.Documents.Indexes
                             Logger.Info(
                                 $"Started {newIndexesToStart.Count} new index{(newIndexesToStart.Count > 1 ? "es" : string.Empty)}, took: {sp.ElapsedMilliseconds}ms");
                     }
+                    else
+                    {
+                        foreach (var index in newIndexesToStart)
+                            _indexes.Add(index);
+                    }
 
                     var numberOfIndexesToDelete = HandleIndexesToDelete();
 
