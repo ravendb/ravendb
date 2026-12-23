@@ -25,7 +25,7 @@
             }
         }
 
-        // above the navbar, but below the dialogs opened with keyboard shortcuts
+        // same layer as the navbar, which comes earlier in the DOM; a higher one would cover dialogs
         .fullScreen-editor {
             z-index: @zindex-modal-background;
         }
