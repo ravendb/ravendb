@@ -150,7 +150,7 @@ namespace Raven.Server.Documents.Queries
                             if (mergedExpression != null)
                             {
                                 return ToLuceneQuery(serverContext, documentsContext, query, mergedExpression, metadata, index, parameters, analyzer,
-                                    factories, exact, secondary: secondary, buildSteps: buildSteps);
+                                    factories, exact, secondary: secondary, queryTime: queryTime, buildSteps: buildSteps);
                             }
 
                             var left = ToLuceneQuery(serverContext, documentsContext, query, @where.Left, metadata, index, parameters, analyzer,
@@ -242,7 +242,7 @@ namespace Raven.Server.Documents.Queries
             }
 
             if (expression is BetweenExpression be)
-                return TranslateBetween(serverContext, documentsContext, query, be, metadata, index, parameters, analyzer, factories, exact, secondary, buildSteps);
+                return TranslateBetween(serverContext, documentsContext, query, be, metadata, index, parameters, analyzer, factories, exact, secondary, queryTime, buildSteps);
 
             if (expression is InExpression ie)
                 return TranslateIn(query, ie, metadata, index, parameters, exact, buildSteps);
@@ -356,14 +356,14 @@ namespace Raven.Server.Documents.Queries
 
         private static Lucene.Net.Search.Query TranslateBetween(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
             BetweenExpression be, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters, Analyzer analyzer, QueryBuilderFactories factories,
-            bool exact, bool secondary, List<string> buildSteps)
+            bool exact, bool secondary, QueryTimeScope queryTime, List<string> buildSteps)
         {
             if (QueryBuilderHelper.TryTranslateAsComparisons(query, metadata, parameters, be, new FieldProbe(index, query, metadata, parameters, factories), out var lower, out var upper))
             {
                 buildSteps?.Add($"Between translated as the two comparisons it came from: {be}");
 
                 return ToLuceneQuery(serverContext, documentsContext, query, new BinaryExpression(lower, upper, OperatorType.And), metadata, index, parameters,
-                    analyzer, factories, exact, secondary: secondary, buildSteps: buildSteps);
+                    analyzer, factories, exact, secondary: secondary, queryTime: queryTime, buildSteps: buildSteps);
             }
 
             buildSteps?.Add($"Between: {be.Type} - {be}");
