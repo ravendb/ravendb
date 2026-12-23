@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using Raven.Server.ServerWide.Context;
 
@@ -12,7 +13,7 @@ public class SingleShardedCommand
 
     public Stream AttachmentStream;
 
-    public Stream CommandStream;
+    public ReadOnlyMemory<byte> CommandBytes;
 
     public int PositionInResponse;
 

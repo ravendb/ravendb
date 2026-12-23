@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Sparrow.Json.Parsing;
@@ -67,7 +66,7 @@ namespace Sparrow.Json
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static async ValueTask WriteArrayAsync(this AsyncBlittableJsonTextWriter writer, string name, IEnumerable<Stream> items)
+        public static async ValueTask WriteArrayAsync(this AsyncBlittableJsonTextWriter writer, string name, IEnumerable<ReadOnlyMemory<byte>> items)
         {
             writer.WritePropertyName(name);
 
@@ -79,12 +78,19 @@ namespace Sparrow.Json
                     writer.WriteComma();
                 first = false;
 
-                item.Position = 0;
-                
-                // PERF: Check if WriteStreamAsync completed synchronously to avoid async state machine
-                var writeTask = writer.WriteStreamAsync(item);
-                if (writeTask.IsCompletedSuccessfully == false)
-                    await writeTask.ConfigureAwait(false);
+                // written in slices, so a large item is flushed on the way instead of being buffered as a whole
+                var remaining = item;
+                while (remaining.IsEmpty == false)
+                {
+                    var size = Math.Min(remaining.Length, JsonOperationContext.MemoryBuffer.DefaultSize);
+                    writer.WriteRawString(remaining.Span.Slice(0, size));
+                    remaining = remaining.Slice(size);
+
+                    // PERF: Check if MaybeFlushAsync completed synchronously to avoid async state machine
+                    var flushTask = writer.MaybeFlushAsync();
+                    if (flushTask.IsCompletedSuccessfully == false)
+                        await flushTask.ConfigureAwait(false);
+                }
             }
 
             writer.WriteEndArray();

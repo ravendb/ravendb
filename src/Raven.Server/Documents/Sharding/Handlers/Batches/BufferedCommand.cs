@@ -25,9 +25,9 @@ public sealed class BufferedCommand
 
     public bool ModifyIdentityStreamRequired => IsServerSideIdentity || IsIdentity || IsNullOrEmptyId;
 
-    public MemoryStream CreateReadOnlyStream() => new(CommandStream.GetBuffer(), 0, checked((int)CommandStream.Length), writable: false);
+    public ReadOnlyMemory<byte> CommandBytes => GetWrittenBytes(CommandStream);
 
-    public MemoryStream ModifyIdentityStream(BatchRequestParser.CommandData cmd)
+    public ReadOnlyMemory<byte> ModifyIdentity(BatchRequestParser.CommandData cmd)
     {
         if (cmd.Type != CommandType.PUT)
             throw new InvalidOperationException($"Expected command of type 'PUT', but got {cmd.Type}");
@@ -43,7 +43,7 @@ public sealed class BufferedCommand
         return modifier.Rewrite(CommandStream);
     }
 
-    public MemoryStream ModifyBatchPatchStream(List<(string Id, string ChangeVector)> list)
+    public ReadOnlyMemory<byte> ModifyBatchPatch(List<(string Id, string ChangeVector)> list)
     {
         if (IsBatchPatch == false)
             throw new InvalidOperationException("Must be batch patch");
@@ -51,6 +51,8 @@ public sealed class BufferedCommand
         var modifier = new PatchCommandModifier(IdStartPosition, IdLength, list);
         return modifier.Rewrite(CommandStream);
     }
+
+    private static ReadOnlyMemory<byte> GetWrittenBytes(MemoryStream stream) => stream.GetBuffer().AsMemory(0, checked((int)stream.Length));
 
     public interface IItemModifier
     {
@@ -220,7 +222,7 @@ public sealed class BufferedCommand
         protected IItemModifier[] Items;
 
 
-        public MemoryStream Rewrite(MemoryStream source)
+        public ReadOnlyMemory<byte> Rewrite(MemoryStream source)
         {
             EnsureInitialized();
 
@@ -264,7 +266,7 @@ public sealed class BufferedCommand
                 throw;
             }
 
-            return dest;
+            return GetWrittenBytes(dest);
         }
 
         private void EnsureInitialized()
