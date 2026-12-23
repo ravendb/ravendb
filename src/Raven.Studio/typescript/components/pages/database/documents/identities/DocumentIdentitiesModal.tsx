@@ -150,7 +150,7 @@ function InformationBadge({ prefix = "<Prefix>", value, isEditing }: Information
                     <code>
                         {formattedPrefix}
                         {identityPartsSeparator}
-                        {value ? value + 1 : `<Value + 1>`}
+                        {value != null ? value + 1 : `<Value + 1>`}
                     </code>
                     &quot;
                 </p>
