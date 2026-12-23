@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
+using Raven.Client;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Client.Util;
@@ -54,6 +55,8 @@ namespace Raven.Server.ServerWide.Backups
         public RunningBackupTask RunningTask { get; set; }
 
         public OperationCancelToken RunningCancel { get; internal set; }
+
+        private long _placeHeldByOperationId = Constants.Operations.InvalidOperationId;
 
         private string _cancelReason;
 
@@ -178,6 +181,17 @@ namespace Raven.Server.ServerWide.Backups
                 // The backup already finished and its token was disposed by the operation continuation
                 // before we got here. Cancellation is moot — nothing to stop.
             }
+        }
+
+        internal void HoldPlace(long operationId)
+        {
+            Interlocked.Exchange(ref _placeHeldByOperationId, operationId);
+        }
+
+        internal bool TryClaimHeldPlace(long operationId)
+        {
+            return operationId != Constants.Operations.InvalidOperationId &&
+                   Interlocked.CompareExchange(ref _placeHeldByOperationId, Constants.Operations.InvalidOperationId, operationId) == operationId;
         }
 
         internal void SetCancelReason(string reason)
