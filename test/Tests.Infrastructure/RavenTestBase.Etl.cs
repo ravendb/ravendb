@@ -307,11 +307,12 @@ namespace FastTests
 
             public string GetEtlPerformanceStatsForDatabase(DocumentDatabase database)
             {
-                var process = database.EtlLoader.Processes.FirstOrDefault();
-                if (process == null)
+                var processes = database.EtlLoader.Processes;
+                if (processes.Length == 0)
                     return null;
-                var stats = process.GetPerformanceStats();
-                return string.Join(Environment.NewLine, stats.Select(JsonConvert.SerializeObject));
+
+                return string.Join(Environment.NewLine, processes.Select(process =>
+                    $"'{process.Name}':{Environment.NewLine}{string.Join(Environment.NewLine, process.GetPerformanceStats().Select(JsonConvert.SerializeObject))}"));
             }
 
             public async Task AssertEtlDoneAsync<T>(AsyncManualResetEvent etlDone, TimeSpan timeout, string databaseName, EtlConfiguration<T> config) where T : ConnectionString

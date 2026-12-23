@@ -145,7 +145,7 @@ namespace SlowTests.Server.Documents.ETL.Raven
                     }
                 }, expectedVal: 2, timeout);
 
-                Assert.Equal(2, loaded);
+                Assert.True(loaded == 2, $"Expected 2 documents on the destination, but got {loaded}. {await Etl.GetEtlDebugInfo(src.Database, TimeSpan.FromMilliseconds(timeout), srcDbMode)}");
 
                 string secondaryId;
                 using (var session = dest.OpenSession())
