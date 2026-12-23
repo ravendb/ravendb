@@ -1554,6 +1554,24 @@ namespace SlowTests.Issues
             Assert.Equal(expectedIds.Split(',', StringSplitOptions.RemoveEmptyEntries), QueryIds<Order>(store, $"from Orders where {where}", ("from", from), ("to", to)));
         }
 
+        // RavenDB-28501: Lucene translates the merged bounds through a call of its own, which must carry the query time
+        // that now() and today() resolve against
+        [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
+        [RavenData("OrderedAt <= now() and Freight > $a and Freight > $b", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("OrderedAt < today() and Freight > $a and Freight > $b", SearchEngineMode = RavenSearchEngineMode.All)]
+        // a bound left over after the pair folded tightens the between it belongs to
+        [RavenData("OrderedAt <= now() and Freight > 10 and Freight < 50 and Freight > $b", SearchEngineMode = RavenSearchEngineMode.All)]
+        public void TimeFunctionNextToMergedSameDirectionBounds(Options options, string where)
+        {
+            using var store = GetDocumentStore(options);
+            Store(store,
+                new Order { Id = "orders/1", OrderedAt = DateTime.UtcNow.AddDays(-1), Freight = 30 },
+                new Order { Id = "orders/2", OrderedAt = DateTime.UtcNow.AddDays(-1), Freight = 15 },
+                new Order { Id = "orders/3", OrderedAt = DateTime.UtcNow.AddYears(1), Freight = 30 });
+
+            Assert.Equal(new[] { "orders/1" }, QueryIds<Order>(store, $"from Orders where {where}", ("a", 10), ("b", 20)));
+        }
+
         private static void Store(IDocumentStore store, params object[] documents)
         {
             using (var session = store.OpenSession())
