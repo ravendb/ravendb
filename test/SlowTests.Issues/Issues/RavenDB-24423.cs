@@ -92,13 +92,14 @@ public class RavenDB_24423(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
     
-    [RavenFact(RavenTestCategory.Querying)]
-    public void CoraxAndLuceneAlphanumericalSortIdenticalForCasedAstral()
+    [RavenTheory(RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxAndLuceneAlphanumericalSortIdenticalForCasedAstral(Options options)
     {
         // The Deseret block holds cased characters outside the BMP (capitals U+10400-U+10427, smalls U+10428-U+1044F).
         // Corax used to fold them with Rune.ToLowerInvariant while Lucene (lowercasing per UTF-16 code unit) left them
         // untouched, so the two engines produced different sort orders. They must now be identical.
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         using (var bulk = store.BulkInsert())
         {

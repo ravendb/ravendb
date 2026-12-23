@@ -322,10 +322,11 @@ public class RavenDB_26749 : RavenTestBase
     // The single->multi flip: the cache key carries the single-valued bit, so when the field becomes
     // multi-valued the elided plan is NOT reused (cache miss re-plans), the sort comes back, and results
     // remain correct.
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task SortElision_FlipToMultiValued_ReplansAndKeepsSort()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task SortElision_FlipToMultiValued_ReplansAndKeepsSort(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         new Items_Index().Execute(store);
 
         // Phase 1: Status is strictly single-valued (scalar string on every doc).
@@ -384,10 +385,11 @@ public class RavenDB_26749 : RavenTestBase
     // field multi-valued; since 'aaa' < 'common', a stale single-read plan would read only the first term and
     // drop the doc. The cache-key fold forces a re-plan to the looping IL, which walks both terms and matches.
     // The dangerous case: a wrong plan here silently returns incomplete results rather than throwing.
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task ResidualScan_FieldFlipsToMultiValued_StillMatchesViaSecondTerm()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task ResidualScan_FieldFlipsToMultiValued_StillMatchesViaSecondTerm(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         new Widget_Index().Execute(store);
 
         // Sized like DirectScanResidualTests so the residual must be NON-selective: 'common' on 3/4 of docs

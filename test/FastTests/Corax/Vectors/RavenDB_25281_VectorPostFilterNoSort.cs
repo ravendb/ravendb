@@ -63,10 +63,11 @@ public class RavenDB_25281_VectorPostFilterNoSort(ITestOutputHelper output) : Ra
         return null;
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void AndFilteredVectorSearch_NoOrderBy_SkipsSortWrapper_AndStreamsScoreOrder()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AndFilteredVectorSearch_NoOrderBy_SkipsSortWrapper_AndStreamsScoreOrder(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);
@@ -100,10 +101,11 @@ public class RavenDB_25281_VectorPostFilterNoSort(ITestOutputHelper output) : Ra
         Assert.NotNull(FindNode(plan, "VectorSearchMatch"));
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void AndFilteredVectorSearch_ExplicitOrderByScore_SkipsSortWrapper()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AndFilteredVectorSearch_ExplicitOrderByScore_SkipsSortWrapper(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);
@@ -135,10 +137,11 @@ public class RavenDB_25281_VectorPostFilterNoSort(ITestOutputHelper output) : Ra
         Assert.NotNull(FindNode(plan, "VectorSearchMatch"));
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrBranchVectorSearch_KeepsSortWrapper()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrBranchVectorSearch_KeepsSortWrapper(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);

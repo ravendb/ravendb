@@ -60,10 +60,10 @@ public class InEntryScanTests : RavenTestBase
     // rare docs: i even -> null, i==3,9 -> "red", others -> green/blue cycle
     private static string ColorCycle(int i) => (i % 3) switch { 1 => "green", _ => "blue" };
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InString_MultiTerm_EntryScan_ReturnsCorrectResults()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InString_MultiTerm_EntryScan_ReturnsCorrectResults(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -83,10 +83,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InLong_EntryScan_ReturnsCorrectResults()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InLong_EntryScan_ReturnsCorrectResults(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -105,10 +105,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InDouble_EntryScan_ReturnsCorrectResults()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InDouble_EntryScan_ReturnsCorrectResults(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -127,10 +127,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task AllIn_MultiValue_EntryScan_ReturnsCorrectResults()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task AllIn_MultiValue_EntryScan_ReturnsCorrectResults(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -151,10 +151,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InWithNull_EntryScan_MatchesNullField()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InWithNull_EntryScan_MatchesNullField(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -176,10 +176,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task In_EntryScan_MatchesOrChain_Parity()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task In_EntryScan_MatchesOrChain_Parity(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -201,15 +201,15 @@ public class InEntryScanTests : RavenTestBase
         Assert.Equal(orIds, inIds);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InString_MixedCase_EntryScan_AppliesAnalyzer()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InString_MixedCase_EntryScan_AppliesAnalyzer(Options options)
     {
         // Regression guard: the residual IN value set must be analyzer-encoded with the FIELD's
         // analyzer so it matches the entry's stored (analyzed) term. With mixed-case values the
         // default analyzer lowercases both sides; if the IN value is built without the field
         // analyzer it stays "Bravo" while the stored term is "bravo" and the match is lost.
         // (Lowercase-only data masks this because lowercasing a lowercase value is a no-op.)
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -235,10 +235,10 @@ public class InEntryScanTests : RavenTestBase
         Assert.Equal("Bravo", results[0].Name);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotInString_EntryScan_ReturnsComplementIncludingNull()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotInString_EntryScan_ReturnsComplementIncludingNull(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -260,10 +260,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotInLong_EntryScan_ReturnsComplement()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotInLong_EntryScan_ReturnsComplement(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -282,10 +282,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotInDouble_EntryScan_ReturnsComplement()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotInDouble_EntryScan_ReturnsComplement(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -304,10 +304,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotAllIn_MultiValue_EntryScan_ReturnsComplement()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotAllIn_MultiValue_EntryScan_ReturnsComplement(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);
@@ -327,10 +327,10 @@ public class InEntryScanTests : RavenTestBase
         });
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotIn_EntryScan_IsExactComplementOfIn_Parity()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotIn_EntryScan_IsExactComplementOfIn_Parity(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
         await SeedAsync(store);
         Indexes.WaitForIndexing(store);

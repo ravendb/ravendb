@@ -59,14 +59,15 @@ namespace FastTests.Corax
         // End-to-end: store documents with such a value, then make RavenDB build a Corax auto-index that
         // lower-cases every value. On the unfixed build this kills the server while it indexes the first
         // document; once fixed, indexing completes with no errors and every document is indexed.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
-        public void IndexingAValueWhoseUtf8GrowsMustNotCrashTheServer()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void IndexingAValueWhoseUtf8GrowsMustNotCrashTheServer(Options options)
         {
             const int documents = 4;
             const int growingLetters = 600_000;
             const int asciiTail = 700_000; // must exceed growingLetters so the drifted writer reaches the bulk copy
 
-            using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using var store = GetDocumentStore(options);
 
             using (var session = store.OpenSession())
             {
@@ -94,10 +95,11 @@ namespace FastTests.Corax
         // guard, so AnalyzeTerm must grow its buffer against the analyzer output size, not the raw value
         // length. A static-index ASCII value in the (8192 / 1.5, 8192] window fit the buffer yet failed the
         // tightened guard with "Buffer is too small" before the caller was fixed.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
-        public void AsciiValueBetween5462And8192BytesIsIndexed()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void AsciiValueBetween5462And8192BytesIsIndexed(Options options)
         {
-            using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using var store = GetDocumentStore(options);
             using (var session = store.OpenSession())
             {
                 session.Store(new Item { Text = new string('a', 6000) }, "items/1");
@@ -112,10 +114,11 @@ namespace FastTests.Corax
         // Regression guard (reported on the PR by BorShiik): dictionary training analyzes samples into a
         // fixed buffer. The 1.5x reserve made a non-ASCII sample over ~170 UTF-8 bytes fail the guard, so
         // training silently fell back to the default dictionary. It must analyze without errors instead.
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
-        public void DictionaryTrainingHandlesNonAsciiStrings()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Indexes)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void DictionaryTrainingHandlesNonAsciiStrings(Options options)
         {
-            using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using var store = GetDocumentStore(options);
             using (var session = store.OpenSession())
             {
                 session.Store(new Item { Text = new string('Ж', 128) }, "items/1"); // U+0416 CYRILLIC Ж, 2 UTF-8 bytes

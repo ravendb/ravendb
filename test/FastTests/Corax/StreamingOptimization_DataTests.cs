@@ -64,13 +64,13 @@ public class StreamingOptimization_DataTests : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [MemberData(nameof(UnboundedRange), false)]
-    public void UnboundedRangeQueries(ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value) =>
-        AssertUnboundedRangeQuery(this, unaryMatchOperation, fieldType, ascending, value);
+    [RavenMemberData(nameof(UnboundedRange), false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void UnboundedRangeQueries(Options options, ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value) =>
+        AssertUnboundedRangeQuery(this, options, unaryMatchOperation, fieldType, ascending, value);
 
-    public static void AssertUnboundedRangeQuery(RavenTestBase self, ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value)
+    public static void AssertUnboundedRangeQuery(RavenTestBase self, Options options, ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value)
     {
-        using var store = CreateDatabase(self, out List<Dto> actualDocuments);
+        using var store = CreateDatabase(self, options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var fieldName = fieldType switch
         {
@@ -152,10 +152,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(linqResults.Select(i => i.Id), serverResults.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void AscendingStartsWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AscendingStartsWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -166,10 +167,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.Where(i =>i.Name.StartsWith("a")).OrderBy(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
     
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void DescendingStartsWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DescendingStartsWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -180,11 +182,12 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.Where(i =>i.Name.StartsWith("a")).OrderByDescending(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void DescendingMaximumPrefixStartsWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DescendingMaximumPrefixStartsWithStreamingReturnsGoodOrder(Options options)
     {
         string maxPrefix = Encodings.Utf8.GetString(new byte[] {255, 255});
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -196,10 +199,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         
     }
     
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void EndsWithWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void EndsWithWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -210,10 +214,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.Where(i =>i.Name.EndsWith("a")).OrderBy(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void DescendingEndsWithWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DescendingEndsWithWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -224,10 +229,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.Where(i =>i.Name.EndsWith("a")).OrderByDescending(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void ExistsWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExistsWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -238,10 +244,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.OrderBy(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void DescendingExistsWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DescendingExistsWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -252,10 +259,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.OrderByDescending(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
     
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void RegexWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void RegexWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -266,10 +274,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
         Assert.Equal(actualDocuments.Where(i=> i.Name.Contains("a")).OrderBy(i => i.Name).Select(i => i.Id), results.Select(i => i.Id));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    public void DescendingRegexWithStreamingReturnsGoodOrder()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DescendingRegexWithStreamingReturnsGoodOrder(Options options)
     {
-        using var store = CreateDatabase(out List<Dto> actualDocuments);
+        using var store = CreateDatabase(options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
         var results = session.Advanced.DocumentQuery<Dto>()
             .WaitForNonStaleResults()
@@ -283,13 +292,13 @@ public class StreamingOptimization_DataTests : RavenTestBase
   
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [MemberData(nameof(RangesTests), false)]
-    public void RangeTests(bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType) =>
-        AssertRangeQuery(this, leftInclusive, rightInclusive, ascending, fieldType);
+    [RavenMemberData(nameof(RangesTests), false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void RangeTests(Options options, bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType) =>
+        AssertRangeQuery(this, options, leftInclusive, rightInclusive, ascending, fieldType);
 
-    public static void AssertRangeQuery(RavenTestBase self, bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType)
+    public static void AssertRangeQuery(RavenTestBase self, Options options, bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType)
     {
-        using var store = CreateDatabase(self, out List<Dto> actualDocuments);
+        using var store = CreateDatabase(self, options, out List<Dto> actualDocuments);
         using var session = store.OpenSession();
 
         var query = session.Advanced.DocumentQuery<Dto>()
@@ -403,11 +412,11 @@ public class StreamingOptimization_DataTests : RavenTestBase
     }
     
     
-    private IDocumentStore CreateDatabase(out List<Dto> documents) => CreateDatabase(this, out documents);
+    private IDocumentStore CreateDatabase(Options options, out List<Dto> documents) => CreateDatabase(this, options, out documents);
 
-    private static IDocumentStore CreateDatabase(RavenTestBase self, out List<Dto> documents)
+    private static IDocumentStore CreateDatabase(RavenTestBase self, Options options, out List<Dto> documents)
     {
-        var store = self.GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = self.GetDocumentStore(options);
 
         documents = new();
         documents.Add(new Dto("aaaaa", -5, -2.5));

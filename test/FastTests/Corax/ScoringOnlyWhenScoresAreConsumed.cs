@@ -41,10 +41,11 @@ public class ScoringOnlyWhenScoresAreConsumed(ITestOutputHelper output) : RavenT
         Assert.DoesNotContain(MatchDispatch, Dispatches(plan));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Facets)]
-    public void FacetOnTheSameWhereDoesNotDropImplicitScoreOrdering()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Facets)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void FacetOnTheSameWhereDoesNotDropImplicitScoreOrdering(Options options)
     {
-        using var store = GetStoreWithDocumentBoostedIndex(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetStoreWithDocumentBoostedIndex(Options.IncludeDistancesAndScores(options));
         using var session = store.OpenSession();
 
         session.Advanced
@@ -58,23 +59,24 @@ public class ScoringOnlyWhenScoresAreConsumed(ITestOutputHelper output) : RavenT
         Assert.All(results, x => Assert.True(session.Advanced.GetMetadataFor(x).ContainsKey(Raven.Client.Constants.Documents.Metadata.IndexScore)));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void IndexScoreIsReturnedOnlyWhenSortingByScore()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void IndexScoreIsReturnedOnlyWhenSortingByScore(Options options)
     {
-        using var store = GetStoreWithDocumentBoostedIndex(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetStoreWithDocumentBoostedIndex(Options.IncludeDistancesAndScores(options));
 
         Assert.All(HasIndexScore(store, "order by Age as long"), Assert.False);
         Assert.All(HasIndexScore(store, "order by Age as long, score()"), Assert.True);
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("not Name = 'Maciej'")]
-    [InlineData("not boost(Name = 'Maciej', 2)")]
-    [InlineData("not startsWith(Name, 'maciej2')")]
-    [InlineData("not Age between 25 and 35")]
-    public void ExcludedSideOfNegationIsNotScored(string negation)
+    [RavenData("not Name = 'Maciej'", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("not boost(Name = 'Maciej', 2)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("not startsWith(Name, 'maciej2')", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("not Age between 25 and 35", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExcludedSideOfNegationIsNotScored(Options options, string negation)
     {
-        using var store = GetStoreWithDocumentBoostedIndex(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetStoreWithDocumentBoostedIndex(Options.IncludeDistancesAndScores(options));
         using var session = store.OpenSession();
 
         var expected = Scores(session, "where Tag = 'a' order by score()");
@@ -84,10 +86,11 @@ public class ScoringOnlyWhenScoresAreConsumed(ITestOutputHelper output) : RavenT
         Assert.All(actual, x => Assert.Equal(expected[x.Key], x.Value));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void VectorSearchWithFieldOrderBuildsNoScoringState()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void VectorSearchWithFieldOrderBuildsNoScoringState(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             for (var i = 0; i < 5; i++)

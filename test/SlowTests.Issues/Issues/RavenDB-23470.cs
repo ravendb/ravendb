@@ -8,10 +8,11 @@ namespace SlowTests.Issues;
 
 public class RavenDB_23470(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void AddingOrderByScoreClauseDoesNotChangeNumberOfResults()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AddingOrderByScoreClauseDoesNotChangeNumberOfResults(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new TestDocument()
         {

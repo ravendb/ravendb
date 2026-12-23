@@ -13,10 +13,10 @@ public class CompiledQueryTests : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task SimpleTermQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task SimpleTermQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -47,10 +47,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task AndQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task AndQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -86,10 +86,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task OrQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -120,10 +120,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task ThreeWayAnd_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task ThreeWayAnd_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -163,10 +163,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task AndWithRange_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task AndWithRange_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -206,10 +206,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task InClause_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task InClause_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -241,10 +241,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotEquals_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotEquals_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -276,10 +276,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task BetweenQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task BetweenQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -313,10 +313,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task LargeResultSet_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task LargeResultSet_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -349,10 +349,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task StartsWith_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task StartsWith_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -390,10 +390,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task ExistsQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task ExistsQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -425,10 +425,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task AndWithStartsWith_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task AndWithStartsWith_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -460,10 +460,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task OrderByScore_BitmapPath()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrderByScore_BitmapPath(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -495,10 +495,10 @@ public class CompiledQueryTests : RavenTestBase
     ///   ORDER BY score() ASC → highest scores first  (ASC is idiomatic for "most relevant" in RavenDB)
     ///   ORDER BY score() DESC → lowest scores first  (explicit reversal)
     /// </summary>
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task OrderByScore_DirectionSemantics()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrderByScore_DirectionSemantics(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -548,10 +548,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task RegexQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task RegexQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -583,10 +583,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NotEqualsInAndChain_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NotEqualsInAndChain_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -633,10 +633,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task MixedAndOr_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task MixedAndOr_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -673,10 +673,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task OrderBy_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrderBy_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -714,10 +714,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task ComplexAndOrWithSort_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task ComplexAndOrWithSort_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -760,10 +760,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task EndsWith_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task EndsWith_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -794,10 +794,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task FiveWayAnd_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task FiveWayAnd_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -841,10 +841,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedOrWithAnd_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedOrWithAnd_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -878,10 +878,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task EmptyResultSet_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task EmptyResultSet_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -922,10 +922,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task Pagination_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task Pagination_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -984,10 +984,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task TrueOrConstantFolding_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task TrueOrConstantFolding_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1018,10 +1018,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task OrderByDesc_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task OrderByDesc_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1056,10 +1056,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task SingleDocResult_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task SingleDocResult_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1085,10 +1085,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task SearchQuery_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task SearchQuery_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1114,10 +1114,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NoWhereClause_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NoWhereClause_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1148,10 +1148,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NoWhereClauseWithOrderBy_BitmapPipeline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NoWhereClauseWithOrderBy_BitmapPipeline(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
 
         using var store = GetDocumentStore(options);
 
@@ -1188,14 +1188,14 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task EntryScanWithSmallBitmapVsLargePostingList_Correctness()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task EntryScanWithSmallBitmapVsLargePostingList_Correctness(Options options)
     {
         // Verifies correctness of results when the entry-scan heuristic triggers.
         // Entry scan fires when: bitmap.Count < 32K && bitmap.Count * 64 < nextMatch.Count.
         // This test validates the result is correct under heuristic-triggering conditions
         // (10 rare entries AND'd with ~2500 active entries).
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -1233,10 +1233,10 @@ public class CompiledQueryTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task EntryScanWithNotEquals_Correctness()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task EntryScanWithNotEquals_Correctness(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())

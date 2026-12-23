@@ -18,10 +18,10 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedAndInsideOr_TwoConjuncts()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedAndInsideOr_TwoConjuncts(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -56,10 +56,10 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedAndInsideOr_ThreeConjuncts()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedAndInsideOr_ThreeConjuncts(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -109,10 +109,10 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedOrInsideAnd_LeafAndAndGroups()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedOrInsideAnd_LeafAndAndGroups(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -162,10 +162,10 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedTripleDepth_AndWithOrWithAnd()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedTripleDepth_AndWithOrWithAnd(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -216,10 +216,10 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedWithNegation_AndNotInsideOrGroup()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedWithNegation_AndNotInsideOrGroup(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())
@@ -269,8 +269,9 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public async Task NestedWithNegation_NotEqualsDirectInsideOrGroup()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task NestedWithNegation_NotEqualsDirectInsideOrGroup(Options options)
     {
         // Probe for an asymmetry: NotEquals as a DIRECT sub-clause of a nested OrGroup
         // (not wrapped in an inner AndGroup). NotCanonicalize only marks top-level
@@ -278,7 +279,6 @@ public class CompiledQueryNestedGroupTests : RavenTestBase
         // are not marked. If the OrGroup collapse path (or the IL pipeline's nested
         // OrGroup case in EmitAndPlan) doesn't handle the negation, the positive form
         // leaks through and the result set is wrong.
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         using var store = GetDocumentStore(options);
 
         using (var session = store.OpenAsyncSession())

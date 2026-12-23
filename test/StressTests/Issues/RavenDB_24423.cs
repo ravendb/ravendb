@@ -14,13 +14,13 @@ namespace StressTests.Issues;
 public class RavenDB_24423(ITestOutputHelper output) : SlowTests.Issues.RavenDB_24423(output)
 {
     [RavenMultiplatformTheory(RavenTestCategory.Querying, RavenArchitecture.AllX64)]
-    [InlineData(1, 0x007F)]
-    [InlineData(0x0080, 0x07FF)]
-    [InlineData(0x0800, 0xFFFF)]
-    [InlineData(0x010000, 0x10FFFF)]
-    public void CoraxAndLuceneAlphanumericalSortResultMustBeIdentical(int from, int toInclusive)
+    [RavenData(1, 0x007F, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(0x0080, 0x07FF, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(0x0800, 0xFFFF, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(0x010000, 0x10FFFF, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxAndLuceneAlphanumericalSortResultMustBeIdentical(Options options, int from, int toInclusive)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var localDtos = new List<Dto>();
 
         

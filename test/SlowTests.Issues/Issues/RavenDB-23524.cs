@@ -8,14 +8,15 @@ namespace SlowTests.Issues;
 
 public class RavenDB_23524(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task VectorSearchWillNotOverrideTheAlreadyCalculatedScore()
+    [RavenMultiplatformTheory(RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task VectorSearchWillNotOverrideTheAlreadyCalculatedScore(Options options)
     {
         const string spaghetti = "spaghetti";
         const string rome = "rome";
         const string cannoli = "cannoli";
 
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenAsyncSession();
 
         await session.StoreAsync(new Product() { Name = spaghetti });

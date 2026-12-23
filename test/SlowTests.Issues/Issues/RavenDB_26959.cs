@@ -75,30 +75,33 @@ public class RavenDB_26959(ITestOutputHelper output) : RavenTestBase(output)
     // (most relevant), and `order by score() desc` as "lowest score first". These three tests assert that vector
     // search honours that convention rather than emitting its native nearest-first order regardless of direction.
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrderByScore_Default_ReturnsHighestScoreFirst()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScore_Default_ReturnsHighestScoreFirst(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
 
         using var session = store.OpenSession();
         Assert.Equal(new[] { "Closest", "Middle", "Furthest" }, QueryTitles(session, direction: ""));
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrderByScore_Asc_ReturnsHighestScoreFirst()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScore_Asc_ReturnsHighestScoreFirst(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
 
         using var session = store.OpenSession();
         Assert.Equal(new[] { "Closest", "Middle", "Furthest" }, QueryTitles(session, direction: "asc"));
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrderByScore_Desc_ReturnsLowestScoreFirst()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScore_Desc_ReturnsLowestScoreFirst(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
 
         using var session = store.OpenSession();
@@ -109,10 +112,11 @@ public class RavenDB_26959(ITestOutputHelper output) : RavenTestBase(output)
     // (nearest-first == highest-score-first), so the plan streams it directly with no sorting wrapper.
     // `order by score() desc` reverses that order, so the plan MUST fall through to an explicit sort.
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrderByScore_Ascending_StreamsWithoutSortWrapper()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScore_Ascending_StreamsWithoutSortWrapper(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
 
         using var session = store.OpenSession();
@@ -135,10 +139,11 @@ public class RavenDB_26959(ITestOutputHelper output) : RavenTestBase(output)
         Assert.NotNull(FindNode(plan, "VectorSearchMatch"));
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OrderByScore_Descending_UsesExplicitSort()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScore_Descending_UsesExplicitSort(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
 
         using var session = store.OpenSession();

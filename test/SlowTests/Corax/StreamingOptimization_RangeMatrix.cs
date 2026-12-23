@@ -22,12 +22,12 @@ public class StreamingOptimization_RangeMatrix(ITestOutputHelper output) : Raven
         await StreamingOptimization_QueryBuilder.AssertRangeQueryCannotApplyStreaming(this, hasMultipleValues, leftInclusive, rightInclusive, ascending);
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [MemberData(nameof(StreamingOptimization_DataTests.RangesTests), true, MemberType = typeof(StreamingOptimization_DataTests))]
-    public void DataRangeTests(bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType) =>
-        StreamingOptimization_DataTests.AssertRangeQuery(this, leftInclusive, rightInclusive, ascending, fieldType);
+    [RavenMemberData(nameof(StreamingOptimization_DataTests.RangesTests), true, MemberType = typeof(StreamingOptimization_DataTests), SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DataRangeTests(Options options, bool leftInclusive, bool rightInclusive, bool ascending, OrderingType fieldType) =>
+        StreamingOptimization_DataTests.AssertRangeQuery(this, options, leftInclusive, rightInclusive, ascending, fieldType);
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying | RavenTestCategory.Indexes)]
-    [MemberData(nameof(StreamingOptimization_DataTests.UnboundedRange), true, MemberType = typeof(StreamingOptimization_DataTests))]
-    public void DataUnboundedRangeQueries(ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value) =>
-        StreamingOptimization_DataTests.AssertUnboundedRangeQuery(this, unaryMatchOperation, fieldType, ascending, value);
+    [RavenMemberData(nameof(StreamingOptimization_DataTests.UnboundedRange), true, MemberType = typeof(StreamingOptimization_DataTests), SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DataUnboundedRangeQueries(Options options, ComparisonOperator unaryMatchOperation, OrderingType fieldType, bool ascending, object value) =>
+        StreamingOptimization_DataTests.AssertUnboundedRangeQuery(this, options, unaryMatchOperation, fieldType, ascending, value);
 }

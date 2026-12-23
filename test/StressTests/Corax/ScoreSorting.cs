@@ -12,10 +12,11 @@ namespace StressTests.Corax;
 
 public class ScoreSorting(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void SortAllGivesSameOutputAsHeap()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void SortAllGivesSameOutputAsHeap(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var bulkInsert = store.BulkInsert())
         {
             for (var i = 0; i < 6_000; i++)

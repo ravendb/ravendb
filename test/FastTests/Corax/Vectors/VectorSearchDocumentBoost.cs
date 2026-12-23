@@ -13,13 +13,12 @@ namespace FastTests.Corax.Vectors;
 public class VectorSearchDocumentBoost(ITestOutputHelper output) : RavenTestBase(output)
 {
     [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public void SingleVectorClauseResultsAreMultipliedByDocumentBoost(bool multiVector, bool includeDocumentScore)
+    [RavenData(false, true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(true, true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(true, false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void SingleVectorClauseResultsAreMultipliedByDocumentBoost(Options options, bool multiVector, bool includeDocumentScore)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record => record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = includeDocumentScore.ToString();
         using var store = GetDocumentStore(options);
 

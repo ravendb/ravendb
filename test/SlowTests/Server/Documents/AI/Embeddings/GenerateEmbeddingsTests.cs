@@ -930,10 +930,11 @@ Console.WriteLine(""Hello, World!"");";
         }
     }
 
-    [RavenFact(RavenTestCategory.Ai | RavenTestCategory.Vector | RavenTestCategory.Etl)]
-    public async Task QuantizationOfEmbeddingsInTwoTasks()
+    [RavenTheory(RavenTestCategory.Ai | RavenTestCategory.Vector | RavenTestCategory.Etl)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task QuantizationOfEmbeddingsInTwoTasks(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         string id;
         using (var session = store.OpenSession())
         {

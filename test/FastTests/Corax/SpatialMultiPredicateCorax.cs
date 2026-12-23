@@ -23,7 +23,7 @@ public class SpatialMultiPredicateCorax : RavenTestBase
     private const string CircleOriginMiles = "spatial.circle(60, 0, 0, 'miles')";
     private const string CircleFarMiles = "spatial.circle(60, 0, 0, 'miles')";
 
-    private static IDocumentStore PopulateStore(RavenTestBase test)
+    private static IDocumentStore PopulateStore(Options options, RavenTestBase test)
     {
         // Four documents at the corners of {near-origin × near-origin}, indexed against
         // two independent spatial fields. Each query below selects a specific subset.
@@ -35,7 +35,7 @@ public class SpatialMultiPredicateCorax : RavenTestBase
             new() { Name = "Delta",   Lat1 = 30,   Lon1 = 30,   Lat2 = 30,   Lon2 = 30   }, // in neither
         };
 
-        var store = test.GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = test.GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             foreach (var d in docs)
@@ -47,13 +47,14 @@ public class SpatialMultiPredicateCorax : RavenTestBase
         return store;
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Spatial_AND_Spatial_returns_intersection_of_both_circles()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Spatial_AND_Spatial_returns_intersection_of_both_circles(Options options)
     {
         // Hits InstantiateAllEntriesPostFilter: PostFilterMatch(spatial[0], [spatial[1]]).
         // GroupCollapse partitions both spatial clauses out of the main list → IsAllEntries=true,
         // SpatialFilters.Length == 2 → bypass fires, no CompiledQueryMatch is constructed.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where spatial.within(Location1, {CircleOriginMiles}) and spatial.within(Location2, {CircleFarMiles})")
@@ -64,13 +65,14 @@ public class SpatialMultiPredicateCorax : RavenTestBase
         Assert.Equal("Alpha", results[0].Name);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Spatial_OR_Spatial_returns_union_of_both_circles()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Spatial_OR_Spatial_returns_union_of_both_circles(Options options)
     {
         // Standard bitmap pipeline. GroupCollapse early-returns for IsOr=true, so both
         // spatial clauses stay in the main clause list and are OR'd by CompiledQueryMatch.
         // exec.SpatialFilters is null here — the bypass does NOT fire.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where spatial.within(Location1, {CircleOriginMiles}) or spatial.within(Location2, {CircleFarMiles})")
@@ -82,13 +84,14 @@ public class SpatialMultiPredicateCorax : RavenTestBase
         Assert.Equal(new[] { "Alpha", "Bravo", "Charlie" }, names);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Spatial_AND_term_postfilters_spatial_against_compiled_term_match()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Spatial_AND_term_postfilters_spatial_against_compiled_term_match(Options options)
     {
         // Standard bitmap pipeline. Term predicate stays in main clause list → IsAllEntries=false.
         // Spatial is partitioned by GroupCollapse into exec.SpatialFilters → PostFilterMatch
         // wraps the CompiledQueryMatch(Name='Alpha') with the spatial filter.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where Name = 'Alpha' and spatial.within(Location1, {CircleOriginMiles})")
@@ -99,12 +102,13 @@ public class SpatialMultiPredicateCorax : RavenTestBase
         Assert.Equal("Alpha", results[0].Name);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Spatial_AND_Spatial_with_no_matches_returns_empty()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Spatial_AND_Spatial_with_no_matches_returns_empty(Options options)
     {
         // Edge case: bypass returns empty when the two spatial filters disagree on every doc.
         // Uses a far-away circle for Location1 so no doc is in both.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 "from index 'PlacesIndex' " +

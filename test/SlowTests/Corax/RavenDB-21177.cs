@@ -12,10 +12,11 @@ public class RavenDB_21177 : RavenTestBase
     {
     }
     
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CoraxSortingPostingLists()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxSortingPostingLists(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var bulk = store.BulkInsert())
         {
             for (int i = 0; i < 63_000; ++i)

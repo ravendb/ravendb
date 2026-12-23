@@ -20,10 +20,11 @@ public class RavenDB_27575 : RavenTestBase
         public string[] Genres { get; set; }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void BoostIsAppliedToInAndAllIn()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostIsAppliedToInAndAllIn(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var session = store.OpenSession())
         {
             for (var i = 0; i < 20; i++)

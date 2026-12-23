@@ -14,15 +14,17 @@ public class RavenDB_22369 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CannotCreateSpatialFieldWithoutIndexingJs() => CannotCreateSpatialFieldWithoutIndexingBase<JsSpatialInvalidIndex>();
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CannotCreateSpatialFieldWithoutIndexingJs(Options options) => CannotCreateSpatialFieldWithoutIndexingBase<JsSpatialInvalidIndex>(options);
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CannotCreateSpatialFieldWithoutIndexingCSharp() => CannotCreateSpatialFieldWithoutIndexingBase<CsharpSpatialInvalidIndex>();
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CannotCreateSpatialFieldWithoutIndexingCSharp(Options options) => CannotCreateSpatialFieldWithoutIndexingBase<CsharpSpatialInvalidIndex>(options);
     
-    private void CannotCreateSpatialFieldWithoutIndexingBase<TIndex>() where TIndex : AbstractIndexCreationTask, new()
+    private void CannotCreateSpatialFieldWithoutIndexingBase<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new SpatialDto(10, 10));
         session.SaveChanges();
@@ -41,15 +43,17 @@ public class RavenDB_22369 : RavenTestBase
             indexErrors[0].Errors[0].ToString());
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CoraxCanOnlyStoreFieldCsharpIndex() => CoraxCanOnlyStoreFieldBase<CsharpMapIndex>();
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxCanOnlyStoreFieldCsharpIndex(Options options) => CoraxCanOnlyStoreFieldBase<CsharpMapIndex>(options);
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void CoraxCanOnlyStoreFieldJsIndex() => CoraxCanOnlyStoreFieldBase<JsMapIndex>();
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CoraxCanOnlyStoreFieldJsIndex(Options options) => CoraxCanOnlyStoreFieldBase<JsMapIndex>(options);
     
-    private void CoraxCanOnlyStoreFieldBase<TIndex>() where TIndex : AbstractIndexCreationTask, new()
+    private void CoraxCanOnlyStoreFieldBase<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Dto("Test", 12.5D));
         session.SaveChanges();

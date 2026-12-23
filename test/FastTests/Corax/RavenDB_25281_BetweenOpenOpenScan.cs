@@ -40,9 +40,9 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
         public string Code { get; set; }
     }
 
-    private IDocumentStore GetSeededStore()
+    private IDocumentStore GetSeededStore(Options options)
     {
-        IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        IDocumentStore store = GetDocumentStore(options);
 
         using (var bulk = store.BulkInsert())
         {
@@ -78,9 +78,9 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
     // null-Code docs on the residual / entry-scan path too, matching the bitmap path which OR-includes the null
     // posting list (ResolveSentinelRewrittenBetween, Lucene parity). The remaining Johns span "c03".."c09" so,
     // with Bound = "c04", exactly one non-null John ("c03") falls below the bound and is excluded.
-    private IDocumentStore GetStoreWithNullableJohnCodes()
+    private IDocumentStore GetStoreWithNullableJohnCodes(Options options)
     {
-        IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        IDocumentStore store = GetDocumentStore(options);
 
         using (var bulk = store.BulkInsert())
         {
@@ -165,10 +165,11 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
         return null;
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void OpenOpenBetween_ForcedEntryScan_ReturnsNameMatchesWithoutCrashing()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OpenOpenBetween_ForcedEntryScan_ReturnsNameMatchesWithoutCrashing(Options options)
     {
-        using IDocumentStore store = GetSeededStore();
+        using IDocumentStore store = GetSeededStore(options);
 
         // -1 disables every gate: pure bitmap pipeline. This is the correctness baseline and must equal
         // every Name='John' document, since BETWEEN *,* imposes no restriction on Age.
@@ -230,10 +231,11 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
     // Both share the same Rql/Run/ExtractEntryScanAt plumbing as the open-open case above; only the
     // field and lo/hi parameter values differ.
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void LowerOpenBetween_ForcedEntryScan_BehavesAsLessThanOrEqualWithoutCrashing()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void LowerOpenBetween_ForcedEntryScan_BehavesAsLessThanOrEqualWithoutCrashing(Options options)
     {
-        using IDocumentStore store = GetSeededStore();
+        using IDocumentStore store = GetSeededStore(options);
 
         // Correctness oracle computed independently of the BETWEEN clause under test.
         List<string> expected = ExpectedIds(store, code => string.CompareOrdinal(code, Bound) <= 0);
@@ -259,10 +261,11 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
         Assert.True(gate >= 0, "expected to find an entry-scan gate for the BETWEEN */hi residual by sweeping op-indices 0..15");
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void UpperOpenBetween_ForcedEntryScan_BehavesAsGreaterThanOrEqualWithoutCrashing()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void UpperOpenBetween_ForcedEntryScan_BehavesAsGreaterThanOrEqualWithoutCrashing(Options options)
     {
-        using IDocumentStore store = GetSeededStore();
+        using IDocumentStore store = GetSeededStore(options);
 
         List<string> expected = ExpectedIds(store, code => string.CompareOrdinal(code, Bound) >= 0);
 
@@ -293,10 +296,11 @@ public class RavenDB_25281_BetweenOpenOpenScan : RavenTestBase
     // scan emitted a plain `Code >= Bound` comparison that rejects null-Code docs. The result therefore depended
     // on which plan shape the optimizer picked: null-Code Johns were returned on the bitmap path but dropped once
     // the entry-scan gate fired. IncludeNull on the residual predicate makes the entry-scan path pass them too.
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void UpperOpenBetween_ForcedEntryScan_IncludesNullValuedDocs()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void UpperOpenBetween_ForcedEntryScan_IncludesNullValuedDocs(Options options)
     {
-        using IDocumentStore store = GetStoreWithNullableJohnCodes();
+        using IDocumentStore store = GetStoreWithNullableJohnCodes(options);
 
         // Oracle computed independently of the clause under test: a John is expected iff its Code is null OR >= Bound.
         List<string> expected = ExpectedIds(store, code => code == null || string.CompareOrdinal(code, Bound) >= 0);

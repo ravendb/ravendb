@@ -11,10 +11,11 @@ namespace SlowTests.Corax;
 
 public class RavenDB_24132(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Vector | RavenTestCategory.Indexes | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
-    public void CanGetVectorsFromIndex()
+    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Indexes | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanGetVectorsFromIndex(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         
         using (var bulkInsert = store.BulkInsert())
         {

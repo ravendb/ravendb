@@ -12,10 +12,11 @@ public sealed class RavenDB_21498 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void ProperlyUpdateSmallPostingListWithDifferentFrequencies()
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ProperlyUpdateSmallPostingListWithDifferentFrequencies(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         using (var session = store.OpenSession())
         {
@@ -67,10 +68,11 @@ public sealed class RavenDB_21498 : RavenTestBase
     }
     
     
-    [RavenFact(RavenTestCategory.Indexes)]
-    public void ProperlyUpdateSmallPostingListWithDifferentFrequencies2()
+    [RavenTheory(RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ProperlyUpdateSmallPostingListWithDifferentFrequencies2(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         using (var session = store.OpenSession())
         {

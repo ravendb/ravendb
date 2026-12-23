@@ -27,10 +27,10 @@ public class RavenDB_23442(ITestOutputHelper output) : RavenTestBase(output)
     }
     
     [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying, RavenArchitecture.AllX64)]
-    [MemberData(nameof(Theory))]
-    public void SingleVectorSearchWillAlwaysBeSortedByDistance(bool sortVectorSearchByScoreAutomatically, bool includeScore)
+    [RavenMemberData(nameof(Theory), SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void SingleVectorSearchWillAlwaysBeSortedByDistance(Options options, bool sortVectorSearchByScoreAutomatically, bool includeScore)
     {
-        using var store = GetDocumentStoreWithDocuments(sortVectorSearchByScoreAutomatically, includeScore);
+        using var store = GetDocumentStoreWithDocuments(options, sortVectorSearchByScoreAutomatically, includeScore);
         using var session = store.OpenSession();
 
         var results = session.Query<Product>()
@@ -45,10 +45,10 @@ public class RavenDB_23442(ITestOutputHelper output) : RavenTestBase(output)
     }
 
     [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying, RavenArchitecture.AllX64)]
-    [MemberData(nameof(Theory))]
-    public void VectorSearchWillAlwaysBeSortedByDistance(bool sortVectorSearchByScoreAutomatically, bool includeScore)
+    [RavenMemberData(nameof(Theory), SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void VectorSearchWillAlwaysBeSortedByDistance(Options options, bool sortVectorSearchByScoreAutomatically, bool includeScore)
     {
-        using var store = GetDocumentStoreWithDocuments(sortVectorSearchByScoreAutomatically, includeScore);
+        using var store = GetDocumentStoreWithDocuments(options, sortVectorSearchByScoreAutomatically, includeScore);
         using var session = store.OpenSession();
 
         var results = session.Advanced.DocumentQuery<Product>()
@@ -72,16 +72,15 @@ public class RavenDB_23442(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
 
-    private IDocumentStore GetDocumentStoreWithDocuments(bool sortVectorSearchByScoreAutomatically, bool coraxIncludeDocumentScore)
+    private IDocumentStore GetDocumentStoreWithDocuments(Options options, bool sortVectorSearchByScoreAutomatically, bool coraxIncludeDocumentScore)
     {
-        var sourceOptions = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
-        sourceOptions.ModifyDatabaseRecord += record =>
+        options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxVectorSearchOrderByScoreAutomatically)] = sortVectorSearchByScoreAutomatically.ToString();
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = coraxIncludeDocumentScore.ToString();
         };
 
-        var store = GetDocumentStore(sourceOptions);
+        var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Product() { Name = "banana", Discontinued = true });
         session.Store(new Product() { Name = "car", Discontinued = true });
