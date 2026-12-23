@@ -120,7 +120,6 @@ namespace Raven.Server.Documents.Queries
             return null;
         }
 
-        // recurses once per and / or level, and every local declared here takes stack on each level, so the leaves are translated in their own methods
         private static Lucene.Net.Search.Query ToLuceneQuery(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
             QueryExpression expression, QueryMetadata metadata, Index index,
             BlittableJsonReaderObject parameters, Analyzer analyzer, QueryBuilderFactories factories, bool exact = false, int? proximity = null, bool secondary = false,
@@ -144,7 +143,7 @@ namespace Raven.Server.Documents.Queries
                     case OperatorType.LessThan:
                     case OperatorType.LessThanEqual:
                     case OperatorType.GreaterThanEqual:
-                        return TranslateComparison(serverContext, documentsContext, query, where, metadata, index, parameters, exact, queryTime);
+                        return TranslateComparison(serverContext, documentsContext, query, where, metadata, index, ref parameters, exact, queryTime);
                     case OperatorType.And:
                         {
                             var mergedExpression = MergeSameDirectionBounds(query, where, metadata, index, parameters, factories, buildSteps);
@@ -262,7 +261,7 @@ namespace Raven.Server.Documents.Queries
         }
 
         private static Lucene.Net.Search.Query TranslateComparison(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
-            BinaryExpression where, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters, bool exact, QueryTimeScope queryTime)
+            BinaryExpression where, QueryMetadata metadata, Index index, ref BlittableJsonReaderObject parameters, bool exact, QueryTimeScope queryTime)
         {
             QueryExpression right = where.Right;
 
