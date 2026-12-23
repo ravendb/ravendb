@@ -1420,6 +1420,8 @@ namespace Raven.Server.Documents.Indexes
         {
             using (IndexLock(index.Name))
             {
+                var pendingCleanup = (index as MapReduceIndex)?.OutputReduceToCollection?.GetPrefixesOfDocumentsToDelete();
+
                 try
                 {
                     DeleteIndexInternal(index);
@@ -1503,6 +1505,17 @@ namespace Raven.Server.Documents.Indexes
                             default:
                                 throw new ArgumentException($"Unknown index source type {staticIndexDefinition.SourceType} for index {staticIndexDefinition.Name}");
                         }
+                    }
+
+                    if (pendingCleanup is { Count: > 0 } && index is MapReduceIndex mapReduceIndex)
+                    {
+                        // A configuration-only replacement can reuse the same generation. Never delete its outputs.
+                        var prefixes = new Dictionary<string, string>(pendingCleanup, StringComparer.OrdinalIgnoreCase);
+                        if (mapReduceIndex.Definition.ReduceOutputIndex is { } generation)
+                            prefixes.Remove(OutputReduceToCollectionCommand.GetOutputDocumentPrefix(mapReduceIndex.Definition.OutputReduceToCollection, generation));
+
+                        if (prefixes.Count > 0)
+                            mapReduceIndex.OutputReduceToCollection.AddPrefixesOfDocumentsToDelete(prefixes);
                     }
 
                     if (start)
