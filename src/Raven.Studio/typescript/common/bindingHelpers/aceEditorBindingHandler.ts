@@ -241,6 +241,10 @@ class aceEditorBindingHandler {
             $(element).off('focus', aceFocusElement);
             aceEditor.getSession().setUseWorker(false);
             aceEditor.destroy();
+
+            if (element.classList.contains("fullScreen-editor")) {
+                document.body.classList.remove("fullScreen");
+            }
             
             aceEditorBindingHandler.completitionCache.delete(aceEditor);
         });

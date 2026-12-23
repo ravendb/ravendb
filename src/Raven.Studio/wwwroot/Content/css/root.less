@@ -63,6 +63,10 @@ body {
         }
     }
 
+    &:has(.fullScreen-editor) .top-alert {
+        z-index: auto;
+    }
+
     .navbar {
         grid-area: navbar;
         z-index: calc(var(--zindex-chatbot) + 1);

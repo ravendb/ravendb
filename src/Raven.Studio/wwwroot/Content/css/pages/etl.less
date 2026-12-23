@@ -954,6 +954,11 @@
 .edit-ongoing-task {
     &.test-mode {
         z-index: @zindex-modal;
+
+        // the transform on .flex-row would confine the position: fixed editor to the row
+        .flex-row:has(.fullScreen-editor) {
+            display: contents;
+        }
     }
 }
 
