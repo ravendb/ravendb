@@ -113,9 +113,11 @@ namespace Raven.Client.Http
         {
             // We must use HttpCompletionOption.ResponseHeadersRead otherwise the client will buffer the response
             // and we'll get OutOfMemoryException in huge responses (> 2GB).
+            HttpResponseMessage response = null;
             try
             {
-                return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                return response;
             }
             finally
             {
@@ -124,8 +126,55 @@ namespace Raven.Client.Http
                     var requestBodyTask = bjc.EnsureCompletedAsync();
 
                     if (requestBodyTask.IsCompleted == false)
-                        await requestBodyTask.ConfigureAwait(false);
+                        await WaitForRequestBodyAsync(bjc, requestBodyTask, response, token).ConfigureAwait(false);
                 }
+            }
+        }
+
+        // Over HTTP/2 a server can respond before reading the whole body and never read the rest
+        private static async Task WaitForRequestBodyAsync(BlittableJsonContent content, Task requestBodyTask, HttpResponseMessage response, CancellationToken token)
+        {
+            if (response == null)
+            {
+                await requestBodyTask.ConfigureAwait(false);
+                return;
+            }
+
+            Task bufferResponseTask = null;
+            try
+            {
+                if (response.IsSuccessStatusCode == false)
+                {
+                    bufferResponseTask = response.Content.LoadIntoBufferAsync();
+                    await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
+
+                    content.AbortUpload();
+                    await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await requestBodyTask.WithCancellation(token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception e)
+            {
+                content.AbortUpload();
+                response.Dispose();
+
+                await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, CancellationToken.None).ConfigureAwait(false);
+
+                bufferResponseTask?.IgnoreUnobservedExceptions();
+
+                if (token.IsCancellationRequested && e is OperationCanceledException or HttpRequestException)
+                {
+#if NETSTANDARD2_0 || NETSTANDARD2_1
+                    throw new TaskCanceledException(BlittableJsonContent.OperationCanceledMessage, e);
+#else
+                    throw new TaskCanceledException(BlittableJsonContent.OperationCanceledMessage, e, token);
+#endif
+                }
+
+                throw;
             }
         }
 

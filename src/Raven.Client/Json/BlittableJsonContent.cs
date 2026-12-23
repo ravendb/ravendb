@@ -3,10 +3,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Conventions;
+using Raven.Client.Extensions;
 using Raven.Client.Http;
+using Sparrow.Logging;
 using Sparrow.Utils;
 
 namespace Raven.Client.Json
@@ -15,7 +18,15 @@ namespace Raven.Client.Json
     {
         private static readonly TaskCompletionSource<object> Sentinel = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        internal static readonly string OperationCanceledMessage = new OperationCanceledException().Message;
+
+        private static readonly Logger Logger = LoggingSource.Instance.GetLogger<BlittableJsonContent>("Client");
+
+        private static readonly TimeSpan AbortedUploadWarningTimeout = TimeSpan.FromSeconds(5);
+
         private TaskCompletionSource<object> _tcs;
+
+        private Stream _requestStream;
 
         private readonly Func<Stream, Task> _asyncTaskWriter;
         private readonly DocumentConventions _conventions;
@@ -37,10 +48,50 @@ namespace Raven.Client.Json
                 ? Task.CompletedTask // SerializeToStreamAsync was never called
                 : _tcs!.Task;
 
+        // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write.
+        internal void AbortUpload()
+        {
+            var stream = Volatile.Read(ref _requestStream); // SerializeToStreamAsync clears the field concurrently
+            if (stream == null)
+                return; // the upload has already finished
+
+            Task abort;
+            try
+            {
+                abort = stream.WriteAsync(Array.Empty<byte>(), 0, 0, new CancellationToken(canceled: true));
+            }
+            catch
+            {
+                return; // the upload has just finished
+            }
+
+            if (abort.IsCompleted == false)
+            {
+                abort.IgnoreUnobservedExceptions();
+                return;
+            }
+
+            if (abort.IsFaulted)
+                _ = abort.Exception;
+        }
+
+        internal static async Task WaitForAbortedUploadAsync(Task requestBodyTask, Uri url, CancellationToken token)
+        {
+            var upload = requestBodyTask.WithCancellation(token);
+
+            if (Logger.IsOperationsEnabled && await Task.WhenAny(upload, Task.Delay(AbortedUploadWarningTimeout)).ConfigureAwait(false) != upload)
+                Logger.Operations($"The request body upload to '{url}' is still running {AbortedUploadWarningTimeout} after it was aborted, so the request keeps waiting for it. " +
+                                  $"The HTTP handler on this runtime ({RuntimeInformation.FrameworkDescription}) doesn't support aborting a request body that the server stopped reading.");
+
+            await upload.ConfigureAwait(false); // The writer may still use the caller's context
+        }
+
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context)
         {
             if (Interlocked.CompareExchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously), null) is not null)
                 throw new InvalidOperationException($"Already called previously, or called after {nameof(EnsureCompletedAsync)}");
+
+            _requestStream = stream;
 
             try
             {
@@ -91,6 +142,7 @@ namespace Raven.Client.Json
             }
             finally
             {
+                _requestStream = null;
                 _tcs!.TrySetResult(null);
             }
         }
