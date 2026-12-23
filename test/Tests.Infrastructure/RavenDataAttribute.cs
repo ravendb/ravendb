@@ -112,9 +112,7 @@ public class RavenDataAttribute : RavenDataAttributeBase
                     record.Settings[RavenConfiguration.GetKey(x => x.Indexing.AutoIndexingEngineType)] = "Corax";
                     record.Settings[RavenConfiguration.GetKey(x => x.Indexing.StaticIndexingEngineType)] = "Corax";
                     if (strategy != null)
-                        record.Settings["rvn_corax_strategy"] = strategy;
-                    if (strategy == "BitmapPipeline")
-                        record.Settings["rvn_corax_entry_scan"] = "1";
+                        record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxForcedExecutionStrategy)] = strategy;
                 };
                 coraxOptions.AddToDescription($", {nameof(RavenDataAttribute.SearchEngineMode)} = {nameof(RavenSearchEngineMode.Corax)}");
                 if (strategy != null)
