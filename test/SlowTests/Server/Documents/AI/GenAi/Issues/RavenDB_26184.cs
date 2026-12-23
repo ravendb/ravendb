@@ -41,18 +41,12 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             static GenAiResultItem Cached() => new() { UpdateHash = true, ContextOutput = new ContextOutput { IsCached = true } };
         }
 
-        // Partial batch: one document succeeds, one fails non-deterministically (times out). The success is hashed, the
-        // failure is parked via @refresh (no hash), and the batch commits (no throw).
+        // Partial batch: one document succeeds, one fails non-deterministically (a canceled model call). The success is
+        // hashed, the failure is parked via @refresh (no hash), and the batch commits (no throw).
         [RavenTheory(RavenTestCategory.Etl | RavenTestCategory.Ai)]
         [RavenGenAiData(IntegrationType = RavenAiIntegration.OpenAi, DatabaseMode = RavenDatabaseMode.Single)]
         public async Task PartialBatch_HashesSuccess_ParksFailure_NoThrow(Options options, GenAiConfiguration config)
         {
-            const int perCallDelayMs = 6_000;
-            const int timeoutInSec = 3;
-
-            options.ModifyDatabaseRecord = record =>
-                record.Settings[RavenConfiguration.GetKey(x => x.Ai.GenAiSendToModelTimeout)] = timeoutInSec.ToString();
-
             using var store = GetDocumentStore(options);
             store.Maintenance.Send(new PutConnectionStringOperation<AiConnectionString>(config.Connection));
             ConfigureGenAi(config, "partial-batch");
@@ -60,10 +54,14 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             store.Maintenance.Send(new AddGenAiOperation(config));
 
             var etlProcess = await WaitForGenAiProcessAsync(store);
-            etlProcess.GetChatCompletionClient().ForTestingPurposesOnly().SimulateFailureAsync = async msg =>
+            etlProcess.GetChatCompletionClient().ForTestingPurposesOnly().SimulateFailureAsync = msg =>
             {
-                if (msg.Contains(Marker) && msg.Contains("AI Agent Parameters:") == false)
-                    await Task.Delay(perCallDelayMs); // only the marked document times out
+                // Throw what a timed out call throws, instead of lowering GenAiSendToModelTimeout: that deadline would also
+                // apply to the document that has to succeed, and the live model does not always answer within a few seconds.
+                if (msg.Contains(Marker))
+                    throw new TaskCanceledException("Simulated model call timeout");
+
+                return Task.CompletedTask;
             };
 
             const string okDoc = "posts/1";
@@ -75,8 +73,8 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
                 session.SaveChanges();
             }
 
-            Assert.True(await WaitForValueAsync(() => HasSuccessHashAsync(store, okDoc, config.Identifier), true, timeout: 30_000),
-                "the successful document should be hashed");
+            Assert.True(await WaitForValueAsync(() => HasSuccessHashAsync(store, okDoc, config.Identifier), true, timeout: 90_000),
+                $"the successful document should be hashed. Load errors: {await GetLoadErrorsAsync(store, config)}");
             Assert.False(await HasRefreshAsync(store, okDoc), "a successful document must not be parked via @refresh");
             Assert.True(await WaitForRefreshAsync(store, failDoc), "the non-deterministic failure should be parked via @refresh");
             Assert.False(await HasSuccessHashAsync(store, failDoc, config.Identifier), "a parked failure must not be hashed");
@@ -126,6 +124,9 @@ namespace SlowTests.Server.Documents.AI.GenAi.Issues
             Assert.True(await WaitForValueAsync(() => HasSuccessHashAsync(store, docId, config.Identifier), true, timeout: 60_000),
                 "after the model recovers, the document should be hashed");
         }
+
+        private async Task<string> GetLoadErrorsAsync(Raven.Client.Documents.IDocumentStore store, GenAiConfiguration config)
+            => string.Join(" | ", (await Etl.GetItemLoadErrorsAsync(store.Database, config)).Select(e => e.Error));
 
         private static void StoreMarkedPost(Raven.Client.Documents.IDocumentStore store, string docId, string comment)
         {
