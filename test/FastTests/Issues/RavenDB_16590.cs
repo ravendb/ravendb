@@ -87,6 +87,7 @@ namespace FastTests.Issues
                 "Indexing.Corax.UnmanagedAllocationsBatchSizeLimitInMb",
                 "Indexing.Corax.QueryPlanCache.MaxPlansPerQuery",
                 "Indexing.Corax.QueryPlanCache.MaxDistinctQueries",
+                "Indexing.Corax.ForcedExecutionStrategy",
                 "Indexing.ElapsedSinceQueriedPersistIntervalInMin",
                 "Indexing.Querying.UseSearchAnalyzerForDynamicFieldsIfNotSetExplicitlyInSearchQuery",
                 "Indexing.Querying.Corax.NullsSortMode",
