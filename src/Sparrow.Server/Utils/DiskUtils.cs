@@ -27,6 +27,25 @@ namespace Sparrow.Server.Utils
             return GetDiskSpaceInfo(fileName, driveInfoBase);
         }
 
+        public const string LongPathPrefixWindows = @"\\?\";
+
+        public const string LongUncPathPrefixWindows = @"\\?\UNC\";
+
+        // \\?\UNC\server\share -> \\server\share, \\?\C:\dir -> C:\dir
+        public static string RemoveLongPathPrefixWindows(string path)
+        {
+            if (PlatformDetails.RunningOnPosix || path == null)
+                return path;
+
+            if (path.StartsWith(LongUncPathPrefixWindows, StringComparison.OrdinalIgnoreCase))
+                return @"\\" + path.Substring(LongUncPathPrefixWindows.Length);
+
+            if (path.StartsWith(LongPathPrefixWindows, StringComparison.OrdinalIgnoreCase))
+                return path.Substring(LongPathPrefixWindows.Length);
+
+            return path;
+        }
+
         public static DiskSpaceResult GetDiskSpaceInfo(string pathToCheck, DriveInfoBase driveInfoBase = null)
         {
             if (string.IsNullOrEmpty(pathToCheck))
@@ -240,19 +259,7 @@ namespace Sparrow.Server.Utils
             }
 
             //The string that is returned by this function uses the \?\ syntax
-            if (realPath.Length >= 8 && realPath.StartsWith("\\\\?\\UNC\\", StringComparison.OrdinalIgnoreCase))
-            {
-                // network path, replace `\\?\UNC\` with `\\`
-                realPath = "\\" + realPath.Substring(7);
-            }
-
-            if (realPath.Length >= 4 && realPath.StartsWith("\\\\?\\", StringComparison.OrdinalIgnoreCase))
-            {
-                // local path, remove `\\?\`
-                realPath = realPath.Substring(4);
-            }
-
-            return realPath;
+            return RemoveLongPathPrefixWindows(realPath);
         }
 
         private const uint FILE_READ_EA = 0x0008;

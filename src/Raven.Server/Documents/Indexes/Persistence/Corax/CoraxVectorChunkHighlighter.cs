@@ -15,14 +15,16 @@ namespace Raven.Server.Documents.Indexes.Persistence.Corax;
 internal sealed class VectorChunkHighlightingCapture
 {
     public readonly string FieldName;
+    public readonly string[] Paths;
     public readonly string TaskId;
     public readonly List<byte[]> QueryVectors;
 
     public float MinimumSimilarity { get; private set; }
 
-    public VectorChunkHighlightingCapture(string fieldName, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
+    public VectorChunkHighlightingCapture(string fieldName, string[] paths, string taskId, float minimumSimilarity, List<byte[]> queryVectors)
     {
         FieldName = fieldName;
+        Paths = paths;
         TaskId = taskId;
         MinimumSimilarity = minimumSimilarity;
         QueryVectors = queryVectors;
@@ -110,18 +112,28 @@ internal static class CoraxVectorChunkHighlighter
         // distance, so the default min-heap keeps the farthest kept chunk at the head - the one EnqueueDequeue evicts.
         int capacity = highlighting.FragmentCount > 0 ? highlighting.FragmentCount : int.MaxValue;
 
-        // Text field is a map of chunk hash -> chunk text, vector data stored as attachment
-        BlittableJsonReaderObject.PropertyDetails property = default;
-        for (int i = 0; i < chunkTextByHash.Count; i++)
+        // A field of a multi-map index can be loaded from several paths. The same chunk text has the same hash under each of them.
+        var chunkHashes = new HashSet<string>();
+        foreach (string path in capture.Paths)
         {
-            chunkTextByHash.GetPropertyByIndex(i, ref property);
-            string hash = property.Name?.ToString();
+            if (taskObject.TryGetMember(path, out object chunksOfPath) == false || chunksOfPath is not BlittableJsonReaderArray hashesOfPath)
+                continue; // this task produced no embeddings for this path of the document
+
+            for (int i = 0; i < hashesOfPath.Length; i++)
+                chunkHashes.Add(hashesOfPath.GetStringByIndex(i));
+        }
+
+        // Text field is a map of chunk hash -> chunk text, vector data stored as attachment
+        foreach (string hash in chunkHashes)
+        {
             if (hash == null)
                 continue;
 
-            string text = property.Value?.ToString();
-            if (text == null)
+            if (chunkTextByHash.TryGet(hash, out string text) == false || text == null)
                 continue; // no text stored for this chunk
+
+            if (text == EmbeddingsHelper.NullValueText)
+                continue; // the chunk of a null value, there is no text to highlight
 
             Attachment attachment = attachmentsStorage.GetAttachment(context, embeddingDocumentId, hash, AttachmentType.Document, changeVector: null);
             if (attachment == null)

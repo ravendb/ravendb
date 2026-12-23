@@ -203,3 +203,26 @@ jobs:
         run: |
           docker rm -f quill-pr-check || true
           docker volume rm quill-pr-check-data || true
+
+  nginx-pin:
+    name: Pinned nginx is the current stable
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: docker/quill/Dockerfile
+          sparse-checkout-cone-mode: false
+
+      - name: Compare NGINX_VERSION with the latest stable release
+        run: |
+          set -euo pipefail
+          pinned=$(sed -n 's/^ARG NGINX_VERSION=//p' docker/quill/Dockerfile)
+          latest=$(git ls-remote --tags --refs https://github.com/nginx/nginx 'release-*' \
+            | sed 's|.*refs/tags/release-||' | awk -F. '$2 % 2 == 0' | sort -V | tail -n1)
+          echo "pinned=$pinned latest=$latest"
+          if [ "$pinned" != "$latest" ]; then
+            echo "::error::nginx $latest is the current stable release; docker/quill/Dockerfile pins $pinned. See 'Updating nginx' in docker/quill/README.md."
+            exit 1
+          fi

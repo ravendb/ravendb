@@ -233,6 +233,16 @@ namespace Raven.Server.Documents.Indexes.Static
         
         public bool HasVectorFields { get; set; }
 
+        protected Dictionary<string, bool> _isLoadVectorPathConstantByField;
+
+        public bool IsLoadVectorPathConstant(string fieldName) => _isLoadVectorPathConstantByField == null || _isLoadVectorPathConstantByField.GetValueOrDefault(fieldName);
+
+        public void SetLoadVectorPathConstant(string fieldName, bool isConstant)
+        {
+            _isLoadVectorPathConstantByField ??= new Dictionary<string, bool>();
+            _isLoadVectorPathConstantByField[fieldName] = isConstant && _isLoadVectorPathConstantByField.GetValueOrDefault(fieldName, true);
+        }
+
         public string Source;
 
         public IndexingFunc Reduce;

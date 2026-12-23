@@ -13,7 +13,7 @@ interface ImportPageLayoutProps {
     alert?: ReactNode;
     actions: ReactNode;
     banner?: ReactNode;
-    navItems: SectionNavItem[];
+    navItems?: SectionNavItem[];
     scroll: ImportPageScroll;
     children: ReactNode;
 }
@@ -36,11 +36,13 @@ export default function ImportPageLayout({
             <div className="my-4 d-flex align-items-center gap-3">{actions}</div>
             {banner}
             <div className="d-flex gap-4 import-page-body">
-                <ImportSideNav
-                    items={navItems}
-                    activeSectionId={scroll.activeSectionId}
-                    onSelectSection={scroll.selectSection}
-                />
+                {navItems && (
+                    <ImportSideNav
+                        items={navItems}
+                        activeSectionId={scroll.activeSectionId}
+                        onSelectSection={scroll.selectSection}
+                    />
+                )}
                 <div className="flex-grow-1 import-page-content" ref={scroll.contentRef}>
                     {children}
                 </div>

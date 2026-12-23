@@ -38,11 +38,18 @@ export default {
         databaseSettings: "Database settings",
         importProcessing: "Import processing",
         importProcessingAndSecurity: "Import processing & security",
+        sourceAndDestination: "Source & destination",
+        csvOptions: "CSV options",
     },
     includeRequired: "Note: At least one 'include' option must be checked.",
     toggleAll_select: "Select all",
     toggleAll_deselect: "Deselect all",
     close: "Close",
+    nextTaskIdError: "Could not get next task id.",
+    uploadFailed: "Failed to upload data",
+    uploadInProgressTitle: "Upload is in progress",
+    uploadInProgressMessage: "Please wait until uploading is complete.",
+    ok: "OK",
     migrate: {
         title: "Migrate data from another RavenDB Server",
         shardedNotAvailable:
@@ -89,11 +96,7 @@ export default {
         overwriteNote: "Note: Importing will overwrite any existing documents and indexes.",
         importButton: "Import database",
         commandButton: "Use import command",
-        uploadInProgressTitle: "Upload is in progress",
-        uploadInProgressMessage: "Please wait until uploading is complete.",
-        ok: "OK",
         invalidOptions: "Invalid import options",
-        nextTaskIdError: "Could not get next task id.",
         commandModal: {
             title: "Import command",
             description: "Select your shell and copy the command to import the database dump.",
@@ -145,6 +148,59 @@ export default {
             fileRequired: "Select a file to import",
             snapshotFile:
                 "The selected file is a RavenDB Snapshot file and cannot be imported. Use the 'Restore' option (under Create New Database) in order to restore data from a RavenDB Snapshot file.",
+        },
+    },
+    csv: {
+        title: "Import documents from a CSV file into a collection",
+        shardedNotAvailable:
+            "Import documents from a CSV file into a collection is not available for <icon></icon> sharded databases",
+        importButton: "Import collection",
+        selectFile: "Select file",
+        detectedOptions: "CSV options were detected from the file. You can change them below.",
+        goToCollection: "Go to {{collection}}",
+        goToDocuments: "Go to documents",
+        noRows: "This file has no rows to import.",
+        collectionFromColumn:
+            "This file sets the collection for each row in the <strong>@metadata.@collection</strong> column, so this field isn't used.",
+        fileInfo: {
+            headersRequired: "CSV file must contain headers.",
+            columnsAsProperties: "Each column will be treated as a property.",
+        },
+        collection: "Import to collection",
+        collectionPlaceholder: "e.g. Orders",
+        collectionInfo: {
+            fromColumn:
+                "The collection name will be derived from the CSV file column <strong>@metadata.@collection</strong> - if it exists.",
+            fromInput: "Else, you can enter a collection name here.",
+            fromFileName: "If not specified, then the collection name will be derived from the CSV file name.",
+        },
+        fieldsDelimiter: "Fields delimiter",
+        delimiters: {
+            comma: "Comma",
+            semicolon: "Semicolon",
+            tab: "Tab",
+            space: "Space",
+        },
+        textQualifier: "Text qualifier",
+        quotes: {
+            double: "Double quote",
+            single: "Single quote",
+        },
+        whitespace: "Whitespace",
+        trimOptions: {
+            None: "No trimming",
+            Trim: "Trim whitespace around fields",
+            InsideQuotes: "Trim whitespace inside strings",
+        },
+        allowComments: "Allow comments",
+        commentCharacterPlaceholder: "Enter comment character",
+        commentCharacter: "Comment character",
+        validation: {
+            fileRequired: "Select a CSV file to import",
+            fileEmpty: "The selected file is empty",
+            commentRequired: "Enter a comment character",
+            commentSingleCharacter: "Enter only one comment character",
+            commentConflict: "The comment character must differ from the fields delimiter and the text qualifier",
         },
     },
     documents: {
@@ -264,6 +320,7 @@ export default {
     resultModal: {
         title_import: "Database import",
         title_migration: "Database migration",
+        title_csvImport: "CSV import",
         date: "Date",
         duration: "Duration",
         status: "Status",
@@ -280,6 +337,7 @@ export default {
         details_hide: "Hide details",
         operationStatus: {
             completed: "Completed",
+            completedWithErrors: "Completed with errors",
             failed: "Failed",
             canceled: "Canceled",
             inProgress: "In progress",
