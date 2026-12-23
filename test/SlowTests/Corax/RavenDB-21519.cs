@@ -55,11 +55,11 @@ public sealed class RavenDB_21519 : RavenTestBase
     }
     
     [RavenTheory(RavenTestCategory.Indexes)]
-    [InlineData(956465115)]
-    public void Fuzzy(int seed)
+    [RavenData(956465115, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Fuzzy(Options options, int seed)
     {
         var random = new Random(seed);
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var operationCount = random.Next(1, 4);
         var existingIds = new List<string>();

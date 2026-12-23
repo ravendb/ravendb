@@ -12,10 +12,11 @@ public class RavenDB_23439 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.ClientApi)]
-    public void CanPerformProjectionWhenUsingVectorSearchViaLINQ()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.ClientApi)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanPerformProjectionWhenUsingVectorSearchViaLINQ(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Store(new Dto1() { Vector = new[] { 1f, 2f, 3f } });
         session.SaveChanges();

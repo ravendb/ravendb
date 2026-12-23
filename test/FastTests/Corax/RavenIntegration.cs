@@ -664,10 +664,11 @@ public class RavenIntegration : RavenTestBase
         Assert.Equal(count / 2, entriesCount);
     }
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void AllInUnaryMatchWillDetectEachDocumentSeparately()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AllInUnaryMatchWillDetectEachDocumentSeparately(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenSession();
         session.Advanced.MaxNumberOfRequestsPerSession = int.MaxValue;
         session.Store(new FanoutDto()

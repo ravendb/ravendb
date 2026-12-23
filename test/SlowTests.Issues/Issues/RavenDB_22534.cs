@@ -21,15 +21,16 @@ public class RavenDB_22534 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public void BackwardCompatibilityComplexFields()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BackwardCompatibilityComplexFields(Options options)
     {
         var backupPath = NewDataPath(forceCreateDir: true);
         var file = Path.Combine(backupPath, "RavenDB_22534.ravendb-snapshot");
         ExtractFile(file);
 
         var restoredDb = GetDatabaseName() + "_restored";
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var _ = Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = restoredDb });
 
         using (var session = store.OpenSession(restoredDb))

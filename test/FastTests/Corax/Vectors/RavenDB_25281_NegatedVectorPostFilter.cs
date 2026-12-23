@@ -50,10 +50,11 @@ public class RavenDB_25281_NegatedVectorPostFilter(ITestOutputHelper output) : R
         session.SaveChanges();
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Positive_vector_search_over_term_candidates_is_the_baseline()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Positive_vector_search_over_term_candidates_is_the_baseline(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);
@@ -73,10 +74,11 @@ public class RavenDB_25281_NegatedVectorPostFilter(ITestOutputHelper output) : R
         Assert.Equal(new[] { "docs/nyc-1", "docs/nyc-2" }, ids);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Negated_vector_search_returns_candidates_the_search_does_not_match()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Negated_vector_search_returns_candidates_the_search_does_not_match(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         Seed(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);

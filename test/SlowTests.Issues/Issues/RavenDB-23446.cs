@@ -14,10 +14,11 @@ namespace SlowTests.Issues;
 
 public class RavenDB_23446(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Vector)]
-    public async Task CanConvertVectorFieldToStaticField()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Vector)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanConvertVectorFieldToStaticField(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenAsyncSession())
         {
             await session.Query<Dto>()
@@ -72,10 +73,11 @@ public class RavenDB_23446(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
     
-    [RavenFact(RavenTestCategory.Indexes | RavenTestCategory.Vector)]
-    public async Task CanConvertVectorFieldWithQuantizationToStaticField()
+    [RavenTheory(RavenTestCategory.Indexes | RavenTestCategory.Vector)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanConvertVectorFieldWithQuantizationToStaticField(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenAsyncSession())
         {
             await session.Query<Dto>()
@@ -130,10 +132,11 @@ public class RavenDB_23446(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
     
-    [RavenMultiplatformFact(RavenTestCategory.Indexes | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task CanConvertTextualVectorFieldToStaticField()
+    [RavenMultiplatformTheory(RavenTestCategory.Indexes | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanConvertTextualVectorFieldToStaticField(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenAsyncSession())
         {
             await session.Query<Dto>()

@@ -63,7 +63,7 @@ public class CoraxPartialSortElisionTests : RavenTestBase
     // Seq, so the page-bounded scan is driven by Seq's tree with Name demoted to a residual predicate. Were
     // the key NOT elided, the primary sort field would be Name and the scan would drive on Name's tree.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task PinnedLeadingKey_IsElided_ScanDrivesOnSurvivingKey(Options options)
     {
         using var store = GetDocumentStore(options);

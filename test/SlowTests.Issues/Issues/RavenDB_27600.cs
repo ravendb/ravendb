@@ -57,10 +57,11 @@ public class RavenDB_27600 : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void ExistsOnSortFieldFollowsNullsOrdering()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void ExistsOnSortFieldFollowsNullsOrdering(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         new Shows_ByA().Execute(store);
         new Shows_ByA_NullsLargest().Execute(store);
         using (var session = store.OpenSession())

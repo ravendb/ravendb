@@ -38,10 +38,11 @@ namespace SlowTests.Issues
         private const int DocCount = 2100;
         private const int ConjunctionStart = 100;
 
-        [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-        public void LimitAwareSeedMustNotTruncateBeforeAnd()
+        [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+        [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void LimitAwareSeedMustNotTruncateBeforeAnd(Options options)
         {
-            using IDocumentStore store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+            using IDocumentStore store = GetDocumentStore(options);
 
             using (var bulk = store.BulkInsert())
             {

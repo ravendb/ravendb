@@ -157,7 +157,7 @@ public class MultiValueResidualTests : RavenTestBase
     // Proves the multi-value equality query is actually evaluated as a direct-scan residual (the path that
     // contains the FindNext term-walk under test), not silently demoted to a bitmap sort. Corax-only.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task MultiValueResidual_PlanUsesDirectScan(Options options)
     {
         using var store = GetDocumentStore(options);

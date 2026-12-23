@@ -30,6 +30,10 @@ internal static partial class QueryPlanBuilder
             SelectExecutionStrategy(ref ctx);
 
         ExecutionStrategy? forced = TryGetForcedStrategy(ctx.PlanParams.QueryParameters); // $rvn_corax_strategy - user can force exec strategy
+        bool forcedByQuery = forced is not null;
+        ExecutionStrategy? forcedByConfiguration = planParams.Index?.Configuration.CoraxForcedExecutionStrategy;
+        if (forced is null && (forcedByConfiguration == ExecutionStrategy.BitmapPipeline || forcedByConfiguration == compiledPlan.Strategy))
+            forced = forcedByConfiguration;
         ExecutionStrategy effective = forced ?? compiledPlan.Strategy;
 
         CoraxSortingStrategy? forcedSort = TryGetForcedSortStrategy(ctx.PlanParams.QueryParameters); //  $rvn_corax_sort - use can force sorting strategy
@@ -69,13 +73,13 @@ internal static partial class QueryPlanBuilder
                 var execs = exec.Executions;
                 bool isFullScan = execs is not { Count: > 0 };
                 // the strategy is cached with the plan, but what the sort field's tree covers changes with indexing
-                if (forced is null && isFullScan && orderByFields[0].MayHaveMissingEntries)
+                if (forcedByQuery == false && isFullScan && orderByFields[0].MayHaveMissingEntries)
                 {
                     exec.StrategyGateReason = "the sort field's value tree may not reach every document (a direct scan could drop some)";
                     goto default;
                 }
                 // the two-key walk puts a document into the group of the first value it meets, not where the bitmap sorts it
-                if (forced is null && isFullScan && orderByFields.Length == 2 && ctx.PlanParams.IndexSearcher.HasMultipleTermsInField(orderByFields[0].Field))
+                if (forcedByQuery == false && isFullScan && orderByFields.Length == 2 && ctx.PlanParams.IndexSearcher.HasMultipleTermsInField(orderByFields[0].Field))
                 {
                     exec.StrategyGateReason = "the first sort field holds multiple values per document, so a two-key walk can't place a document by them";
                     goto default;
@@ -102,6 +106,8 @@ internal static partial class QueryPlanBuilder
                 var innerMatch = InstantiateBitmapPipeline(ctx.Plan, ctx.Exec, ctx.PlanParams, ctx.BuilderParams, walkerCtx, wantTimings, token);
                 if (innerMatch is CompiledQueryMatch forcedScanMatch)
                     forcedScanMatch.ForcedEntryScanGate = TryGetForcedEntryScanGate(ctx.PlanParams.QueryParameters); // $rvn_corax_entry_scan
+                if (forcedByConfiguration == ExecutionStrategy.BitmapPipeline && innerMatch is CompiledQueryMatch { ForcedEntryScanGate: QueryPrimitives.EntryScanGateUnset } unforcedMatch)
+                    unforcedMatch.ForcedEntryScanGate = 1; // before the second clause
                 // no ordering or already streams its results in right order — return the match as is.
                 if (ctx.OrderByFields == null || ctx.Exec.VectorPostFilterProvidesScoreOrder) 
                     return (innerMatch, innerMatch);

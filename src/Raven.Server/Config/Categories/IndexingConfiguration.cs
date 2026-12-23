@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using Corax.Querying.Planning;
 using Corax.Utils;
 using Microsoft.Extensions.Configuration;
 using Raven.Client;
@@ -336,6 +337,12 @@ namespace Raven.Server.Config.Categories
         [IndexUpdateType(IndexUpdateType.Refresh)]
         [ConfigurationEntry("Indexing.Corax.QueryPlanCache.MaxDistinctQueries", ConfigurationEntryScope.ServerWideOrPerDatabaseOrPerIndex)]
         public int CoraxMaxDistinctQueryPlans { get; protected set; }
+
+        [Description("DEBUG: Forces the execution strategy of Corax queries wherever the planner allows it. BitmapPipeline also forces the entry scan.")]
+        [DefaultValue(null)]
+        [IndexUpdateType(IndexUpdateType.Refresh)]
+        [ConfigurationEntry("Indexing.Corax.ForcedExecutionStrategy", ConfigurationEntryScope.ServerWideOrPerDatabaseOrPerIndex)]
+        public ExecutionStrategy? CoraxForcedExecutionStrategy { get; protected set; }
 
         [Description("EXPERT: The maximum size in MB that we'll consider for segments merging")]
         [DefaultValue(DefaultValueSetInConstructor)]

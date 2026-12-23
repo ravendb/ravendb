@@ -14,8 +14,9 @@ public class SpatialBoostingInCorax : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CanCoraxCalculateScoringForSpatial()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanCoraxCalculateScoringForSpatial(Options options)
     {
         var docs = new List<SpatialDto>();
         docs.Add(new SpatialDto() {Lat = 0.01, Lon = 0.01});
@@ -25,7 +26,7 @@ public class SpatialBoostingInCorax : RavenTestBase
         docs.Add(new SpatialDto() {Lat = 15, Lon = 15});
         docs.Add(new SpatialDto() {Lat = 16, Lon = 16});
 
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             foreach (var s in docs)
@@ -45,8 +46,9 @@ public class SpatialBoostingInCorax : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void CanCoraxCalculateScoringForSpatialDisjoint()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanCoraxCalculateScoringForSpatialDisjoint(Options options)
     {
         var docs = new List<SpatialDto>();
         docs.Add(new SpatialDto() {Lat = 0.01, Lon = 0.01});
@@ -56,7 +58,7 @@ public class SpatialBoostingInCorax : RavenTestBase
         docs.Add(new SpatialDto() {Lat = 15, Lon = 15});
         docs.Add(new SpatialDto() {Lat = 16, Lon = 16});
 
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             foreach (var s in docs)

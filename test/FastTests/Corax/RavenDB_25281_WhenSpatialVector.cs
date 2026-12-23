@@ -25,7 +25,7 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
     // 60-mile circle around the origin: contains the origin docs, excludes the ~2900-mile-away docs.
     private const string OriginCircle = "spatial.circle(60, 0, 0, 'miles')";
 
-    private static IDocumentStore PopulateStore(RavenTestBase test)
+    private static IDocumentStore PopulateStore(Options options, RavenTestBase test)
     {
         var docs = new List<Place>
         {
@@ -34,7 +34,7 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
             new() { Name = "Jane", Tag = "keep", Lat = 0, Lon = 0 }, // inside circle, wrong name
         };
 
-        var store = test.GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = test.GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             foreach (var d in docs)
@@ -48,10 +48,11 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
 
     private static string[] Names(IEnumerable<Place> results) => results.Select(r => r.Name).OrderBy(n => n).ToArray();
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void WhenFalse_spatial_clause_collapses_to_match_all_under_and()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void WhenFalse_spatial_clause_collapses_to_match_all_under_and(Options options)
     {
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
 
         // flag=false -> the spatial clause must behave as a no-op (match-all under AND): both John docs
@@ -68,10 +69,11 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
         Assert.All(results, r => Assert.Equal("John", r.Name));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void WhenTrue_spatial_clause_is_applied_as_normal()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void WhenTrue_spatial_clause_is_applied_as_normal(Options options)
     {
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
 
         // flag=true -> the spatial guard is on, so the circle filter applies: only the inside-circle John doc.
@@ -87,10 +89,11 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
         Assert.Equal("John", results[0].Name);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void WhenFalse_vector_clause_collapses_to_match_all_under_and()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void WhenFalse_vector_clause_collapses_to_match_all_under_and(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         SeedVectorDocs(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);
@@ -114,10 +117,11 @@ public class RavenDB_25281_WhenSpatialVector : RavenTestBase
         Assert.Equal(new[] { "docs/nyc-1", "docs/nyc-2", "docs/nyc-3" }, ids);
     }
 
-    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void WhenTrue_vector_clause_is_applied_as_normal()
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void WhenTrue_vector_clause_is_applied_as_normal(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         SeedVectorDocs(store);
         new CityVecIndex().Execute(store);
         Indexes.WaitForIndexing(store);

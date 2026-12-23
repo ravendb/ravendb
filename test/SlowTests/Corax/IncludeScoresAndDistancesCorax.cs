@@ -24,11 +24,11 @@ public class IncludeScoresAndDistancesCorax : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CanGetScoreInMetadata(bool compoundSorting)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanGetScoreInMetadata(Options options, bool compoundSorting)
     {
-        using var store = PrepareData();
+        using var store = PrepareData(options);
         using var session = store.OpenSession();
 
         var query = session.Advanced.DocumentQuery<StringAndSpatial, SpatialIndex>()
@@ -47,11 +47,11 @@ public class IncludeScoresAndDistancesCorax : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CanGetSpatialResults(bool compoundSorting)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CanGetSpatialResults(Options options, bool compoundSorting)
     {
-        using var store = PrepareData();
+        using var store = PrepareData(options);
         using var session = store.OpenSession();
 
         var query = session.Advanced.DocumentQuery<StringAndSpatial, SpatialIndex>()
@@ -89,9 +89,8 @@ public class IncludeScoresAndDistancesCorax : RavenTestBase
         Assert.Equal(4096, coraxDefaultPageSize);
     }
 
-    private IDocumentStore PrepareData()
+    private IDocumentStore PrepareData(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeSpatialDistance)] = true.ToString();

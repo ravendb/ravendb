@@ -19,11 +19,11 @@ public class RavenDB_23245(ITestOutputHelper output) : RavenTestBase(output)
     private static int CompareResult(bool isDescending) => isDescending ? -1 : 1;
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void OrderByScoreScoreExposed(bool isDescending)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByScoreScoreExposed(Options options, bool isDescending)
     {
-        using var store = GetDatabaseWithDocuments();
+        using var store = GetDatabaseWithDocuments(options);
         using (var session = store.OpenSession())
         {
             var results = session.Advanced.RawQuery<QueryResult>($"from index 'Index' v where v.Text == 'text' order by score() {OrderByClause(isDescending)} select {{ Score: v['@metadata']['@index-score'] , Numerical: v.Numerical}}").ToList();
@@ -35,11 +35,11 @@ public class RavenDB_23245(ITestOutputHelper output) : RavenTestBase(output)
     }
     
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void OrderByNumScoreExposed(bool isDescending)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByNumScoreExposed(Options options, bool isDescending)
     {
-        using var store = GetDatabaseWithDocuments();
+        using var store = GetDatabaseWithDocuments(options);
         using (var session = store.OpenSession())
         {
             var results = session.Advanced.RawQuery<QueryResult>("from index 'Index' v where boost(v.Text == 'text', 10)" +
@@ -53,11 +53,11 @@ public class RavenDB_23245(ITestOutputHelper output) : RavenTestBase(output)
     }
     
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void OrderByStringScoreExposed(bool isDescending)
+    [RavenData(true, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(false, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrderByStringScoreExposed(Options options, bool isDescending)
     {
-        using var store = GetDatabaseWithDocuments();
+        using var store = GetDatabaseWithDocuments(options);
         using (var session = store.OpenSession())
         {
             var results = session.Advanced.RawQuery<QueryResult>("from index 'Index' v where boost(v.TextNormal == 'text text', 10)" +
@@ -72,9 +72,8 @@ public class RavenDB_23245(ITestOutputHelper output) : RavenTestBase(output)
         }
     }
 
-    private IDocumentStore GetDatabaseWithDocuments()
+    private IDocumentStore GetDatabaseWithDocuments(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.CoraxIncludeDocumentScore)] = true.ToString();

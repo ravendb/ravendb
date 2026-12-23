@@ -10,8 +10,9 @@ namespace SlowTests.Issues;
 
 public class RavenDB_24281(ITestOutputHelper output) : RavenTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void EntriesReaderWillNotThrowNreWhenUsingOlderIndex()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void EntriesReaderWillNotThrowNreWhenUsingOlderIndex(Options options)
     {
         var dbName = Guid.NewGuid().ToString();
         var backupPath = NewDataPath(forceCreateDir: true);
@@ -22,7 +23,7 @@ public class RavenDB_24281(ITestOutputHelper output) : RavenTestBase(output)
             Assert.NotNull(stream);
             stream.CopyTo(file);
         }
-        using (var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax)))
+        using (var store = GetDocumentStore(options))
         using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = dbName }))
         {
             using var session = store.OpenSession(database: dbName);

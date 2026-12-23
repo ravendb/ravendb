@@ -18,20 +18,20 @@ public class RavenDB_27606 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("(Tag = $t1 and Kind = 'k1') or (Tag = $t2 and Kind = 'k2')")]
-    [InlineData("(Tag = $t1 and (Kind = 'k1' or (Kind = 'k2' and Name = 'n'))) or (Tag = $t2 and (Kind = 'k2' or (Kind = 'k1' and Name = 'n')))")]
-    public void GroupScoresDoNotDependOnCachedPlanOrder(string where)
+    [RavenData("(Tag = $t1 and Kind = 'k1') or (Tag = $t2 and Kind = 'k2')", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("(Tag = $t1 and (Kind = 'k1' or (Kind = 'k2' and Name = 'n'))) or (Tag = $t2 and (Kind = 'k2' or (Kind = 'k1' and Name = 'n')))", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void GroupScoresDoNotDependOnCachedPlanOrder(Options options, string where)
     {
         var q = $"from index 'Items/ByAll' where {where} order by score()";
 
         Dictionary<string, double> warm, cold;
-        using (var store = NewStore(SeedGroups))
+        using (var store = NewStore(options, SeedGroups))
         {
             Scores(store, q, ("t1", "r"), ("t2", "c"));
             warm = Scores(store, q, ("t1", "c"), ("t2", "r"));
         }
 
-        using (var store = NewStore(SeedGroups))
+        using (var store = NewStore(options, SeedGroups))
             cold = Scores(store, q, ("t1", "c"), ("t2", "r"));
 
         AssertSameScores(cold, warm);
@@ -39,12 +39,12 @@ public class RavenDB_27606 : RavenTestBase
 
     // A compound field (City, Age) and an ORDER BY on another field.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("boost(City = 'London', 2) and Age = 40 order by Name", new[] { "items/2", "items/3", "items/1" })]
-    [InlineData("City = 'London' and Age = 40 order by Name", new[] { "items/2", "items/3", "items/1" })]
-    [InlineData("City = 'London' and Age = 40 order by Name desc", new[] { "items/1", "items/3", "items/2" })]
-    public void CompoundLookupHonoursOrderBy(string where, string[] expected)
+    [RavenData("boost(City = 'London', 2) and Age = 40 order by Name", new[] { "items/2", "items/3", "items/1" }, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("City = 'London' and Age = 40 order by Name", new[] { "items/2", "items/3", "items/1" }, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("City = 'London' and Age = 40 order by Name desc", new[] { "items/1", "items/3", "items/2" }, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CompoundLookupHonoursOrderBy(Options options, string where, string[] expected)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             session.Store(new Place { City = "London", Age = 40, Name = "c" }, "items/1");
@@ -66,11 +66,11 @@ public class RavenDB_27606 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("Tags all in ('a', 'b') or Name = 'x'")]
-    [InlineData("(Tags = 'a' and Tags = 'b') or Name = 'x'")]
-    public void AllInUnderOrScoresOnlyItsOwnMatches(string where)
+    [RavenData("Tags all in ('a', 'b') or Name = 'x'", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("(Tags = 'a' and Tags = 'b') or Name = 'x'", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AllInUnderOrScoresOnlyItsOwnMatches(Options options, string where)
     {
-        using var store = NewStore(SeedAllIn);
+        using var store = NewStore(options, SeedAllIn);
         var scores = Scores(store, $"from index 'Items/ByAll' where {where} order by score()");
 
         // a/1 matches only Name = 'x' (it has 'a' but not 'b'), exactly like a/3
@@ -79,11 +79,11 @@ public class RavenDB_27606 : RavenTestBase
 
     // One wildcard in search() is ranked per term whatever the operator.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [InlineData("search(Name, 'ap*')")]
-    [InlineData("search(Name, 'ap*', and)")]
-    public void SingleWildcardSearchIsRankedForBothOperators(string where)
+    [RavenData("search(Name, 'ap*')", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("search(Name, 'ap*', and)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void SingleWildcardSearchIsRankedForBothOperators(Options options, string where)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var session = store.OpenSession())
         {
             for (int i = 1; i <= 3; i++)
@@ -100,10 +100,11 @@ public class RavenDB_27606 : RavenTestBase
         Assert.Equal("d/4", results[0].Id);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void AndSearchSumsTermScores()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AndSearchSumsTermScores(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        using var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var session = store.OpenSession())
         {
             session.Store(new SearchDoc { Name = "apple banana" }, "d/1");
@@ -130,10 +131,11 @@ public class RavenDB_27606 : RavenTestBase
         Assert.Equal(other["d/3"], withOther["d/3"], 1e-6);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void BoostedVectorInUnscoredQuery()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedVectorInUnscoredQuery(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             for (var i = 0; i < 5; i++)
@@ -151,19 +153,20 @@ public class RavenDB_27606 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    [InlineData("boost(vector.search(Text, 'car'), 2)")]
-    [InlineData("boost(vector.search(Text, 'car') and Counter0 = 1, 2)")]
-    public void BoostedSingleVectorIsNotSupported(string where)
+    [RavenData("boost(vector.search(Text, 'car'), 2)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData("boost(vector.search(Text, 'car') and Counter0 = 1, 2)", SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedSingleVectorIsNotSupported(Options options, string where)
     {
-        using var store = NewVectorStore();
+        using var store = NewVectorStore(options);
         var e = Assert.Throws<RavenException>(() => Scores(store, $"from index 'VectorDocs/ByText' where {where} order by score()"));
         Assert.Contains("Boosting the VectorSearchMatch is not supported yet.", e.Message);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void BoostedMultiVectorMultipliesItsScore()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedMultiVectorMultipliesItsScore(Options options)
     {
-        using var store = NewVectorStore();
+        using var store = NewVectorStore(options);
         var plain = Scores(store, "from index 'VectorDocs/ByText' where vector.search(Text, $texts) order by score()", Texts);
         var boosted = Scores(store, "from index 'VectorDocs/ByText' where boost(vector.search(Text, $texts), 2) order by score()", Texts);
 
@@ -172,10 +175,11 @@ public class RavenDB_27606 : RavenTestBase
             Assert.Equal(2 * score, boosted[id], 1e-5);
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void BoostedOrDoesNotBoostItsSingleVector()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedOrDoesNotBoostItsSingleVector(Options options)
     {
-        using var store = NewVectorStore();
+        using var store = NewVectorStore(options);
         var plain = Scores(store, "from index 'VectorDocs/ByText' where vector.search(Text, 'car') or Counter0 = 3 order by score()");
         var boosted = Scores(store, "from index 'VectorDocs/ByText' where boost(vector.search(Text, 'car') or Counter0 = 3, 2) order by score()");
 
@@ -183,20 +187,21 @@ public class RavenDB_27606 : RavenTestBase
         Assert.True(boosted["d/4"] > plain["d/4"]); // matched by Counter0 = 3 as well
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
-    public void BoostedVectorInAndBoostsItsFilterOnce()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedVectorInAndBoostsItsFilterOnce(Options options)
     {
-        using var store = NewVectorStore();
+        using var store = NewVectorStore(options);
         var group = Scores(store, "from index 'VectorDocs/ByText' where boost(vector.search(Text, $texts) and Counter0 = 1, 2) order by score()", Texts);
         var vector = Scores(store, "from index 'VectorDocs/ByText' where boost(vector.search(Text, $texts), 2) and Counter0 = 1 order by score()", Texts);
 
         AssertSameScores(vector, group);
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void BoostedQueryNotOrderedByScoreReportsNoScore()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void BoostedQueryNotOrderedByScoreReportsNoScore(Options options)
     {
-        var options = Options.ForSearchEngine(RavenSearchEngineMode.Corax);
         options.ModifyDatabaseRecord += record =>
         {
             record.Settings[RavenConfiguration.GetKey(x => x.Indexing.OrderByScoreAutomaticallyWhenBoostingIsInvolved)] = false.ToString();
@@ -249,9 +254,9 @@ public class RavenDB_27606 : RavenTestBase
         session.SaveChanges();
     }
 
-    private IDocumentStore NewStore(Action<IDocumentStore> seed)
+    private IDocumentStore NewStore(Options options, Action<IDocumentStore> seed)
     {
-        var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         seed(store);
         new Items_ByAll().Execute(store);
         Indexes.WaitForIndexing(store);
@@ -260,9 +265,9 @@ public class RavenDB_27606 : RavenTestBase
 
     private static readonly (string Name, object Value)[] Texts = [("texts", new[] { "car", "pizza" })];
 
-    private IDocumentStore NewVectorStore()
+    private IDocumentStore NewVectorStore(Options options)
     {
-        var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax, includeScoresAndDistances: true));
+        var store = GetDocumentStore(Options.IncludeDistancesAndScores(options));
         using (var session = store.OpenSession())
         {
             session.Store(new VectorDoc { Text = "car", Counter0 = 1 }, "d/1");

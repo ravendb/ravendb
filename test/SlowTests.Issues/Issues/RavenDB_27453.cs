@@ -29,10 +29,11 @@ public class RavenDB_27453(ITestOutputHelper output) : RavenTestBase(output)
     // The first OR branch can never match; with a negation applied to the OR it used to wipe out the whole result.
     private const string Where = "((Region = 'apac' and Region = 'eu') or Price between 32 and 66) and not Region = 'eu'";
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void EmptyBranchDoesNotEmptyTheOr()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void EmptyBranchDoesNotEmptyTheOr(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var products = Products();
         Store(store, products);

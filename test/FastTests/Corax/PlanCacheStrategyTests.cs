@@ -114,7 +114,7 @@ public class PlanCacheStrategyTests : RavenTestBase
     // the cached structural candidacy (FieldSortedScan) is surfaced as StrategyCandidate while the executed
     // strategy is BitmapPipeline. Corax-only: Lucene has no FieldSortedScan and never emits these hints.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task PerExecutionCostGate_FlipsStrategy_AndIsObservable(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -151,7 +151,7 @@ public class PlanCacheStrategyTests : RavenTestBase
     // full materialization can't benefit from streaming top-N, so the gate falls back to bitmap. Proves
     // the decision tracks the live page size / cardinality, not a frozen verdict from a prior execution.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task PageSizeDrivesStrategy_NotFrozen(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -189,7 +189,7 @@ public class PlanCacheStrategyTests : RavenTestBase
     // unpaged (see PageSizeDrivesStrategy_NotFrozen). Both the limited and the unlimited bare sort must
     // therefore execute FieldSortedScan. Corax-only: Lucene has no FieldSortedScan.
     [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public async Task BareSort_NoWhere_DirectScans_PagedAndUnpaged(Options options)
     {
         using var store = GetDocumentStore(options);

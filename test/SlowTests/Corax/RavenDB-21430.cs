@@ -17,10 +17,11 @@ public sealed class RavenDB_21430 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public async Task CanIndexComplexFieldInAutoIndex()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanIndexComplexFieldInAutoIndex(Options options)
     {
-        using (var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax)))
+        using (var store = GetDocumentStore(options))
         {
             var db = await GetDatabase(store.Database);
             using (var session = store.OpenAsyncSession())
@@ -69,10 +70,11 @@ public sealed class RavenDB_21430 : RavenTestBase
         }
     }
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Indexes | RavenTestCategory.Corax)]
-    public async Task SearchComplexField()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Indexes | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task SearchComplexField(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using var session = store.OpenAsyncSession();
         await session.StoreAsync(new ComplexField(new Query.Order() { Company = "Maciej" }, new Query.Order() { Company = "Test" }));
         await session.StoreAsync(new ComplexField(null, null));

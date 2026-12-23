@@ -53,14 +53,14 @@ public class RavenDB_22504 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying)]
-    [InlineData(99)]
-    [InlineData(101)]
-    [InlineData(1001)]
-    [InlineData(9685)]
-    [InlineData(17528)]
-    [InlineData(45777)]
+    [RavenData(99, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(101, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(1001, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(9685, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(17528, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(45777, SearchEngineMode = RavenSearchEngineMode.Corax)]
     //This sometimes doesn't work as expected
-    public void TestAlphaNumericOrderByCorax(int numberOfDocuments) => Test(numberOfDocuments, Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+    public void TestAlphaNumericOrderByCorax(Options options, int numberOfDocuments) => Test(numberOfDocuments, options);
 
     [RavenTheory(RavenTestCategory.Querying)]
     [InlineData(99)]

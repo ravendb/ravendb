@@ -35,10 +35,11 @@ public class RavenDB_27449(ITestOutputHelper output) : RavenTestBase(output)
         "   or (Price < 34 and not (Price > 10 and Price < 55)) " +
         "limit 1024";
 
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void OrOfNegationAndTwoGroupsReturnsTheWholeSet()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void OrOfNegationAndTwoGroupsReturnsTheWholeSet(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var products = Products();
         Store(store, products);

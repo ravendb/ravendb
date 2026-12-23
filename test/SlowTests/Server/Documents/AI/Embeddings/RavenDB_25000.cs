@@ -14,10 +14,11 @@ namespace SlowTests.Server.Documents.AI.Embeddings;
 
 public class RavenDB_25000(ITestOutputHelper output) : EmbeddingsGenerationTestBase(output)
 {
-    [RavenMultiplatformFact(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
-    public async Task CanUseEmbeddingGenerationTaskInIndexEntriesQuery()
+    [RavenMultiplatformTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Vector, RavenArchitecture.AllX64)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task CanUseEmbeddingGenerationTaskInIndexEntriesQuery(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         var etl = Etl.WaitForEtlToComplete(store);
         var cityConfig = new EmbeddingPathConfiguration()
         {

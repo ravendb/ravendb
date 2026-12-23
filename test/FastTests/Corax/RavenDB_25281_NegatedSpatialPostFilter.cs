@@ -25,7 +25,7 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
     // 6000-mile circle around the origin: contains every doc in the set (the (30,30) docs are ~2900 miles out).
     private const string WorldCircle = "spatial.circle(6000, 0, 0, 'miles')";
 
-    private static IDocumentStore PopulateStore(RavenTestBase test)
+    private static IDocumentStore PopulateStore(Options options, RavenTestBase test)
     {
         var docs = new List<Place>
         {
@@ -35,7 +35,7 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
             new() { Name = "Outside-Other", Tag = "other", Lat = 30, Lon = 30 },  // outside circle
         };
 
-        var store = test.GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        var store = test.GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             foreach (var d in docs)
@@ -49,10 +49,11 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
 
     private static string[] Names(IEnumerable<Place> results) => results.Select(r => r.Name).OrderBy(n => n).ToArray();
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Positive_spatial_within_is_the_baseline()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Positive_spatial_within_is_the_baseline(Options options)
     {
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where spatial.within(Location, {OriginCircle})")
@@ -63,13 +64,14 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         Assert.Equal(new[] { "Inside-Keep", "Inside-Other" }, Names(results));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Negated_spatial_within_over_term_candidates_returns_the_complement_within_candidates()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Negated_spatial_within_over_term_candidates_returns_the_complement_within_candidates(Options options)
     {
         // The `Tag = 'keep'` bitmap clause is the driver (candidate set = {Inside-Keep, Outside-Keep}); the
         // spatial predicate runs only against those two candidates. Negation must exclude the one inside the
         // circle, leaving only Outside-Keep. Under the bug (IsNegated dropped) this returned Inside-Keep.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where Tag = 'keep' and not spatial.within(Location, {OriginCircle})")
@@ -79,14 +81,15 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         Assert.Equal(new[] { "Outside-Keep" }, Names(results));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Pure_spatial_positive_driver_with_negated_spatial_rest_returns_the_complement()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Pure_spatial_positive_driver_with_negated_spatial_rest_returns_the_complement(Options options)
     {
         // Both clauses are spatial, so there is no bitmap-pipeline driver (source is null). The positive
         // `within(WorldCircle)` (all docs) drives; the negated `within(OriginCircle)` is subtracted → far docs.
         // Exercises the source==null branch: positive spatial as driver, negated spatial as a post-filter.
         // Under the bug the negation was dropped, intersecting instead → the two origin docs.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where spatial.within(Location, {WorldCircle}) and not spatial.within(Location, {OriginCircle})")
@@ -96,8 +99,9 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         Assert.Equal(new[] { "Outside-Keep", "Outside-Other" }, Names(results));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Pure_negated_spatial_with_no_positive_clause_falls_back_to_all_entries_universe()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Pure_negated_spatial_with_no_positive_clause_falls_back_to_all_entries_universe(Options options)
     {
         // RQL has no leading unary NOT (negation only exists as "AND NOT" / "OR NOT"), so "true and not ..." is
         // the only way to express a query with no positive clause besides the negated spatial predicate. The
@@ -105,7 +109,7 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         // and ApplyPostFilters is invoked with source==null: there is no bitmap-pipeline driver to serve as the
         // candidate universe, so the routing falls back to builderParameters.IndexSearcher.AllEntries() before
         // wrapping in NegatedPostFilterMatch. This exercises that AllEntries() universe fallback specifically.
-        using var store = PopulateStore(this);
+        using var store = PopulateStore(options, this);
         using var session = store.OpenSession();
         var results = session.Advanced.RawQuery<Place>(
                 $"from index 'PlacesIndex' where true and not spatial.within(Location, {OriginCircle})")
@@ -115,8 +119,9 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         Assert.Equal(new[] { "Outside-Keep", "Outside-Other" }, Names(results));
     }
 
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Querying)]
-    public void Negated_spatial_over_large_candidate_set_uses_shape_driven_filtering()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Querying)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void Negated_spatial_over_large_candidate_set_uses_shape_driven_filtering(Options options)
     {
         // With a candidate universe larger than SpatialMatch's CandidateScanLimit (2048), the negated-spatial
         // filter switches from candidate-driven (iterate R, geo-test each) to shape-driven (enumerate the shape's
@@ -126,7 +131,7 @@ public class RavenDB_25281_NegatedSpatialPostFilter : RavenTestBase
         const int insideCount = 200;
         const int outsideCount = 2100; // total 2300 > 2048 → shape-driven
 
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (var session = store.OpenSession())
         {
             for (int i = 0; i < insideCount; i++)

@@ -11,10 +11,11 @@ public class RavenDB_23772 : RavenTestBase
     {
     }
 
-    [RavenFact(RavenTestCategory.Corax)]
-    public void DictionaryTrainingMustNotFailNoAllDocs()
+    [RavenTheory(RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void DictionaryTrainingMustNotFailNoAllDocs(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var index = new AllDocsMapIndex();
 

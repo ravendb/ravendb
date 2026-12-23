@@ -51,6 +51,7 @@ class configurationItem {
         "Indexing.Corax.UnmanagedAllocationsBatchSizeLimitInMb",
         "Indexing.Corax.QueryPlanCache.MaxPlansPerQuery",
         "Indexing.Corax.QueryPlanCache.MaxDistinctQueries",
+        "Indexing.Corax.ForcedExecutionStrategy",
         "Indexing.Corax.VectorSearch.CacheSizeInMb",
         "Indexing.Corax.VectorSearch.DefaultMinimumSimilarity",
         "Indexing.Corax.VectorSearch.DefaultNumberOfEdges",

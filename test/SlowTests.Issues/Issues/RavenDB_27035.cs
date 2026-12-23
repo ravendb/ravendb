@@ -111,7 +111,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void DirectScanIsStillUsedWhenTheSortFieldIsHomogeneous(Options options)
     {
         using (var store = GetDocumentStore(options))
@@ -147,7 +147,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void DirectScanIsStillUsedWhenTheSortFieldIsAllStrings(Options options)
     {
         using (var store = GetDocumentStore(options))
@@ -672,7 +672,7 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void AnIndexWithDynamicFieldsThatRecordsTheMarkerPerEntryKeepsTheOrderByOptimizations(Options options)
     {
         using var store = GetDocumentStore(options);
@@ -702,8 +702,9 @@ public class RavenDB_27035 : RavenTestBase
     }
 
     // the snapshot holds an index built by 7.2.6, before the marker was recorded per entry
-    [RavenFact(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    public void AnIndexWrittenBeforeThePerEntryMarkerStillSortsItsDynamicFields()
+    [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void AnIndexWrittenBeforeThePerEntryMarkerStillSortsItsDynamicFields(Options options)
     {
         var backupPath = NewDataPath(forceCreateDir: true);
         using (var file = File.Create(Path.Combine(backupPath, "RavenDB_27565.ravendb-snapshot")))
@@ -714,7 +715,7 @@ public class RavenDB_27035 : RavenTestBase
         }
 
         var databaseName = GetDatabaseName();
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
         using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = databaseName }))
         {
             const string rql = "from index 'Items/ByCategoryAndTag' order by Tag desc";

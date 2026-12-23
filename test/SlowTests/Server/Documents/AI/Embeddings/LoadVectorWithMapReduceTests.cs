@@ -12,10 +12,11 @@ namespace SlowTests.Server.Documents.AI.Embeddings;
 
 public class LoadVectorWithMapReduceTests(ITestOutputHelper output) : EmbeddingsGenerationTestBase(output)
 {
-    [RavenFact(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Indexes)]
-    public void CreateVectorInMapReduceWillThrow()
+    [RavenTheory(RavenTestCategory.Corax | RavenTestCategory.Vector | RavenTestCategory.Indexes)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public void CreateVectorInMapReduceWillThrow(Options options)
     {
-        using var store = GetDocumentStore(Options.ForSearchEngine(RavenSearchEngineMode.Corax));
+        using var store = GetDocumentStore(options);
 
         var ex = Assert.Throws<IndexCompilationException>(() => new SimpleMapReduceIndex().Execute(store));
         Assert.Contains("The 'CreateVector' method is not supported in map-reduce indexes.", ex.Message);

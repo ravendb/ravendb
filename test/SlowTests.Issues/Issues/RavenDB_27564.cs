@@ -98,7 +98,7 @@ public class RavenDB_27564 : RavenTestBase
 
     // the scan itself survives the added conditions - this does not see the cap, which leaves no trace in the plan
     [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
-    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.Single, SearchEngineMode = RavenSearchEngineMode.Corax, ForceCoraxStrategies = false)]
     public void AnOrdinaryPagedOrderByStillUsesTheScan(Options options)
     {
         using var store = GetDocumentStore(options);
