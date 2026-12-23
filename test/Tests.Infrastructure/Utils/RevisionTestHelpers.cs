@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using Raven.Client;
-using Raven.Client.ServerWide;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Voron;
@@ -79,16 +76,6 @@ namespace Tests.Infrastructure.Utils
                 _ => throw new ArgumentOutOfRangeException(nameof(segment), segment, null)
             };
         }
-
-        // Drops the HashedRevisionPk SupportedFeatures token so the raw-form fallback stays active.
-        // Pass via GetDocumentStore(new Options { ModifyDatabaseRecord = StripHashedRevisionPkToken }).
-        public static readonly Action<DatabaseRecord> StripHashedRevisionPkToken = record =>
-        {
-            record.SupportedFeatures = new List<string>
-            {
-                Constants.DatabaseRecord.SupportedFeatures.ThrowRevisionKeyTooBigFix
-            };
-        };
 
         public static byte[] SliceBytes(Slice s) => s.AsReadOnlySpan().ToArray();
     }
