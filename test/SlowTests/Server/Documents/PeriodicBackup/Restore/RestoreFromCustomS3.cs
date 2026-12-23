@@ -39,5 +39,8 @@ namespace SlowTests.Server.Documents.PeriodicBackup.Restore
         [InlineData(BackupUploadMode.Default)]
         [InlineData(BackupUploadMode.DirectUpload)]
         public async Task snapshot_encrypted_db_and_restore_to_encrypted_DB(BackupUploadMode backupUploadMode) => await snapshot_encrypted_db_and_restore_to_encrypted_DB_internal(backupUploadMode: backupUploadMode);
+
+        [CustomS3RetryFact, Trait("Category", "Smuggler")]
+        public async Task restore_from_parent_of_backup_folder_should_fail() => await restore_from_parent_of_backup_folder_should_fail_internal();
     }
 }
