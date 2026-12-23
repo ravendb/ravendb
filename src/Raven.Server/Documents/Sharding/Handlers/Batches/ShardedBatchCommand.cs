@@ -154,6 +154,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                     throw new ShardedBatchBehaviorViolationException($"Batch command '{nameof(DeletePrefixedCommandData)}' (prefixed id : '{cmd.Id}') does not operate on a single bucket as this is a multi-shard operation," +
                                                                      "which violates the requested sharded batch behavior to operate on a single bucket only.");
                 // send delete-prefixed-command to all shards
+                // the requests to the shards are written in parallel, so each of them must have its own stream (and its own position in it)
                 var keys = _databaseContext.DatabaseRecord.Sharding.Shards.Keys;
                 foreach (var key in keys)
                 {
@@ -162,7 +163,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                     {
                         Id = cmd.Id,
                         ShardNumber = shardNumber,
-                        CommandStream = commandStream,
+                        CommandStream = bufferedCommand.CreateReadOnlyStream(),
                         PositionInResponse = positionInResponse++
                     };
                 }

@@ -25,6 +25,8 @@ public sealed class BufferedCommand
 
     public bool ModifyIdentityStreamRequired => IsServerSideIdentity || IsIdentity || IsNullOrEmptyId;
 
+    public MemoryStream CreateReadOnlyStream() => new(CommandStream.GetBuffer(), 0, checked((int)CommandStream.Length), writable: false);
+
     public MemoryStream ModifyIdentityStream(BatchRequestParser.CommandData cmd)
     {
         if (cmd.Type != CommandType.PUT)
