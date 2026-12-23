@@ -3,8 +3,10 @@ import {
     OngoingTaskAbstractReplicationNodeInfoDetails,
     OngoingTaskExternalReplicationInfo,
     OngoingTaskInfo,
+    OngoingTaskNodeInfo,
     OngoingTaskReplicationHubInfo,
     OngoingTaskReplicationSinkInfo,
+    OngoingTaskSharedInfo,
 } from "components/models/tasks";
 import {
     ClickableProgress,
@@ -13,16 +15,18 @@ import {
     LocationDistribution,
 } from "components/common/LocationDistribution";
 import { Icon } from "components/common/Icon";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import classNames from "classnames";
 import { ProgressCircle } from "components/common/ProgressCircle";
 import { ReplicationProgressDetailsSheet } from "components/pages/database/tasks/ongoingTasks/partials/ReplicationProgressDetailsSheet";
 import { databaseLocationComparator, withPreventDefault } from "components/utils/common";
 import { ErrorModal } from "components/pages/database/tasks/ongoingTasks/partials/ErrorModal";
 import { SheetPortalOutlet, useViewSheet } from "components/common/splitView/ViewSheet";
+import { taskConnectionStatusLabels } from "components/pages/database/tasks/ongoingTasks/partials/taskConnectionStatusLabels";
 
 interface ExternalReplicationTaskDistributionProps {
     task: OngoingTaskExternalReplicationInfo | OngoingTaskReplicationHubInfo | OngoingTaskReplicationSinkInfo;
+    canReportConnectionHealth?: boolean;
 }
 
 interface TaskDistributionRowProps {
@@ -30,6 +34,7 @@ interface TaskDistributionRowProps {
     allNodes: OngoingReplicationProgressAwareTaskNodeInfo<OngoingTaskAbstractReplicationNodeInfoDetails>[];
     sharded: boolean;
     task: OngoingTaskExternalReplicationInfo | OngoingTaskReplicationHubInfo | OngoingTaskReplicationSinkInfo;
+    canReportConnectionHealth: boolean;
     isActive: boolean;
     setActiveNodeIndex: (index: number | null) => void;
     ownerId: string;
@@ -45,7 +50,8 @@ function getTaskTypeLabel(taskType: StudioTaskType): string {
 }
 
 function TaskDistributionRow(props: TaskDistributionRowProps) {
-    const { nodeInfo, allNodes, sharded, task, isActive, setActiveNodeIndex, ownerId } = props;
+    const { nodeInfo, allNodes, sharded, task, canReportConnectionHealth, isActive, setActiveNodeIndex, ownerId } =
+        props;
 
     const shard = (
         <div className="top shard">
@@ -98,20 +104,28 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
 
                     {nodeInfo.location.nodeTag}
                 </div>
-                <div>{nodeInfo.status === "success" ? nodeInfo.details.taskConnectionStatus : ""}</div>
+                {canReportConnectionHealth && (
+                    <div>
+                        {nodeInfo.status === "success"
+                            ? taskConnectionStatusLabels[nodeInfo.details.taskConnectionStatus]
+                            : ""}
+                    </div>
+                )}
                 <div>
                     {nodeInfo.details?.lastDatabaseEtag ? nodeInfo.details.lastDatabaseEtag.toLocaleString() : "-"}
                 </div>
                 <div>{nodeInfo.details?.lastSentEtag ? nodeInfo.details.lastSentEtag.toLocaleString() : "-"}</div>
-                <div>
-                    {hasError ? (
-                        <a href="#" onClick={withPreventDefault(toggleErrorModal)}>
-                            <Icon icon="warning" color="danger" margin="m-0" />
-                        </a>
-                    ) : (
-                        "-"
-                    )}
-                </div>
+                {canReportConnectionHealth && (
+                    <div>
+                        {hasError ? (
+                            <a href="#" onClick={withPreventDefault(toggleErrorModal)}>
+                                <Icon icon="warning" color="danger" margin="m-0" />
+                            </a>
+                        ) : (
+                            "-"
+                        )}
+                    </div>
+                )}
                 <ExternalReplicationTaskProgress
                     task={task}
                     nodeInfo={nodeInfo}
@@ -135,22 +149,40 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
     );
 }
 
+export function getVisibleNodes<TNodeInfo extends OngoingTaskNodeInfo>(
+    task: OngoingTaskInfo<OngoingTaskSharedInfo, TNodeInfo>
+): TNodeInfo[] {
+    return task.nodesInfo.filter(
+        (nodeInfo) =>
+            nodeInfo.details && task.responsibleLocations.some((l) => databaseLocationComparator(l, nodeInfo.location))
+    );
+}
+
+function useCloseOwnedSheetOnUnmount(isSheetOwner: boolean, closeSheet: () => void) {
+    const isSheetOwnerRef = useRef(isSheetOwner);
+    const closeSheetRef = useRef(closeSheet);
+    isSheetOwnerRef.current = isSheetOwner;
+    closeSheetRef.current = closeSheet;
+
+    useEffect(
+        () => () => {
+            if (isSheetOwnerRef.current) {
+                closeSheetRef.current();
+            }
+        },
+        []
+    );
+}
+
 export function ExternalReplicationTaskDistribution(props: ExternalReplicationTaskDistributionProps) {
-    const { task } = props;
+    const { task, canReportConnectionHealth = true } = props;
     const sharded = task.nodesInfo.some((x) => x.location.shardNumber != null);
     const [activeNodeIndex, setActiveNodeIndex] = useState<number | null>(null);
     const ownerId = useId();
-    const { activeSheetOwnerId } = useViewSheet();
+    const { activeSheetOwnerId, close } = useViewSheet();
+    useCloseOwnedSheetOnUnmount(activeSheetOwnerId === ownerId, close);
 
-    const visibleNodes = useMemo(
-        () =>
-            task.nodesInfo.filter(
-                (nodeInfo) =>
-                    nodeInfo.details &&
-                    task.responsibleLocations.find((l) => databaseLocationComparator(l, nodeInfo.location))
-            ),
-        [task]
-    );
+    const visibleNodes = useMemo(() => getVisibleNodes(task), [task]);
 
     const items = visibleNodes.map((nodeInfo, index) => {
         const key = taskNodeInfoKey(task, nodeInfo);
@@ -162,6 +194,7 @@ export function ExternalReplicationTaskDistribution(props: ExternalReplicationTa
                 allNodes={visibleNodes}
                 sharded={sharded}
                 task={task}
+                canReportConnectionHealth={canReportConnectionHealth}
                 isActive={activeSheetOwnerId === ownerId && activeNodeIndex === index}
                 setActiveNodeIndex={setActiveNodeIndex}
                 ownerId={ownerId}
@@ -179,18 +212,22 @@ export function ExternalReplicationTaskDistribution(props: ExternalReplicationTa
                             <Icon icon="node" /> Node
                         </div>
                     )}
-                    <div>
-                        <Icon icon="connected" /> Status
-                    </div>
+                    {canReportConnectionHealth && (
+                        <div>
+                            <Icon icon="connected" /> Status
+                        </div>
+                    )}
                     <div>
                         <Icon icon="etag" /> Last DB Etag
                     </div>
                     <div>
                         <Icon icon="etag" /> Last Sent Etag
                     </div>
-                    <div>
-                        <Icon icon="warning" /> Error
-                    </div>
+                    {canReportConnectionHealth && (
+                        <div>
+                            <Icon icon="warning" /> Error
+                        </div>
+                    )}
                     <div>
                         <Icon icon="changes" /> State
                     </div>
@@ -207,43 +244,99 @@ interface ExternalReplicationTaskProgressProps {
     onClick?: () => void;
 }
 
-export function ExternalReplicationTaskProgress(props: ExternalReplicationTaskProgressProps) {
-    const { nodeInfo, task, onClick } = props;
+type ReplicationNodeInfo = OngoingReplicationProgressAwareTaskNodeInfo<OngoingTaskAbstractReplicationNodeInfoDetails>;
 
+export type ReplicationProgressState = "UpToDate" | "Running" | "Disabled" | "Unknown";
+
+export function getReplicationProgressState(
+    task: OngoingTaskInfo,
+    nodeInfo: ReplicationNodeInfo
+): ReplicationProgressState {
     const disabled = task.shared.taskState === "Disabled";
 
     if (!nodeInfo.progress || nodeInfo.progress.length === 0) {
-        return (
-            <ClickableProgress onClick={onClick}>
-                <ProgressCircle icon={disabled ? "stop" : null} state="running" onClick={onClick}>
-                    {disabled ? "Disabled" : "?"}
-                </ProgressCircle>
-            </ClickableProgress>
-        );
+        return disabled ? "Disabled" : "Unknown";
     }
 
     if (nodeInfo.progress.every((x) => x.completed) && task.shared.taskState === "Enabled") {
+        return "UpToDate";
+    }
+
+    return disabled ? "Disabled" : "Running";
+}
+
+const progressCircleLabels: Record<ReplicationProgressState, string> = {
+    UpToDate: "up to date",
+    Running: "Running",
+    Disabled: "Disabled",
+    Unknown: "?",
+};
+
+function getTotalProgress(progress: ReplicationNodeInfo["progress"]): number {
+    const totalItems = progress.reduce((acc, current) => acc + current.global.total, 0);
+    const totalProcessed = progress.reduce((acc, current) => acc + current.global.processed, 0);
+
+    return totalItems === 0 ? 1 : Math.floor((totalProcessed * 100) / totalItems) / 100;
+}
+
+export function ExternalReplicationTaskProgress(props: ExternalReplicationTaskProgressProps) {
+    const { nodeInfo, task, onClick } = props;
+
+    const state = getReplicationProgressState(task, nodeInfo);
+
+    if (state === "UpToDate") {
         return (
             <ClickableProgress onClick={onClick}>
                 <ProgressCircle state="success" icon="check" onClick={onClick}>
-                    up to date
+                    {progressCircleLabels[state]}
                 </ProgressCircle>
             </ClickableProgress>
         );
     }
 
-    // at least one transformation is not completed - let's calculate total progress
-    const totalItems = nodeInfo.progress.reduce((acc, current) => acc + current.global.total, 0);
-    const totalProcessed = nodeInfo.progress.reduce((acc, current) => acc + current.global.processed, 0);
-
-    const percentage = totalItems === 0 ? 1 : Math.floor((totalProcessed * 100) / totalItems) / 100;
+    const hasProgress = nodeInfo.progress?.length > 0;
 
     return (
         <ClickableProgress onClick={onClick}>
-            <ProgressCircle state="running" icon={disabled ? "stop" : null} progress={percentage} onClick={onClick}>
-                {disabled ? "Disabled" : "Running"}
+            <ProgressCircle
+                state="running"
+                icon={state === "Disabled" ? "stop" : null}
+                progress={hasProgress ? getTotalProgress(nodeInfo.progress) : null}
+                onClick={onClick}
+            >
+                {progressCircleLabels[state]}
             </ProgressCircle>
         </ClickableProgress>
+    );
+}
+
+interface ReplicationTaskSummaryProgressProps {
+    task: OngoingTaskInfo;
+    nodesInfo: ReplicationNodeInfo[];
+}
+
+export function ReplicationTaskSummaryProgress({ task, nodesInfo }: ReplicationTaskSummaryProgressProps) {
+    const notUpToDateState = nodesInfo.map((x) => getReplicationProgressState(task, x)).find((x) => x !== "UpToDate");
+
+    if (!notUpToDateState) {
+        return (
+            <ProgressCircle state="success" icon="check" inline>
+                {progressCircleLabels.UpToDate}
+            </ProgressCircle>
+        );
+    }
+
+    const allProgress = nodesInfo.flatMap((x) => x.progress ?? []);
+
+    return (
+        <ProgressCircle
+            state="running"
+            icon={notUpToDateState === "Disabled" ? "stop" : null}
+            progress={allProgress.length > 0 ? getTotalProgress(allProgress) : null}
+            inline
+        >
+            {progressCircleLabels[notUpToDateState]}
+        </ProgressCircle>
     );
 }
 

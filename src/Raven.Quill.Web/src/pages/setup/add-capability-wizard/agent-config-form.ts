@@ -54,6 +54,7 @@ export function emptyAgentQueryTool(): AgentQueryToolFormData {
         query: "",
         parametersSampleObject: "",
         parametersSchema: "",
+        isStrict: false,
         allowModelQueries: "Default",
         addToInitialContext: "Default",
         isExpanded: true,
@@ -66,6 +67,7 @@ export function emptyAgentAction(): AgentActionFormData {
         description: "",
         parametersSampleObject: "",
         parametersSchema: "",
+        isStrict: false,
         url: "",
         secret: "",
         maxResponseSize: null,
@@ -111,6 +113,7 @@ function toFormQueryTool(query: AiAgentToolQuery): AgentQueryToolFormData {
         query: query.query ?? "",
         parametersSampleObject: query.parametersSampleObject ?? "",
         parametersSchema: query.parametersSchema ?? "",
+        isStrict: query.strict ?? false,
         allowModelQueries: toTriState(query.options?.allowModelQueries),
         addToInitialContext: toTriState(query.options?.addToInitialContext),
         isExpanded: false,
@@ -123,6 +126,7 @@ function toFormAction(action: AiAgentToolAction, binding: WebhookBinding | undef
         description: action.description ?? "",
         parametersSampleObject: action.parametersSampleObject ?? "",
         parametersSchema: action.parametersSchema ?? "",
+        isStrict: action.strict ?? false,
         url: binding?.url ?? "",
         secret: binding?.secret ?? "",
         maxResponseSize: binding?.maxResponseSize ?? null,
@@ -215,6 +219,7 @@ export function buildAgentConfigurationPayload(
                 // "no parameters" (same default the suggest endpoint uses).
                 parametersSampleObject: parametersSampleObject || (parametersSchema ? null : "{}"),
                 parametersSchema: parametersSchema || null,
+                strict: tool.isStrict,
                 options:
                     allowModelQueries === null && addToInitialContext === null
                         ? undefined
@@ -231,6 +236,7 @@ export function buildAgentConfigurationPayload(
                 // same rule as the query tools above: "{}" stands for "no parameters"
                 parametersSampleObject: parametersSampleObject || (parametersSchema ? null : "{}"),
                 parametersSchema: parametersSchema || null,
+                strict: action.isStrict,
             };
         }),
         subAgents: [],

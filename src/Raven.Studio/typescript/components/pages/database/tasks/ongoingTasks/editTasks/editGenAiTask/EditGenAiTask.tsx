@@ -16,9 +16,10 @@ import { editGenAiTaskUtils } from "./utils/editGenAiTaskUtils";
 import EditGenAiTaskTestResults from "./partials/EditGenAiTaskTestResults";
 import EditGenAiTaskSteps from "./partials/EditGenAiTaskSteps";
 import EditGenAiTaskPlayground from "./partials/EditGenAiTaskPlayground";
+import WizardLayout from "components/common/wizard/WizardLayout";
 import useEditGenAiCancel from "./hooks/useEditGenAiCancel";
 import { useDirtyFlag } from "components/hooks/useDirtyFlag";
-import { defaultItemsToProcess } from "components/pages/database/settings/documentExpiration/DocumentExpiration";
+import { DEFAULT_ITEMS_TO_PROCESS } from "common/constants/maxItemsToProcess";
 import { TimeInSeconds } from "common/constants/timeInSeconds";
 import { licenseSelectors } from "components/common/shell/licenseSlice";
 
@@ -95,7 +96,7 @@ export default function EditGenAiTask({ queryParams }: ReactQueryParamsProps<Que
                 await databasesService.saveExpirationConfiguration(databaseName, {
                     Disabled: false,
                     DeleteFrequencyInSec: isCommunityLicense ? TimeInSeconds.Day * 36 : null,
-                    MaxItemsToProcess: defaultItemsToProcess,
+                    MaxItemsToProcess: DEFAULT_ITEMS_TO_PROCESS,
                 });
             }
 
@@ -121,18 +122,18 @@ export default function EditGenAiTask({ queryParams }: ReactQueryParamsProps<Que
 
     return (
         <FormProvider {...form}>
-            <form onSubmit={handleSubmit(handleSave)} className="edit-gen-ai-task">
-                <div className="main-container wizard-content">
-                    {currentStep.component}
-                    {isPlaygroundVisible && <EditGenAiTaskPlayground />}
-                </div>
-                <div className="footer">
-                    <div className="footer-content">{currentStep.footer}</div>
-                </div>
-                <div className="sidebar wizard-sidebar">
-                    {isTestOpen ? <EditGenAiTaskTestResults /> : <EditGenAiTaskSteps steps={steps} />}
-                </div>
-            </form>
+            <WizardLayout
+                className="edit-gen-ai-task"
+                onSubmit={handleSubmit(handleSave)}
+                content={
+                    <>
+                        {currentStep.component}
+                        {isPlaygroundVisible && <EditGenAiTaskPlayground />}
+                    </>
+                }
+                footer={currentStep.footer}
+                sidebar={isTestOpen ? <EditGenAiTaskTestResults /> : <EditGenAiTaskSteps steps={steps} />}
+            />
         </FormProvider>
     );
 }

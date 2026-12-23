@@ -1,5 +1,31 @@
-import { azureSchema } from "./formDestinationsValidation";
-import { AzureDestination } from "./formDestinationsTypes";
+import { azureSchema, googleCloudSchema } from "./formDestinationsValidation";
+import { AzureDestination, GoogleCloudDestination } from "./formDestinationsTypes";
+
+const enabledGoogleCloud: GoogleCloudDestination = {
+    isEnabled: true,
+    config: { isOverrideConfig: false, exec: null, arguments: null, timeoutInMs: null },
+    bucketName: "company-backups",
+    remoteFolderName: null,
+    googleCredentialsJson: '{ "type": "service_account", "private_key": "key", "client_email": "a@b.com" }',
+};
+
+describe("googleCloudSchema bucket name length", () => {
+    const isValidBucketName = (bucketName: string) => googleCloudSchema.isValid({ ...enabledGoogleCloud, bucketName });
+
+    it("limits a name without dots to 3 to 63 characters", async () => {
+        await expect(isValidBucketName("ab")).resolves.toBe(false);
+        await expect(isValidBucketName("a".repeat(63))).resolves.toBe(true);
+        await expect(isValidBucketName("a".repeat(64))).resolves.toBe(false);
+    });
+
+    it("limits each dot-separated part to 63 characters and the whole name to 222", async () => {
+        const part = "a".repeat(63);
+
+        await expect(isValidBucketName([part, part, part].join("."))).resolves.toBe(true);
+        await expect(isValidBucketName([part, "a".repeat(64)].join("."))).resolves.toBe(false);
+        await expect(isValidBucketName([part, part, part, part].join("."))).resolves.toBe(false);
+    });
+});
 
 const enabledAzure: AzureDestination = {
     isEnabled: true,

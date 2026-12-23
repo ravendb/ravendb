@@ -20,6 +20,8 @@ import { useAsyncDebounce } from "components/hooks/useAsyncDebounce";
 import { SelectOption } from "components/common/select/Select";
 import TemperatureField from "./TemperatureField";
 import PromptCacheField from "./PromptCacheField";
+import ChatApiField from "./ChatApiField";
+import ReasoningEffortField from "./ReasoningEffortField";
 
 export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTask: boolean }) {
     const { control, trigger } = useFormContext<ConnectionFormData<AiConnection>>();
@@ -45,6 +47,8 @@ export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTa
             Temperature: formValues.azureOpenAiSettings.isSetTemperature
                 ? formValues.azureOpenAiSettings.temperature
                 : null,
+            ReasoningEffort: formValues.modelType === "Chat" ? formValues.azureOpenAiSettings.reasoningEffort : null,
+            ChatApi: formValues.modelType === "Chat" ? formValues.azureOpenAiSettings.chatApi : null,
         };
         return isServerWide
             ? tasksService.testServerWideAiConnectionString("AzureOpenAi", formValues.modelType, settings)
@@ -83,7 +87,7 @@ export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTa
         <>
             <div className="mb-2">
                 <FormLabel>
-                    API Key
+                    API key
                     <PopoverWithHoverWrapper message="The API key used to authenticate requests to the Azure OpenAI service.">
                         <Icon icon="info" color="info" id="apiKey" margin="ms-1" />
                     </PopoverWithHoverWrapper>
@@ -119,7 +123,7 @@ export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTa
             </div>
             <div className="mb-2">
                 <FormLabel>
-                    Deployment Name
+                    Deployment name
                     <PopoverWithHoverWrapper
                         message={
                             <>
@@ -136,6 +140,8 @@ export default function AzureOpenAiSettings({ isUsedByAnyTask }: { isUsedByAnyTa
                 </FormLabel>
                 <FormInput control={control} name="azureOpenAiSettings.deploymentName" type="text" />
             </div>
+            <ChatApiField baseName="azureOpenAiSettings" defaultDescription="Uses Responses." />
+            <ReasoningEffortField baseName="azureOpenAiSettings" />
             {formValues.modelType === "TextEmbeddings" && (
                 <div className="mb-2">
                     <FormLabel>

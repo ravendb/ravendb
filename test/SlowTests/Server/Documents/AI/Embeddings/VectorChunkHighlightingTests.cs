@@ -1,9 +1,14 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Raven.Client.Documents;
 using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Indexes.Counters;
+using Raven.Client.Documents.Indexes.TimeSeries;
 using Raven.Client.Documents.Indexes.Vector;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.Indexes;
 using Raven.Client.Documents.Queries.Highlighting;
 using Tests.Infrastructure;
@@ -16,7 +21,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
     private const string MultiChunkText = "apple banana fruit\ncomputer technology machine";
     private const string SecondaryChunkText = "ocean water sea\nmountain rock stone";
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightReturnsMatchingChunkText(Options options)
     {
@@ -55,7 +60,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task NoChunkTextWhenStoreChunkTextDisabled(Options options)
     {
@@ -91,7 +96,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightWorksWithInt8Quantization(Options options)
     {
@@ -127,7 +132,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightWorksWithMultipleQueryVectors(Options options)
     {
@@ -162,7 +167,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightResolvesEachFieldWithMultipleVectorSearches(Options options)
     {
@@ -210,7 +215,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightWorksOnStaticIndex(Options options)
     {
@@ -248,7 +253,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task DoesNotThrowWhenEmbeddingsDocumentMissing(Options options)
     {
@@ -311,7 +316,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task IncludeHighlightMergesWithTermHighlightingOnSameField(Options options)
     {
@@ -357,7 +362,7 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
         }
     }
 
-    [RavenMultiplatformTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax, RavenArchitecture.AllX64)]
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
     [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
     public async Task DoesNotReturnChunksBelowMinimumSimilarity(Options options)
     {
@@ -402,6 +407,597 @@ public class VectorChunkHighlightingTests(ITestOutputHelper output) : Embeddings
             Assert.Contains(fragments, f => f.Contains("apple"));
             Assert.DoesNotContain(fragments, f => f.Contains("computer"));
         }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task IncludeHighlightReturnsOnlyChunksOfHighlightedField(Options options)
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = SecondaryChunkText });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateMultiFieldChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto>()
+                .WaitForNonStaleResults()
+                .VectorSearch(f => f.WithText(d => d.TextualValue).UsingTask(configuration.Identifier), v => v.ByText("fruit"))
+                .Highlight("TextualValue", 2048, 10, out Highlightings highlightings)
+                .ToList();
+
+            Assert.NotEmpty(results);
+
+            var fragments = highlightings.GetFragments(results[0].Id);
+            Assert.Contains(fragments, f => f.Contains("apple"));
+            Assert.DoesNotContain(fragments, f => f.Contains("ocean") || f.Contains("mountain"));
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public async Task IncludeHighlightReturnsOnlyChunksOfHighlightedFieldOnStaticIndex(Options options)
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "orange pear fruit\nmountain rock stone" });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateMultiFieldChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        await new VectorViaLoadVectorIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            Assert.NotEmpty(results);
+            var fragments = highlightings.GetFragments(results[0].Id);
+            Assert.Contains(fragments, f => f.Contains("apple"));
+            Assert.DoesNotContain(fragments, f => f.Contains("orange"));
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightThrowsWhenLoadVectorPathIsNotConstant(Options options) => IncludeHighlightThrowsForLoadVectorWithDynamicPath<VectorViaLoadVectorWithDynamicPathIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightThrowsWhenLoadVectorPathOfJsIndexIsNotConstant(Options options) => IncludeHighlightThrowsForLoadVectorWithDynamicPath<VectorViaLoadVectorWithDynamicPathJsIndex>(options);
+
+    private async Task IncludeHighlightThrowsForLoadVectorWithDynamicPath<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "TextualValue" });
+            session.SaveChanges();
+        }
+
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var exception = Assert.ThrowsAny<Exception>(() => session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out _)
+                .ToList());
+
+            Assert.Contains("does not use a constant path", exception.Message);
+        }
+    }
+
+    private sealed class VectorViaLoadVectorWithDynamicPathIndex : AbstractIndexCreationTask<Dto>
+    {
+        public VectorViaLoadVectorWithDynamicPathIndex()
+        {
+            Map = dtos => from dto in dtos
+                          select new { TextualValueVector = LoadVector(dto.SecondaryValue, "localaitask") };
+        }
+    }
+
+    private sealed class VectorViaLoadVectorWithDynamicPathJsIndex : AbstractJavaScriptIndexCreationTask
+    {
+        public VectorViaLoadVectorWithDynamicPathJsIndex()
+        {
+            Maps = ["map('Dtos', function (doc) { return { TextualValueVector: loadVector(doc.SecondaryValue, 'localaitask') }; })"];
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfBothPathsWhenFieldIsLoadedFromTwoConstantPaths(Options options) => IncludeHighlightReturnsChunksOfFieldLoadedFromTwoConstantPaths<VectorViaLoadVectorFromTwoPathsIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfBothPathsWhenFieldOfJsIndexIsLoadedFromTwoConstantPaths(Options options) => IncludeHighlightReturnsChunksOfFieldLoadedFromTwoConstantPaths<VectorViaLoadVectorFromTwoPathsJsIndex>(options);
+
+    private async Task IncludeHighlightReturnsChunksOfFieldLoadedFromTwoConstantPaths<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = "apple banana fruit", SecondaryValue = "orange pear fruit" });
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            var result = Assert.Single(results);
+            Assert.Equal(["apple banana fruit", "orange pear fruit"], highlightings.GetFragments(result.Id).Order());
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotReturnChunkOfNullValue(Options options) => IncludeHighlightSkipsChunkOfNullValue<VectorViaLoadVectorFromTwoPathsIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotReturnChunkOfNullValueOnJsIndex(Options options) => IncludeHighlightSkipsChunkOfNullValue<VectorViaLoadVectorFromTwoPathsJsIndex>(options);
+
+    private async Task IncludeHighlightSkipsChunkOfNullValue<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = "apple banana fruit", SecondaryValue = null });
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            var result = Assert.Single(results);
+            Assert.Equal(["apple banana fruit"], highlightings.GetFragments(result.Id));
+        }
+    }
+
+    private sealed class VectorViaLoadVectorFromTwoPathsIndex : AbstractMultiMapIndexCreationTask<Dto>
+    {
+        public VectorViaLoadVectorFromTwoPathsIndex()
+        {
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { TextualValueVector = LoadVector("TextualValue", "localaitask") });
+
+            AddMap<Dto>(dtos => from dto in dtos
+                                select new { TextualValueVector = LoadVector("SecondaryValue", "localaitask") });
+        }
+    }
+
+    private sealed class VectorViaLoadVectorFromTwoPathsJsIndex : AbstractJavaScriptIndexCreationTask
+    {
+        public VectorViaLoadVectorFromTwoPathsJsIndex()
+        {
+            Maps =
+            [
+                "map('Dtos', function (doc) { return { TextualValueVector: loadVector('TextualValue', 'localaitask') }; })",
+                "map('Dtos', function (doc) { return { TextualValueVector: loadVector('SecondaryValue', 'localaitask') }; })"
+            ];
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfPathIndexedInLaterBatch(Options options) => IncludeHighlightReturnsChunksOfSecondPathIndexedLater<VectorViaLoadVectorFromPathPerDocumentIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfPathIndexedInLaterBatchByJsIndex(Options options) => IncludeHighlightReturnsChunksOfSecondPathIndexedLater<VectorViaLoadVectorFromPathPerDocumentJsIndex>(options);
+
+    private async Task IncludeHighlightReturnsChunksOfSecondPathIndexedLater<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = "apple banana fruit" }, "dtos/1");
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        var embeddingsGenerated = Etl.WaitForEtlToComplete(store);
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { SecondaryValue = "orange pear fruit" }, "dtos/2");
+            session.SaveChanges();
+        }
+
+        Assert.True(await embeddingsGenerated.WaitAsync(DefaultEtlTimeout));
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            Assert.Contains("apple banana fruit", highlightings.GetFragments("dtos/1"));
+            Assert.Contains("orange pear fruit", highlightings.GetFragments("dtos/2"));
+        }
+    }
+
+    private sealed class VectorViaLoadVectorFromPathPerDocumentIndex : AbstractMultiMapIndexCreationTask<Dto>
+    {
+        public VectorViaLoadVectorFromPathPerDocumentIndex()
+        {
+            AddMap<Dto>(dtos => from dto in dtos
+                                where dto.SecondaryValue == null
+                                select new { TextualValueVector = LoadVector("TextualValue", "localaitask") });
+
+            AddMap<Dto>(dtos => from dto in dtos
+                                where dto.SecondaryValue != null
+                                select new { TextualValueVector = LoadVector("SecondaryValue", "localaitask") });
+        }
+    }
+
+    private sealed class VectorViaLoadVectorFromPathPerDocumentJsIndex : AbstractJavaScriptIndexCreationTask
+    {
+        public VectorViaLoadVectorFromPathPerDocumentJsIndex()
+        {
+            Maps =
+            [
+                "map('Dtos', function (doc) { if (doc.SecondaryValue == null) return { TextualValueVector: loadVector('TextualValue', 'localaitask') }; })",
+                "map('Dtos', function (doc) { if (doc.SecondaryValue != null) return { TextualValueVector: loadVector('SecondaryValue', 'localaitask') }; })"
+            ];
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfConstantPathWhenAnotherFieldHasDynamicPath(Options options) => IncludeHighlightReturnsChunksOfConstantPath<VectorViaConstantAndDynamicLoadVectorIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightReturnsChunksOfConstantPathWhenAnotherFieldOfJsIndexHasDynamicPath(Options options) => IncludeHighlightReturnsChunksOfConstantPath<VectorViaConstantAndDynamicLoadVectorJsIndex>(options);
+
+    private async Task IncludeHighlightReturnsChunksOfConstantPath<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "TextualValue" });
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            var result = Assert.Single(results);
+            Assert.Equal(["apple banana fruit", "computer technology machine"], highlightings.GetFragments(result.Id));
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowWhenAnotherSearchedFieldHasDynamicPath(Options options) => IncludeHighlightDoesNotThrowForSearchedFieldWithDynamicPath<VectorViaConstantAndDynamicLoadVectorIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowWhenAnotherSearchedFieldOfJsIndexHasDynamicPath(Options options) => IncludeHighlightDoesNotThrowForSearchedFieldWithDynamicPath<VectorViaConstantAndDynamicLoadVectorJsIndex>(options);
+
+    private async Task IncludeHighlightDoesNotThrowForSearchedFieldWithDynamicPath<TIndex>(Options options) where TIndex : AbstractIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            session.Store(new Dto { TextualValue = MultiChunkText, SecondaryValue = "TextualValue" });
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .OrElse()
+                .VectorSearch(f => f.WithField("DynamicVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            var result = Assert.Single(results);
+            Assert.Equal(["apple banana fruit", "computer technology machine"], highlightings.GetFragments(result.Id));
+        }
+    }
+
+    private sealed class VectorViaConstantAndDynamicLoadVectorIndex : AbstractIndexCreationTask<Dto>
+    {
+        public VectorViaConstantAndDynamicLoadVectorIndex()
+        {
+            Map = dtos => from dto in dtos
+                          select new
+                          {
+                              TextualValueVector = LoadVector("TextualValue", "localaitask"),
+                              DynamicVector = LoadVector(dto.SecondaryValue, "localaitask")
+                          };
+        }
+    }
+
+    private sealed class VectorViaConstantAndDynamicLoadVectorJsIndex : AbstractJavaScriptIndexCreationTask
+    {
+        public VectorViaConstantAndDynamicLoadVectorJsIndex()
+        {
+            Maps =
+            [
+                @"map('Dtos', function (doc) {
+                    return {
+                        TextualValueVector: loadVector('TextualValue', 'localaitask'),
+                        DynamicVector: loadVector(doc.SecondaryValue, 'localaitask')
+                    };
+                })"
+            ];
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowOnTimeSeriesJsIndexWithConstantPath(Options options) => IncludeHighlightDoesNotThrowOnTimeSeriesIndex<VectorViaLoadVectorTimeSeriesJsIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowOnTimeSeriesIndexWithConstantPath(Options options) => IncludeHighlightDoesNotThrowOnTimeSeriesIndex<VectorViaLoadVectorTimeSeriesIndex>(options);
+
+    private async Task IncludeHighlightDoesNotThrowOnTimeSeriesIndex<TIndex>(Options options) where TIndex : AbstractTimeSeriesIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            var dto = new Dto { TextualValue = MultiChunkText };
+            session.Store(dto);
+            session.TimeSeriesFor(dto, "HeartRate").Append(new DateTime(2026, 1, 1), 1);
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            Assert.Single(results);
+            // a time series index returns the map output, not the document, so the highlighter has no document id to load the chunks from
+            Assert.Empty(highlightings.ResultIndents);
+        }
+    }
+
+    private sealed class VectorViaLoadVectorTimeSeriesIndex : AbstractTimeSeriesIndexCreationTask
+    {
+        public override TimeSeriesIndexDefinition CreateIndexDefinition() => new()
+        {
+            Maps = { @"from ts in timeSeries.Dtos.HeartRate select new { TextualValueVector = LoadVector(""TextualValue"", ""localaitask"", ts.DocumentId, ""Dtos"") }" }
+        };
+    }
+
+    private sealed class VectorViaLoadVectorTimeSeriesJsIndex : AbstractJavaScriptTimeSeriesIndexCreationTask
+    {
+        public VectorViaLoadVectorTimeSeriesJsIndex()
+        {
+            Maps =
+            [
+                @"timeSeries.map('Dtos', 'HeartRate', function (ts) {
+                    return {
+                        TextualValueVector: loadVector('TextualValue', 'localaitask', ts.DocumentId, 'Dtos')
+                    };
+                })"
+            ];
+        }
+    }
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowOnCountersJsIndexWithConstantPath(Options options) => IncludeHighlightDoesNotThrowOnCountersIndex<VectorViaLoadVectorCountersJsIndex>(options);
+
+    [RavenTheory(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax)]
+    [RavenData(SearchEngineMode = RavenSearchEngineMode.Corax)]
+    public Task IncludeHighlightDoesNotThrowOnCountersIndexWithConstantPath(Options options) => IncludeHighlightDoesNotThrowOnCountersIndex<VectorViaLoadVectorCountersIndex>(options);
+
+    private async Task IncludeHighlightDoesNotThrowOnCountersIndex<TIndex>(Options options) where TIndex : AbstractCountersIndexCreationTask, new()
+    {
+        using var store = GetDocumentStore(options);
+
+        using (var session = store.OpenSession())
+        {
+            var dto = new Dto { TextualValue = MultiChunkText };
+            session.Store(dto);
+            session.CountersFor(dto).Increment("Likes");
+            session.SaveChanges();
+        }
+
+        await GenerateEmbeddingsAsync(store);
+
+        await new TIndex().ExecuteAsync(store);
+        await Indexes.WaitForIndexingAsync(store);
+
+        using (var session = store.OpenSession())
+        {
+            var results = session.Advanced.DocumentQuery<Dto, TIndex>()
+                .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                .ToList();
+
+            Assert.Single(results);
+            // a counters index returns the map output, not the document, so the highlighter has no document id to load the chunks from
+            Assert.Empty(highlightings.ResultIndents);
+        }
+    }
+
+    private sealed class VectorViaLoadVectorCountersIndex : AbstractCountersIndexCreationTask
+    {
+        public override CountersIndexDefinition CreateIndexDefinition() => new()
+        {
+            Maps = { @"from counter in counters.Dtos.Likes select new { TextualValueVector = LoadVector(""TextualValue"", ""localaitask"", counter.DocumentId, ""Dtos"") }" }
+        };
+    }
+
+    private sealed class VectorViaLoadVectorCountersJsIndex : AbstractJavaScriptCountersIndexCreationTask
+    {
+        public VectorViaLoadVectorCountersJsIndex()
+        {
+            Maps =
+            [
+                @"counters.map('Dtos', 'Likes', function (counter) {
+                    return {
+                        TextualValueVector: loadVector('TextualValue', 'localaitask', counter.DocumentId, 'Dtos')
+                    };
+                })"
+            ];
+        }
+    }
+
+    [RavenFact(RavenTestCategory.Vector | RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.BackupExportImport)]
+    public async Task IncludeHighlightReturnsNothingUntilIndexBuiltBeforeLoadVectorPathWasStoredIndexesADocument()
+    {
+        // the snapshot was taken before RavenDB-28215: VectorViaLoadVectorIndex has indexed dtos/1, but no LoadVector path is stored for its field
+        var backupPath = NewDataPath(forceCreateDir: true);
+        using (var file = File.Create(Path.Combine(backupPath, "RavenDB_28215.ravendb-snapshot")))
+        using (var stream = typeof(VectorChunkHighlightingTests).Assembly.GetManifestResourceStream("SlowTests.Data.RavenDB_28215.RavenDB_28215.ravendb-snapshot"))
+        {
+            Assert.NotNull(stream);
+            await stream.CopyToAsync(file);
+        }
+
+        using var store = GetDocumentStore();
+        var databaseName = GetDatabaseName();
+
+        using (Backup.RestoreDatabase(store, new RestoreBackupConfiguration { BackupLocation = backupPath, DatabaseName = databaseName }))
+        {
+            var (queriesWorkerRegistered, _) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, CreateMultiFieldChunkingConfiguration(storeChunkText: true), databaseName);
+            Assert.True(queriesWorkerRegistered);
+
+            var index = (await GetDatabase(databaseName)).IndexStore.GetIndex(nameof(VectorViaLoadVectorIndex));
+            Assert.False(index.IndexFieldsPersistence.TryReadEmbeddingsGenerationPaths("TextualValueVector", out _));
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                    .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                    .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                    .ToList();
+
+                Assert.Contains(results, x => x.Id == "dtos/1");
+                Assert.Empty(highlightings.GetFragments("dtos/1"));
+            }
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                session.Store(new Dto { TextualValue = "table chair furniture" });
+                session.SaveChanges();
+            }
+
+            await Indexes.WaitForIndexingAsync(store, databaseName);
+
+            using (var session = store.OpenSession(databaseName))
+            {
+                var results = session.Advanced.DocumentQuery<Dto, VectorViaLoadVectorIndex>()
+                    .VectorSearch(f => f.WithField("TextualValueVector"), v => v.ByText("fruit"), minimumSimilarity: 0.5f)
+                    .Highlight("TextualValueVector", 2048, 5, out Highlightings highlightings)
+                    .ToList();
+
+                Assert.Contains(results, x => x.Id == "dtos/1");
+
+                var fragments = highlightings.GetFragments("dtos/1");
+                Assert.Contains(fragments, f => f.Contains("apple"));
+                Assert.DoesNotContain(fragments, f => f.Contains("orange"));
+            }
+        }
+    }
+
+    private async Task GenerateEmbeddingsAsync(DocumentStore store)
+    {
+        var aiTaskDone = Etl.WaitForEtlToComplete(store);
+        var configuration = CreateMultiFieldChunkingConfiguration(storeChunkText: true);
+        AddEmbeddingsGenerationTask(store, configuration);
+
+        Assert.True(await aiTaskDone.WaitAsync(DefaultEtlTimeout));
+        var (queriesWorkerRegistered, indexingWorkerRegistered) = await WaitForEmbeddingsGenerationWorkerToRegisterAsync(store, configuration);
+        Assert.True(queriesWorkerRegistered);
+        Assert.True(indexingWorkerRegistered);
     }
 
     // RavenDB reports vector similarity on a [0, 1] scale where 0.5 is orthogonal, i.e. (cosine + 1) / 2.

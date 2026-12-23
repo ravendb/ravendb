@@ -20,6 +20,8 @@ namespace Raven.Server.Documents.Indexes.Static.Roslyn.Rewriters;
 internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referencedCollectionsRetriever, CSharpSyntaxRewriter collectionNameRetriever, bool isMapReduce = false) : CSharpSyntaxRewriter(true)
 {
     public bool HasVectorField { get; private set; }
+
+    public readonly Dictionary<string, bool> IsLoadVectorPathConstantByField = new Dictionary<string, bool>();
     
     public override SyntaxNode VisitInvocationExpression(InvocationExpressionSyntax node)
     {
@@ -46,12 +48,12 @@ internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referen
 
                 referencedCollectionsRetriever.CreateReferencedCollections();
                 referencedCollectionsRetriever.ReferencedCollections.AddRange(names.Select(EmbeddingsHelper.GetEmbeddingDocumentCollectionName).Distinct());
-                return Rewrite();
+                return Rewrite(node.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax { Token.Value: string });
         }
 
         return base.VisitInvocationExpression(node);
 
-        SyntaxNode Rewrite()
+        SyntaxNode Rewrite(bool? isLoadVectorPathConstant = null)
         {
             var parent = GetAnonymousObjectMemberDeclaratorSyntax(node);
             var name = parent.NameEquals.Name.Identifier.Text;
@@ -60,6 +62,9 @@ internal sealed class VectorFieldRewriter(ReferencedCollectionsRetriever referen
             var variable = SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, identifier);
 
             var arguments = node.ArgumentList.Arguments.Insert(0, SyntaxFactory.Argument(variable));
+            if (isLoadVectorPathConstant != null)
+                IsLoadVectorPathConstantByField[name] = isLoadVectorPathConstant.Value && IsLoadVectorPathConstantByField.GetValueOrDefault(name, true);
+
             HasVectorField = true;
             return node.WithArgumentList(SyntaxFactory.ArgumentList(arguments));
         }

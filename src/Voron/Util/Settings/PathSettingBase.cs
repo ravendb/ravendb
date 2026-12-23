@@ -2,6 +2,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using Sparrow.Platform;
+using Sparrow.Server.Utils;
 using Voron.Platform.Posix;
 
 namespace Voron.Util.Settings
@@ -68,7 +69,7 @@ namespace Voron.Util.Settings
     
     public sealed class PathUtil
     {
-        public const string LongPathPrefixWindows = @"\\?\";
+        public const string LongPathPrefixWindows = DiskUtils.LongPathPrefixWindows;
 
         public static string ToFullPath(string inputPath, string baseDataDirFullPath = null)
         {
@@ -101,8 +102,8 @@ namespace Voron.Util.Settings
 
         public static bool IsSubDirectory(string userPath, string rootPath)
         {
-            var rootDirInfo = new DirectoryInfo(rootPath);
-            var userDirInfo = new DirectoryInfo(userPath);
+            var rootDirInfo = new DirectoryInfo(RemoveLongPathPrefixForComparison(rootPath));
+            var userDirInfo = new DirectoryInfo(RemoveLongPathPrefixForComparison(userPath));
 
             var comparisonType = PlatformDetails.RunningOnPosix ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             
@@ -119,6 +120,22 @@ namespace Voron.Util.Settings
                 userDirInfo = userDirInfo.Parent;
             }
             return false;
+        }
+
+        // \\?\ turns off path normalization, so strip it only when the path means the same without it
+        private static string RemoveLongPathPrefixForComparison(string path)
+        {
+            var pathWithoutPrefix = DiskUtils.RemoveLongPathPrefixWindows(path);
+            if (string.Equals(pathWithoutPrefix, path, StringComparison.Ordinal))
+                return path;
+
+            if (Path.IsPathFullyQualified(pathWithoutPrefix) == false)
+                return path;
+
+            if (string.Equals(Path.GetFullPath(pathWithoutPrefix), pathWithoutPrefix, StringComparison.Ordinal) == false)
+                return path;
+
+            return pathWithoutPrefix;
         }
     }
 }

@@ -1,3 +1,4 @@
+import { schemaFieldUtils } from "components/common/sampleObjectAndSchemaFields/schemaFieldUtils";
 import { AiAgentTrimmingMethod, EditAiAgentFormData } from "./editAiAgentValidation";
 
 function mapFromDto(
@@ -26,8 +27,12 @@ function mapFromDto(
                 // messagesLengthAfterTruncate: null,
                 maxTokensBeforeSummarization: null,
                 maxTokensAfterSummarization: null,
+                summarizationTaskBeginningPrompt: null,
+                summarizationTaskEndPrompt: null,
+                summarizationResultPrefix: null,
             },
             subAgents: [],
+            maxModelIterationsPerCall: null,
         };
     }
 
@@ -54,12 +59,11 @@ function mapFromDto(
                 name: x.Name,
                 description: x.Description,
                 isAllowModelQueries: x.Options?.AllowModelQueries ?? null,
-                isAllowModelQueriesOverride: x.Options?.AllowModelQueries != null,
                 isAddToInitialContext: x.Options?.AddToInitialContext ?? null,
-                isAddToInitialContextOverride: x.Options?.AddToInitialContext != null,
                 query: x.Query,
                 parametersSchema: x.ParametersSchema ?? "",
                 parametersSampleObject: x.ParametersSampleObject ?? "",
+                isStrict: schemaFieldUtils.getIsStrictFromSaved(x.ParametersSchema, x.Strict),
                 canRegenerateSchema: false,
                 isEditing: false,
             })) ?? [],
@@ -69,6 +73,7 @@ function mapFromDto(
                 description: x.Description,
                 parametersSchema: x.ParametersSchema ?? "",
                 parametersSampleObject: x.ParametersSampleObject ?? "",
+                isStrict: schemaFieldUtils.getIsStrictFromSaved(x.ParametersSchema, x.Strict),
                 canRegenerateSchema: false,
                 isEditing: false,
             })) ?? [],
@@ -81,6 +86,9 @@ function mapFromDto(
             // messagesLengthAfterTruncate: dto.ChatTrimming?.Truncate?.MessagesLengthAfterTruncate,
             maxTokensBeforeSummarization: dto.ChatTrimming?.Tokens?.MaxTokensBeforeSummarization,
             maxTokensAfterSummarization: dto.ChatTrimming?.Tokens?.MaxTokensAfterSummarization,
+            summarizationTaskBeginningPrompt: dto.ChatTrimming?.Tokens?.SummarizationTaskBeginningPrompt ?? null,
+            summarizationTaskEndPrompt: dto.ChatTrimming?.Tokens?.SummarizationTaskEndPrompt ?? null,
+            summarizationResultPrefix: dto.ChatTrimming?.Tokens?.ResultPrefix ?? null,
         },
         subAgents:
             dto.SubAgents?.map((x) => ({
@@ -88,6 +96,7 @@ function mapFromDto(
                 description: x.Description,
                 isEditing: false,
             })) ?? [],
+        maxModelIterationsPerCall: dto.MaxModelIterationsPerCall ?? null,
     };
 }
 
@@ -126,10 +135,11 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Description: x.description,
                 Query: x.query,
                 ParametersSampleObject: x.parametersSampleObject || null,
-                ParametersSchema: x.parametersSchema || null,
+                ParametersSchema: schemaFieldUtils.getWrittenSchemaOrNull(x.parametersSchema),
+                Strict: schemaFieldUtils.getIsStrictToSave(x.parametersSchema, x.isStrict),
                 Options: {
-                    AddToInitialContext: x.isAddToInitialContextOverride ? x.isAddToInitialContext : null,
-                    AllowModelQueries: x.isAllowModelQueriesOverride ? x.isAllowModelQueries : null,
+                    AddToInitialContext: x.isAddToInitialContext,
+                    AllowModelQueries: x.isAllowModelQueries,
                 },
             })) ?? [],
         Actions:
@@ -137,9 +147,10 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Name: x.name,
                 Description: x.description,
                 ParametersSampleObject: x.parametersSampleObject || null,
-                ParametersSchema: x.parametersSchema || null,
+                ParametersSchema: schemaFieldUtils.getWrittenSchemaOrNull(x.parametersSchema),
+                Strict: schemaFieldUtils.getIsStrictToSave(x.parametersSchema, x.isStrict),
             })) ?? [],
-        MaxModelIterationsPerCall: null,
+        MaxModelIterationsPerCall: formData.maxModelIterationsPerCall ?? null,
         ChatTrimming:
             formData.trimming?.method != null
                 ? {
@@ -155,9 +166,13 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                               ? {
                                     MaxTokensBeforeSummarization: formData.trimming.maxTokensBeforeSummarization,
                                     MaxTokensAfterSummarization: formData.trimming.maxTokensAfterSummarization,
-                                    ResultPrefix: null,
-                                    SummarizationTaskBeginningPrompt: null,
-                                    SummarizationTaskEndPrompt: null,
+                                    ResultPrefix: getNullWhenBlank(formData.trimming.summarizationResultPrefix),
+                                    SummarizationTaskBeginningPrompt: getNullWhenBlank(
+                                        formData.trimming.summarizationTaskBeginningPrompt
+                                    ),
+                                    SummarizationTaskEndPrompt: getNullWhenBlank(
+                                        formData.trimming.summarizationTaskEndPrompt
+                                    ),
                                 }
                               : null,
                       //   Truncate:
@@ -175,6 +190,10 @@ function mapToDto(formData: EditAiAgentFormData): Raven.Client.Documents.Operati
                 Description: x.description,
             })) ?? [],
     };
+}
+
+function getNullWhenBlank(text: string | null | undefined): string | null {
+    return text?.trim() ? text : null;
 }
 
 export const editAiAgentUtils = {

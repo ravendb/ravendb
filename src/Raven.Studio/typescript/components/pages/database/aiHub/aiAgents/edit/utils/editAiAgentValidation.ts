@@ -1,5 +1,7 @@
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
+import { schemaFieldUtils } from "components/common/sampleObjectAndSchemaFields/schemaFieldUtils";
+import genUtils from "common/generalUtils";
 import { aiAgentParametersUtils } from "../../utils/aiAgentParametersUtils";
 
 type AiAgentParameterValueType = Raven.Client.Documents.Operations.AI.Agents.AiAgentParameterValueType;
@@ -27,7 +29,7 @@ const editSchema = yup.object({
             "sampleObjectOrJsonSchema",
             "Either 'Sample response object' or 'JSON schema' must be provided",
             function (_, { parent }) {
-                return !!parent.sampleObject || !!parent.outputSchema;
+                return schemaFieldUtils.getHasSampleObjectOrWrittenSchema(parent.sampleObject, parent.outputSchema);
             }
         )
         .test(
@@ -72,31 +74,21 @@ const editSchema = yup.object({
                 .matches(/^[a-zA-Z0-9_-]+$/, "Tool name can only contain letters, numbers, underscores and hyphens")
                 .test("unique-name", "Tool name must be unique", getIsToolNameUnique),
             description: yup.string().required(),
-            isAllowModelQueries: yup
-                .boolean()
-                .nullable()
-                .when("isAllowModelQueriesOverride", {
-                    is: true,
-                    then: (schema) => schema.required(),
-                }),
-            isAllowModelQueriesOverride: yup.boolean(),
-            isAddToInitialContext: yup
-                .boolean()
-                .nullable()
-                .when("isAddToInitialContextOverride", {
-                    is: true,
-                    then: (schema) => schema.required(),
-                }),
-            isAddToInitialContextOverride: yup.boolean(),
+            isAllowModelQueries: yup.boolean().nullable(),
+            isAddToInitialContext: yup.boolean().nullable(),
             query: yup.string().required(),
             parametersSampleObject: yup.string(),
+            isStrict: yup.boolean(),
             parametersSchema: yup
                 .string()
                 .test(
                     "sampleObjectOrJsonSchema",
                     "Either 'Sample response object' or 'JSON schema' must be provided",
                     function (_, { parent }) {
-                        return !!parent.parametersSampleObject || !!parent.parametersSchema;
+                        return schemaFieldUtils.getHasSampleObjectOrWrittenSchema(
+                            parent.parametersSampleObject,
+                            parent.parametersSchema
+                        );
                     }
                 )
                 .test(
@@ -119,13 +111,17 @@ const editSchema = yup.object({
                 .test("unique-name", "Tool name must be unique", getIsToolNameUnique),
             description: yup.string().required(),
             parametersSampleObject: yup.string(),
+            isStrict: yup.boolean(),
             parametersSchema: yup
                 .string()
                 .test(
                     "sampleObjectOrJsonSchema",
                     "Either 'Sample response object' or 'JSON schema' must be provided",
                     function (_, { parent }) {
-                        return !!parent.parametersSampleObject || !!parent.parametersSchema;
+                        return schemaFieldUtils.getHasSampleObjectOrWrittenSchema(
+                            parent.parametersSampleObject,
+                            parent.parametersSchema
+                        );
                     }
                 )
                 .test(
@@ -139,6 +135,7 @@ const editSchema = yup.object({
             isEditing: yup.boolean(),
         })
     ),
+    maxModelIterationsPerCall: yup.number().nullable().integer().min(0).max(genUtils.integerMaxValue),
 
     // Trimming
     trimming: yup
@@ -148,7 +145,17 @@ const editSchema = yup.object({
             // History
             isEnableHistory: yup.boolean(),
             isSetHistoryExpiration: yup.boolean(),
-            historyExpirationInSeconds: yup.number().nullable().positive().integer(),
+            historyExpirationInSeconds: yup
+                .number()
+                .nullable()
+                .positive()
+                .integer()
+                .max(genUtils.integerMaxValue)
+                .when(["method", "isEnableHistory", "isSetHistoryExpiration"], {
+                    is: (method: AiAgentTrimmingMethod, isEnableHistory: boolean, isSetHistoryExpiration: boolean) =>
+                        method != null && isEnableHistory && isSetHistoryExpiration,
+                    then: (schema) => schema.required(),
+                }),
 
             // Truncate
             // messagesLengthBeforeTruncate: yup.number().nullable().positive().integer(),
@@ -157,6 +164,9 @@ const editSchema = yup.object({
             // Tokens
             maxTokensBeforeSummarization: yup.number().nullable().positive().integer(),
             maxTokensAfterSummarization: yup.number().nullable().positive().integer(),
+            summarizationTaskBeginningPrompt: yup.string().nullable(),
+            summarizationTaskEndPrompt: yup.string().nullable(),
+            summarizationResultPrefix: yup.string().nullable(),
         })
         .nullable(),
 

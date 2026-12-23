@@ -631,7 +631,11 @@ namespace Raven.Server.Documents
             using (DocumentIdWorker.Compatibility.GetLowerIdSliceAndStorageKey(context, lowerDocId, out Slice lowerId, out Slice idSlice))
             {
                 AttachmentKey.GetPrefix(context, lowerId.Content.Ptr, lowerId.Content.Length, AttachmentType.Document, default, out var key);
-                table.DeleteByPrimaryKeyPrefix(key);
+                table.DeleteByPrimaryKeyPrefix(key, beforeDelete: tvh =>
+                {
+                    using (TableValueToSlice(context, (int)AttachmentsTable.Hash, ref tvh.Reader, out Slice hash))
+                        context.Transaction.CheckIfShouldDeleteAttachmentStream(hash);
+                });
             }
         }
 
@@ -1079,10 +1083,7 @@ namespace Raven.Server.Documents
 
         private static long GetAttachmentStreamLength(Tree tree, Slice hashSlice)
         {
-            var info = tree.GetStreamInfo(hashSlice, false);
-            if (info == null)
-                return -1;
-            return info->TotalSize;
+            return tree.GetStreamSize(hashSlice) ?? -1;
         }
 
         public (Stream Stream, long Size) GetAttachmentStreamAndLength(DocumentsOperationContext context, Slice hashSlice)

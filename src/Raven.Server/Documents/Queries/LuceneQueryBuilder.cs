@@ -143,112 +143,14 @@ namespace Raven.Server.Documents.Queries
                     case OperatorType.LessThan:
                     case OperatorType.LessThanEqual:
                     case OperatorType.GreaterThanEqual:
-                        {
-                            QueryExpression right = where.Right;
-
-                            if (where.Right is MethodExpression rme)
-                            {
-                                right = EvaluateMethod(query, metadata, serverContext, documentsContext.DocumentDatabase.CompareExchangeStorage, rme, ref parameters, queryTime);
-                            }
-
-                            var fieldName = ExtractIndexFieldName(query, parameters, where.Left, metadata);
-
-                            exact = IsExact(index, exact, fieldName);
-
-                            var (value, valueType) = QueryBuilderHelper.GetValue(query, metadata, parameters, right, true);
-
-                            var (luceneFieldName, fieldType, termType) = GetLuceneField(fieldName, valueType);
-
-                            switch (fieldType)
-                            {
-                                case IndexFieldType.String:
-                                    if (exact && metadata.IsDynamic)
-                                        luceneFieldName = AutoIndexField.GetExactAutoIndexFieldName(luceneFieldName);
-
-                                    exact |= valueType == ValueTokenType.Parameter;
-
-                                    if (QueryBuilderHelper.TryUseTime(index, fieldName, value, exact, out var ticks))
-                                    {
-                                        return TranslateDateRangeQuery(index, where, fieldName, ticks);
-                                    }
-
-                                    var valueAsString = QueryBuilderHelper.GetValueAsString(value);
-
-                                    switch (where.Operator)
-                                    {
-                                        case OperatorType.Equal:
-                                            return LuceneQueryHelper.Equal(luceneFieldName, termType, valueAsString, exact);
-                                        case OperatorType.NotEqual:
-                                            return LuceneQueryHelper.NotEqual(luceneFieldName, termType, valueAsString, exact);
-                                        case OperatorType.LessThan:
-                                            return LuceneQueryHelper.LessThan(index, luceneFieldName, termType, valueAsString, exact);
-                                        case OperatorType.GreaterThan:
-                                            return LuceneQueryHelper.GreaterThan(index, luceneFieldName, termType, valueAsString, exact);
-                                        case OperatorType.LessThanEqual:
-                                            return LuceneQueryHelper.LessThanOrEqual(index, luceneFieldName, termType, valueAsString, exact);
-                                        case OperatorType.GreaterThanEqual:
-                                            return LuceneQueryHelper.GreaterThanOrEqual(index, luceneFieldName, termType, valueAsString, exact);
-                                    }
-
-                                    break;
-
-                                case IndexFieldType.Long:
-                                    return TranslateOperationOnLong(index, luceneFieldName, (long)value, @where.Operator);
-
-                                case IndexFieldType.Double:
-                                    var valueAsDouble = (double)value;
-
-                                    switch (where.Operator)
-                                    {
-                                        case OperatorType.Equal:
-                                            return LuceneQueryHelper.Equal(index, luceneFieldName, valueAsDouble);
-                                        case OperatorType.NotEqual:
-                                            return LuceneQueryHelper.NotEqual(index, luceneFieldName, valueAsDouble);
-                                        case OperatorType.LessThan:
-                                            return LuceneQueryHelper.LessThan(index, luceneFieldName, valueAsDouble);
-                                        case OperatorType.GreaterThan:
-                                            return LuceneQueryHelper.GreaterThan(index, luceneFieldName, valueAsDouble);
-                                        case OperatorType.LessThanEqual:
-                                            return LuceneQueryHelper.LessThanOrEqual(index, luceneFieldName, valueAsDouble);
-                                        case OperatorType.GreaterThanEqual:
-                                            return LuceneQueryHelper.GreaterThanOrEqual(index, luceneFieldName, valueAsDouble);
-                                    }
-
-                                    break;
-                                default:
-                                    throw new ArgumentOutOfRangeException(nameof(fieldType), fieldType, null);
-                            }
-
-                            throw new NotSupportedException("Should not happen!");
-                        }
+                        return TranslateComparison(serverContext, documentsContext, query, where, metadata, index, ref parameters, exact, queryTime);
                     case OperatorType.And:
                         {
-                            // translate ((Foo >= $p1) and (Foo <= $p2)) to a more efficient between query
-                            if (@where.Left is BinaryExpression lbe && lbe.IsRangeOperation &&
-                               @where.Right is BinaryExpression rbe && rbe.IsRangeOperation && lbe.Left.Equals(rbe.Left) &&
-                               lbe.Right is ValueExpression leftVal && rbe.Right is ValueExpression rightVal)
+                            var mergedExpression = MergeSameDirectionBounds(query, where, metadata, index, parameters, factories, buildSteps);
+                            if (mergedExpression != null)
                             {
-                                BetweenExpression bq = null;
-                                if (lbe.IsGreaterThan && rbe.IsLessThan)
-                                {
-                                    bq = new BetweenExpression(lbe.Left, leftVal, rightVal)
-                                    {
-                                        MinInclusive = lbe.Operator == OperatorType.GreaterThanEqual,
-                                        MaxInclusive = rbe.Operator == OperatorType.LessThanEqual,
-                                    };
-                                }
-
-                                if (lbe.IsLessThan && rbe.IsGreaterThan)
-                                {
-                                    bq = new BetweenExpression(lbe.Left, rightVal, leftVal)
-                                    {
-                                        MinInclusive = rbe.Operator == OperatorType.GreaterThanEqual,
-                                        MaxInclusive = lbe.Operator == OperatorType.LessThanEqual
-                                    };
-                                }
-
-                                if (bq != null)
-                                    return TranslateBetweenQuery(query, metadata, index, parameters, exact, bq, secondary);
+                                return ToLuceneQuery(serverContext, documentsContext, query, mergedExpression, metadata, index, parameters, analyzer,
+                                    factories, exact, secondary: secondary, queryTime: queryTime, buildSteps: buildSteps);
                             }
 
                             var left = ToLuceneQuery(serverContext, documentsContext, query, @where.Left, metadata, index, parameters, analyzer,
@@ -340,74 +242,10 @@ namespace Raven.Server.Documents.Queries
             }
 
             if (expression is BetweenExpression be)
-            {
-                buildSteps?.Add($"Between: {expression.Type} - {be}");
-
-                return TranslateBetweenQuery(query, metadata, index, parameters, exact, be, secondary);
-            }
+                return TranslateBetween(serverContext, documentsContext, query, be, metadata, index, parameters, analyzer, factories, exact, secondary, queryTime, buildSteps);
 
             if (expression is InExpression ie)
-            {
-                buildSteps?.Add($"In: {expression.Type} - {ie}");
-
-                var fieldName = ExtractIndexFieldName(query, parameters, ie.Source, metadata);
-                exact = IsExact(index, exact, fieldName);
-                if (exact && metadata.IsDynamic)
-                    fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
-                
-                var termType = LuceneTermType.Null;
-                var hasGotTheRealType = false;
-                var fieldHasTime = index.IndexFieldsPersistence.HasTimeValues(fieldName);
-
-                if (ie.All)
-                {
-                    var allInQuery = new BooleanQuery();
-                    foreach (var value in GetValuesForIn(query, ie, metadata, parameters))
-                    {
-                        if (hasGotTheRealType == false)
-                        {
-                            // here we assume that all the values are of the same type
-                            termType = GetLuceneField(fieldName, value.Type).LuceneTermType;
-                            hasGotTheRealType = true;
-                        }
-                        
-                        // `all in` is a conjunction, so only the primary spelling can be used here - see TryGetTimeTermsForInQuery.
-                        string timeTerm = null;
-                        if (fieldHasTime)
-                            QueryBuilderHelper.TryGetTimeTermsForInQuery(index, value.Value, out timeTerm, out _);
-
-                        // the term already is what the converters wrote, so it is passed through as exact
-                        allInQuery.Add(timeTerm != null
-                                ? LuceneQueryHelper.Equal(fieldName, LuceneTermType.String, timeTerm, exact: true)
-                                : LuceneQueryHelper.Equal(fieldName, termType, value.Value, exact), Occur.MUST);
-                    }
-
-                    return allInQuery;
-                }
-
-                var matches = new List<string>();
-                foreach (var tuple in GetValuesForIn(query, ie, metadata, parameters))
-                {
-                    if (hasGotTheRealType == false)
-                    {
-                        // we assume that the type of all the parameters is the same
-                        termType = GetLuceneField(fieldName, tuple.Type).LuceneTermType;
-                        hasGotTheRealType = true;
-                    }
-
-                    string timeTerm = null, alternateTimeTerm = null;
-                    if (fieldHasTime)
-                        QueryBuilderHelper.TryGetTimeTermsForInQuery(index, tuple.Value, out timeTerm, out alternateTimeTerm);
-
-                    var term = timeTerm ?? LuceneQueryHelper.GetTermValue(tuple.Value, termType, exact || tuple.Type == ValueTokenType.Parameter);
-                    matches.Add(term);
-
-                    if (alternateTimeTerm != null && alternateTimeTerm.Equals(term, StringComparison.Ordinal) == false)
-                        matches.Add(alternateTimeTerm);
-                }
-
-                return new InQuery(fieldName, matches);
-            }
+                return TranslateIn(query, ie, metadata, index, parameters, exact, buildSteps);
 
             if (expression is TrueExpression)
             {
@@ -417,53 +255,279 @@ namespace Raven.Server.Documents.Queries
             }
 
             if (expression is MethodExpression me)
-            {
-
-                var methodName = me.Name.Value;
-                var methodType = QueryMethod.GetMethodType(methodName);
-
-                buildSteps?.Add($"Method: {expression.Type} - {me} - method: {methodType}, {methodName}");
-
-                switch (methodType)
-                {
-                    case MethodType.Search:
-                        return HandleSearch(query, me, metadata, parameters, analyzer, proximity, index);
-                    case MethodType.Fuzzy:
-                        return HandleFuzzy(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime);
-                    case MethodType.Proximity:
-                        return HandleProximity(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime);
-                    case MethodType.Boost:
-                        return HandleBoost(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime, buildSteps);
-                    case MethodType.Regex:
-                        return HandleRegex(query, me, metadata, parameters, factories);
-                    case MethodType.StartsWith:
-                        return HandleStartsWith(query, me, metadata, index, parameters, exact);
-                    case MethodType.EndsWith:
-                        return HandleEndsWith(query, me, metadata, index, parameters, exact);
-                    case MethodType.Lucene:
-                        return HandleLucene(query, me, metadata, parameters, analyzer, exact);
-                    case MethodType.Exists:
-                        return HandleExists(query, me, metadata, parameters);
-                    case MethodType.When:
-                        return HandleWhen(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, proximity, secondary, queryTime, buildSteps);
-                    case MethodType.Exact:
-                        return HandleExact(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, queryTime);
-                    case MethodType.Spatial_Within:
-                    case MethodType.Spatial_Contains:
-                    case MethodType.Spatial_Disjoint:
-                    case MethodType.Spatial_Intersects:
-                        return HandleSpatial(query, me, metadata, parameters, methodType, factories.GetSpatialFieldFactory);
-                    case MethodType.MoreLikeThis:
-                        return new MatchAllDocsQuery();
-                    case MethodType.Vector_Search:
-                        throw new InvalidQueryException("Vector Search is not available for the Lucene indexing engine, only in the Corax indexing engine.", query.QueryText, parameters);
-                    default:
-                        QueryMethod.ThrowMethodNotSupported(methodType, metadata.QueryText, parameters);
-                        return null; // never hit
-                }
-            }
+                return TranslateMethod(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, proximity, secondary, queryTime, buildSteps);
 
             throw new InvalidQueryException("Unable to understand query", query.QueryText, parameters);
+        }
+
+        private static Lucene.Net.Search.Query TranslateComparison(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
+            BinaryExpression where, QueryMetadata metadata, Index index, ref BlittableJsonReaderObject parameters, bool exact, QueryTimeScope queryTime)
+        {
+            QueryExpression right = where.Right;
+
+            if (where.Right is MethodExpression rme)
+            {
+                right = EvaluateMethod(query, metadata, serverContext, documentsContext.DocumentDatabase.CompareExchangeStorage, rme, ref parameters, queryTime);
+            }
+
+            var fieldName = ExtractIndexFieldName(query, parameters, where.Left, metadata);
+
+            exact = IsExact(index, exact, fieldName);
+
+            var (value, valueType) = QueryBuilderHelper.GetValue(query, metadata, parameters, right, true);
+
+            var (luceneFieldName, fieldType, termType) = GetLuceneField(fieldName, valueType);
+
+            switch (fieldType)
+            {
+                case IndexFieldType.String:
+                    if (exact && metadata.IsDynamic)
+                        luceneFieldName = AutoIndexField.GetExactAutoIndexFieldName(luceneFieldName);
+
+                    exact |= valueType == ValueTokenType.Parameter;
+
+                    if (QueryBuilderHelper.TryUseTime(index, fieldName, value, exact, out var ticks))
+                    {
+                        return TranslateDateRangeQuery(index, where, fieldName, ticks);
+                    }
+
+                    var valueAsString = QueryBuilderHelper.GetValueAsString(value);
+
+                    switch (where.Operator)
+                    {
+                        case OperatorType.Equal:
+                            return LuceneQueryHelper.Equal(luceneFieldName, termType, valueAsString, exact);
+                        case OperatorType.NotEqual:
+                            return LuceneQueryHelper.NotEqual(luceneFieldName, termType, valueAsString, exact);
+                        case OperatorType.LessThan:
+                            return LuceneQueryHelper.LessThan(index, luceneFieldName, termType, valueAsString, exact);
+                        case OperatorType.GreaterThan:
+                            return LuceneQueryHelper.GreaterThan(index, luceneFieldName, termType, valueAsString, exact);
+                        case OperatorType.LessThanEqual:
+                            return LuceneQueryHelper.LessThanOrEqual(index, luceneFieldName, termType, valueAsString, exact);
+                        case OperatorType.GreaterThanEqual:
+                            return LuceneQueryHelper.GreaterThanOrEqual(index, luceneFieldName, termType, valueAsString, exact);
+                    }
+
+                    break;
+
+                case IndexFieldType.Long:
+                    return TranslateOperationOnLong(index, luceneFieldName, (long)value, @where.Operator);
+
+                case IndexFieldType.Double:
+                    var valueAsDouble = (double)value;
+
+                    switch (where.Operator)
+                    {
+                        case OperatorType.Equal:
+                            return LuceneQueryHelper.Equal(index, luceneFieldName, valueAsDouble);
+                        case OperatorType.NotEqual:
+                            return LuceneQueryHelper.NotEqual(index, luceneFieldName, valueAsDouble);
+                        case OperatorType.LessThan:
+                            return LuceneQueryHelper.LessThan(index, luceneFieldName, valueAsDouble);
+                        case OperatorType.GreaterThan:
+                            return LuceneQueryHelper.GreaterThan(index, luceneFieldName, valueAsDouble);
+                        case OperatorType.LessThanEqual:
+                            return LuceneQueryHelper.LessThanOrEqual(index, luceneFieldName, valueAsDouble);
+                        case OperatorType.GreaterThanEqual:
+                            return LuceneQueryHelper.GreaterThanOrEqual(index, luceneFieldName, valueAsDouble);
+                    }
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(fieldType), fieldType, null);
+            }
+
+            throw new NotSupportedException("Should not happen!");
+        }
+
+        private static QueryExpression MergeSameDirectionBounds(Query query, BinaryExpression where, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters,
+            QueryBuilderFactories factories, List<string> buildSteps)
+        {
+            // keep only the tighter of adjacent bounds on one field, whose values are known only here
+            if (metadata.ScoresMayOrderResults(index) ||
+                QueryBuilderHelper.TryMergeSameDirectionBounds(where, query, metadata, parameters, index, new FieldProbe(index, query, metadata, parameters, factories), out var tighterBound, out var remainder) == false)
+                return null;
+
+            var mergedExpression = remainder == null ? tighterBound : new BinaryExpression(remainder, tighterBound, OperatorType.And);
+            buildSteps?.Add($"Kept the tighter of the same-direction bounds: {where} -> {mergedExpression}");
+            return mergedExpression;
+        }
+
+        private static Lucene.Net.Search.Query TranslateBetween(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
+            BetweenExpression be, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters, Analyzer analyzer, QueryBuilderFactories factories,
+            bool exact, bool secondary, QueryTimeScope queryTime, List<string> buildSteps)
+        {
+            if (QueryBuilderHelper.TryTranslateAsComparisons(query, metadata, parameters, be, new FieldProbe(index, query, metadata, parameters, factories), out var lower, out var upper))
+            {
+                buildSteps?.Add($"Between translated as the two comparisons it came from: {be}");
+
+                return ToLuceneQuery(serverContext, documentsContext, query, new BinaryExpression(lower, upper, OperatorType.And), metadata, index, parameters,
+                    analyzer, factories, exact, secondary: secondary, queryTime: queryTime, buildSteps: buildSteps);
+            }
+
+            buildSteps?.Add($"Between: {be.Type} - {be}");
+
+            return TranslateBetweenQuery(query, metadata, index, parameters, exact, be, secondary);
+        }
+
+        private static Lucene.Net.Search.Query TranslateIn(Query query, InExpression ie, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters, bool exact,
+            List<string> buildSteps)
+        {
+            buildSteps?.Add($"In: {ie.Type} - {ie}");
+
+            var fieldName = ExtractIndexFieldName(query, parameters, ie.Source, metadata);
+            exact = IsExact(index, exact, fieldName);
+            if (exact && metadata.IsDynamic)
+                fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName.Value), fieldName.IsQuoted);
+
+            var termType = LuceneTermType.Null;
+            var hasGotTheRealType = false;
+            var fieldHasTime = index.IndexFieldsPersistence.HasTimeValues(fieldName);
+
+            if (ie.All)
+            {
+                var allInQuery = new BooleanQuery();
+                foreach (var value in GetValuesForIn(query, ie, metadata, parameters))
+                {
+                    if (hasGotTheRealType == false)
+                    {
+                        // here we assume that all the values are of the same type
+                        termType = GetLuceneField(fieldName, value.Type).LuceneTermType;
+                        hasGotTheRealType = true;
+                    }
+
+                    // `all in` is a conjunction, so only the primary spelling can be used here - see TryGetTimeTermsForInQuery.
+                    string timeTerm = null;
+                    if (fieldHasTime)
+                        QueryBuilderHelper.TryGetTimeTermsForInQuery(index, value.Value, out timeTerm, out _);
+
+                    // the term already is what the converters wrote, so it is passed through as exact
+                    allInQuery.Add(timeTerm != null
+                            ? LuceneQueryHelper.Equal(fieldName, LuceneTermType.String, timeTerm, exact: true)
+                            : LuceneQueryHelper.Equal(fieldName, termType, value.Value, exact), Occur.MUST);
+                }
+
+                return allInQuery;
+            }
+
+            var matches = new List<string>();
+            foreach (var tuple in GetValuesForIn(query, ie, metadata, parameters))
+            {
+                if (hasGotTheRealType == false)
+                {
+                    // we assume that the type of all the parameters is the same
+                    termType = GetLuceneField(fieldName, tuple.Type).LuceneTermType;
+                    hasGotTheRealType = true;
+                }
+
+                string timeTerm = null, alternateTimeTerm = null;
+                if (fieldHasTime)
+                    QueryBuilderHelper.TryGetTimeTermsForInQuery(index, tuple.Value, out timeTerm, out alternateTimeTerm);
+
+                var term = timeTerm ?? LuceneQueryHelper.GetTermValue(tuple.Value, termType, exact || tuple.Type == ValueTokenType.Parameter);
+                matches.Add(term);
+
+                if (alternateTimeTerm != null && alternateTimeTerm.Equals(term, StringComparison.Ordinal) == false)
+                    matches.Add(alternateTimeTerm);
+            }
+
+            return new InQuery(fieldName, matches);
+        }
+
+        private static Lucene.Net.Search.Query TranslateMethod(TransactionOperationContext serverContext, DocumentsOperationContext documentsContext, Query query,
+            MethodExpression me, QueryMetadata metadata, Index index, BlittableJsonReaderObject parameters, Analyzer analyzer, QueryBuilderFactories factories,
+            bool exact, int? proximity, bool secondary, QueryTimeScope queryTime, List<string> buildSteps)
+        {
+            var methodName = me.Name.Value;
+            var methodType = QueryMethod.GetMethodType(methodName);
+
+            buildSteps?.Add($"Method: {me.Type} - {me} - method: {methodType}, {methodName}");
+
+            switch (methodType)
+            {
+                case MethodType.Search:
+                    return HandleSearch(query, me, metadata, parameters, analyzer, proximity, index);
+                case MethodType.Fuzzy:
+                    return HandleFuzzy(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime);
+                case MethodType.Proximity:
+                    return HandleProximity(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime);
+                case MethodType.Boost:
+                    return HandleBoost(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, queryTime, buildSteps);
+                case MethodType.Regex:
+                    return HandleRegex(query, me, metadata, parameters, factories);
+                case MethodType.StartsWith:
+                    return HandleStartsWith(query, me, metadata, index, parameters, exact);
+                case MethodType.EndsWith:
+                    return HandleEndsWith(query, me, metadata, index, parameters, exact);
+                case MethodType.Lucene:
+                    return HandleLucene(query, me, metadata, parameters, analyzer, exact);
+                case MethodType.Exists:
+                    return HandleExists(query, me, metadata, parameters);
+                case MethodType.When:
+                    return HandleWhen(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, exact, proximity, secondary, queryTime, buildSteps);
+                case MethodType.Exact:
+                    return HandleExact(serverContext, documentsContext, query, me, metadata, index, parameters, analyzer, factories, queryTime);
+                case MethodType.Spatial_Within:
+                case MethodType.Spatial_Contains:
+                case MethodType.Spatial_Disjoint:
+                case MethodType.Spatial_Intersects:
+                    return HandleSpatial(query, me, metadata, parameters, methodType, factories.GetSpatialFieldFactory);
+                case MethodType.MoreLikeThis:
+                    return new MatchAllDocsQuery();
+                case MethodType.Vector_Search:
+                    throw new InvalidQueryException("Vector Search is not available for the Lucene indexing engine, only in the Corax indexing engine.", query.QueryText, parameters);
+                default:
+                    QueryMethod.ThrowMethodNotSupported(methodType, metadata.QueryText, parameters);
+                    return null; // never hit
+            }
+        }
+
+        private readonly struct FieldProbe : QueryBuilderHelper.IFieldProbe
+        {
+            private readonly Index _index;
+            private readonly Query _query;
+            private readonly QueryMetadata _metadata;
+            private readonly BlittableJsonReaderObject _parameters;
+            private readonly QueryBuilderFactories _factories;
+
+            public FieldProbe(Index index, Query query, QueryMetadata metadata, BlittableJsonReaderObject parameters, QueryBuilderFactories factories)
+            {
+                _index = index;
+                _query = query;
+                _metadata = metadata;
+                _parameters = parameters;
+                _factories = factories;
+            }
+
+            public bool HoldsSeveralValues(QueryExpression field)
+            {
+                if (_index == null || _factories?.FieldHoldsArrays == null || _index.Definition.HasDynamicFields)
+                    return true;
+
+                string fieldName = ExtractIndexFieldName(_query, _parameters, field, _metadata);
+                return IsTokenized(_index, fieldName) || _factories.FieldHoldsArrays(fieldName);
+            }
+
+            public bool TranslatesPairAsBetween(ValueTokenType min, ValueTokenType max)
+            {
+                return min == max || min == ValueTokenType.String || QueryBuilderHelper.IsLongAndDouble(min, max);
+            }
+
+            private static bool IsTokenized(Index index, string fieldName)
+            {
+                var analyzer = index.Configuration.DefaultAnalyzer;
+                if (index.Definition.IndexFields != null && index.Definition.IndexFields.TryGetValue(fieldName, out var options))
+                {
+                    if (string.IsNullOrWhiteSpace(options.Analyzer) == false || options.Indexing == FieldIndexing.Search)
+                        return true;
+
+                    if (options.Indexing == FieldIndexing.Exact)
+                        analyzer = index.Configuration.DefaultExactAnalyzer;
+                }
+
+                return analyzer != null && analyzer.EndsWith(nameof(KeywordAnalyzer), StringComparison.Ordinal) == false;
+            }
         }
 
         private static Lucene.Net.Search.Query TranslateOperationOnLong(Index index, string luceneFieldName, long valueAsLong, OperatorType whereOperator)
@@ -523,9 +587,10 @@ namespace Raven.Server.Documents.Queries
         {
             var fieldName = ExtractIndexFieldName(query, parameters, be.Source, metadata);
             var (valueFirst, valueFirstType) = QueryBuilderHelper.GetValue(query, metadata, parameters, be.Min);
-            var (valueSecond, _) = QueryBuilderHelper.GetValue(query, metadata, parameters, be.Max);
+            var (valueSecond, valueSecondType) = QueryBuilderHelper.GetValue(query, metadata, parameters, be.Max);
 
-            var (luceneFieldName, fieldType, termType) = GetLuceneField(fieldName, valueFirstType);
+            var valueType = valueFirstType == ValueTokenType.Long && valueSecondType == ValueTokenType.Double ? ValueTokenType.Double : valueFirstType;
+            var (luceneFieldName, fieldType, termType) = GetLuceneField(fieldName, valueType);
 
             Lucene.Net.Search.Query betweenQuery;
             switch (fieldType)
@@ -542,6 +607,10 @@ namespace Raven.Server.Documents.Queries
                     }
                     else
                     {
+                        // an exact string range on an auto index queries the exact field, as a single comparison does
+                        if (exact && metadata.IsDynamic)
+                            luceneFieldName = AutoIndexField.GetExactAutoIndexFieldName(luceneFieldName);
+
                         var valueFirstAsString = QueryBuilderHelper.GetValueAsString(valueFirst);
                         var valueSecondAsString = QueryBuilderHelper.GetValueAsString(valueSecond);
                         betweenQuery = LuceneQueryHelper.Between(index, luceneFieldName, termType, valueFirstAsString, be.MinInclusive, valueSecondAsString,
@@ -555,8 +624,8 @@ namespace Raven.Server.Documents.Queries
                     betweenQuery = LuceneQueryHelper.Between(index, luceneFieldName, valueFirstAsLong, be.MinInclusive, valueSecondAsLong, be.MaxInclusive);
                     break;
                 case IndexFieldType.Double:
-                    var valueFirstAsDouble = (double)valueFirst;
-                    var valueSecondAsDouble = (double)valueSecond;
+                    var valueFirstAsDouble = Convert.ToDouble(valueFirst, CultureInfo.InvariantCulture);
+                    var valueSecondAsDouble = Convert.ToDouble(valueSecond, CultureInfo.InvariantCulture);
                     betweenQuery = LuceneQueryHelper.Between(index, luceneFieldName, valueFirstAsDouble, be.MinInclusive, valueSecondAsDouble, be.MaxInclusive);
                     break;
                 default:
@@ -577,8 +646,11 @@ namespace Raven.Server.Documents.Queries
 
             var ticksFirstAligned = ticksFirst - (ticksFirst % TimeSpan.TicksPerDay);
             var ticksSecondAligned = ticksSecond - (ticksSecond % TimeSpan.TicksPerDay);
-            if (ticksFirstAligned == ticksFirst && ticksSecond == ticksSecondAligned || // already aligned on day boundary 
-                ticksFirstAligned == ticksSecondAligned) // or belonging to the same day...
+            var nextDayAfterFirst = ticksFirstAligned + TimeSpan.TicksPerDay;
+
+            if (ticksFirstAligned == ticksFirst && ticksSecond == ticksSecondAligned || // already aligned on day boundary
+                ticksFirst >= ticksSecond || // empty or inverted
+                ticksSecond <= nextDayAfterFirst) // within the first day
             {
                 return LuceneQueryHelper.Between(index, luceneFieldName, ticksFirst, be.MinInclusive, ticksSecond, be.MaxInclusive);
             }
@@ -587,8 +659,9 @@ namespace Raven.Server.Documents.Queries
             var startInclusive = be.MinInclusive;
             if (ticksFirst != ticksFirstAligned)
             {
-                ticksFirstAligned += TimeSpan.TicksPerDay; // move to tne _next_ day boundary
-                bq.Add(LuceneQueryHelper.Between(index, luceneFieldName, ticksFirst, be.MinInclusive, ticksFirstAligned, true), Occur.SHOULD);
+                // the head ends before the next midnight, which the middle segment covers
+                ticksFirstAligned = nextDayAfterFirst;
+                bq.Add(LuceneQueryHelper.Between(index, luceneFieldName, ticksFirst, be.MinInclusive, ticksFirstAligned, false), Occur.SHOULD);
                 startInclusive = true;
             }
 

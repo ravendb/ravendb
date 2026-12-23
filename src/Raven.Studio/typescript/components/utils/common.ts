@@ -178,6 +178,8 @@ export type OmitIndexSignature<T> = {
     [K in keyof T as string extends K ? never : K]: T[K];
 };
 
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 export const storageClassOptions: SelectOption<Raven.Client.Documents.Operations.Backups.S3StorageClass>[] = [
     { value: "Standard", label: "Standard" },
     { value: "IntelligentTiering", label: "Intelligent Tiering" },

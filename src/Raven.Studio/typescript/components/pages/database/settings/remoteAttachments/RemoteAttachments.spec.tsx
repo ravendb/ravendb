@@ -1,4 +1,5 @@
 import { composeStories } from "@storybook/react-webpack5";
+import { fireEvent, within } from "@testing-library/react";
 import * as stories from "components/pages/database/settings/remoteAttachments/RemoteAttachments.stories";
 import { rtlRender_WithWaitForLoad } from "test/rtlTestUtils";
 
@@ -14,17 +15,20 @@ const selectors = {
 
 describe("RemoteAttachments", () => {
     it("shows the Save button enabled for DatabaseAdmin access", async () => {
-        const { screen, fillInput } = await rtlRender_WithWaitForLoad(
+        const { screen, user } = await rtlRender_WithWaitForLoad(
             <DefaultRemoteAttachments databaseAccess="DatabaseAdmin" />
         );
 
         const saveButton = screen.queryByRole("button", { name: selectors.titles.save });
-        const checkFrequencyInput = screen.getByName("checkFrequencyInSec");
+        const checkFrequencyInput = screen.getByRole("combobox", {
+            name: "Interval between remote attachments task runs",
+        });
 
         // Save button is disabled, if none of inputs are dirty
         expect(saveButton).toBeDisabled();
 
-        await fillInput(checkFrequencyInput, "100");
+        await user.clear(checkFrequencyInput);
+        await user.type(checkFrequencyInput, "100s{Enter}");
 
         expect(saveButton).toBeInTheDocument();
         expect(saveButton).not.toBeDisabled();
@@ -69,5 +73,18 @@ describe("RemoteAttachments", () => {
         expect(enableSwitch).toBeChecked();
 
         expect(addButton).toBeEnabled();
+    });
+
+    it("selects the Standard storage class when the user switches an Azure destination to Amazon S3", async () => {
+        const { screen, fireClick } = await rtlRender_WithWaitForLoad(
+            <DefaultRemoteAttachments destinationProvider="azure" />
+        );
+        const getFieldByLabel = (label: string) => within(screen.getByText(label, { selector: "label" }).parentElement);
+
+        await fireClick(screen.getByRole("button", { name: "Edit destination" }));
+        fireEvent.keyDown(getFieldByLabel("Provider").getByRole("combobox"), { key: "ArrowDown" });
+        await fireClick(await screen.findByRole("option", { name: "Amazon S3" }));
+
+        expect(getFieldByLabel("Storage class").getByText("Standard")).toBeInTheDocument();
     });
 });

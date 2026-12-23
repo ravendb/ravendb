@@ -1,3 +1,5 @@
+import { DistributiveOmit } from "components/utils/common";
+
 export interface BackupConfigurationScript {
     isOverrideConfig?: boolean;
     arguments?: string;
@@ -28,6 +30,7 @@ export interface S3Destination extends FormDestinationDataBase, AmazonDestinatio
     forcePathStyle?: boolean;
     disableChecksumValidation?: boolean;
     isUseCustomHost?: boolean;
+    storageClass?: Raven.Client.Documents.Operations.Backups.S3StorageClass;
 }
 
 export type AzureAuthType = "accountKey" | "sasToken";
@@ -69,6 +72,8 @@ export interface FormDestinations {
     };
 }
 
+export type DestinationType = keyof FormDestinations["destinations"];
+
 export type FormDestinationData =
     | LocalDestination
     | S3Destination
@@ -76,6 +81,8 @@ export type FormDestinationData =
     | GoogleCloudDestination
     | GlacierDestination
     | FtpDestination;
+
+export type FormDestinationSettings = DistributiveOmit<FormDestinationData, "isEnabled">;
 
 export interface DestinationsDto {
     AzureSettings: Raven.Client.Documents.Operations.Backups.AzureSettings;

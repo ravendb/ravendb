@@ -19,10 +19,9 @@ export default function useEditGenAiTaskToolsSection() {
             description: "",
             query: "",
             parametersSchema: "",
+            isStrict: true,
             isAllowModelQueries: null,
-            isAllowModelQueriesOverride: false,
             isAddToInitialContext: null,
-            isAddToInitialContextOverride: false,
             isEditing: true,
         });
     };

@@ -1321,6 +1321,53 @@ namespace Raven.Server.Documents.Indexes
                 fieldsTree.Add(kvp.Key, kvp.Value);
         }
         
+        internal Dictionary<string, string[]> ReadEmbeddingsGenerationPaths()
+        {
+            var embeddingsGenerationPaths = new Dictionary<string, string[]>();
+            using (var tx = _environment.ReadTransaction())
+            {
+                var embeddingsGenerationPathsTree = tx.ReadTree(IndexSchema.EmbeddingsGenerationPaths);
+                if (embeddingsGenerationPathsTree is null)
+                    return embeddingsGenerationPaths;
+                
+                using (var it = embeddingsGenerationPathsTree.Iterate(prefetch: false))
+                {
+                    if (it.Seek(Slices.BeforeAllKeys))
+                    {
+                        do
+                        {
+                            var paths = new List<string>();
+                            using (var pathsIt = embeddingsGenerationPathsTree.MultiRead(it.CurrentKey))
+                            {
+                                if (pathsIt.Seek(Slices.BeforeAllKeys))
+                                {
+                                    do
+                                    {
+                                        paths.Add(pathsIt.CurrentKey.ToString());
+                                    } while (pathsIt.MoveNext());
+                                }
+                            }
+
+                            embeddingsGenerationPaths.Add(it.CurrentKey.ToString(), paths.ToArray());
+                        } while (it.MoveNext());
+                    }
+                }
+            }
+
+            return embeddingsGenerationPaths;
+        }
+        
+        internal static void WriteEmbeddingsGenerationPaths(RavenTransaction tx, Dictionary<string, string[]> embeddingsGenerationPathsToAdd)
+        {
+            var fieldsTree = tx.InnerTransaction.CreateTree(IndexSchema.EmbeddingsGenerationPaths);
+            
+            foreach (var kvp in embeddingsGenerationPathsToAdd)
+            {
+                foreach (var path in kvp.Value)
+                    fieldsTree.MultiAdd(kvp.Key, path);
+            }
+        }
+        
         internal Dictionary<string, VectorEmbeddingType> ReadIndexEmbeddingType()
         {
             var embeddingTypeStorage = new Dictionary<string, VectorEmbeddingType>();
@@ -1382,6 +1429,7 @@ namespace Raven.Server.Documents.Indexes
             public const string VectorDimensionsTree = "VectorDimensions";
             public const string VectorSourceEmbeddingType = "VectorSourceEmbeddingType";
             public const string EmbeddingsGenerationTaskIdentifiers = "EmbeddingGenerationIdentifiers";
+            public const string EmbeddingsGenerationPaths = "EmbeddingGenerationPaths";
 
             public static readonly Slice TypeSlice;
 

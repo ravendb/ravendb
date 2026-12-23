@@ -24,10 +24,9 @@ export default function useEditAiAgentToolsSection() {
             description: "",
             query: "",
             parametersSchema: "",
+            isStrict: true,
             isAllowModelQueries: null,
-            isAllowModelQueriesOverride: false,
             isAddToInitialContext: null,
-            isAddToInitialContextOverride: false,
             isEditing: true,
         });
     };
@@ -55,6 +54,7 @@ export default function useEditAiAgentToolsSection() {
             name: "",
             description: "",
             parametersSchema: "",
+            isStrict: true,
             isEditing: true,
         });
     };

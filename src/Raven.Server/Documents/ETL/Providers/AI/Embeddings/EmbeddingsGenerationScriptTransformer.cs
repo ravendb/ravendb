@@ -252,7 +252,7 @@ internal sealed class EmbeddingsGenerationScriptTransformer : EtlTransformer<Emb
 
             case ConverterBase.ValueType.DynamicNull:
             case ConverterBase.ValueType.Null:
-                values.Add(("null",chunkingOptions));
+                values.Add((EmbeddingsHelper.NullValueText,chunkingOptions));
                 break;
 
             case ConverterBase.ValueType.EmptyString:

@@ -3,6 +3,7 @@ import { mockStore } from "test/mocks/store/MockStore";
 import { mockServices } from "test/mocks/services/MockServices";
 import assertUnreachable from "components/utils/assertUnreachable";
 import clusterTopologyManager from "common/shell/clusterTopologyManager";
+import ReplicationProcessProgress = Raven.Server.Documents.Replication.Stats.ReplicationProcessProgress;
 
 export function commonInit(databaseType: "sharded" | "cluster" | "singleNode" = "sharded") {
     const { accessManager, license, databases } = mockStore;
@@ -42,25 +43,28 @@ export function commonInit(databaseType: "sharded" | "cluster" | "singleNode" = 
     });
 }
 
-export function mockExternalReplicationProgress(tasksService: MockTasksService, completed: boolean) {
-    if (completed) {
-        tasksService.withGetExternalReplicationProgress((dto) => {
-            dto.Results.forEach((x) => {
-                x.ProcessesProgress.forEach((progress) => {
-                    progress.Completed = true;
-                    progress.NumberOfAttachmentsToProcess = 0;
-                    progress.NumberOfCounterGroupsToProcess = 0;
-                    progress.NumberOfDocumentsToProcess = 0;
-                    progress.NumberOfDocumentTombstonesToProcess = 0;
-                    progress.NumberOfRevisionsToProcess = 0;
-                    progress.NumberOfTimeSeriesSegmentsToProcess = 0;
-                    progress.NumberOfTimeSeriesDeletedRangesToProcess = 0;
-                });
-            });
+export function markReplicationProcessCompleted(progress: ReplicationProcessProgress) {
+    progress.Completed = true;
+    progress.NumberOfAttachmentsToProcess = 0;
+    progress.NumberOfCounterGroupsToProcess = 0;
+    progress.NumberOfDocumentsToProcess = 0;
+    progress.NumberOfDocumentTombstonesToProcess = 0;
+    progress.NumberOfRevisionsToProcess = 0;
+    progress.NumberOfTimeSeriesSegmentsToProcess = 0;
+    progress.NumberOfTimeSeriesDeletedRangesToProcess = 0;
+}
+
+export function mockExternalReplicationProgress(tasksService: MockTasksService, completed: boolean, taskName?: string) {
+    tasksService.withGetExternalReplicationProgress((dto) => {
+        dto.Results.forEach((x) => {
+            if (taskName) {
+                x.TaskName = taskName;
+            }
+            if (completed) {
+                x.ProcessesProgress.forEach(markReplicationProcessCompleted);
+            }
         });
-    } else {
-        tasksService.withGetExternalReplicationProgress();
-    }
+    });
 }
 
 export function mockEtlProgress(

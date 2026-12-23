@@ -1,3 +1,50 @@
+function Test-ReadyToRunImage ( [string]$File ) {
+    # reads the PE headers directly, as System.Reflection.Metadata is not available in Windows PowerShell 5.1
+    $stream = [System.IO.File]::OpenRead($File)
+    try {
+        $reader = New-Object System.IO.BinaryReader($stream)
+        $stream.Position = 0x3C
+        $stream.Position = $reader.ReadInt32() + 6
+        $sectionCount = $reader.ReadUInt16()
+        $stream.Position += 12
+        $optionalHeaderSize = $reader.ReadUInt16()
+        $stream.Position += 2
+        $optionalHeaderStart = $stream.Position
+        $dataDirectoriesOffset = if ($reader.ReadUInt16() -eq 0x20B) { 112 } else { 96 }
+        $stream.Position = $optionalHeaderStart + $dataDirectoriesOffset + 14 * 8
+        $cliHeaderRva = $reader.ReadUInt32()
+        if ($cliHeaderRva -eq 0) {
+            return $false
+        }
+
+        $stream.Position = $optionalHeaderStart + $optionalHeaderSize
+        for ($i = 0; $i -lt $sectionCount; $i++) {
+            $stream.Position += 8
+            $virtualSize = $reader.ReadUInt32()
+            $virtualAddress = $reader.ReadUInt32()
+            $stream.Position += 4
+            $rawDataPointer = $reader.ReadUInt32()
+            $stream.Position += 16
+            if ($cliHeaderRva -ge $virtualAddress -and $cliHeaderRva -lt $virtualAddress + $virtualSize) {
+                # ManagedNativeHeader directory of the CLI header, set only in ReadyToRun images
+                $stream.Position = $rawDataPointer + ($cliHeaderRva - $virtualAddress) + 64 + 4
+                return $reader.ReadUInt32() -gt 0
+            }
+        }
+
+        return $false
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function Test-SameAssemblyVersion ( [string]$First, [string]$Second ) {
+    $firstName = [System.Reflection.AssemblyName]::GetAssemblyName($First).FullName
+    $secondName = [System.Reflection.AssemblyName]::GetAssemblyName($Second).FullName
+    return $firstName -eq $secondName -and (Get-Item $First).VersionInfo.FileVersion -eq (Get-Item $Second).VersionInfo.FileVersion
+}
+
 function Copy-FileHash {
     <#
         .SYNOPSIS
@@ -124,6 +171,15 @@ function Copy-FileHash {
 
                 If (($SourceHash -ne $DestHash) -and $PSCmdlet.ShouldProcess($SourceFile, 'Copy-Item')) {
                     If ($ThrowForDlls -eq $true -and $SourceExtension -eq ".dll" -and $DestHash -ne $null) {
+                        $SourceIsReadyToRun = Test-ReadyToRunImage $SourceFile
+                        If ($SourceIsReadyToRun -ne (Test-ReadyToRunImage $DestFile) -and (Test-SameAssemblyVersion $SourceFile $DestFile)) {
+                            # the same assembly with only one copy precompiled with ReadyToRun: keep the precompiled one
+                            If ($SourceIsReadyToRun) {
+                                Copy-Item -Path $SourceFile -Destination $DestFile -Force:$Force -PassThru:$PassThru
+                            }
+                            Continue
+                        }
+
                         Throw "Could not copy file $SourceFile to $DestFile. Source hash: $SourceHash. Destination hash: $DestHash"
                     }
                     Else {

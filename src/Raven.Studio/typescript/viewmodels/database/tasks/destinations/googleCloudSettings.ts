@@ -88,15 +88,15 @@ class googleCloudSettings extends backupSettings {
             validation: [
                 {
                     validator: (json: string) => json && json.includes("\"type\""),
-                    message: "Google credentials json is missing 'type' field"
+                    message: "Google credentials JSON is missing 'type' field"
                 },
                 {
                     validator: (json: string) => json && json.includes("\"private_key\""),
-                    message: "Google credentials json is missing 'private_key' field"
+                    message: "Google credentials JSON is missing 'private_key' field"
                 },
                 {
                     validator: (json: string) => json && json.includes("\"client_email\""),
-                    message: "Google credentials json is missing 'client_email' field"
+                    message: "Google credentials JSON is missing 'client_email' field"
                 }
             ]
         });

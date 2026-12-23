@@ -406,9 +406,11 @@ function mapAiFromSingleDto(
             deploymentName: d.AzureOpenAiSettings?.DeploymentName,
             dimensions: d.AzureOpenAiSettings?.Dimensions,
             embeddingsMaxConcurrentBatches: d.AzureOpenAiSettings?.EmbeddingsMaxConcurrentBatches,
-            enablePromptCache: d.AzureOpenAiSettings?.EnablePromptCache,
+            enablePromptCache: d.AzureOpenAiSettings?.EnablePromptCache ?? null,
             isSetTemperature: d.AzureOpenAiSettings?.Temperature != null,
             temperature: d.AzureOpenAiSettings?.Temperature ?? null,
+            reasoningEffort: d.AzureOpenAiSettings?.ReasoningEffort,
+            chatApi: d.AzureOpenAiSettings?.ChatApi ?? null,
         },
         googleSettings: {
             aiVersion: d.GoogleSettings?.AiVersion,
@@ -416,7 +418,7 @@ function mapAiFromSingleDto(
             model: d.GoogleSettings?.Model,
             dimensions: d.GoogleSettings?.Dimensions,
             embeddingsMaxConcurrentBatches: d.GoogleSettings?.EmbeddingsMaxConcurrentBatches,
-            enablePromptCache: d.GoogleSettings?.EnablePromptCache,
+            enablePromptCache: d.GoogleSettings?.EnablePromptCache ?? null,
         },
         huggingFaceSettings: {
             apiKey: d.HuggingFaceSettings?.ApiKey,
@@ -431,6 +433,10 @@ function mapAiFromSingleDto(
             embeddingsMaxConcurrentBatches: d.OllamaSettings?.EmbeddingsMaxConcurrentBatches,
             isSetTemperature: d.OllamaSettings?.Temperature != null,
             temperature: d.OllamaSettings?.Temperature ?? null,
+            apiKey: d.OllamaSettings?.ApiKey,
+            reasoningEffort: d.OllamaSettings?.ReasoningEffort,
+            chatApi: d.OllamaSettings?.ChatApi ?? null,
+            enablePromptCache: d.OllamaSettings?.EnablePromptCache ?? null,
         },
         embeddedSettings: {
             embeddingsMaxConcurrentBatches: d.EmbeddedSettings?.EmbeddingsMaxConcurrentBatches,
@@ -444,9 +450,10 @@ function mapAiFromSingleDto(
             reasoningEffort: d.OpenAiSettings?.ReasoningEffort,
             dimensions: d.OpenAiSettings?.Dimensions,
             embeddingsMaxConcurrentBatches: d.OpenAiSettings?.EmbeddingsMaxConcurrentBatches,
-            enablePromptCache: d.OpenAiSettings?.EnablePromptCache,
+            enablePromptCache: d.OpenAiSettings?.EnablePromptCache ?? null,
             isSetTemperature: d.OpenAiSettings?.Temperature != null,
             temperature: d.OpenAiSettings?.Temperature ?? null,
+            chatApi: d.OpenAiSettings?.ChatApi ?? null,
         },
         mistralAiSettings: {
             apiKey: d.MistralAiSettings?.ApiKey,
@@ -467,7 +474,7 @@ function mapAiFromSingleDto(
             endpoint: d.AnthropicSettings?.Endpoint,
             maxOutputTokens: d.AnthropicSettings?.MaxOutputTokens,
             reasoningEffort: d.AnthropicSettings?.ReasoningEffort,
-            enablePromptCache: d.AnthropicSettings?.EnablePromptCache,
+            enablePromptCache: d.AnthropicSettings?.EnablePromptCache ?? null,
             apiVersion: d.AnthropicSettings?.ApiVersion,
         },
     } satisfies AiConnection;

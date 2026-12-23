@@ -583,6 +583,9 @@ public partial class AbstractStaticIndexBase
     {
         var currentIndexingScope = CurrentIndexingScope.Current;
         currentIndexingScope.Index.IndexFieldsPersistence.SetEmbeddingsGenerationTaskIdentifier(fieldName, embeddingGeneratorTaskIdentifier);
+        if (currentIndexingScope.Index.IsLoadVectorPathConstant(fieldName))
+            currentIndexingScope.Index.IndexFieldsPersistence.AddEmbeddingsGenerationPath(fieldName, path);
+
         var embeddingDocument = LoadVectorDocument(embeddingSourceDocumentId, embeddingSourceDocumentCollection, out var embeddingDocumentId) as DynamicBlittableJson;
         
         // no related document

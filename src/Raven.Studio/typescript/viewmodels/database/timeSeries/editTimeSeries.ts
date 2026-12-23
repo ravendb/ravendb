@@ -254,7 +254,7 @@ class editTimeSeries extends viewModelBase {
             const valueColumns = columnNames
                 .map((name, idx) =>
                     new textColumn<Raven.Client.Documents.Session.TimeSeries.TimeSeriesEntry>(
-                        grid, x => x.Values[idx] ?? "n/a", name, "130px"));
+                        grid, x => x.Values[idx] ?? "n/a", generalUtils.escapeHtml(name), "130px"));
 
             const columns = [ check, editColumn, timestampColumn ];
 

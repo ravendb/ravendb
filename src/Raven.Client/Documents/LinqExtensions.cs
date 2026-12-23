@@ -174,7 +174,8 @@ namespace Raven.Client.Documents
             var expression = ConvertExpressionIfNecessary(source);
             source = source.Provider.CreateQuery<T>(Expression.Call(null, currentMethod, expression, Expression.Constant(facetSetupDocumentId)));
 
-            return new AggregationQuery<T>(source, ConvertExpressionIfNecessary, ConvertMethodIfNecessary, currentMethod);
+            Func<IQueryable<T>, FacetBase, IAggregationQuery<T>> aggregateBy = AggregateBy;
+            return new AggregationQuery<T>(source, ConvertExpressionIfNecessary, ConvertMethodIfNecessary, aggregateBy.Method);
         }
 
         /// <summary>

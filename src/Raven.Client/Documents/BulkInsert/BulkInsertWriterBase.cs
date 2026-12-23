@@ -30,6 +30,7 @@ internal abstract class BulkInsertWriterBase : IAsyncDisposable
     internal DateTime LastFlushToStream { get; private set; }
 
     private Stream _requestBodyStream;
+    private Stream _outputStream;
 
     internal readonly BulkInsertOperation.BulkInsertStreamExposerContent StreamExposer;
 
@@ -62,7 +63,6 @@ internal abstract class BulkInsertWriterBase : IAsyncDisposable
                         await _asyncWrite.ConfigureAwait(false);
 
                         await WriteToStreamAsync(_currentWriteStream, _requestBodyStream, _memoryBuffer).ConfigureAwait(false);
-                        await _requestBodyStream.FlushAsync(_token).ConfigureAwait(false);
 
                         // Must dispose the compression stream (e.g. GZipStream) to write
                         // final compression footer bytes. Without this, the compressed
@@ -74,8 +74,19 @@ internal abstract class BulkInsertWriterBase : IAsyncDisposable
                         // the compressor without closing the underlying HTTP stream.
                         // Without compression, _requestBodyStream IS the HTTP stream,
                         // and disposing it would cause an ObjectDisposedException.
+                        // We finalize the compression *before* flushing, so the closing ']' and the
+                        // footer reach the server together. Flushing ']' first lets the server
+                        // complete the request while we are still writing the footer (RavenDB-28216).
                         if (_isCompressionEnabled)
+                        {
+#if NETSTANDARD2_0
                             _requestBodyStream.Dispose();
+#else
+                            await _requestBodyStream.DisposeAsync().ConfigureAwait(false);
+#endif
+                        }
+
+                        await _outputStream.FlushAsync(_token).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -171,6 +182,7 @@ internal abstract class BulkInsertWriterBase : IAsyncDisposable
     public async Task EnsureStreamAsync(HttpCompressionAlgorithm compressionAlgorithm, CompressionLevel compressionLevel)
     {
         var stream = await StreamExposer.OutputStream.ConfigureAwait(false);
+        _outputStream = stream;
 
         if (compressionLevel != CompressionLevel.NoCompression)
         {

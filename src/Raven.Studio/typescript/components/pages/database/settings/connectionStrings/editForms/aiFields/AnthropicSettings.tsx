@@ -86,7 +86,7 @@ export default function AnthropicSettings({ isUsedByAnyTask }: { isUsedByAnyTask
         <>
             <div className="mb-2">
                 <FormLabel>
-                    API Key
+                    API key
                     <PopoverWithHoverWrapper message="The API key used to authenticate requests to Anthropic's Claude API.">
                         <Icon icon="info" color="info" id="apiKey" margin="ms-1" />
                     </PopoverWithHoverWrapper>

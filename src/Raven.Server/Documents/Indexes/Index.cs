@@ -654,6 +654,8 @@ namespace Raven.Server.Documents.Indexes
         public virtual bool HasBoostedFields => false;
         public virtual bool HasVectorFields => false;
 
+        public virtual bool IsLoadVectorPathConstant(string fieldName) => true;
+
         public virtual bool IsMultiMap => false;
 
         public virtual void ResetIsSideBySideAfterReplacement()
@@ -1549,6 +1551,10 @@ namespace Raven.Server.Documents.Indexes
 
         public long GetLastMappedEtagFor(string collection)
         {
+            // callers may pass the query's casing, the etag lookup is case sensitive
+            if (Collections.TryGetValue(collection, out var actualCollection))
+                collection = actualCollection;
+
             using (_contextPool.AllocateOperationContext(out TransactionOperationContext context))
             {
                 using (var tx = context.OpenReadTransaction())

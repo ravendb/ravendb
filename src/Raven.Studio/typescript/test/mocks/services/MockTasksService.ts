@@ -4,6 +4,7 @@ import OngoingTasksResult = Raven.Server.Web.System.OngoingTasksResult;
 import { TasksStubs } from "test/stubs/TasksStubs";
 import EtlTaskProgress = Raven.Server.Documents.ETL.Stats.EtlTaskProgress;
 import GetPeriodicBackupStatusOperationResult = Raven.Client.Documents.Operations.Backups.GetPeriodicBackupStatusOperationResult;
+import PeriodicBackupStatus = Raven.Client.Documents.Operations.Backups.PeriodicBackupStatus;
 import collectionsStats = require("models/database/documents/collectionsStats");
 import { DatabasesStubs } from "test/stubs/DatabasesStubs";
 import { SharedStubs } from "test/stubs/SharedStubs";
@@ -15,6 +16,7 @@ import TaskErrors = Raven.Server.Documents.TasksErrors.TaskErrors;
 import EtlTaskStats = Raven.Server.Documents.ETL.Stats.EtlTaskStats;
 import OngoingTaskPullReplicationAsHub = Raven.Client.Documents.Operations.OngoingTasks.OngoingTaskPullReplicationAsHub;
 import CdcTestResult = Raven.Client.Documents.Operations.CdcSink.Test.CdcTestResult;
+import BuildInfoWithResourceNames = Raven.Server.Smuggler.Migration.BuildInfoWithResourceNames;
 
 function handlerIdForLocation(handlerId: string, location: databaseLocationSpecifier) {
     return [handlerId, location.nodeTag, location.shardNumber].filter((x) => x != null).join("-");
@@ -80,6 +82,43 @@ export default class MockTasksService extends AutoMockService<TasksService> {
         );
     }
 
+    withImportCollectionFromCsv() {
+        this.mocks.getNextOperationId.mockResolvedValue(1234);
+
+        this.mocks.importCollectionFromCsv.mockImplementation(
+            async (
+                _db: unknown,
+                operationId: number,
+                _file: unknown,
+                _collectionName: unknown,
+                _csvConfig: unknown,
+                onUploadProgress: (percentComplete: number) => void
+            ) => {
+                onUploadProgress(100);
+                return { OperationId: operationId };
+            }
+        );
+    }
+
+    withMigrateRavenDb(opts?: {
+        buildInfo?: Partial<BuildInfoWithResourceNames>;
+        buildInfoError?: string;
+        serverUrls?: string[];
+    }) {
+        this.mocks.getMigratedServerUrls.mockResolvedValue({
+            List: opts?.serverUrls ?? ["http://raven-old-1:8080", "https://raven-old-2:8080"],
+        });
+
+        this.mocks.getRemoteServerBuildInfo.mockImplementation(async () => {
+            if (opts?.buildInfoError) {
+                throw mockJQueryError(opts.buildInfoError);
+            }
+            return { ...TasksStubs.remoteServerBuildInfo(), ...opts?.buildInfo };
+        });
+
+        this.mocks.migrateRavenDbDatabase.mockResolvedValue({ OperationId: 1234 });
+    }
+
     withGetTasksPerLocation(
         customize: (dto: OngoingTasksResult, location: databaseLocationSpecifier) => void,
         shouldThrow?: (location: databaseLocationSpecifier) => boolean
@@ -142,6 +181,10 @@ export default class MockTasksService extends AutoMockService<TasksService> {
 
     withGetManualBackup(dto?: MockedValue<GetPeriodicBackupStatusOperationResult>) {
         return this.mockResolvedValue(this.mocks.getManualBackup, dto, TasksStubs.getManualBackup());
+    }
+
+    withGetPeriodicBackupStatus(dto?: MockedValue<PeriodicBackupStatus[]>) {
+        return this.mockResolvedValue(this.mocks.getPeriodicBackupStatus, dto, [TasksStubs.getPeriodicBackupStatus()]);
     }
 
     withGetSubscriptionTaskInfo(
@@ -274,6 +317,49 @@ export default class MockTasksService extends AutoMockService<TasksService> {
         return this.mockResolvedValue(this.mocks.getBackupLocation, dto, TasksStubs.backupLocation());
     }
 
+    withPeriodicBackupServerLimits(dto?: MockedValue<periodicBackupServerLimitsResponse>) {
+        return this.mockResolvedValue(
+            this.mocks.getPeriodicBackupServerLimits,
+            dto,
+            TasksStubs.periodicBackupServerLimits()
+        );
+    }
+
+    withPeriodicBackupConfiguration(
+        dto?: MockedValue<Raven.Client.Documents.Operations.Backups.PeriodicBackupConfiguration>
+    ) {
+        return this.mockResolvedValue(
+            this.mocks.getPeriodicBackupConfiguration,
+            dto,
+            TasksStubs.periodicBackupConfiguration()
+        );
+    }
+
+    withThrowingPeriodicBackupConfiguration() {
+        this.mocks.getPeriodicBackupConfiguration.mockRejectedValue(mockJQueryError("Task not found"));
+    }
+
+    withSavePeriodicBackupConfiguration() {
+        return this.mockResolvedValue(this.mocks.savePeriodicBackupConfiguration, null, {
+            TaskId: 1,
+            RaftCommandIndex: 1,
+        });
+    }
+
+    withStartManualBackup() {
+        return this.mockResolvedValue(this.mocks.startManualBackup, null, { OperationId: 1, ResponsibleNode: "A" });
+    }
+
+    withCronExpressionOccurrence(
+        dto?: MockedValue<Raven.Server.Web.Studio.StudioTasksHandler.NextCronExpressionOccurrence>
+    ) {
+        return this.mockResolvedValue(
+            this.mocks.getCronExpressionOccurrence,
+            dto,
+            TasksStubs.cronExpressionOccurrence()
+        );
+    }
+
     withLocalFolderPathOptions(dto?: Raven.Server.Web.Studio.FolderPathOptions) {
         return this.mockResolvedValue(this.mocks.getLocalFolderPathOptions, dto, TasksStubs.localFolderPathOptions());
     }
@@ -284,6 +370,12 @@ export default class MockTasksService extends AutoMockService<TasksService> {
             dto,
             SharedStubs.aiConnectionTestSuccessResult()
         );
+    }
+
+    withJsonSchemaFromSampleObject(dto?: MockedValue<{ Result: string }>) {
+        return this.mockResolvedValue(this.mocks.getJsonSchemaFromSampleObject, dto, {
+            Result: TasksStubs.getJsonSchemaFromSampleObject(),
+        });
     }
 
     withTestGenAi() {

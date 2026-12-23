@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using FastTests;
 using Microsoft.AspNetCore.WebUtilities;
@@ -155,18 +156,22 @@ public class RavenDB_25381 : RavenTestBase
                 Assert.NotNull(res);
 
                 res.TryGet("TotalResults", out int totalResults);
-
-                Assert.Equal(2, totalResults);
-
                 res.TryGet("Results", out BlittableJsonReaderArray results);
 
-                var alert = (BlittableJsonReaderObject)results[0];
-                alert.TryGet("Id", out string alertId);
-                Assert.Equal("AlertRaised/Replication/Key", alertId);
+                var notifications = results
+                    .Cast<BlittableJsonReaderObject>()
+                    .Select(x =>
+                    {
+                        x.TryGet("Id", out string id);
+                        x.TryGet("Database", out string databaseName);
+                        return (Id: id, Database: databaseName);
+                    })
+                    .ToList();
 
-                var performanceHint = (BlittableJsonReaderObject)results[1];
-                performanceHint.TryGet("Id", out string performanceHintId);
-                Assert.Equal("PerformanceHint/Paging/source_1", performanceHintId);
+                Assert.Equal(totalResults, notifications.Count);
+                Assert.Contains(notifications, x => x.Id == "AlertRaised/Replication/Key" && x.Database == null);
+                Assert.Contains(notifications, x => x.Id == "PerformanceHint/Paging/source_1" && x.Database == null);
+                Assert.DoesNotContain(notifications, x => x.Database == database.Name);
             }
         }
     }

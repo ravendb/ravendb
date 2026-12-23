@@ -178,6 +178,12 @@ class storageReport extends shardViewModelBase {
         const preallocatedBuffers = this.mapPreAllocatedBuffers(report.PreAllocatedBuffers);
 
         d.internalChildren = [tables, trees, freeSpace, preallocatedBuffers];
+
+        if ((report.UnaccountedSpaceInBytes ?? 0) > 0) {
+            const other = new storageReportItem("Other", "other", false, report.UnaccountedSpaceInBytes, []);
+            other.description = "Used space that no table or tree owns, mostly internal storage structures";
+            d.internalChildren.push(other);
+        }
     }
 
     private mapPreAllocatedBuffers(buffersReport: Voron.Debugging.PreAllocatedBuffersReport): storageReportItem {
@@ -605,6 +611,7 @@ class storageReport extends shardViewModelBase {
                     this.node(nodeAfterLoad);
                     
                     this.draw(true, oldLocation);
+                    this.updateTooltips();
                 })
                 .always(() => requestExecution.markCompleted());
 
@@ -649,14 +656,17 @@ class storageReport extends shardViewModelBase {
         this.tooltip.transition()
             .duration(200)
             .style("opacity", 1);
-        let html = "<div class='tooltip-li'>Name: <div class='value'>" + d.name + "</div></div>";
+        let html = "<div class='tooltip-li'>Name: <div class='value'>" + generalUtils.escapeHtml(d.name) + "</div></div>";
         if (d.showType) {
-            html += "<div class='tooltip-li'>Type: <div class='value'>" + _.upperFirst(d.type) + "</div></div>";
+            html += "<div class='tooltip-li'>Type: <div class='value'>" + generalUtils.escapeHtml(_.upperFirst(d.type)) + "</div></div>";
         }
         if (this.shouldDisplayNumberOfEntries(d)) {
             html += "<div class='tooltip-li'>Entries: <div class='value'>" + d.numberOfEntries.toLocaleString() + "</div></div>";
         }
         html += "<div class='tooltip-li'>Size: <div class='value'>" + generalUtils.formatBytesToSize(d.size) + "</div></div>";
+        if (d.description) {
+            html += "<div class='tooltip-li description'>" + d.description + "</div>";
+        }
 
         this.tooltip.html(html);
         this.onMouseMove();
