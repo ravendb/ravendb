@@ -1572,6 +1572,25 @@ namespace SlowTests.Issues
             Assert.Equal(new[] { "orders/1" }, QueryIds<Order>(store, $"from Orders where {where}", ("a", 10), ("b", 20)));
         }
 
+        // RavenDB-28506: id() has no exact() field on an auto index, so an exact range over it queries id() itself
+        [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
+        [RavenData("exact(id() >= 'users/1' and id() <= 'users/5')", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("exact(id() between 'users/1' and 'users/5')", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("exact(id() >= $from and id() <= $to)", SearchEngineMode = RavenSearchEngineMode.All)]
+        public void ExactAroundAnIdRangeOnADynamicQuery(Options options, string where)
+        {
+            using var store = GetDocumentStore(options);
+            Store(store,
+                new User { Id = "users/1" },
+                new User { Id = "users/2" },
+                new User { Id = "users/3" },
+                new User { Id = "users/5" },
+                new User { Id = "users/7" });
+
+            Assert.Equal(new[] { "users/1", "users/2", "users/3", "users/5" },
+                QueryIds<User>(store, $"from Users where {where}", ("from", "users/1"), ("to", "users/5")));
+        }
+
         private static void Store(IDocumentStore store, params object[] documents)
         {
             using (var session = store.OpenSession())
