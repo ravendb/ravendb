@@ -33,9 +33,17 @@ namespace Raven.Server.ServerWide
 
         public const int ClusterEngineVersion = 42_000;
 
+        // RavenDB-28095: sharding BucketRanges are kept normalized (no zero-width entries) when applying
+        // DestinationMigrationConfirmCommand and DeleteDatabaseCommand. DestinationMigrationConfirmCommand requires this version,
+        // so during a rolling upgrade a leader on this version rejects it and resharding pauses until all nodes are upgraded.
+        public const int NormalizedBucketRangesVersion = 72_002;
+
         public static readonly int MyCommandsVersion;
 
         public int CurrentClusterMinimalVersion => _currentClusterMinimalVersion;
+
+        // Captured when such a command is created and serialized with it, so every node applies the Raft entry the same way
+        public bool CanUseNormalizedBucketRanges => CurrentClusterMinimalVersion >= NormalizedBucketRangesVersion;
         private int _currentClusterMinimalVersion;
         public event EventHandler<ClusterVersionChangeEventArgs> OnClusterVersionChange;
 
@@ -174,7 +182,7 @@ namespace Raven.Server.ServerWide
 
             [nameof(StartBucketMigrationCommand)] = 60_000,
             [nameof(SourceMigrationSendCompletedCommand)] = 60_000,
-            [nameof(DestinationMigrationConfirmCommand)] = 60_000,
+            [nameof(DestinationMigrationConfirmCommand)] = NormalizedBucketRangesVersion,
             [nameof(SourceMigrationCleanupCommand)] = 60_000,
             [nameof(PutShardedSubscriptionCommand)] = 60_000,
             [nameof(CreateNewShardCommand)] = 60_000,
