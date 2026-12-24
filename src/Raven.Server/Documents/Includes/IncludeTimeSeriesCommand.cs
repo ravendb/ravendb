@@ -61,6 +61,11 @@ namespace Raven.Server.Documents.Includes
                     // get all ts names
                     var timeSeriesNames = TimeSeriesHandlerProcessorForGetTimeSeriesStats.GetTimesSeriesNames(document);
 
+                    // a projection has no @timeseries in its metadata
+                    if (timeSeriesNames.Count == 0 && document.Flags.Contain(DocumentFlags.HasTimeSeries))
+                        timeSeriesNames = _context.DocumentDatabase.DocumentsStorage.TimeSeriesStorage.Stats
+                            .GetTimeSeriesNamesForDocumentOriginalCasing(_context, document.Id).ToList();
+
                     tsRanges = new HashSet<AbstractTimeSeriesRange>();
                     switch (firstTsRange)
                     {

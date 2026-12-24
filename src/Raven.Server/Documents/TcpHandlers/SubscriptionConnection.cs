@@ -359,7 +359,8 @@ namespace Raven.Server.Documents.TcpHandlers
                 Script = script,
                 Functions = q.DeclaredFunctions?.Values?.Select(x => x.FunctionText).ToArray() ?? Array.Empty<string>(),
                 Includes = includes?.ToArray(),
-                CounterIncludes = counterIncludes?.ToArray()
+                CounterIncludes = counterIncludes?.ToArray(),
+                TimeSeriesIncludes = timeSeriesIncludes
             };
         }
 
