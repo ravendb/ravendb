@@ -60,6 +60,13 @@ public class AiToolCallResult : IDynamicJson
 public class AiConversationMessage : IDynamicJson
 {
     /// <summary>
+    /// Identifies the message within its conversation, and orders it against the others.
+    /// Name it to rewind: the conversation goes back to the state this message was written into,
+    /// so this message and everything after it are discarded.
+    /// </summary>
+    public long Seq { get; set; }
+
+    /// <summary>
     /// The role of the message sender.
     /// </summary>
     public AiMessageRole Role { get; set; }
@@ -98,19 +105,29 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
+    /// Whether this message carries a point: the state the conversation stood at when it was asked.
+    /// Name its <see cref="Seq"/> to <c>RewindConversationAsync</c> or <c>ForkConversationAsync</c> to
+    /// come back to that state. Only a question of the user's carries one, and only in a conversation
+    /// created with <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/>.
+    /// </summary>
+    public bool HasPoint { get; set; }
+
+    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
     {
         return new DynamicJsonValue
         {
+            [nameof(Seq)] = Seq,
             [nameof(Role)] = Role.ToString(),
             [nameof(Content)] = Content,
             [nameof(Attachments)] = Attachments != null ? new DynamicJsonArray(Attachments) : null,
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId
+            [nameof(SubConversationId)] = SubConversationId,
+            [nameof(HasPoint)] = HasPoint
         };
     }
 }

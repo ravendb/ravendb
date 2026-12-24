@@ -1,0 +1,95 @@
+using System;
+using System.Net.Http;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Exceptions.Documents;
+using Raven.Client.Http;
+using Raven.Client.Json;
+using Raven.Client.Json.Serialization;
+using Raven.Client.Util;
+using Sparrow.Json;
+using Sparrow.Json.Parsing;
+
+namespace Raven.Client.Documents.Operations.AI.Agents;
+
+/// <inheritdoc cref="Raven.Client.Documents.AI.AiOperations.ForkConversationAsync"/>
+public class ForkConversationOperation : IMaintenanceOperation<AiForkConversationResult>
+{
+    private readonly string _sourceConversationId;
+    private readonly long _seq;
+    private readonly string _newConversationId;
+    private readonly string _expectedChangeVector;
+
+    public ForkConversationOperation(string sourceConversationId, long seq, string newConversationId = null, string expectedChangeVector = null)
+    {
+        ValidationMethods.AssertNotNullOrEmpty(sourceConversationId, nameof(sourceConversationId));
+        _sourceConversationId = sourceConversationId;
+        _seq = seq;
+        _newConversationId = newConversationId;
+        _expectedChangeVector = expectedChangeVector;
+    }
+
+    public RavenCommand<AiForkConversationResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+    {
+        return new ForkConversationCommand(_sourceConversationId, _seq, _newConversationId, _expectedChangeVector, conventions);
+    }
+
+    private sealed class ForkConversationCommand : RavenCommand<AiForkConversationResult>, IRaftCommand
+    {
+        private readonly string _sourceConversationId;
+        private readonly long _seq;
+        private readonly string _newConversationId;
+        private readonly string _expectedChangeVector;
+        private readonly DocumentConventions _conventions;
+
+        public ForkConversationCommand(string sourceConversationId, long seq, string newConversationId, string expectedChangeVector, DocumentConventions conventions)
+        {
+            _sourceConversationId = sourceConversationId;
+            _seq = seq;
+            _newConversationId = newConversationId;
+            _expectedChangeVector = expectedChangeVector;
+            _conventions = conventions;
+
+            if (_newConversationId?.EndsWith("|") == true)
+            {
+                _raftId = Guid.NewGuid().ToString();
+            }
+        }
+
+        public override bool IsReadRequest => false;
+
+        public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
+        {
+            url = $"{node.Url}/databases/{node.Database}/ai/agent/fork";
+
+            var body = new ForkConversationRequestBody
+            {
+                SourceConversationId = _sourceConversationId,
+                Seq = _seq,
+                NewConversationId = _newConversationId,
+                ExpectedChangeVector = _expectedChangeVector
+            }.ToJson();
+
+            var request = new HttpRequestMessage
+            {
+                Method = HttpMethod.Post,
+                Content = new BlittableJsonContent(async stream =>
+                {
+                    await ctx.WriteAsync(stream, ctx.ReadObject(body, "fork-conversation")).ConfigureAwait(false);
+                }, _conventions)
+            };
+
+            return request;
+        }
+
+        public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
+        {
+            if (response == null)
+                throw new DocumentDoesNotExistException(_sourceConversationId, "There is nothing to fork.");
+
+            Result = JsonDeserializationClient.AiForkConversationResult(response);
+        }
+
+        private string _raftId = string.Empty;
+        public string RaftUniqueRequestId => _raftId;
+    }
+}

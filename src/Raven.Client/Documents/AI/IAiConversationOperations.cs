@@ -329,10 +329,25 @@ public interface IAiConversationOperations
     string Id { get; }
 
     /// <summary>
-    /// The current RavenDB change vector for this conversation document,  
+    /// The current RavenDB change vector for this conversation document,
     /// used to detect concurrent modifications.
     /// </summary>
     string ChangeVector { get; }
+
+
+    /// <summary>
+    /// Takes this conversation back to the state the named message was written into: that message
+    /// and everything after it are discarded. The message is named by its
+    /// <see cref="AiConversationMessage.Seq"/>. The cached change vector baseline is updated from the result,
+    /// so a subsequent <see cref="RunAsync{TAnswer}"/> on this same instance does not report a
+    /// conflict against the version the rewind replaced.
+    /// </summary>
+    /// <param name="seq">The message to discard, and with it everything after.</param>
+    /// <param name="token">A <see cref="CancellationToken"/> used to cancel the operation.</param>
+    Task<AiForkConversationResult> RewindAsync(long seq, CancellationToken token = default);
+
+    /// <inheritdoc cref="RewindAsync"/>
+    AiForkConversationResult Rewind(long seq);
 
     /// <summary>
     /// Retrieves the list of action-tool requests  

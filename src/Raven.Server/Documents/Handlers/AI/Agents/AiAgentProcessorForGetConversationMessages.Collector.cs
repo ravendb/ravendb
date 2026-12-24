@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
+using Sparrow.Json.Parsing;
 
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
@@ -20,8 +24,16 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
     private sealed class Collector
     {
         private readonly DocumentsOperationContext _context;
+        private readonly DocumentDatabase _database;
         private readonly DocumentsStorage _storage;
         private readonly ConversationDocument _conversation;
+
+        private readonly Document _document;
+
+        /// <summary>The question named is the conversation's first: no revision holds that state, so the opening is cut out of the live document.</summary>
+        private readonly bool _rebuildTheOpening;
+
+        private readonly long? _seq;
         private readonly int _pageSize;
         private readonly AiConversationDetailLevel _detailLevel;
         private readonly bool _forward;
@@ -30,20 +42,144 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
+        private readonly HashSet<(long Number, int Hash)> _messagesSeen = new();
         private bool _hasMoreMessages;
 
-        public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
-            int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
+        private Collector(DocumentsOperationContext context, DocumentDatabase database, ConversationDocument conversation,
+            Document document, bool rebuildTheOpening, long? seq, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
         {
             _context = context;
-            _storage = storage;
+            _database = database;
+            _storage = database.DocumentsStorage;
             _conversation = conversation;
+            _document = document;
+            _rebuildTheOpening = rebuildTheOpening;
+            _seq = seq;
             _pageSize = pageSize;
             _detailLevel = detailLevel;
             _forward = after.HasValue;
             _after = after ?? DateTime.MinValue;
             _before = before ?? DateTime.MaxValue;
+        }
+
+        /// <summary>
+        /// Collects from the conversation as it stood when the question numbered <paramref name="seq"/> was
+        /// asked - from its live document when no question is named - or null when there is nothing to read
+        /// there. The point lives on the root, so <paramref name="pointInConversationId"/> names the
+        /// conversation holding the question, which is not <paramref name="conversationId"/> when a
+        /// sub-conversation is read.
+        /// </summary>
+        public static Collector ForTheConversationAt(DocumentsOperationContext context, DocumentDatabase database,
+            string conversationId, string pointInConversationId, long? seq, int pageSize, AiConversationDetailLevel detailLevel,
+            DateTime? before, DateTime? after)
+        {
+            var storage = database.DocumentsStorage;
+
+            Document document;
+            var rebuildTheOpening = false;
+            string pointTakenFrom = null;
+
+            if (seq.HasValue == false)
+            {
+                document = storage.Get(context, conversationId);
+            }
+            else
+            {
+                // not disposed: the opening path below reads on from it, and disposing one of two
+                // handles on the same document would release the decompressed buffer both share
+                var pointInDocument = storage.Get(context, pointInConversationId);
+                if (pointInDocument?.Data == null)
+                    return null;
+
+                var pointInConversation = ConversationDocument.ToDocument(pointInConversationId, pointInDocument.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+                var pointToken = ConversationPoints.TokenOf(context, storage, pointInConversation, seq.Value);
+
+                if (pointToken == string.Empty)
+                {
+                    // only the conversation's own live document holds its opening, so a sub-conversation
+                    // read at that point has nothing to show
+                    rebuildTheOpening = string.Equals(conversationId, pointInConversationId, StringComparison.OrdinalIgnoreCase);
+                    document = rebuildTheOpening ? pointInDocument : null;
+                }
+                else
+                {
+                    var point = SnapshotToken.Parse(pointToken);
+                    pointTakenFrom = point.ConversationId;
+                    document = TheSnapshotRevision(context, storage, point, pointInConversationId, conversationId, seq.Value);
+                }
+            }
+
+            if (document == null)
+                return null;
+
+            // the revision of an inherited point names the original's sub-conversations; a reader of
+            // the copy has to be told its own, the way the fork rewrites them when it restores
+            var content = pointTakenFrom == null
+                ? document.Data
+                : ForkConversationCommand.AdjustDocumentIds(context, document.Data, pointTakenFrom, pointInConversationId);
+
+            // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
+            // so we borrow the source array reference instead of paying for a full-array clone.
+            var conversation = ConversationDocument.ToDocument(conversationId, content, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+            if (rebuildTheOpening)
+                conversation.TakeBackToTheOpening(seq.Value);
+
+            return new Collector(context, database, conversation, document, rebuildTheOpening, seq, pageSize, detailLevel, before, after);
+        }
+
+        /// <summary>
+        /// The revision in the snapshot that becomes <paramref name="conversationId"/> once the point's own
+        /// conversation is mapped onto <paramref name="pointInConversationId"/>, or null. For an inherited
+        /// point the two differ, and the revision carries the id of the conversation the point was taken from.
+        /// </summary>
+        private static Document TheSnapshotRevision(DocumentsOperationContext context, DocumentsStorage storage,
+            SnapshotToken snapshot, string pointInConversationId, string conversationId, long seq)
+        {
+            for (var i = 0; i < snapshot.RevisionCount; i++)
+            {
+                var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, snapshot.GetRevisionKey(i));
+
+                // every key the point names stood when it was taken, so one that resolves to nothing
+                // says the revision went - not that the conversation asked for does not exist
+                if (revision == null)
+                {
+                    throw new BadRequestException(
+                        $"The point on message {seq} references a revision that no longer exists (key: '{snapshot.GetRevisionKey(i)}'). " +
+                        "The revision may have been purged by the revisions retention policy or by an explicit purge operation.");
+                }
+
+                // an inherited point names the revisions of the conversation it was taken from, under its ids
+                if (string.Equals(ForkConversationCommand.AdjustId(revision.Id.ToString(), snapshot.ConversationId, pointInConversationId), conversationId,
+                        StringComparison.OrdinalIgnoreCase))
+                    return revision;
+
+                revision.Dispose();
+            }
+
+            return null;
+        }
+
+        public ConversationDocument Conversation => _conversation;
+
+        /// <summary>Coming back to the opening takes the attachments with it, the way the rewind does.</summary>
+        public List<string> Attachments =>
+            _seq.HasValue == false
+                ? ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_database, _context, _conversation.Id)
+                : _rebuildTheOpening
+                    ? new List<string>()
+                    : TheAttachmentNamesIn(_document);
+
+        private static List<string> TheAttachmentNamesIn(Document document)
+        {
+            var names = new List<string>();
+            foreach (var attachment in AttachmentsStorage.GetAttachmentsFromDocumentMetadata(document.Data))
+            {
+                if (attachment.TryGet(nameof(AttachmentName.Name), out string name))
+                    names.Add(name);
+            }
+
+            return names;
         }
 
         public bool HasMoreMessages => _hasMoreMessages;
@@ -57,19 +193,26 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             // traversal, which all make "messages scanned" an unreliable proxy for "results produced".
             //
             // The sentinel is always the last-appended result (forward: the newest extra;
-            // backward: the oldest extra), so we trim it BEFORE the reverse below.
+            // backward: the oldest extra), so we trim it BEFORE the ordering below.
             if (_results.Count > _pageSize)
             {
                 _hasMoreMessages = true;
                 _results.RemoveAt(_results.Count - 1);
             }
 
-            // Forward traversal collects oldest→newest (already chronological).
-            // Backward traversal collects newest→oldest, so flip to match the DTO contract
-            // ("Messages in chronological order (oldest first)").
+            // The DTO contract is "messages in chronological order (oldest first)", and the order they
+            // were collected in does not give it: one document can hold both the oldest messages and
+            // the newest, because a summary keeps the conversation's opening where it was and writes
+            // the summary after the questions it replaced.
+            //
+            // Backwards collection runs newest first, so it is flipped before the ordering rather than
+            // after: a message written before this branch numbered them has nothing but the moment it
+            // was written, and two written in the same moment keep the order the conversation holds
+            // them in only while the ordering is stable.
             if (_forward == false)
                 _results.Reverse();
-            return _results;
+
+            return _results.OrderBy(message => message.Timestamp).ThenBy(message => message.Seq).ToList();
         }
 
         /// <summary>
@@ -239,22 +382,11 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private static (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
-        {
-            // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
-            // Add a hash of the serialized blittable message so identical messages dedup correctly,
-            // while distinct messages sharing the same timestamp do not collide.
-
-            msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-            var hash = msg.GetHashCode();
-            return (timestamp.Ticks, hash);
-        }
-
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            if (_seenMessageKeys.Add(CreateDeduplicationKey(msg)) == false) // already seen this message - skip
+            if (_messagesSeen.Add(KeyOf(msg)) == false) // already seen this message - skip
                 return;
 
             if (TryCollectToolResponse(msg))
@@ -283,6 +415,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 return;
 
             _results.Add(converted);
+        }
+
+        // a message written before this branch numbered them is identified the way it was then:
+        // the moment it was written and what it says
+        private static (long Number, int Hash) KeyOf(BlittableJsonReaderObject msg)
+        {
+            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq))
+                return (seq, 0);
+
+            msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+            return (writtenAt.Ticks, msg.GetHashCode());
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)
@@ -405,14 +548,21 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
+            msg.TryGet(ConversationDocument.SeqProperty, out long seq);
+
             var result = new AiConversationMessage
             {
+                Seq = seq,
                 Role = apiRole.Value,
                 Content = content,
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId
+                SubConversationId = subConversationId,
+
+                // the point written on the question when it was asked; its presence is the whole answer,
+                // and the token itself is the server's business
+                HasPoint = msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string _)
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

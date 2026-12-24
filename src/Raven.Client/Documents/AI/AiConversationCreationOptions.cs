@@ -26,6 +26,48 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? ExpirationInSec { get; set; }
     public int? MaxModelIterationsPerCall { get; set; }
 
+    /// <summary>
+    /// When set to <c>true</c>, every question the conversation is asked keeps the state it was asked
+    /// in - the conversation document and all its sub-conversations - so the conversation can be taken
+    /// back to it. A conversation created without it keeps no points and cannot be rewound at all.
+    ///
+    /// <para>
+    /// It is settled when the conversation is created and belongs to it from then on: a later turn
+    /// cannot start taking points halfway through, nor stop, and what it passes here is not read.
+    /// A copy keeps the setting of the conversation it was made from, so writing a copy over an
+    /// existing conversation brings the setting with it.
+    /// </para>
+    ///
+    /// <para>
+    /// It does not descend: a sub-conversation never takes points of its own, and is named as part of
+    /// its root's. A sub-conversation comes back when its root is taken back, not on its own.
+    /// </para>
+    ///
+    /// <para>
+    /// The point belongs to the question, and is taken before the model is asked: a turn the model
+    /// parks on a tool the caller has to run keeps it, and the call that finishes that turn adds
+    /// none of its own.
+    /// </para>
+    ///
+    /// <para>
+    /// The point is taken in the turn's own transaction, so a turn that is refused leaves none
+    /// behind.
+    /// </para>
+    ///
+    /// <para>
+    /// <strong>Important:</strong> a point names document revisions, and the only revisions that exist
+    /// are the ones the database's own configuration writes. Configure a <c>RevisionsConfiguration</c>
+    /// covering the <c>@conversations</c> collection, or only the conversation's first question keeps a
+    /// point - the opening, which no revision holds - and taking it back to any later question fails.
+    /// How far back it can be taken is the retention depth: <c>MinimumRevisionsToKeep</c> and
+    /// <c>MinimumRevisionAgeToKeep</c> decide when the revision a point names is evicted, and a rewind
+    /// takes a slot of its own, since the state it puts back has to be nameable too.
+    /// </para>
+    ///
+    /// Default is <c>false</c>.
+    /// </summary>
+    public bool SnapshotEachTurn { get; set; }
+
     public AiConversationCreationOptions()
     {
     }
@@ -64,6 +106,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

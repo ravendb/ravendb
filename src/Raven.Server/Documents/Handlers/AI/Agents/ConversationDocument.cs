@@ -33,6 +33,13 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public string Id;
 
     public DateTime LastMessageAt;
+
+    /// <summary>
+    /// Kept on the document rather than read off the live messages: trimming takes them from the
+    /// front and a summary replaces them outright, and a copy kept in history still carries the number.
+    /// </summary>
+    public long LastMessageSeq;
+
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
@@ -40,13 +47,19 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     public bool Debug;
 
+    /// <summary>
+    /// Settled when the conversation is created: a turn cannot start taking points halfway, nor stop.
+    /// </summary>
+    public bool SnapshotEachTurn;
+
     public HashSet<string> SubConversationIds = new (StringComparer.OrdinalIgnoreCase);
 
-    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, bool resetRemainingToolIterations, int maxModelIterationsPerCall)
+    /// <summary>
+    /// The agent's parameters that go to the model, the conversation's own among them. One the agent
+    /// declares to be sent and the conversation was not given is missing, and the conversation cannot run.
+    /// </summary>
+    private List<AiAgentParameter> TheParametersTheModelIsToldAbout(AiAgentConfiguration configuration)
     {
-        if (Messages.Count > 0)
-            throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
-
         List<AiAgentParameter> modelParameters = [];
         var configParams = configuration.Parameters ?? [];
 
@@ -78,17 +91,79 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             }
         }
 
+        return modelParameters;
+    }
 
+    /// <summary>
+    /// The system prompt as the agent reads now, with the description of the parameters the model is
+    /// told about. A conversation is given it when it is created and again when it is summarised, so
+    /// an agent whose prompt was edited reaches the conversations already under way.
+    /// </summary>
+    private string TheSystemPrompt(AiAgentConfiguration configuration, List<AiAgentParameter> modelParameters)
+    {
         var promptMessage = configuration.SystemPrompt;
         if (TryCreateParameterDescriptionMessage(modelParameters, out string message))
-        {
             promptMessage += "\n" + message;
+
+        return promptMessage;
+    }
+
+    /// <summary>
+    /// Rewrites what the conversation opens with from the agent as it reads now, keeping the numbers
+    /// and the dates those messages were given. The prompt says which parameters the model is told
+    /// about and the block below it says what they are, so they are rewritten together: an agent that
+    /// stops sending a parameter has to stop sending its value, not only its description.
+    /// </summary>
+    public void RefreshTheOpening(JsonOperationContext context, AiAgentConfiguration configuration)
+    {
+        if (Messages.Count == 0)
+            return;
+
+        var modelParameters = TheParametersTheModelIsToldAbout(configuration);
+
+        var systemPrompt = Messages[0];
+        systemPrompt.Modifications ??= new DynamicJsonValue(systemPrompt);
+        systemPrompt.Modifications[ChatCompletionClient.Constants.RequestFields.Content] = TheSystemPrompt(configuration, modelParameters);
+
+        Messages[0] = context.ReadObject(systemPrompt, "system/msg");
+
+        var theBlockOfParameters = Messages.Count > 1 && IsTheUsers(Messages[1]) && OpensTheConversation(Messages[1]) ? 1 : -1;
+
+        if (theBlockOfParameters < 0)
+        {
+            // a conversation that opened without a block does not grow one: the numbers and dates the
+            // opening was given are spent, and a block written now would carry the moment it was
+            // written - after everything the opening holds, and after the question a rewind to the
+            // conversation's first question brings back
+            return;
         }
+
+        if (modelParameters.Count == 0)
+        {
+            // nothing to tell the model any more: the block goes, and the gap it leaves in the numbers
+            // is the kind trimming leaves anyway
+            Messages.RemoveAt(theBlockOfParameters);
+            return;
+        }
+
+        var block = Messages[theBlockOfParameters];
+        block.Modifications ??= new DynamicJsonValue(block);
+        block.Modifications[ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters);
+
+        Messages[theBlockOfParameters] = context.ReadObject(block, "system/msg");
+    }
+
+    public void Initialize(JsonOperationContext context, AiAgentConfiguration configuration, int maxModelIterationsPerCall)
+    {
+        if (Messages.Count > 0)
+            throw new InvalidOperationException("conversation document is already initialized. Cannot re-initialize.");
+
+        var modelParameters = TheParametersTheModelIsToldAbout(configuration);
 
         AddMessage(context, context.ReadObject(new DynamicJsonValue
         {
             [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleSystemValue,
-            [ChatCompletionClient.Constants.RequestFields.Content] = promptMessage
+            [ChatCompletionClient.Constants.RequestFields.Content] = TheSystemPrompt(configuration, modelParameters)
         }, "system/msg"), usage: null);
 
         if (modelParameters.Count > 0)
@@ -96,12 +171,10 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             AddMessage(context, context.ReadObject(new DynamicJsonValue
             {
                 [ChatCompletionClient.Constants.RequestFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters)
+                [ChatCompletionClient.Constants.RequestFields.Content] = ParametersToString(modelParameters),
+                [OpeningProperty] = true
             }, "system/msg"), usage: null);
         }
-
-        if (resetRemainingToolIterations == false)
-            return;
 
         RemainingToolIterations = maxModelIterationsPerCall;
     }
@@ -177,6 +250,92 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Counts what the agent ran before the conversation was asked anything as part of its opening:
+    /// trimming leaves the opening alone, and a rewind to the first question comes back to it.
+    /// </summary>
+    public void TheOpeningGoesOnFrom(JsonOperationContext context, int index)
+    {
+        for (var i = index; i < Messages.Count; i++)
+        {
+            var message = Messages[i];
+            message.Modifications ??= new DynamicJsonValue(message);
+            message.Modifications[OpeningProperty] = true;
+
+            // written now rather than left pending: trimming reads the flag off the message, and it
+            // can run before the turn that adds these is written
+            Messages[i] = context.ReadObject(message, "opening/msg");
+        }
+    }
+
+    /// <summary>
+    /// The index after what the conversation opens with: its system prompt, the block describing the
+    /// parameters the model is told about, and whatever the agent ran before it was asked anything.
+    /// </summary>
+    public static int WhereTheOpeningEnds(MessagesList messages)
+    {
+        var afterTheOpening = messages.Count == 0 ? 0 : 1;
+        while (afterTheOpening < messages.Count && OpensTheConversation(messages[afterTheOpening]))
+            afterTheOpening++;
+
+        return afterTheOpening;
+    }
+
+    public void KeepOnlyTheOpening()
+    {
+        var afterTheOpening = WhereTheOpeningEnds(Messages);
+        Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
+    }
+
+    /// <summary>
+    /// Back to where the conversation's first question was asked, which is everything standing before
+    /// it: what the agent opens with, and whatever initial context it ran. The one state no revision
+    /// holds, which is why trimming is not allowed to take the opening away.
+    /// </summary>
+    public void TakeBackToTheOpening(long seq)
+    {
+        var afterTheOpening = 0;
+        while (afterTheOpening < Messages.Count &&
+               (Messages[afterTheOpening].TryGet(SeqProperty, out long messageSeq) == false || messageSeq < seq))
+        {
+            afterTheOpening++;
+        }
+
+        if (afterTheOpening == 0)
+        {
+            throw new BadRequestException(
+                $"Message {seq} is the first conversation '{Id}' holds, so nothing stands before it: what comes back " +
+                "at a conversation's first question is the opening it was created with, and there is none here.");
+        }
+
+        Messages.RemoveRange(afterTheOpening, Messages.Count - afterTheOpening);
+
+        // history documents are written by trimming, which happens inside a turn: at the opening the
+        // conversation had none, and leaving them named would read the cut messages back in
+        LinkedConversations.Clear();
+        OpenActionCalls.Clear();
+        SubConversationIds.Clear();
+        CurrentUsage = new AiUsage();
+
+        // nothing was asked of a model to arrive at the opening, and the conversation stands at the
+        // moment its last opening message was written - a reader is told what the state was, not what
+        // the conversation went on to spend
+        TotalUsage = new AiUsage();
+        if (Messages[^1].TryGet(DateProperty, out DateTime theOpeningEndedAt))
+            LastMessageAt = theOpeningEndedAt;
+    }
+
+    public static bool IsTheUsers(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) &&
+               role == ChatCompletionClient.Constants.RequestFields.RoleUserValue;
+    }
+
+    public static bool OpensTheConversation(BlittableJsonReaderObject message)
+    {
+        return message.TryGet(OpeningProperty, out bool opening) && opening;
+    }
+
     public void EnsureInitialized()
     {
         if (Messages.Count == 0)
@@ -234,6 +393,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(TotalUsage)] = TotalUsage.ToJson(),
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
+            [nameof(LastMessageSeq)] = LastMessageSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -244,10 +404,21 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (Debug)
             json[nameof(Debug)] = true;
 
+        if (SnapshotEachTurn)
+            json[nameof(SnapshotEachTurn)] = true;
+
         return json;
     }
 
     public const string DateProperty = "date";
+    public const string SeqProperty = "seq";
+
+    /// <summary>
+    /// On what the conversation opens with: the block of the agent's parameters, and whatever the
+    /// agent ran before it was asked anything. On the parameters block it is also what keeps a rewind
+    /// from taking it for a question, that being the one opening message of the user's role.
+    /// </summary>
+    public const string OpeningProperty = "opening";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -260,6 +431,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
         msg.Modifications ??= new DynamicJsonValue(msg);
         msg.Modifications[DateProperty] = currentDate;
+        msg.Modifications[SeqProperty] = ++LastMessageSeq;
         if (usage != null)
             msg.Modifications[UsageProperty] = usage.ToJson();
         if (isNoSchema)
@@ -284,6 +456,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             throw new ArgumentException($"Missing Open Tool Calls in '{id}' conversation document");
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
+        document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -292,6 +465,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             remainingToolIterations = maxModelIterationsPerCall;
 
         document.TryGet(nameof(Debug), out bool debug);
+        document.TryGet(nameof(SnapshotEachTurn), out bool snapshotEachTurn);
 
         var openTools = new Dictionary<string, AiAgentActionRequest>();
         foreach (var callId in openToolCalls.GetPropertyNames())
@@ -308,10 +482,12 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             TotalUsage = JsonDeserializationClient.AiUsage(usage),
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
+            LastMessageSeq = lastMessageSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,
-            Debug = debug
+            Debug = debug,
+            SnapshotEachTurn = snapshotEachTurn
         };
 
         if (document.TryGet(nameof(CurrentUsage), out BlittableJsonReaderObject currentUsageBlittable))
@@ -323,6 +499,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         {
             conversation.SubConversationIds = subConversationIds.Items.Select(m => ((LazyStringValue)m).ToString(CultureInfo.InvariantCulture)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
+
+        // Eagerly materialize messages to decouple from the original document's
+        // underlying memory, which may be backed by a read transaction that will be
+        // disposed before the messages are mutated (AddMessage, RemoveRange, etc.).
+        conversation.Messages.Materialize();
 
         return conversation;
     }
