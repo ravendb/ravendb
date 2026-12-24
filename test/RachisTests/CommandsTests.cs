@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using Raven.Client.ServerWide;
 using Raven.Client.Util;
 using Raven.Server.Rachis;
 using Raven.Server.ServerWide.Context;
@@ -73,6 +75,55 @@ namespace RachisTests
             Assert.True(await Task.WhenAny(waitForAllCommits, Task.Delay(LongWaitTime)) == waitForAllCommits, "didn't commit in time");
             var waitForNotificationsOnTasks = Task.WhenAll(tasks);
             Assert.True(await Task.WhenAny(waitForNotificationsOnTasks, Task.Delay(LongWaitTime)) == waitForNotificationsOnTasks, "Some commands didn't complete");
+        }
+
+        [RavenFact(RavenTestCategory.Cluster)]
+        public async Task Command_appended_while_leader_is_being_disposed_should_not_wait_forever()
+        {
+            var node = await CreateNetworkAndGetLeader(3);
+            var leader = node.CurrentLeader;
+
+            using var lockTaken = new ManualResetEventSlim();
+            using var releaseLock = new ManualResetEventSlim();
+
+            // Leader.Dispose starts only after it gets this lock, the same way it waits for RefreshAmbassadors
+            var holdDispose = Task.Factory.StartNew(() =>
+            {
+                lock (leader)
+                {
+                    lockTaken.Set();
+                    releaseLock.Wait(LongWaitTime);
+                }
+            }, TaskCreationOptions.LongRunning);
+            Assert.True(lockTaken.Wait(LongWaitTime));
+
+            // the leader loses the majority of the cluster and becomes a candidate, its term stays the same
+            var term = node.CurrentTerm;
+            DisconnectBiDirectionalFromNode(node);
+            Assert.True(await node.WaitForState(RachisState.Candidate, CancellationToken.None).WaitWithoutExceptionAsync(LongWaitTime));
+            Assert.Equal(term, node.CurrentTerm);
+            Assert.True(leader.Running);
+
+            var disposedInTheMiddle = false;
+            node.ForTestingPurposesOnly().ModifyTermBeforeRachisMergedCommandInsertToLeaderLog = (_, currentTerm) =>
+            {
+                // the command already saw that the leader is running, but it is not in the list of the waiting commands yet
+                releaseLock.Set();
+
+                // Dispose cancels this task right before it goes over the waiting commands
+                disposedInTheMiddle = SpinWait.SpinUntil(() => leader.WaitForNewEntries().IsCanceled, LongWaitTime);
+                Thread.Sleep(100);
+                return currentTerm;
+            };
+
+            // cluster transactions wait with an infinite timeout too
+            var command = leader.PutAsync(new TestCommand { Name = "test", Value = 1 }, Timeout.InfiniteTimeSpan);
+
+            var completed = await Task.WhenAny(command, Task.Delay(LongWaitTime)) == command;
+            Assert.True(disposedInTheMiddle, "The leader wasn't disposed while the command was appended");
+            Assert.True(completed, "The command is still waiting, although its leader is disposed");
+            await Assert.ThrowsAsync<NotLeadingException>(() => command);
+            await holdDispose;
         }
 
         [RavenFact(RavenTestCategory.ClusterTransactions)]
