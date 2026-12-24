@@ -62,6 +62,9 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     // a request that only carries a turn further takes no point: the question that started it has one
     private bool _theTurnTakesAPoint;
     private long? _thePointGoesOnMessage;
+
+    /// <summary>The tree as this request found it, before any sub-agent of this turn wrote its own.</summary>
+    private IReadOnlyDictionary<string, string> _whatTheTurnBeforeLeft;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -178,6 +181,12 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             // the turn writes back the conversation it read, so it is written against that version:
             // anything that commits while the model is answering is a conflict, not something to overwrite
             _document.ChangeVector = conversation.ChangeVector;
+
+            if (_theTurnTakesAPoint)
+            {
+                _whatTheTurnBeforeLeft = ThePointTheQuestionWasAskedAt.TheTreeAsTheTurnBeforeLeftIt(
+                    context, database.DocumentsStorage, _conversationId, conversation.Data);
+            }
         }
 
         if (_debugOverride.HasValue)
@@ -1064,7 +1073,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     protected virtual async Task<string> TryPersistAsync(JsonOperationContext context, List<BlittableJsonReaderObject> historyDocs)
     {
         var changeVectorLsv = context.GetLazyString(_document.ChangeVector);
-        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _thePointGoesOnMessage)
+        var cmd = new PutConversationCommand(_document, historyDocs, changeVectorLsv, _configuration, database, _thePointGoesOnMessage, _whatTheTurnBeforeLeft)
         {
             Attachments = _request.AttachmentCommands
         };

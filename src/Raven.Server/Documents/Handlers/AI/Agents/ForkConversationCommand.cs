@@ -107,26 +107,12 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         CleanupExistingSubConversations(context, targetId, targetId, new HashSet<string>(StringComparer.OrdinalIgnoreCase), restoredFromTheToken);
 
-        // what matters below is whether the document being written is the one whose revisions the
-        // point names, which is not the same as the request naming its own source
-        var thePointNamesTheTarget = string.Equals(targetId, source, StringComparison.OrdinalIgnoreCase);
-
-        // a copy cannot keep the keys it inherits - they name revisions of the source's documents -
-        // so it is given the keys of the revisions it is restored at, which means writing the
-        // sub-conversations before the conversation that has to record them
-        var theCopysRevisions = thePointNamesTheTarget ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (theCopysRevisions != null)
-            revisionDocs.Sort((first, second) => TheRootComesLast(first.OriginalId, second.OriginalId, source));
-
         for (int i = 0; i < revisionDocs.Count; i++)
         {
             var (originalId, data) = revisionDocs[i];
             var adjustedId = AdjustId(originalId, source, targetId);
             var adjustedData = AdjustDocumentIds(context, data, source, targetId);
             adjustedData = RefreshExpiration(context, adjustedData, _database.Time.GetUtcNow());
-
-            if (theCopysRevisions != null && string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase))
-                adjustedData = RecordingTheRevisions(context, adjustedData, theCopysRevisions);
 
             var adjustedIdLsv = context.GetLazyString(adjustedId);
 
@@ -135,36 +121,18 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, adjustedIdLsv);
             _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, adjustedIdLsv, adjustedData, out var hasAttachments);
 
-            // versioning this write would evict the oldest revision of the document being written,
-            // which can be the one the point names; writing anywhere else has nothing to lose
-            var nonPersistentFlags = thePointNamesTheTarget
-                ? NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation
-                : NonPersistentDocumentFlags.SkipSchemaValidation;
+            // this write is versioned like any other: the state it puts back is what the next
+            // question will be asked at, and only a revision of it can be named
+            _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
+                flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None,
+                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+        }
 
-            var putResult = _database.DocumentsStorage.Put(context, adjustedId, null, adjustedData,
-                flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None, nonPersistentFlags: nonPersistentFlags);
-
-            if (theCopysRevisions != null && string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase) == false)
-            {
-                // the state the copy is restored at is frozen here, where it stands alone: the write
-                // above makes no revision of a document that has none, and the copy's first point has
-                // nothing else to name - the keys it inherited are the original's
-                var restored = _database.DocumentsStorage.RevisionsStorage.ForceCreateRevision(context, adjustedId, out _);
-                var key = restored == null
-                    ? null
-                    : _database.DocumentsStorage.RevisionsStorage.GetRevisionTokenKey(context, restored.ChangeVector);
-
-                if (key != null)
-                    theCopysRevisions[adjustedId] = key;
-            }
-
-            if (string.Equals(originalId, source, StringComparison.OrdinalIgnoreCase))
-            {
-                // Re-read to get the final change vector (may have changed due to attachment copies)
-                var final = _database.DocumentsStorage.Get(context, adjustedId);
-                ResultConversationId = final.Id;
-                ResultChangeVector = final.ChangeVector;
-            }
+        // re-read for the final change vector: the attachments above move it
+        using (var final = _database.DocumentsStorage.Get(context, targetId))
+        {
+            ResultConversationId = final.Id;
+            ResultChangeVector = final.ChangeVector;
         }
 
         return revisionDocs.Count;
@@ -249,11 +217,15 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         var targetIdLsv = context.GetLazyString(targetId);
         _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, targetIdLsv);
 
-        var putResult = _database.DocumentsStorage.Put(context, targetId, null, data,
-            nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation | NonPersistentDocumentFlags.SkipRevisionCreation);
+        _database.DocumentsStorage.Put(context, targetId, null, data,
+            nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
-        ResultConversationId = putResult.Id;
-        ResultChangeVector = putResult.ChangeVector;
+        using (var final = _database.DocumentsStorage.Get(context, targetId))
+        {
+            ResultConversationId = final.Id;
+            ResultChangeVector = final.ChangeVector;
+        }
+
         return 1;
     }
 
@@ -422,24 +394,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         }
 
         return context.ReadObject(data, "adjusted-conversation");
-    }
-
-    /// <summary>The conversation is written last, so by now every sub-conversation it names has been restored.</summary>
-    private static int TheRootComesLast(string first, string second, string source)
-    {
-        var theFirstIsTheRoot = string.Equals(first, source, StringComparison.OrdinalIgnoreCase);
-        var theSecondIsTheRoot = string.Equals(second, source, StringComparison.OrdinalIgnoreCase);
-
-        return theFirstIsTheRoot == theSecondIsTheRoot ? 0 : theFirstIsTheRoot ? 1 : -1;
-    }
-
-    private static BlittableJsonReaderObject RecordingTheRevisions(DocumentsOperationContext context,
-        BlittableJsonReaderObject data, Dictionary<string, string> theCopysRevisions)
-    {
-        data.Modifications ??= new DynamicJsonValue(data);
-        data.Modifications[nameof(ConversationDocument.SubConversationRevisions)] = DynamicJsonValue.Convert(theCopysRevisions);
-
-        return context.ReadObject(data, "copied-conversation");
     }
 
     private static BlittableJsonReaderObject RefreshExpiration(DocumentsOperationContext context, BlittableJsonReaderObject data, DateTime now)

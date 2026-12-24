@@ -43,8 +43,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         [RavenFact(RavenTestCategory.Ai)]
         public async Task K9_WithARevisionsPolicy_TheTurnsTokenStillForks()
         {
-            // under a policy the snapshot force-creates nothing: its token names the policy's revision
-
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
@@ -267,8 +265,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     documentToTouch: "chats/1/sub1", agentValue: $"written by turn {turn}");
             }
 
-            // back to where turn 3's question was asked: the sub-conversation holds what turn 2 left,
-            // while the revisions of turns 3 and 4 stay in storage - a rewind makes none and removes none
+            // the revisions of turns 3 and 4 stay in storage - a rewind removes none of them
             await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"),
                 GetChangeVector(store, "chats/1"));
 
@@ -322,13 +319,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
-            // the conversation the caller read is deleted before the snapshot command runs
             DeleteDocument(store, "chats/1");
 
-            var cmd = new CreateConversationSnapshotCommand(database, "chats/1");
-            await database.TxMerger.Enqueue(cmd);
-
-            Assert.Equal(string.Empty, cmd.SnapshotToken);
+            Assert.Equal(string.Empty, await TakeASnapshotAsync(database, "chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -358,7 +351,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await AQuestionAskedWhereTheStateStandsAsync(store, database, "chats/1");
 
-            // the snapshot neither wrote to it nor gave it a history
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
             Assert.Equal(0, CountRevisions(store, "companies/1"));
 
@@ -389,7 +381,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K21_ARequestParkedOnAnOpenActionCall_TakesNoSnapshot()
+        public async Task K21_ARequestParkedOnAnOpenActionCall_TakesNoPoint()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -397,33 +389,32 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
             var points = PointsOf(store, "chats/1");
-            var revisions = CountRevisions(store, "chats/1");
+            Assert.Equal(string.Empty, Assert.Single(points));
 
             InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{\"query\":\"test\"}");
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
 
             // the conversation already held a call the user has to answer, so the request parked
-            // without a turn of its own: no revision, and still the one point turn 1 left
-            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+            // without a turn of its own
             Assert.Equal(points, PointsOf(store, "chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task K22_ATurnRefusedWhenItIsWritten_LeavesNoSnapshotBehind()
+        public async Task K22_ATurnRefusedWhenItIsWritten_LeavesNoPointBehind()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            var revisions = CountRevisions(store, "chats/1");
+            var points = PointsOf(store, "chats/1");
 
-            // the write is refused, so the turn reaches the end and is rolled back whole - under a
-            // snapshot taken before the turn its revision would have been committed and left behind
+            // the write is refused, so the turn reaches the end and is rolled back whole, the point
+            // it took along with it
             await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnWithConcurrentWriteAsync(
                 database, store, "chats/1", "turn 2", GetChangeVector(store, "chats/1"), snapshotEachTurn: true));
 
-            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+            Assert.Equal(points, PointsOf(store, "chats/1"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the failing turn left nothing behind");
         }
 

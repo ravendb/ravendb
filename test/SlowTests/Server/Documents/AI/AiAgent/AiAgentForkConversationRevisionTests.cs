@@ -128,7 +128,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task E6_ACopyPushedBackOntoItsOriginal_DoesNotVersionOverThePointItRestores()
+        public async Task E6_ACopyPushedBackOntoItsOriginal_LeavesBothAbleToComeBackPastTheFork()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -137,8 +137,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             {
                 Collections = new Dictionary<string, RevisionsCollectionConfiguration>
                 {
-                    // high enough that nothing is evicted: what is under test is whether a revision
-                    // is created at all, and an eviction would hide that in the count
+                    // high enough that nothing is evicted: an eviction here would break the inherited
+                    // point for a reason that has nothing to do with what is under test
                     [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
                     {
                         MinimumRevisionsToKeep = 10
@@ -159,15 +159,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var revisions = CountRevisions(store, "chats/1");
 
-            // the request names forked/1 as its source, but the document being written is chats/1 -
-            // the one whose revisions the point names, so this write must not version it
+            // the request names forked/1 as its source, but the document written is chats/1, and that
+            // write is versioned like any other: the state it puts back is what the next question of
+            // chats/1 will be asked at, and only a revision of it can be named
             await store.AI.ForkConversationAsync("forked/1", await TheLastQuestionAsync(store, "forked/1"), "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
 
-            Assert.Equal(revisions, CountRevisions(store, "chats/1"));
+            Assert.Equal(revisions + 1, CountRevisions(store, "chats/1"));
+
+            await RunTurnAsync(database, "chats/1", "turn 5", snapshotEachTurn: true);
+            var copyOfTheOriginal = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy-of-chats-1");
+            Assert.Equal("copy-of-chats-1", copyOfTheOriginal.ConversationId);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "copy-of-chats-1"), 1, "the original, back at what the push-back left it");
 
             // and the copy can still come back past the fork
             await store.AI.RewindConversationAsync("forked/1", questionOfTurnTwo, GetChangeVector(store, "forked/1"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the copy, back at the state turn 1 left");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task E7_AConversationInACollectionThatKeepsNoRevisions_KeepsNoPointsAndSaysSo()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // the shape a database has out of the box, which the test base otherwise replaces
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration()));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            Assert.Equal(0, CountRevisions(store, "chats/1"));
+
+            // the first question is the one exception - what stood before it is the opening, which no
+            // revision ever held - so it is the second that has nothing to name its state by
+            var questionOfTurnTwo = await SeqOfTheQuestionAsync(store, "chats/1", "turn 2");
+
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+                store.AI.RewindConversationAsync("chats/1", questionOfTurnTwo, GetChangeVector(store, "chats/1")));
+
+            Assert.Contains("kept no point", ex.Message);
         }
     }
 }

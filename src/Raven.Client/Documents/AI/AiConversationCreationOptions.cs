@@ -39,8 +39,8 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// It does not descend: a sub-conversation never takes points of its own, and is frozen as part
-    /// of its root's. A sub-conversation comes back when its root is taken back, not on its own.
+    /// It does not descend: a sub-conversation never takes points of its own, and is named as part of
+    /// its root's. A sub-conversation comes back when its root is taken back, not on its own.
     /// </para>
     ///
     /// <para>
@@ -55,12 +55,13 @@ public class AiConversationCreationOptions : IDynamicJson
     /// </para>
     ///
     /// <para>
-    /// <strong>Important:</strong> Snapshots are stored as document revisions. To control how many snapshots
-    /// are retained (and to prevent unbounded growth), configure a <c>RevisionsConfiguration</c> for the
-    /// <c>@conversations</c> collection with appropriate <c>MinimumRevisionsToKeep</c> or
-    /// <c>MinimumRevisionAgeToKeep</c> values. Without a revisions policy, snapshots accumulate indefinitely.
-    /// Once revisions are gone, the points that named them are gone with them, and taking the
-    /// conversation back to one of them fails.
+    /// <strong>Important:</strong> a point names document revisions, and the only revisions that exist
+    /// are the ones the database's own configuration writes. Configure a <c>RevisionsConfiguration</c>
+    /// covering the <c>@conversations</c> collection, or only the conversation's first question keeps a
+    /// point - the opening, which no revision holds - and taking it back to any later question fails.
+    /// How far back it can be taken is the retention depth: <c>MinimumRevisionsToKeep</c> and
+    /// <c>MinimumRevisionAgeToKeep</c> decide when the revision a point names is evicted, and a rewind
+    /// takes a slot of its own, since the state it puts back has to be nameable too.
     /// </para>
     ///
     /// Default is <c>false</c>.

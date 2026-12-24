@@ -190,7 +190,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task B14_ARewindUnderARevisionsPolicy_KeepsThePointItLandsOn()
+        public async Task B14_ARewindUnderARevisionsPolicy_CanBeAskedAgainFromWhereItLands()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -210,12 +210,21 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
 
+            var revisions = RevisionChangeVectors(store, "chats/1");
+            var theOldestPointStillNamed = revisions[^1];
+
             await store.AI.RewindConversationAsync("chats/1", await SeqOfTheQuestionAsync(store, "chats/1", "turn 3"), GetChangeVector(store, "chats/1"));
 
-            // naming the last question names the oldest point the restored state carries, so the rewind
-            // creating a revision of its own would have evicted exactly the one needed here
-            var again = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy/1");
-            Assert.Equal("copy/1", again.ConversationId);
+            // the rewind's write is versioned like any other, so the next question has a state to be
+            // asked at - and under a policy that keeps three, the restored state costs the oldest its place
+            Assert.Equal(revisions.Count, CountRevisions(store, "chats/1"));
+            Assert.DoesNotContain(theOldestPointStillNamed, RevisionChangeVectors(store, "chats/1"));
+
+            await RunTurnAsync(database, "chats/1", "turn 3 again", snapshotEachTurn: true);
+
+            var copy = await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "copy/1");
+            Assert.Equal("copy/1", copy.ConversationId);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "copy/1"), 2, "the copy stands where the rewind left the conversation");
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -263,8 +272,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 await session.SaveChangesAsync();
             }
 
-            // the snapshot was taken before the attachment existed, so the rewind has to drop it -
-            // and leave nothing in the document naming it
+            // the point names the state before the attachment was stored, so the rewind has to drop it
             await store.AI.ForkConversationAsync("chats/1", await TheLastQuestionAsync(store, "chats/1"), "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
 
             using (var session = store.OpenAsyncSession())
@@ -307,26 +315,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var copy = await GetDetailedMessagesAsync(store, "copy/1");
             Assert.DoesNotContain(copy.Messages, AQuestionOfTheUsers);
             Assert.DoesNotContain(copy.Messages, m => m.Content?.Contains("turn 1") == true);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task B18_ATurnThatTakesItsFirstSnapshot_ReportsTheVersionItWrote()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var agent = CreateTestAgent();
-            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
-            {
-                Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 2, MessagesLengthAfterTruncate = 1 },
-                History = new AiAgentHistoryConfiguration()
-            };
-
-            // taking the first snapshot writes the document again to add HasRevisions, so the version
-            // the turn reports is not the one its own put returned
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, agent: agent);
-
-            Assert.Equal(GetChangeVector(store, "chats/1"), LastReportedChangeVector);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -505,9 +493,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             copy.Remove("LastMessageAt");
             copy.Remove("LinkedConversations");
 
-            // a revision key names a revision of one document, so a copy's can never read as the
-            // original's; that the copy records its own is K31's to say
-            copy.Remove("SubConversationRevisions");
             if (copy["Messages"] is JArray messages)
             {
                 foreach (var message in messages.OfType<JObject>())
@@ -901,11 +886,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             Assert.True(HasOpenActionCalls(store, "chats/1"), "the model left a call for the user to answer");
 
-            // the point is taken when the question arrives, before the model is asked, so parking keeps it;
-            // nothing stood before the conversation, so it is the opening and there is no revision to show
+            // nothing stood before the conversation, so the point is empty: what it names is the opening
             Assert.Equal(string.Empty, Assert.Single(PointsOf(store, "chats/1")));
-            Assert.Equal(0, CountRevisions(store, "chats/1"));
-
         }
 
         [RavenFact(RavenTestCategory.Ai)]

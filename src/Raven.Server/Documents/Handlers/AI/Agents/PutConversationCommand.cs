@@ -23,13 +23,18 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         private readonly DocumentDatabase _database;
         private readonly AiAgentConfiguration _configuration;
         private readonly long? _thePointGoesOnMessage;
+        private readonly IReadOnlyDictionary<string, string> _whatTheTurnBeforeLeft;
 
         public MergedBatchCommand Attachments { get; set; }
 
         private const string AiAgentConversationHistoryIdPrefix = "ConversationHistory";
 
         /// <param name="thePointGoesOnMessage">The question this turn answers, or null when the turn takes no point.</param>
-        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage)
+        /// <param name="whatTheTurnBeforeLeft">
+        /// The change vector of every sub-conversation as the request read them, before anything of this
+        /// turn was written: the state the question being answered was asked at.
+        /// </param>
+        public PutConversationCommand(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage, IReadOnlyDictionary<string, string> whatTheTurnBeforeLeft = null)
         {
             _conversation = conversation;
             _historyDocs = history;
@@ -37,11 +42,12 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             _database = database;
             _configuration = configuration;
             _thePointGoesOnMessage = thePointGoesOnMessage;
+            _whatTheTurnBeforeLeft = whatTheTurnBeforeLeft;
         }
 
         protected override long ExecuteCmd(DocumentsOperationContext context)
         {
-            var writeAgainst = PutThePointOnTheQuestion(context, out var historyDocs);
+            PutThePointOnTheQuestion(context, out var historyDocs);
 
             if (historyDocs != null)
             {
@@ -56,12 +62,14 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             }
 
             _conversationDoc = _conversation.ToBlittable(context);
-            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, writeAgainst, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+            PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
             if (Attachments is not null)
             {
                 Attachments.ExecuteDirectly(context);
-                var d = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector); // Attachments will change the document change vector; re-read to return the final CV.
+
+                // writing them moves the document; the version reported to the caller is the one finally stored
+                var d = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);
                 PutResult.ChangeVector = d.Document.ChangeVector;
             }
 
@@ -69,59 +77,23 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
         }
 
         /// <summary>
-        /// Runs before anything of this turn is written, which is what makes the revision it takes the
-        /// state the turn's question was asked in.
+        /// Runs before anything of this turn is written, so the tree it names is the one the turn's
+        /// question was asked at: the conversation as it is still stored, and the sub-conversations as
+        /// the request found them.
         /// </summary>
         /// <param name="historyDocs">What to write as history: the documents given, or copies of them carrying the point.</param>
-        /// <returns>The version the turn must be written against, which making the revision moves.</returns>
-        private LazyStringValue PutThePointOnTheQuestion(DocumentsOperationContext context, out List<BlittableJsonReaderObject> historyDocs)
+        private void PutThePointOnTheQuestion(DocumentsOperationContext context, out List<BlittableJsonReaderObject> historyDocs)
         {
             historyDocs = _historyDocs;
 
-            // a request that carries the turn no further than its tool results asks no question, and
-            // stamps no point - but it writes the sub-conversations, so what it leaves has to be frozen
-            // all the same: that is the state the question after it will have been asked at
-            if (_conversation.SnapshotEachTurn == false)
-                return _expectedChangeVector;
+            // a request that carries the turn no further than its tool results asks no question and
+            // stamps no point
+            if (_conversation.SnapshotEachTurn == false || _thePointGoesOnMessage.HasValue == false)
+                return;
 
-            // the first revision of a document writes the document itself, so the version the turn was
-            // built on is compared here and not by the write below
-            VerifyTheConversationStandsWhereTheTurnLeftIt(context);
-
-            var snapshotCommand = new CreateConversationSnapshotCommand(_database, _conversation.Id,
-                [.. _conversation.SubConversationIds], TheRevisionsTheConversationCarries(context),
-                aQuestionIsWaitingForThePoint: _thePointGoesOnMessage.HasValue);
-
-            snapshotCommand.ExecuteDirectly(context);
-
-            _conversation.SubConversationRevisions = snapshotCommand.TheRevisionsThisRequestLeaves;
-
-            if (_thePointGoesOnMessage.HasValue && snapshotCommand.SnapshotToken != null)
-                historyDocs = PutThePointWhereTheQuestionIs(context, snapshotCommand.SnapshotToken);
-
-            return null;
-        }
-
-        /// <summary>
-        /// What the request before this one left, read from the conversation as it is stored: the turn
-        /// in hand has moved on from it, and this is the state its question was asked at.
-        /// </summary>
-        private Dictionary<string, string> TheRevisionsTheConversationCarries(DocumentsOperationContext context)
-        {
-            using var stored = _database.DocumentsStorage.Get(context, _conversation.Id);
-            if (stored?.Data == null ||
-                stored.Data.TryGet(nameof(ConversationDocument.SubConversationRevisions), out BlittableJsonReaderObject carried) == false ||
-                carried == null)
-                return null;
-
-            var revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var subId in carried.GetPropertyNames())
-            {
-                if (carried.TryGet(subId, out string key))
-                    revisions[subId] = key;
-            }
-
-            return revisions;
+            var point = ThePointTheQuestionWasAskedAt.Of(context, _database, _conversation.Id, _whatTheTurnBeforeLeft);
+            if (point != null)
+                historyDocs = PutThePointWhereTheQuestionIs(context, point);
         }
 
         /// <summary>
@@ -172,27 +144,6 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             return null;
         }
 
-        private void VerifyTheConversationStandsWhereTheTurnLeftIt(DocumentsOperationContext context)
-        {
-            if (_expectedChangeVector == null)
-                return;
-
-            var stored = _database.DocumentsStorage.GetDocumentOrTombstone(context, _conversation.Id, DocumentFields.ChangeVector);
-            var actual = stored.Document?.ChangeVector ?? stored.Tombstone?.ChangeVector ?? string.Empty;
-
-            // the same comparison Put makes: only the version part of a change vector decides
-            if (ChangeVector.CompareVersion(actual, _expectedChangeVector, context) == 0)
-                return;
-
-            throw new ConcurrencyException(
-                $"The conversation '{_conversation.Id}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
-            {
-                ExpectedChangeVector = _expectedChangeVector,
-                ActualChangeVector = actual,
-                Id = _conversation.Id
-            };
-        }
-
         private BlittableJsonReaderObject TheQuestionAmong(ConversationDocument.MessagesList messages)
         {
             for (int i = messages.Count - 1; i >= 0; i--)
@@ -218,7 +169,7 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
 
         public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)
         {
-            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage);
+            return new PutChatCommandDto(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage, _whatTheTurnBeforeLeft);
         }
 
         public class PutChatCommandDto : IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, PutConversationCommand>
@@ -229,8 +180,9 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             private DocumentDatabase _database;
             private AiAgentConfiguration _configuration;
             private readonly long? _thePointGoesOnMessage;
+            private readonly IReadOnlyDictionary<string, string> _whatTheTurnBeforeLeft;
 
-            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage)
+            public PutChatCommandDto(ConversationDocument conversation, List<BlittableJsonReaderObject> history, LazyStringValue changeVector, AiAgentConfiguration configuration, DocumentDatabase database, long? thePointGoesOnMessage, IReadOnlyDictionary<string, string> whatTheTurnBeforeLeft)
             {
                 _conversation = conversation;
                 _historyDocs = history;
@@ -238,11 +190,12 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
                 _database = database;
                 _configuration = configuration;
                 _thePointGoesOnMessage = thePointGoesOnMessage;
+                _whatTheTurnBeforeLeft = whatTheTurnBeforeLeft;
             }
 
             public PutConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
             {
-                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage);
+                return new PutConversationCommand(_conversation, _historyDocs, _expectedChangeVector, _configuration, _database, _thePointGoesOnMessage, _whatTheTurnBeforeLeft);
             }
         }
     }

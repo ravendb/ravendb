@@ -4,14 +4,17 @@ using System.Linq;
 using System.Net;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FastTests;
 using Newtonsoft.Json.Linq;
+using Raven.Client;
 using Raven.Client.Documents;
 using Raven.Client.Documents.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Documents.Operations.Revisions;
 using Raven.Server.Documents;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Raven.Server.ServerWide.Context;
@@ -26,6 +29,24 @@ namespace SlowTests.Server.Documents.AI.AiAgent
     {
         protected AiAgentForkConversationTestBase(ITestOutputHelper output) : base(output)
         {
+        }
+
+        /// <summary>
+        /// A point names revisions, and the only revisions there are now are the ones the database's
+        /// own configuration writes: a conversation in a collection that keeps none keeps no points.
+        /// </summary>
+        protected internal override DocumentStore GetDocumentStore(Options options = null, [CallerMemberName] string caller = null)
+        {
+            var keepingConversationRevisions = options == null ? new Options() : new Options(options);
+
+            keepingConversationRevisions.ModifyDatabaseRecord += record =>
+            {
+                record.Revisions ??= new RevisionsConfiguration();
+                record.Revisions.Collections ??= new Dictionary<string, RevisionsCollectionConfiguration>(StringComparer.OrdinalIgnoreCase);
+                record.Revisions.Collections[Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration();
+            };
+
+            return base.GetDocumentStore(keepingConversationRevisions, caller);
         }
 
         internal (string ConversationId, List<SnapshotRevisionEntry> Revisions) ParseToken(IDocumentStore store, string token)
@@ -122,9 +143,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        // what the last turn told the caller its version is
-        protected string LastReportedChangeVector;
-
         protected static AiAgentConfiguration CreateTestAgent()
         {
             return new AiAgentConfiguration("test-agent", "fake-connection",
@@ -195,9 +213,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     UserPrompt = prompt
                 }, changeVector: null, cancelPendingActionTools: cancelPendingActionTools);
 
-                var result = await handler.HandleRequestAsync(context, CancellationToken.None);
-                LastReportedChangeVector = handler.ReportedChangeVector;
-                return result;
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
             }
         }
 
@@ -484,15 +500,25 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
-        /// Makes a revision of the tree as it stands, without running a turn. The client API for this was
-        /// dropped - a turn with SnapshotEachTurn is how a point is taken - but a test that builds a state
-        /// by hand still needs a revision of exactly that state.
+        /// The token for the tree as it stands, without running a turn. The client API for this was
+        /// dropped - a turn with SnapshotEachTurn is how a point is taken - but a test that builds a
+        /// state by hand still needs to name exactly that state. The writes that built it made the
+        /// revisions, as they do for a turn.
         /// </summary>
-        protected static async Task<string> TakeASnapshotAsync(DocumentDatabase database, string conversationId)
+        protected static Task<string> TakeASnapshotAsync(DocumentDatabase database, string conversationId)
         {
-            var cmd = new CreateConversationSnapshotCommand(database, conversationId);
-            await database.TxMerger.Enqueue(cmd);
-            return cmd.SnapshotToken;
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            using (context.OpenReadTransaction())
+            {
+                using var stored = database.DocumentsStorage.Get(context, conversationId);
+
+                // a conversation that is no longer there is left to Of, which is what a turn would meet
+                var tree = stored?.Data == null
+                    ? null
+                    : ThePointTheQuestionWasAskedAt.TheTreeAsTheTurnBeforeLeftIt(context, database.DocumentsStorage, conversationId, stored.Data);
+
+                return Task.FromResult(ThePointTheQuestionWasAskedAt.Of(context, database, conversationId, tree));
+            }
         }
 
         /// <summary>
@@ -507,8 +533,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
         /// <summary>
         /// The last question the conversation was asked. A copy taken there holds every turn but the last,
-        /// which is as close as a conversation comes to being copied whole: the state after its last turn
-        /// is frozen only once the next question arrives.
+        /// which is as close as a conversation comes to being copied whole: no point names the state after
+        /// its last turn until the next question is asked.
         /// </summary>
         protected async Task<long> TheLastQuestionAsync(IDocumentStore store, string conversationId)
         {
@@ -517,7 +543,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>
-        /// Makes a revision of the tree as it stands and asks a question carrying that point, the way a turn does.
+        /// Asks a question carrying a point for the tree as it stands, the way a turn does.
         /// Returns the number to pass to a fork or a rewind.
         /// </summary>
         protected static async Task<long> AQuestionAskedWhereTheStateStandsAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
@@ -645,6 +671,15 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
             using var session = store.OpenSession();
             return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024).Count;
+        }
+
+        /// <summary>The versions a document's revisions hold, newest first.</summary>
+        protected List<string> RevisionChangeVectors(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024)
+                .Select(metadata => metadata.GetString(Constants.Documents.Metadata.ChangeVector))
+                .ToList();
         }
 
         protected bool HasOpenActionCalls(IDocumentStore store, string conversationId)

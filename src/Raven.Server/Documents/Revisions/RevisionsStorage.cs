@@ -2806,6 +2806,11 @@ namespace Raven.Server.Documents.Revisions
         /// </summary>
         internal string GetRevisionTokenKey(DocumentsOperationContext context, string changeVector)
         {
+            // VerifyKeyExists below dereferences the key tree, and nothing creates it until a revision
+            // is written: a database that has never written one would crash the read
+            if (context.Transaction.InnerTransaction.ReadTree(RevisionsSchema.Key.Name, isIndexTree: true) == null)
+                return null;
+
             var table = new Table(RevisionsSchema, context.Transaction.InnerTransaction);
             using (BuildRevisionKey(context, changeVector, out RevisionKey key, strict: false))
             {

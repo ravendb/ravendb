@@ -7,8 +7,8 @@ using Sparrow.Json;
 namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
-/// A point is a set of frozen revisions, named by a snapshot token written onto the question that was
-/// asked while the conversation stood there. Callers name the question instead, and this is where that
+/// A point is a set of revisions, named by a snapshot token written onto the question that was asked
+/// while the conversation stood there. Callers name the question instead, and this is where that
 /// becomes a point.
 /// </summary>
 internal static class ConversationPoints
