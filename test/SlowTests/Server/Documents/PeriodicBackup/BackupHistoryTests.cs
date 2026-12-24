@@ -1693,47 +1693,34 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldShowTheOnlyRunOfADatabaseInTheRangeWhenItIsAtTheEndOfTheRangeAndSortingByTaskNameOrDuration()
+    public async Task BackupHistory_ShouldShowTheRunsAndTheGroupsExactlyAtTheStartAndTheEndOfTheRangeInEverySort()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
 
         var to = DateTime.UtcNow.AddHours(-1);
-        var fullBackup = to.AddHours(-2);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup, durationInMs: 1_000);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, to, lastFullBackup: fullBackup, isFull: false, durationInMs: 100);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, to.AddMilliseconds(100), lastFullBackup: fullBackup, isFull: false, durationInMs: 100);
+        var from = to.AddHours(-2);
 
-        foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration })
+        foreach (var (taskId, fullBackup) in new[] { (1L, from), (2L, to), (3L, from.AddTicks(-1)), (4L, to.AddTicks(1)) })
+            await StoreHistoryEntryAsync(server, store.Database, taskId, fullBackup, lastFullBackup: fullBackup, durationInMs: taskId * 100);
+
+        var groupAtTheStart = $"{store.Database}/1/{from:O}/True/0";
+        var groupAtTheEnd = $"{store.Database}/2/{to:O}/True/0";
+        (DateTime From, DateTime To, string[] Groups, DateTime[] Runs)[] ranges =
+        [
+            (from, to, [groupAtTheEnd, groupAtTheStart], [from, to]),
+            (from, from.AddMinutes(30), [groupAtTheStart], [from]),
+            (to.AddMinutes(-30), to, [groupAtTheEnd], [to])
+        ];
+
+        foreach (var (rangeStart, rangeEnd, expectedGroups, expectedRuns) in ranges)
         {
-            foreach (var descending in new[] { true, false })
+            AssertEveryPageInEverySort(server, [store.Database], rangeStart, rangeEnd, expectedGroups, shouldAssertLoadedGroups: (_, _, _) => true);
+
+            foreach (var (sortBy, descending) in Enum.GetValues<BackupHistorySortBy>().SelectMany(sortBy => new[] { (sortBy, true), (sortBy, false) }))
             {
-                var query = new BackupHistoryQuery { From = to.AddMinutes(-30), To = to, GroupBy = BackupHistoryGroupBy.None, SortBy = sortBy, Descending = descending };
-                var run = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Runs);
-                Assert.Equal(to, run.CreatedAt);
-            }
-        }
-    }
-
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldShowTheOnlyRunOfADatabaseInTheRangeWhenItIsAtTheStartOfTheRangeAndSortingByTaskNameOrDuration()
-    {
-        using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
-        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
-
-        var from = DateTime.UtcNow.AddHours(-1);
-        var fullBackup = from.AddHours(-2);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, fullBackup, lastFullBackup: fullBackup, durationInMs: 1_000);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, from.AddMilliseconds(-100), lastFullBackup: fullBackup, isFull: false, durationInMs: 50);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, from, lastFullBackup: fullBackup, isFull: false, durationInMs: 100);
-
-        foreach (var sortBy in new[] { BackupHistorySortBy.TaskName, BackupHistorySortBy.Duration })
-        {
-            foreach (var descending in new[] { true, false })
-            {
-                var query = new BackupHistoryQuery { From = from, To = from.AddMinutes(30), GroupBy = BackupHistoryGroupBy.None, SortBy = sortBy, Descending = descending };
-                var run = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Runs);
-                Assert.Equal(from, run.CreatedAt);
+                var query = new BackupHistoryQuery { From = rangeStart, To = rangeEnd, GroupBy = BackupHistoryGroupBy.None, SortBy = sortBy, Descending = descending };
+                Assert.Equal(expectedRuns, ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Runs.Select(run => run.CreatedAt).Order());
             }
         }
     }
@@ -2077,7 +2064,7 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldSortAGroupWhoseFullBackupWasRemovedByTheTaskNameOfItsFirstRunInTheRange()
+    public async Task BackupHistory_ShouldSortAGroupWhoseFullBackupWasRemovedByTheTaskNameOfItsFirstMatchingRun()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
         using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
@@ -2086,51 +2073,66 @@ public class BackupHistoryTests : ClusterTestBase
         var removedFullBackup = now.AddDays(-35);
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup, lastFullBackup: removedFullBackup, taskName: "Before");
         await StoreHistoryEntryAsync(server, store.Database, taskId: 1, now.AddDays(-29), lastFullBackup: removedFullBackup, isFull: false, taskName: "Before");
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, now.AddDays(-28), lastFullBackup: removedFullBackup, isFull: false, taskName: "Zulu");
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, now.AddDays(-27), lastFullBackup: now.AddDays(-27), taskName: "Middle");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, now.AddDays(-28), lastFullBackup: removedFullBackup, isFull: false, error: "RavenDB-28481 failed incremental backup",
+            taskName: "Zulu");
+        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, now.AddDays(-27), lastFullBackup: null, error: "RavenDB-28481 failed full backup", taskName: "Middle");
 
         Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now));
 
-        foreach (var descending in new[] { true, false })
+        (DateTime? From, HashSet<BackupRunStatus> Statuses)[] filters = [(now.AddDays(-28.5), []), (null, [BackupRunStatus.Failed])];
+        foreach (var (from, statuses) in filters)
         {
-            var query = new BackupHistoryQuery { From = now.AddDays(-28.5), GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupHistorySortBy.TaskName, Descending = descending, PageSize = 1 };
-            var group = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Groups);
-            Assert.Equal(descending ? "Zulu" : "Middle", group.TaskName);
+            foreach (var descending in new[] { true, false })
+            {
+                var query = new BackupHistoryQuery
+                {
+                    From = from, Statuses = statuses, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupHistorySortBy.TaskName, Descending = descending, PageSize = 1
+                };
+                var group = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Groups);
+                Assert.Equal(descending ? "Zulu" : "Middle", group.TaskName);
+            }
         }
     }
 
-    [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldPageGroupsWhoseFullBackupWasRemovedAtTheSameTimeInTwoDatabasesInTheOrderOfEverySort()
+    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
+    public async Task BackupHistory_ShouldPageAndCountTheGroupsOfEveryDatabaseAndShardWhoseFullBackupWasRemovedInTheOrderOfEverySort()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
-        using var firstStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"a_{name}" });
-        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"b_{name}" });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"a_{name}" });
+        using var shardedStore = Sharding.GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"b_{name}" });
+
+        var record = await shardedStore.Maintenance.Server.SendAsync(new GetDatabaseRecordOperation(shardedStore.Database));
+        var shardNames = record.Sharding.Shards.Keys.OrderBy(shardNumber => shardNumber).Take(2).Select(shardNumber => ShardHelper.ToShardName(shardedStore.Database, shardNumber)).ToList();
 
         var now = DateTime.UtcNow;
         var removedFullBackup = now.AddDays(-35);
         var fullBackup = now.AddDays(-27);
-        string[] databaseNames = [secondStore.Database, firstStore.Database];
+        var nightlyFullBackup = now.AddDays(-26);
 
-        foreach (var databaseName in databaseNames)
+        foreach (var (databaseName, delay) in new[] { (shardNames[1], TimeSpan.FromMinutes(5)), (shardNames[0], TimeSpan.Zero), (store.Database, TimeSpan.Zero) })
         {
-            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, removedFullBackup, lastFullBackup: removedFullBackup, taskName: "Weekly");
-            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, now.AddDays(-29), lastFullBackup: removedFullBackup, isFull: false, taskName: "Weekly");
-            await StoreHistoryEntryAsync(server, databaseName, taskId: 2, fullBackup, lastFullBackup: fullBackup, taskName: "Daily", durationInMs: 1_000);
+            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, removedFullBackup + delay, lastFullBackup: removedFullBackup + delay, taskName: "Weekly");
+            await StoreHistoryEntryAsync(server, databaseName, taskId: 1, now.AddDays(-29) + delay, lastFullBackup: removedFullBackup + delay, isFull: false, taskName: "Weekly");
+            await StoreHistoryEntryAsync(server, databaseName, taskId: 2, fullBackup + delay, lastFullBackup: fullBackup + delay, taskName: "Daily", durationInMs: 1_000);
         }
 
-        var nightlyFullBackup = now.AddDays(-26);
-        await StoreHistoryEntryAsync(server, secondStore.Database, taskId: 3, nightlyFullBackup, lastFullBackup: nightlyFullBackup, taskName: "Nightly", durationInMs: 500);
+        await StoreHistoryEntryAsync(server, shardNames[0], taskId: 3, nightlyFullBackup, lastFullBackup: nightlyFullBackup, taskName: "Nightly", durationInMs: 500);
 
-        Assert.Equal(2, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now));
+        Assert.Equal(3, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now));
 
-        AssertEveryPageInEverySort(server, databaseNames, from: now.AddDays(-30), to: null,
-        [
-            $"{secondStore.Database}/3/{nightlyFullBackup:O}/True/0",
-            $"{firstStore.Database}/2/{fullBackup:O}/True/0",
-            $"{secondStore.Database}/2/{fullBackup:O}/True/0",
-            $"{firstStore.Database}/1/{removedFullBackup:O}/False/1",
-            $"{secondStore.Database}/1/{removedFullBackup:O}/False/1"
-        ]);
+        foreach (var from in new DateTime?[] { null, now.AddDays(-30) })
+        {
+            AssertEveryPageInEverySort(server, [shardedStore.Database, store.Database], from, to: null,
+            [
+                $"{shardedStore.Database}/3/{nightlyFullBackup:O}/True/0",
+                $"{shardedStore.Database}/2/{fullBackup.AddMinutes(5):O}/True/0",
+                $"{store.Database}/2/{fullBackup:O}/True/0",
+                $"{shardedStore.Database}/2/{fullBackup:O}/True/0",
+                $"{shardedStore.Database}/1/{removedFullBackup.AddMinutes(5):O}/False/1",
+                $"{store.Database}/1/{removedFullBackup:O}/False/1",
+                $"{shardedStore.Database}/1/{removedFullBackup:O}/False/1"
+            ]);
+        }
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
@@ -4453,8 +4455,10 @@ public class BackupHistoryTests : ClusterTestBase
         Assert.Equal(expectTotal ? items : -1, GetLong(await GetHistoryJsonAsync(context, store, databases, query), "TotalResults"));
     }
 
+    private delegate bool ShouldAssertLoadedGroups(BackupHistorySortBy sortBy, int start, bool countTotal);
+
     private static void AssertEveryPageInEverySort(RavenServer server, string[] databaseNames, DateTime? from, DateTime? to, string[] expectedGroups,
-        Func<BackupHistorySortBy, int, bool, bool> shouldAssertLoadedGroups = null)
+        ShouldAssertLoadedGroups shouldAssertLoadedGroups = null)
     {
         Assert.Equal(expectedGroups, ReadHistoryPage(server, databaseNames, allDatabases: false, new BackupHistoryQuery { From = from, To = to }).History.Groups.Select(DescribeGroup));
 
