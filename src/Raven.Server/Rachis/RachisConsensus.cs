@@ -459,6 +459,21 @@ namespace Raven.Server.Rachis
             return false;
         }
 
+        public async Task<int> WaitForClusterVersionAsync(CancellationToken token)
+        {
+            try
+            {
+                await CommandsVersionManager.ClusterVersionReceived.WaitAsync(OperationTimeout, token);
+            }
+            catch (TimeoutException e)
+            {
+                throw new TimeoutException($"Node {Tag} doesn't know the version of the cluster because there is no leader, " +
+                                           $"and we timed out waiting for one after {OperationTimeout}", e);
+            }
+
+            return CommandsVersionManager.CurrentClusterMinimalVersion;
+        }
+
         public async Task WaitForLeaderChange(CancellationToken token) => await WaitForLeaderChange(LeaderTag, token);
 
         public async Task<string> WaitForLeaderChange(string leader, CancellationToken token)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Raven.Server.Integrations.PostgreSQL.Commands;
 using Raven.Server.ServerWide.Commands;
 using Raven.Server.ServerWide.Commands.Analyzers;
@@ -33,6 +34,10 @@ namespace Raven.Server.ServerWide
 
         public int CurrentClusterMinimalVersion => _currentClusterMinimalVersion;
         private int _currentClusterMinimalVersion;
+
+        public Task ClusterVersionReceived => _clusterVersionReceived.Task;
+        private readonly TaskCompletionSource _clusterVersionReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public event EventHandler<ClusterVersionChangeEventArgs> OnClusterVersionChange;
 
 
@@ -225,6 +230,8 @@ namespace Raven.Server.ServerWide
                     break;
                 Interlocked.CompareExchange(ref _currentClusterMinimalVersion, version, currentVersion);
             }
+
+            _clusterVersionReceived.TrySetResult();
 
             if (previousVersion == version)
                 return;

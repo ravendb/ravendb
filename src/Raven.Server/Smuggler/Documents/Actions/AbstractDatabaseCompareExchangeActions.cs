@@ -136,8 +136,8 @@ namespace Raven.Server.Smuggler.Documents.Actions
                 var parsedCommands = _clusterTransactionCommands.GetArraySegment();
 
                 var raftRequestId = RaftIdGenerator.NewId();
-                var options = new ClusterTransactionCommand.ClusterTransactionOptions(taskId: raftRequestId, disableAtomicDocumentWrites: false,
-                    _serverStore.Engine.CommandsVersionManager.CurrentClusterMinimalVersion);
+                var clusterMinVersion = await _serverStore.Engine.WaitForClusterVersionAsync(_token);
+                var options = new ClusterTransactionCommand.ClusterTransactionOptions(taskId: raftRequestId, disableAtomicDocumentWrites: false, clusterMinVersion);
 
                 var clusterTransactionCommand = CreateClusterTransactionCommand(_databaseName, _identityPartsSeparator, parsedCommands, options, raftRequestId);
                 clusterTransactionCommand.FromBackup = true;
