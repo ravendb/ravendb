@@ -198,6 +198,9 @@ public static class QueryBuilderHelper
         if (IsComparedAsDoubles(first) || IsComparedAsDoubles(second))
             return null;
 
+        if (HasOpenUpperEnd(first) || HasOpenUpperEnd(second))
+            return null;
+
         var (firstLower, firstUpper) = Sides(first);
         var (secondLower, secondUpper) = Sides(second);
 
@@ -225,6 +228,11 @@ public static class QueryBuilderHelper
             var (_, minType) = GetValue(query, metadata, parameters, pair.Min);
             var (_, maxType) = GetValue(query, metadata, parameters, pair.Max);
             return IsLongAndDouble(minType, maxType);
+        }
+
+        bool HasOpenUpperEnd(QueryExpression expression)
+        {
+            return expression is BetweenExpression pair && GetValue(query, metadata, parameters, pair.Max).Type == ValueTokenType.Null;
         }
 
         bool TryTightenSide(BinaryExpression a, BinaryExpression b, out BinaryExpression side)
