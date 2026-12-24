@@ -21,6 +21,7 @@ namespace Raven.Server.Documents.CdcSink.Schema
         internal const string MicrosoftDataSqlClientFactory = "Microsoft.Data.SqlClient";
         internal const string MySqlDataFactory = "MySql.Data.MySqlClient";
         internal const string MySqlConnectorFactory = "MySqlConnector.MySqlConnectorFactory";
+        internal const string OracleFactory = "Oracle.ManagedDataAccess.Client";
 
         public abstract Task<CdcSinkSourceSchema> DiscoverAsync(string connectionString, string[] schemas, CancellationToken ct);
 
@@ -36,6 +37,7 @@ namespace Raven.Server.Documents.CdcSink.Schema
                 NpgsqlFactory => new PostgresCdcSinkSchemaDiscovery(),
                 MicrosoftDataSqlClientFactory => new SqlServerCdcSinkSchemaDiscovery(),
                 MySqlDataFactory or MySqlConnectorFactory => new MySqlCdcSinkSchemaDiscovery(),
+                OracleFactory => new OracleCdcSinkSchemaDiscovery(),
                 _ => throw new InvalidOperationException(UnsupportedProviderMessage(factoryName)),
             };
         }
@@ -43,14 +45,15 @@ namespace Raven.Server.Documents.CdcSink.Schema
         /// <summary>
         /// True if the CDC sink subsystem (verify / schema / test / runtime) supports the given
         /// ADO.NET factory name. <see cref="DatabaseDriverDispatcher.GetProviderFromFactoryName"/>
-        /// accepts a wider set (including Oracle) because the SQL Migration feature supports it,
+        /// accepts a wider set (including System.Data.SqlClient) because the SQL Migration feature supports it,
         /// but CDC does not — so the CDC admin endpoints must gate on this narrower list.
         /// </summary>
         public static bool IsSupportedFactoryName(string factoryName)
         {
             return factoryName is NpgsqlFactory
                 or MicrosoftDataSqlClientFactory
-                or MySqlDataFactory or MySqlConnectorFactory;
+                or MySqlDataFactory or MySqlConnectorFactory
+                or OracleFactory;
         }
 
         /// <summary>
@@ -65,6 +68,7 @@ namespace Raven.Server.Documents.CdcSink.Schema
             $"CDC sink does not support provider '{factoryName}'. " +
             $"Supported providers: {NpgsqlFactory} (PostgreSQL), " +
             $"{MicrosoftDataSqlClientFactory} (SQL Server), " +
-            $"{MySqlDataFactory} / {MySqlConnectorFactory} (MySQL/MariaDB).";
+            $"{MySqlDataFactory} / {MySqlConnectorFactory} (MySQL/MariaDB), " +
+            $"{OracleFactory} (Oracle).";
     }
 }

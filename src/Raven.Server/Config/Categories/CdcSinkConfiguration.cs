@@ -39,7 +39,13 @@ namespace Raven.Server.Config.Categories
         [ConfigurationEntry("CdcSink.SqlServer.PollIntervalInSec", ConfigurationEntryScope.ServerWideOrPerDatabase)]
         public TimeSetting PollInterval { get; protected set; }
 
-        [Description("Timeout (in seconds) for the PostgreSQL replication connection. Controls both the server-side wal_sender_timeout (keepalives arrive at roughly half this interval) and the client-side WalReceiverTimeout. Lower values detect dead connections faster but increase keepalive traffic. SQL Server and MySQL ignore this setting.")]
+        [Description("How frequently (in seconds) the Oracle CDC Sink reads new changes from the redo log with LogMiner. Lower values reduce latency but increase load on the source database: each read also goes over the last 10 seconds of changes again.")]
+        [DefaultValue(1)]
+        [TimeUnit(TimeUnit.Seconds)]
+        [ConfigurationEntry("CdcSink.Oracle.PollIntervalInSec", ConfigurationEntryScope.ServerWideOrPerDatabase)]
+        public TimeSetting OraclePollInterval { get; protected set; }
+
+        [Description("Timeout (in seconds) for the PostgreSQL replication connection. Controls both the server-side wal_sender_timeout (keepalives arrive at roughly half this interval) and the client-side WalReceiverTimeout. Lower values detect dead connections faster but increase keepalive traffic. SQL Server, MySQL and Oracle ignore this setting.")]
         [DefaultValue(10)]
         [TimeUnit(TimeUnit.Seconds)]
         [ConfigurationEntry("CdcSink.Postgres.ReplicationTimeoutInSec", ConfigurationEntryScope.ServerWideOrPerDatabase)]

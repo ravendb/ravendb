@@ -21,5 +21,11 @@ namespace Raven.Server.SqlMigration
         public string[] ColumnNames { get; init; }
 
         public List<object[]> Rows { get; init; }
+
+        /// <summary>
+        /// Columns with a value that could not be read, with the reason. Such a value is null in <see cref="Rows"/>. Null for a
+        /// source whose fetch fails on such a value instead.
+        /// </summary>
+        public Dictionary<string, string> UnreadableColumns { get; init; }
     }
 }

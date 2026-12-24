@@ -11,6 +11,7 @@ const CONNECTION_STRING_PLACEHOLDER_BY_PROVIDER: Record<Provider, string> = {
     Npgsql: "e.g. Host=localhost;Port=5432;Database=my_db;Username=admin;Password=pass",
     SqlClient: "e.g. Server=localhost,1433;Database=my_db;User ID=sa;Password=pass",
     MySqlConnectorFactory: "e.g. Server=localhost;Port=3306;Database=my_db;User ID=admin;Password=pass",
+    OracleClient: "e.g. Data Source=localhost:1521/ORCLPDB1;User Id=C##RAVEN_CDC;Password=pass",
 };
 
 const SSL_OPTIONS: FormToggleGroupOption<SslMode>[] = [
@@ -19,7 +20,7 @@ const SSL_OPTIONS: FormToggleGroupOption<SslMode>[] = [
     { value: "disable", label: "Disable" },
 ];
 
-const SSL_DEFAULT_DESCRIPTION_BY_PROVIDER: Record<Provider, string> = {
+const SSL_DEFAULT_DESCRIPTION_BY_PROVIDER: Record<Exclude<Provider, "OracleClient">, string> = {
     Npgsql: "Driver default tries SSL first and falls back to an unencrypted connection.",
     SqlClient: "Driver default requires an encrypted connection.",
     MySqlConnectorFactory: "Driver default tries SSL first and falls back to an unencrypted connection.",
@@ -53,6 +54,7 @@ export function ConnectionEditor({ isDisabled }: { isDisabled: boolean }) {
 function ConnectionFieldsEditor({ isDisabled }: { isDisabled: boolean }) {
     const { control } = useFormContext<AppFormData>();
     const provider = useWatch({ control, name: "externalConnection.provider" });
+    const isOracle = provider === "OracleClient";
 
     return (
         <>
@@ -78,7 +80,8 @@ function ConnectionFieldsEditor({ isDisabled }: { isDisabled: boolean }) {
                     control={control}
                     name="externalConnection.fields.username"
                     label="Username"
-                    placeholder="e.g. admin"
+                    placeholder={isOracle ? "e.g. C##RAVEN_CDC" : "e.g. admin"}
+                    description={isOracle ? "A common (C##) user with the LogMiner permissions." : undefined}
                     disabled={isDisabled}
                 />
                 <FormInput
@@ -92,19 +95,25 @@ function ConnectionFieldsEditor({ isDisabled }: { isDisabled: boolean }) {
             <FormInput
                 control={control}
                 name="externalConnection.fields.database"
-                label="Database"
-                placeholder="e.g. acme_shop"
+                label={isOracle ? "Service name" : "Database"}
+                placeholder={isOracle ? "e.g. ORCLPDB1" : "e.g. acme_shop"}
+                description={
+                    isOracle ? "The service of the pluggable database (PDB) that holds your tables." : undefined
+                }
                 disabled={isDisabled}
             />
-            <FormToggleGroup
-                control={control}
-                name="externalConnection.fields.ssl"
-                label="SSL/TLS"
-                options={SSL_OPTIONS}
-                canDeselect={false}
-                description={provider ? SSL_DEFAULT_DESCRIPTION_BY_PROVIDER[provider] : undefined}
-                disabled={isDisabled}
-            />
+            {/* Oracle encrypts through a tcps:// address and a wallet set up outside the connection string. */}
+            {!isOracle && (
+                <FormToggleGroup
+                    control={control}
+                    name="externalConnection.fields.ssl"
+                    label="SSL/TLS"
+                    options={SSL_OPTIONS}
+                    canDeselect={false}
+                    description={provider ? SSL_DEFAULT_DESCRIPTION_BY_PROVIDER[provider] : undefined}
+                    disabled={isDisabled}
+                />
+            )}
         </>
     );
 }

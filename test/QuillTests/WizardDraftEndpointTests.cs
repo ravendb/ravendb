@@ -37,6 +37,20 @@ public class WizardDraftEndpointTests(ITestOutputHelper output, QuillCollectionH
         Assert.Null(draft.AppliedPlanVersions);
     }
 
+    /// The frontend sends Oracle as "OracleClient" and gets the same name back, as for the other three providers.
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task Draft_returns_OracleClient_for_an_Oracle_source()
+    {
+        var slug = NewSlug();
+
+        await Host.SetupConnectAsync(new ConnectRequest("OracleClient", "invalid"), slug: slug);
+
+        var draft = await Host.SetupDraftAsync(slug);
+
+        Assert.Equal("OracleClient", draft.Provider);
+        Assert.Equal("invalid", draft.ConnectionString);
+    }
+
     [RavenFact(RavenTestCategory.Quill)]
     public async Task Draft_for_an_unknown_slug_returns_404()
     {

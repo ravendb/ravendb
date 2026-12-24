@@ -7,7 +7,7 @@ export const DATA_SOURCE_OPTIONS: RadioCardOption<AppFormData["dataSource"]["sou
     {
         value: "external",
         label: "External database",
-        description: "Mirror data from PostgreSQL, SQL Server, or MySQL via Change Data Capture.",
+        description: "Mirror data from PostgreSQL, SQL Server, MySQL, or Oracle via Change Data Capture.",
         icon: <Database className="size-5" />,
     },
     {

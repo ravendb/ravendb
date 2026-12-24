@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { DEFAULT_PROVIDER, type Provider } from "@/pages/setup/add-app-wizard/connection-string";
-import { MySqlIcon, PostgreSqlIcon, SqlServerIcon } from "@/pages/setup/add-app-wizard/steps/connect/provider-icons";
+import {
+    MySqlIcon,
+    OracleIcon,
+    PostgreSqlIcon,
+    SqlServerIcon,
+} from "@/pages/setup/add-app-wizard/steps/connect/provider-icons";
 
 type ProviderOption = {
     value: Provider;
@@ -18,6 +23,11 @@ export const PROVIDER_OPTIONS: ProviderOption[] = [
         value: "SqlClient",
         label: "SQL Server",
         icon: <SqlServerIcon className="size-5 shrink-0" />,
+    },
+    {
+        value: "OracleClient",
+        label: "Oracle",
+        icon: <OracleIcon className="size-5 shrink-0" />,
     },
     {
         value: "MySqlConnectorFactory",
