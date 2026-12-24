@@ -977,6 +977,83 @@ namespace SlowTests.Client.Subscriptions
             }
         }
 
+        [RavenTheory(RavenTestCategory.Subscriptions | RavenTestCategory.TimeSeries)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public void CanCreateSubscriptionWithProjectionAndIncludeAllTimeSeries(Options options)
+        {
+            // a projection replaces the sent item's metadata, so the time series names
+            // of an all-series include can't be taken from it
+            var now = DateTime.UtcNow.EnsureMilliseconds();
+
+            using (var store = GetDocumentStore(options))
+            {
+                var name = store.Subscriptions
+                    .Create(new SubscriptionCreationOptions<Company>()
+                    {
+                        Projection = c => new { c.Name },
+                        Includes = builder => builder
+                            .IncludeAllTimeSeries(TimeSeriesRangeType.Last, count: 32)
+                    });
+
+                using (var session = store.OpenSession())
+                {
+                    var company = new Company { Id = "companies/1", Name = "HR" };
+                    session.Store(company);
+
+                    session.TimeSeriesFor(company, "StockPrice").Append(now.AddDays(-7), 10);
+                    session.TimeSeriesFor(company, "StockPrice2").Append(now.AddDays(-5), 100);
+
+                    session.SaveChanges();
+                }
+
+                var mre = new ManualResetEventSlim();
+                int? itemsInBatch = null;
+                TimeSeriesEntry[] stockPrice = null;
+                TimeSeriesEntry[] stockPrice2 = null;
+                int? requestsAfterTimeSeriesGet = null;
+
+                using (var worker = store.Subscriptions.GetSubscriptionWorker<Company>(name))
+                {
+                    _ = worker.Run(batch =>
+                    {
+                        try
+                        {
+                            itemsInBatch = batch.Items.Count;
+
+                            using (var session = batch.OpenSession())
+                            {
+                                // the items are projections, so read the time series by document id
+                                stockPrice = session.TimeSeriesFor("companies/1", "StockPrice").Get(from: now.AddDays(-7));
+                                stockPrice2 = session.TimeSeriesFor("companies/1", "StockPrice2").Get(from: now.AddDays(-5));
+                                requestsAfterTimeSeriesGet = session.Advanced.NumberOfRequests;
+                            }
+                        }
+                        finally
+                        {
+                            mre.Set();
+                        }
+                    });
+
+                    Assert.True(mre.Wait(_reasonableWaitTime));
+                }
+
+                Assert.Equal(1, itemsInBatch);
+
+                Assert.NotNull(stockPrice);
+                Assert.Equal(1, stockPrice.Length);
+                Assert.Equal(now.AddDays(-7), stockPrice[0].Timestamp);
+                Assert.Equal(10, stockPrice[0].Value);
+
+                Assert.NotNull(stockPrice2);
+                Assert.Equal(1, stockPrice2.Length);
+                Assert.Equal(now.AddDays(-5), stockPrice2[0].Timestamp);
+                Assert.Equal(100, stockPrice2[0].Value);
+
+                // both series should have come with the batch, not from separate requests
+                Assert.Equal(0, requestsAfterTimeSeriesGet);
+            }
+        }
+
         [RavenFact(RavenTestCategory.Subscriptions | RavenTestCategory.TimeSeries)]
         public void CanCreateSubscriptionWithIncludeTimeSeries_LastRangeByCount()
         {
