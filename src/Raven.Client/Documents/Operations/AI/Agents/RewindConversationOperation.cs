@@ -18,13 +18,13 @@ namespace Raven.Client.Documents.Operations.AI.Agents;
 /// The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
 /// The server goes back to the state that question was asked in, which the question itself names;
 /// a conversation's first question names its opening, there being nothing before it to restore. A
-/// conversation created without <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/> keeps
-/// no points and is always refused.
+/// conversation that keeps no points is always refused, and keeping them takes more than the flag -
+/// see <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/>.
 /// </para>
 ///
 /// <para>
-/// Under the hood this forks the conversation onto itself, so it requires the revisions behind that
-/// snapshot to still exist. Once they are purged the rewind is refused. For a copy going back past
+/// Under the hood this forks the conversation onto itself, so it requires the revisions the point
+/// names to still exist. Once they are purged the rewind is refused. For a copy going back past
 /// the point it was made at, those are the revisions of the conversation it was made from, which it
 /// has no claim on: they live as long as that conversation's own revisions policy keeps them.
 /// </para>

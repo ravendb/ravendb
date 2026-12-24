@@ -275,9 +275,9 @@ public class AiOperations
     /// Takes the conversation back to the state the named message was written into: that message and
     /// everything after it are discarded, along with the sub-conversations and attachments that came
     /// with them. The message is named by its <see cref="AiConversationMessage.Seq"/> and has to be the user's own.
-    /// Naming the conversation's first question takes it back to its opening. A conversation created
-    /// without <see cref="AiConversationCreationOptions.SnapshotEachTurn"/> keeps no points and is
-    /// always refused.
+    /// Naming the conversation's first question takes it back to its opening. A conversation that
+    /// keeps no points is always refused, and keeping them takes more than the flag - see
+    /// <see cref="AiConversationCreationOptions.SnapshotEachTurn"/>.
     /// </summary>
     /// <remarks>
     /// Coming back to a point restores the state whole, numbering included, so a number read before a

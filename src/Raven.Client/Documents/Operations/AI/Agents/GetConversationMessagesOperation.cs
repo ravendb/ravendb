@@ -51,7 +51,9 @@ public sealed class GetConversationMessagesOptions
     /// Read the conversation as it stood when this question was asked, instead of its current
     /// state. The question is named by its <see cref="AiConversationMessage.Seq"/> and has to be
     /// one of the user's own; a conversation's first question stood at its opening, which is then
-    /// what is read. A conversation that takes no snapshots has no point to read at.
+    /// what is read. A conversation that keeps no points has none to read at - see
+    /// <see cref="Documents.AI.AiConversationCreationOptions.SnapshotEachTurn"/> for what keeping
+    /// them takes.
     /// </summary>
     public long? Seq { get; set; }
 
