@@ -1,7 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Microsoft.AspNetCore.Http;
@@ -29,38 +27,22 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
 
         protected override async ValueTask<(long OperationId, bool IsResponsibleNode)> ScheduleBackupOperationAsync(long taskId, bool isFullBackup, long operationId,  DateTime? __, bool ignoreConcurrencyLimit)
         {
-            var token = RequestHandler.CreateTimeLimitedBackgroundOperationToken();
+            // backup might be already running on one of the shards, get the current operation id from that shard if so
+            var shardsOperationId =
+                await RequestHandler.ShardExecutor.ExecuteParallelForAllAsync(new ShardedGetOperationIdForBackupOperation(RequestHandler.HttpContext, taskId));
             
-            var timeout = ServerStore.Configuration.Cluster.OperationTimeout.AsTimeSpan;
-
-            try
-            {
-                using (var askToken = RequestHandler.CreateHttpRequestBoundTimeLimitedOperationToken(timeout))
+            if (shardsOperationId != Constants.Operations.InvalidOperationId)
+                throw new BackupAlreadyRunningException($"Can't start backup with taskId {taskId} because it is already running under operation id {shardsOperationId}")
                 {
-                    // backup might be already running on one of the shards, get the current operation id from that shard if so
-                    var shardsOperationId =
-                        await RequestHandler.ShardExecutor.ExecuteParallelForAllAsync(new ShardedGetOperationIdForBackupOperation(RequestHandler.HttpContext, taskId), askToken.Token);
-
-                    if (shardsOperationId != Constants.Operations.InvalidOperationId)
-                        throw new BackupAlreadyRunningException($"Can't start backup with taskId {taskId} because it is already running under operation id {shardsOperationId}")
-                        {
-                            OperationId = shardsOperationId,
-                            NodeTag = ServerStore.NodeTag
-                        };
-
-                    if (ServerStore.Engine.CommandsVersionManager.CanPutCommand(nameof(UpdatePeriodicBackupStatusBatchCommand)))
-                        await HoldPlaceOnAllShardsAsync(taskId, operationId, ignoreConcurrencyLimit, timeout, askToken.Token);
-                }
-            }
-            catch (OperationCanceledException e) when (RequestHandler.DatabaseContext.DatabaseShutdown.IsCancellationRequested == false)
-            {
-                throw new RavenTimeoutException($"Can't start backup with taskId {taskId} of sharded database '{RequestHandler.DatabaseName}' because not all shards answered within {timeout}", e)
-                {
-                    FailImmediately = true
+                    OperationId = shardsOperationId,
+                    NodeTag = ServerStore.NodeTag
                 };
-            }
+            
+            if (ServerStore.Engine.CommandsVersionManager.CanPutCommand(nameof(UpdatePeriodicBackupStatusBatchCommand)))
+                await HoldPlaceOnAllShardsAsync(taskId, operationId, ignoreConcurrencyLimit);
 
             // backup isn't running on any shard, use the operation id we got to create a new backup task
+            var token = RequestHandler.CreateTimeLimitedBackgroundOperationToken();
             var startTime = SystemTime.UtcNow;
             var t = RequestHandler.DatabaseContext.Operations.AddRemoteOperation<OperationIdResult<StartBackupOperationResult>, ShardedBackupResult, ShardedBackupProgress>(operationId,
                 Server.Documents.Operations.OperationType.DatabaseBackup,
@@ -77,23 +59,35 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
             return (operationId, IsResponsibleNode: true);
         }
 
-        private async Task HoldPlaceOnAllShardsAsync(long taskId, long operationId, bool ignoreConcurrencyLimit, TimeSpan timeout, CancellationToken token)
+        private async Task HoldPlaceOnAllShardsAsync(long taskId, long operationId, bool ignoreConcurrencyLimit)
         {
+            var timeout = ServerStore.Configuration.Cluster.OperationTimeout.AsTimeSpan;
+
             try
             {
-                var fullNodes = await RequestHandler.ShardExecutor.ExecuteParallelForAllAsync(
-                    new ShardedHoldBackupPlaceOperation(RequestHandler.HttpContext, taskId, operationId, ignoreConcurrencyLimit), token);
+                using (var holdPlaceToken = RequestHandler.CreateHttpRequestBoundTimeLimitedOperationToken(timeout))
+                {
+                    var limitReachedMessages = await RequestHandler.ShardExecutor.ExecuteParallelForAllAsync(
+                        new ShardedHoldBackupPlaceOperation(RequestHandler.HttpContext, taskId, operationId, ignoreConcurrencyLimit), holdPlaceToken.Token);
 
-                if (fullNodes.Count > 0)
-                    throw new ConcurrentBackupsLimitReachedException($"Failed to start backup with taskId {taskId} of sharded database '{RequestHandler.DatabaseName}' " +
-                                                                     $"on node '{string.Join("' and on node '", fullNodes)}'. The maximum number of concurrent backup tasks is reached.");
+                    if (limitReachedMessages.Count > 0)
+                        throw new ConcurrentBackupsLimitReachedException(string.Join(". ", limitReachedMessages));
+                }
             }
-            catch
+            catch (Exception e)
             {
                 using (var giveBackToken = new OperationCancelToken(timeout, RequestHandler.DatabaseContext.DatabaseShutdown))
                 {
-                    await RequestHandler.ShardExecutor.ExecuteParallelAndIgnoreErrorsForShardsAsync(RequestHandler.DatabaseContext.ShardsTopology.Keys.ToArray(),
+                    await RequestHandler.ShardExecutor.ExecuteParallelAndIgnoreErrorsForAllAsync(
                         new ShardedGiveBackBackupPlaceOperation(RequestHandler.HttpContext, taskId, operationId), giveBackToken.Token);
+                }
+
+                if (e is OperationCanceledException && RequestHandler.DatabaseContext.DatabaseShutdown.IsCancellationRequested == false && HttpContext.RequestAborted.IsCancellationRequested == false)
+                {
+                    throw new RavenTimeoutException($"Can't start backup with taskId {taskId} of sharded database '{RequestHandler.DatabaseName}' because not all shards answered within {timeout}", e)
+                    {
+                        FailImmediately = true
+                    };
                 }
 
                 throw;
@@ -124,15 +118,15 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
 
             public SortedSet<string> Combine(Dictionary<int, ShardExecutionResult<HoldBackupPlaceResult>> results)
             {
-                var fullNodes = new SortedSet<string>();
+                var limitReachedMessages = new SortedSet<string>();
 
                 foreach (var shardResult in results.Values)
                 {
-                    if (shardResult.Result.LimitReached)
-                        fullNodes.Add(shardResult.Result.NodeTag);
+                    if (shardResult.Result.LimitReachedMessage != null)
+                        limitReachedMessages.Add(shardResult.Result.LimitReachedMessage);
                 }
 
-                return fullNodes;
+                return limitReachedMessages;
             }
 
             public RavenCommand<HoldBackupPlaceResult> CreateCommandForShard(int shardNumber) => new HoldBackupPlaceCommand(_taskId, _operationId, _ignoreConcurrencyLimit);

@@ -20,20 +20,19 @@ internal sealed class OngoingTasksHandlerProcessorForGiveBackBackupPlace : Abstr
         var taskId = RequestHandler.GetLongQueryString("taskId");
         var operationId = RequestHandler.GetLongQueryString("operationId");
 
-        var responsibleNode = await BackupUtils.WaitAndGetResponsibleNodeAsync(taskId, RequestHandler.Database);
+        ServerStore.ServerBackupRunner.GiveBackHeldPlace(RequestHandler.Database.Name, taskId, operationId);
 
-        if (responsibleNode == ServerStore.NodeTag)
+        var responsibleNode = BackupUtils.GetResponsibleNodeTag(ServerStore, RequestHandler.Database.Name, taskId);
+        if (responsibleNode == null || responsibleNode == ServerStore.NodeTag)
         {
-            var backupState = ServerStore.ServerBackupRunner.GetDatabaseStateByTaskId(RequestHandler.Database.Name, taskId);
-            if (backupState != null)
-                ServerStore.ServerBackupRunner.GiveBackHeldPlace(backupState, operationId);
-
             RequestHandler.NoContentStatus();
             return;
         }
 
-        var cmd = new GiveBackBackupPlaceCommand(taskId, operationId) { SelectedNodeTag = responsibleNode };
-        await RequestHandler.ExecuteRemoteAsync(new ProxyCommand(cmd, HttpContext));
+        var cmd = new GiveBackBackupPlaceCommand(taskId, operationId);
+        cmd.SelectedNodeTag = responsibleNode;
+        using (var token = RequestHandler.CreateHttpRequestBoundOperationToken())
+            await RequestHandler.ExecuteRemoteAsync(new ProxyCommand(cmd, HttpContext), token.Token);
     }
 }
 
@@ -50,7 +49,7 @@ internal sealed class GiveBackBackupPlaceCommand : RavenCommand
 
     public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
     {
-        url = $"{node.Url}/databases/{node.Database}/admin/backup/place?taskId={_taskId}&operationId={_operationId}";
+        url = $"{node.Url}/databases/{node.Database}/admin/backup/concurrency-place?taskId={_taskId}&operationId={_operationId}";
 
         return new HttpRequestMessage
         {

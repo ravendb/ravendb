@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Exceptions.Database;
 using Raven.Client.Http;
+using Raven.Server.Json;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Raven.Server.Web.Http;
@@ -26,41 +27,39 @@ internal sealed class OngoingTasksHandlerProcessorForHoldBackupPlace : AbstractD
 
         if (responsibleNode == ServerStore.NodeTag)
         {
-            var limitReached = false;
+            string limitReachedMessage = null;
 
             try
             {
                 ServerStore.ServerBackupRunner.HoldPlaceForBackupNow(RequestHandler.Database.Name, taskId, operationId, ignoreConcurrencyLimit);
             }
-            catch (ConcurrentBackupsLimitReachedException)
+            catch (ConcurrentBackupsLimitReachedException e)
             {
-                limitReached = true;
+                limitReachedMessage = e.Message;
             }
 
             using (ServerStore.ContextPool.AllocateOperationContext(out JsonOperationContext context))
             await using (var writer = new AsyncBlittableJsonTextWriter(context, RequestHandler.ResponseBodyStream()))
             {
                 writer.WriteStartObject();
-                writer.WritePropertyName(nameof(HoldBackupPlaceResult.NodeTag));
-                writer.WriteString(ServerStore.NodeTag);
-                writer.WriteComma();
-                writer.WritePropertyName(nameof(HoldBackupPlaceResult.LimitReached));
-                writer.WriteBool(limitReached);
+                writer.WritePropertyName(nameof(HoldBackupPlaceResult.LimitReachedMessage));
+                writer.WriteString(limitReachedMessage);
                 writer.WriteEndObject();
             }
 
             return;
         }
 
-        var cmd = new HoldBackupPlaceCommand(taskId, operationId, ignoreConcurrencyLimit) { SelectedNodeTag = responsibleNode };
-        await RequestHandler.ExecuteRemoteAsync(new ProxyCommand<HoldBackupPlaceResult>(cmd, HttpContext));
+        var cmd = new HoldBackupPlaceCommand(taskId, operationId, ignoreConcurrencyLimit);
+        cmd.SelectedNodeTag = responsibleNode;
+        using (var token = RequestHandler.CreateHttpRequestBoundOperationToken())
+            await RequestHandler.ExecuteRemoteAsync(new ProxyCommand<HoldBackupPlaceResult>(cmd, HttpContext), token.Token);
     }
 }
 
 internal sealed class HoldBackupPlaceResult
 {
-    public string NodeTag { get; set; }
-    public bool LimitReached { get; set; }
+    public string LimitReachedMessage { get; set; }
 }
 
 internal sealed class HoldBackupPlaceCommand : RavenCommand<HoldBackupPlaceResult>
@@ -80,7 +79,7 @@ internal sealed class HoldBackupPlaceCommand : RavenCommand<HoldBackupPlaceResul
 
     public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
     {
-        url = $"{node.Url}/databases/{node.Database}/admin/backup/place?taskId={_taskId}&operationId={_operationId}";
+        url = $"{node.Url}/databases/{node.Database}/admin/backup/concurrency-place?taskId={_taskId}&operationId={_operationId}";
 
         if (_ignoreConcurrencyLimit)
             url += "&ignoreConcurrencyLimit=true";
@@ -96,9 +95,6 @@ internal sealed class HoldBackupPlaceCommand : RavenCommand<HoldBackupPlaceResul
         if (response == null)
             ThrowInvalidResponse();
 
-        response.TryGet(nameof(HoldBackupPlaceResult.NodeTag), out string nodeTag);
-        response.TryGet(nameof(HoldBackupPlaceResult.LimitReached), out bool limitReached);
-
-        Result = new HoldBackupPlaceResult { NodeTag = nodeTag, LimitReached = limitReached };
+        Result = JsonDeserializationServer.HoldBackupPlaceResult(response);
     }
 }

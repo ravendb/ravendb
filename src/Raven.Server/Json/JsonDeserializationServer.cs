@@ -59,6 +59,7 @@ using Raven.Server.Documents.Operations;
 using Raven.Server.Documents.PeriodicBackup.Restore;
 using Raven.Server.Documents.Queries;
 using Raven.Server.Documents.CdcSink.Handlers;
+using Raven.Server.Documents.Handlers.Processors.OngoingTasks;
 using Raven.Server.Documents.QueueSink.Test;
 using Raven.Server.Documents.Replication;
 using Raven.Server.Documents.Replication.Stats;
@@ -321,6 +322,8 @@ namespace Raven.Server.Json
         internal static readonly Func<BlittableJsonReaderObject, GetOutgoingInternalReplicationProgressCommand.InternalReplicationTaskProgressResponse> InternalReplicationTaskProgressResponse = GenerateJsonDeserializationRoutine<GetOutgoingInternalReplicationProgressCommand.InternalReplicationTaskProgressResponse>();
 
         internal static readonly Func<BlittableJsonReaderObject, GetPeriodicBackupScheduleCommand.PeriodicBackupScheduleResponse> GetPeriodicBackupScheduleCommandResponse = GenerateJsonDeserializationRoutine<GetPeriodicBackupScheduleCommand.PeriodicBackupScheduleResponse>();
+
+        internal static readonly Func<BlittableJsonReaderObject, HoldBackupPlaceResult> HoldBackupPlaceResult = GenerateJsonDeserializationRoutine<HoldBackupPlaceResult>();
 
         internal static readonly Func<BlittableJsonReaderObject, NotificationCenterDatabaseStats> NotificationCenterDatabaseStats = GenerateJsonDeserializationRoutine<NotificationCenterDatabaseStats>();
 

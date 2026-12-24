@@ -456,9 +456,10 @@ public class ServerBackupRunner : IDisposable
 
     public long StartBackupNowTask(DocumentDatabase database, long taskId, bool isFullBackup, long operationId, DateTime? startTimeUtc = null, bool ignoreConcurrencyLimit = false)
     {
-        var backupState = GetDatabaseStateByTaskId(database.Name, taskId);
-        if (backupState == null || backupState.TryClaimHeldPlace(operationId) == false)
-            backupState = TakePlaceForBackupNow(database.Name, taskId, ignoreConcurrencyLimit);
+        var backupState = GetBackupStateForBackupNow(database.Name, taskId, out var backupStates);
+
+        if (backupState.TryClaimHeldPlace(operationId) == false)
+            TakePlaceForBackupNow(backupStates, backupState, ignoreConcurrencyLimit);
 
         backupState.ResetCancelReason();
 
@@ -470,13 +471,22 @@ public class ServerBackupRunner : IDisposable
 
     internal void HoldPlaceForBackupNow(string databaseName, long taskId, long operationId, bool ignoreConcurrencyLimit)
     {
-        var backupState = TakePlaceForBackupNow(databaseName, taskId, ignoreConcurrencyLimit);
-        backupState.HoldPlace(operationId);
+        var backupState = GetBackupStateForBackupNow(databaseName, taskId, out var backupStates);
+
+        TakePlaceForBackupNow(backupStates, backupState, ignoreConcurrencyLimit);
+        backupState.SetPlaceHeldBy(operationId);
 
         _ = GiveBackHeldPlaceAfterTimeoutAsync(backupState, operationId);
     }
 
-    internal void GiveBackHeldPlace(DatabaseBackupState backupState, long operationId)
+    internal void GiveBackHeldPlace(string databaseName, long taskId, long operationId)
+    {
+        var backupState = GetDatabaseStateByTaskId(databaseName, taskId);
+        if (backupState != null)
+            GiveBackHeldPlace(backupState, operationId, reason: "its backup didn't start");
+    }
+
+    private void GiveBackHeldPlace(DatabaseBackupState backupState, long operationId, string reason)
     {
         if (backupState.TryClaimHeldPlace(operationId) == false)
             return;
@@ -485,22 +495,20 @@ public class ServerBackupRunner : IDisposable
         ConcurrentBackups.GiveBackPlace(backupState.OriginalDatabaseName);
 
         if (backupState.Logger.IsInfoEnabled)
-            backupState.Logger.Info($"Gave back the concurrent backups place held for {backupState} under operation id '{operationId}', its backup didn't start.");
+            backupState.Logger.Info($"Gave back the concurrent backups place held for {backupState} under operation id '{operationId}', {reason}.");
     }
 
     private async Task GiveBackHeldPlaceAfterTimeoutAsync(DatabaseBackupState backupState, long operationId)
     {
         try
         {
-            await TimeoutManager.WaitFor(_serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2, _serverStore.ServerShutdown);
+            var heldPlaceTimeout = _serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2;
+            await TimeoutManager.WaitFor(heldPlaceTimeout, _serverStore.ServerShutdown);
 
             if (_serverStore.ServerShutdown.IsCancellationRequested)
                 return;
 
-            GiveBackHeldPlace(backupState, operationId);
-        }
-        catch (OperationCanceledException) when (_serverStore.ServerShutdown.IsCancellationRequested)
-        {
+            GiveBackHeldPlace(backupState, operationId, reason: $"no start or release arrived within {heldPlaceTimeout}");
         }
         catch (Exception e)
         {
@@ -509,17 +517,22 @@ public class ServerBackupRunner : IDisposable
         }
     }
 
-    private DatabaseBackupState TakePlaceForBackupNow(string databaseName, long taskId, bool ignoreConcurrencyLimit)
+    private DatabaseBackupState GetBackupStateForBackupNow(string databaseName, long taskId, out ConcurrentDictionary<long, DatabaseBackupState> backupStates)
     {
-        if (TryGetBackupStates(databaseName, out var backupStates) == false || backupStates.TryGetValue(taskId, out var backupState) == false)
+        if (TryGetBackupStates(databaseName, out backupStates) == false || backupStates.TryGetValue(taskId, out var backupState) == false)
             throw new InvalidOperationException($"Backup task id: {taskId} doesn't exist");
 
+        return backupState;
+    }
+
+    private void TakePlaceForBackupNow(ConcurrentDictionary<long, DatabaseBackupState> backupStates, DatabaseBackupState backupState, bool ignoreConcurrencyLimit)
+    {
         var now = DateTime.UtcNow;
 
         if (DisableOngoingTasksPolicy.Instance.CanDoBackup(context: null, _serverStore, backupState, now, out var reason, out var category) == false)
         {
             backupState.AddToDecisionLog(category, DisableOngoingTasksPolicy.Instance.Name, reason, now, DisableOngoingTasksPolicy.Instance.LogLevel);
-            throw new InvalidOperationException($"Backup task is disabled via marker file for database '{databaseName}'.");
+            throw new InvalidOperationException($"Backup task is disabled via marker file for database '{backupState.DatabaseName}'.");
         }
 
         lock (backupStates)
@@ -558,8 +571,6 @@ public class ServerBackupRunner : IDisposable
             backupState.Running.Lower();
             throw;
         }
-
-        return backupState;
     }
 
     internal void CheckServerHealthBeforeBackup(string backupName, DatabaseBackupState backupState = null)

@@ -16,6 +16,7 @@ using Raven.Client.Exceptions.Database;
 using Raven.Client.ServerWide;
 using Raven.Client.ServerWide.Operations;
 using Raven.Client.ServerWide.Operations.Configuration;
+using Raven.Client.ServerWide.Sharding;
 using Raven.Client.Util;
 using Raven.Server;
 using Raven.Server.Config;
@@ -699,17 +700,34 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.Equal(0, counter.CurrentNumberOfRunningBackups);
     }
 
-    [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]
-    public async Task ShardedBackupNowAtTheConcurrentBackupsLimitMustFailWithTheLimitErrorAndMustRunWhenTheLimitIsIgnored()
+    [RavenTheory(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding | RavenTestCategory.Cluster)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShardedBackupNowAtTheConcurrentBackupsLimitMustFailWithTheLimitErrorAndMustRunWhenTheLimitIsIgnored(bool mixedVersionCluster)
     {
-        using var server = GetNewServer(new ServerCreationOptions
+        var settings = new Dictionary<string, string>(DefaultClusterSettings)
         {
-            CustomSettings = new Dictionary<string, string>
+            [RavenConfiguration.GetKey(x => x.Backup.MaxNumberOfConcurrentBackups)] = "1"
+        };
+
+        if (mixedVersionCluster)
+            settings[RavenConfiguration.GetKey(x => x.Cluster.MaximalAllowedClusterVersion)] = (ClusterCommandsVersionManager.ClusterCommandsVersions[nameof(UpdatePeriodicBackupStatusBatchCommand)] - 1).ToString();
+
+        var (_, server) = await CreateRaftCluster(2, customSettings: settings);
+
+        var holdSupported = mixedVersionCluster == false;
+        Assert.True(WaitForValue(() => server.ServerStore.Engine.CommandsVersionManager.CanPutCommand(nameof(UpdatePeriodicBackupStatusBatchCommand)), holdSupported) == holdSupported,
+            $"precondition: holding a place on the shards should {(mixedVersionCluster ? "not " : string.Empty)}be supported by the cluster");
+
+        var topology = new DatabaseTopology { Members = [server.ServerStore.NodeTag] };
+        using var store = Sharding.GetDocumentStore(new Options
+        {
+            Server = server,
+            ModifyDatabaseRecord = record => record.Sharding = new ShardingConfiguration
             {
-                [RavenConfiguration.GetKey(x => x.Backup.MaxNumberOfConcurrentBackups)] = "1"
+                Orchestrator = new OrchestratorConfiguration { Topology = new OrchestratorTopology { Members = [server.ServerStore.NodeTag] } }
             }
-        });
-        using var store = Sharding.GetDocumentStore(new Options { Server = server });
+        }, shards: new Dictionary<int, DatabaseTopology> { [0] = topology, [1] = topology, [2] = topology });
         await StoreDocument(store);
         var taskId = await Sharding.Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store);
 
@@ -719,10 +737,21 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         try
         {
-            var refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId)));
+            ConcurrentBackupsLimitReachedException refused;
+            if (mixedVersionCluster)
+            {
+                var refusedOperation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId));
+                refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => refusedOperation.WaitForCompletionAsync(TimeSpan.FromMinutes(1)));
+            }
+            else
+            {
+                refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId)));
+                Assert.Equal(2, refused.Message.Split("Failed to start Backup Task").Length);
+            }
+
             Assert.Contains("maximum number of concurrent backup tasks", refused.Message);
             Assert.Contains($"on node '{server.ServerStore.NodeTag}'", refused.Message);
-            Assert.Equal(1, WaitForValue(() => counter.CurrentNumberOfRunningBackups, 1));
+            Assert.Equal(1, counter.CurrentNumberOfRunningBackups);
 
             var operation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId, ignoreConcurrencyLimit: true));
             await operation.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
