@@ -72,6 +72,9 @@ public abstract class AbstractExecutor : IDisposable
         IShardedOperation<TResult, TCombinedResult> operation, CancellationToken token = default)
         => ExecuteForShardsAsync<ParallelExecution, ThrowOnFirstFailure, TResult, TCombinedResult>(shards, operation, token);
 
+    public Task<TResult> ExecuteParallelAndIgnoreErrorsForAllAsync<TResult>(IShardedOperation<TResult> operation, CancellationToken token = default)
+        => ExecuteForShardsAsync<ParallelExecution, IgnoreFailure, TResult>(GetAllPositions(), operation, token);
+
     public Task<TCombinedResult> ExecuteParallelAndIgnoreErrorsForShardsAsync<TResult, TCombinedResult>(Memory<int> shards,
         IShardedOperation<TResult, TCombinedResult> operation, CancellationToken token = default)
         => ExecuteForShardsAsync<ParallelExecution, IgnoreFailure, TResult, TCombinedResult>(shards, operation, token);

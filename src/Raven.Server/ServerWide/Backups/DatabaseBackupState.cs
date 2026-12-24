@@ -55,6 +55,8 @@ namespace Raven.Server.ServerWide.Backups
 
         public OperationCancelToken RunningCancel { get; internal set; }
 
+        private HeldPlace _heldPlace;
+
         private string _cancelReason;
 
         internal string CancelReason => Volatile.Read(ref _cancelReason);
@@ -180,6 +182,19 @@ namespace Raven.Server.ServerWide.Backups
             }
         }
 
+        internal void SetPlaceHeldBy(long operationId)
+        {
+            Volatile.Write(ref _heldPlace, new HeldPlace(operationId));
+        }
+
+        internal bool TryClaimHeldPlace(long operationId)
+        {
+            var heldPlace = Volatile.Read(ref _heldPlace);
+
+            return heldPlace?.OperationId == operationId &&
+                   Interlocked.CompareExchange(ref _heldPlace, null, heldPlace) == heldPlace;
+        }
+
         internal void SetCancelReason(string reason)
         {
             Interlocked.CompareExchange(ref _cancelReason, reason, null);
@@ -234,6 +249,11 @@ namespace Raven.Server.ServerWide.Backups
         public bool TryGetLatestDecision(out BackupDecision decision)
         {
             return _decisionLog.TryGetLatest(out decision);
+        }
+
+        private sealed class HeldPlace(long operationId)
+        {
+            public readonly long OperationId = operationId;
         }
     }
 }
