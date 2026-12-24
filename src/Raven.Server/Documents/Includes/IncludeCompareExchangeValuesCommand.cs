@@ -97,11 +97,8 @@ namespace Raven.Server.Documents.Includes
             if (_serverContext == null)
                 CreateServerContext();
 
-            var result = _compareExchangeStorage.GetCompareExchangeValue(_serverContext, key);
-
             Debug.Assert(ClusterWideTransactionHelper.IsAtomicGuardKey(key) == false || maxAtomicGuardIndex.HasValue);
-            if (ClusterWideTransactionHelper.IsAtomicGuardKey(key) && maxAtomicGuardIndex.HasValue && result.Index > maxAtomicGuardIndex)
-                return false; // we are seeing partially committed value, skip it
+            var result = _compareExchangeStorage.GetCompareExchangeValue(_serverContext, key, maxAtomicGuardIndex);
 
             if (result.Index < 0)
                 return false;
