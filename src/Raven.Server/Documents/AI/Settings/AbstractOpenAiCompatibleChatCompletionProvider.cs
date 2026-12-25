@@ -146,7 +146,7 @@ internal abstract partial class AbstractOpenAiCompatibleChatCompletionProvider :
         writer.WriteString(Model);
         writer.WriteComma();
 
-        List<LazyStringValue> filterProperties = [ctx.GetLazyString(ConversationDocument.DateProperty), ctx.GetLazyString(ConversationDocument.UsageProperty), ctx.GetLazyString(ConversationDocument.OutputSchemaProperty),
+        List<LazyStringValue> filterProperties = [ctx.GetLazyString(ConversationDocument.DateProperty), ctx.GetLazyString(ConversationDocument.UsageProperty), ctx.GetLazyString(ConversationDocument.OutputSchemaProperty), ctx.GetLazyString(ConversationDocument.SummaryProperty),
             ctx.GetLazyString(ChatCompletionClient.Constants.ResponseFields.SnapshotToken),
             ctx.GetLazyString(ConversationDocument.SeqProperty)];
 

@@ -174,7 +174,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     private string ParametersToString(List<AiAgentParameter> parameters)
     {
-        var sb = new StringBuilder("AI Agent Parameters:\n");
+        var sb = new StringBuilder(ParametersPrefix).Append('\n');
         foreach (var parameter in parameters)
         {
             var value = ConversationHandler.GetAiConversationParameter(parameter.Name, Parameters[parameter.Name]).Value;
@@ -312,6 +312,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public const string SeqProperty = "seq";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
+    public const string ParametersPrefix = "AI Agent Parameters:";
     public const string OutputSchemaProperty = "output_schema";
 
     public void AddMessage(JsonOperationContext context, BlittableJsonReaderObject msg, AiUsage usage, bool isNoSchema = false)

@@ -217,7 +217,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (historyConversation.Messages.Count == 0)
                 return;
 
-            CollectFromMessages(historyConversation.Messages);
+            CollectFromMessages(historyConversation.Messages, isHistory: true);
         }
 
         // Binary search over LinkedConversations (chronological) to find the range of history docs that may contain relevant messages.
@@ -269,7 +269,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return (0, lo - 1);
         }
 
-        private void CollectFromMessages(ConversationDocument.MessagesList messages)
+        private void CollectFromMessages(ConversationDocument.MessagesList messages, bool isHistory = false)
         {
             int startIndex, endIndex;
 
@@ -295,7 +295,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             {
                 for (int i = startIndex; i < endIndex; i++)
                 {
-                    TryProcessMessage(messages, ref i);
+                    TryProcessMessage(messages, ref i, isHistory);
                     if (_results.Count > _pageSize)
                         break;
                 }
@@ -304,7 +304,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             {
                 for (int i = endIndex - 1; i >= startIndex; i--)
                 {
-                    TryProcessMessage(messages, ref i);
+                    TryProcessMessage(messages, ref i, isHistory);
                     if (_results.Count > _pageSize)
                         break;
                 }
@@ -326,9 +326,14 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
+        private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index, bool isHistory)
         {
             var msg = messages[index];
+
+            // Every summary writes the system prompt again, so only the current one is shown. This has to come before
+            // the message is marked as seen: after a truncation, the current document has the very same prompt.
+            if (isHistory && _detailLevel != AiConversationDetailLevel.Full && HasRole(msg, ChatCompletionClient.Constants.RequestFields.RoleSystemValue))
+                return;
 
             // a history document holds copies of messages the live one kept
             if (msg.TryGet(ConversationDocument.SeqProperty, out long seq) && _messagesSeen.Add(seq) == false)
@@ -356,6 +361,10 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (converted == null)
                 return; // internal or unrecognized role
 
+            // the model gets the parameters as the user's, right after the system prompt, but the user never wrote them
+            if (index == 1 && converted.Role == AiMessageRole.User && converted.Content?.StartsWith(ConversationDocument.ParametersPrefix, StringComparison.Ordinal) == true)
+                converted.Role = AiMessageRole.Internal;
+
             if (PassesDetailFilter(converted) == false)
                 return;
 
@@ -379,11 +388,10 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             };
         }
 
-        private static bool IsToolMessage(BlittableJsonReaderObject msg)
-        {
-            msg.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role);
-            return role == ChatCompletionClient.Constants.RequestFields.RoleToolValue;
-        }
+        private static bool IsToolMessage(BlittableJsonReaderObject msg) => HasRole(msg, ChatCompletionClient.Constants.RequestFields.RoleToolValue);
+
+        private static bool HasRole(BlittableJsonReaderObject msg, string expected) =>
+            msg.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role) && role == expected;
 
         private static DateTime GetMessageTimestamp(ConversationDocument.MessagesList messages, int index)
         {

@@ -374,9 +374,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 // no parameters are given again: the conversation still has them
                 await RunTurnAsync(database, "chats/1", $"asked again {i}", snapshotEachTurn: true, agent: agent);
 
-                var after = (await GetDetailedMessagesAsync(store, "chats/1")).Messages;
-                Assert.Contains(after, m => m.Content?.Contains("customerId = 42") == true);
-                Assert.DoesNotContain(after, m => m.Content?.Contains("turn 1") == true);
+                var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString();
+                Assert.Contains("customerId = 42", after);
+                Assert.DoesNotContain("turn 1", after);
             }
         }
 
