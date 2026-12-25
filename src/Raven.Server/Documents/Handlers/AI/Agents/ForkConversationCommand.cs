@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Raven.Client;
+using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
+using Raven.Server.Documents.Handlers.Batches;
+using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
@@ -46,8 +50,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
         Debug.Assert(string.IsNullOrEmpty(targetId) == false && targetId.EndsWith("|") == false,
             $"The target id must be settled before ForkConversationCommand. Got: '{targetId}'");
 
-        VerifyExpectedChangeVector(context, targetId);
-
         // read before anything is deleted: a document this command replaces may be the one it reads
         var documents = new Dictionary<string, BlittableJsonReaderObject>(StringComparer.OrdinalIgnoreCase);
         if (_snapshotToken == string.Empty)
@@ -61,7 +63,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
             // in a fork, the revisions can be of the conversation it was made from
             string source = null;
-            foreach (var revision in token.GetRevisions(context, _database.DocumentsStorage))
+            foreach (var revision in token.GetRevisions(context))
             {
                 if (source == null)
                 {
@@ -80,7 +82,10 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             }
         }
 
-        foreach (var id in SnapshotToken.GetSubConversations(context, _database.DocumentsStorage, targetId))
+        if (SnapshotToken.IsSubConversation(context, targetId))
+            throw new BadRequestException($"Cannot fork into '{targetId}', which is a sub-conversation of another conversation.");
+
+        foreach (var id in SnapshotToken.GetSubConversations(context, targetId))
         {
             if (documents.ContainsKey(id))
                 continue; // overwritten below
@@ -94,15 +99,19 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             var idLsv = context.GetLazyString(id);
 
             // the attachments are replaced, not merged
-            _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, idLsv);
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out var lowerId))
+                _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentsOfDocument(context, lowerId, _database.DocumentsStorage.GetNewChangeVector(context).ChangeVector, _database.Time.GetUtcNow().Ticks);
             _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, idLsv, data, out var hasAttachments);
 
-            _database.DocumentsStorage.Put(context, id, null, data,
+            _database.DocumentsStorage.Put(context, id, id == targetId ? _expectedChangeVector : null, data,
                 flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
         }
 
-        Agents.SnapshotToken.CreateRevisions(context, _database, documents.Keys);
+        new MergedBatchCommand(_database)
+        {
+            ParsedCommands = documents.Keys.Select(id => new BatchRequestParser.CommandData { Id = id, Type = CommandType.ForceRevisionCreation }).ToArray()
+        }.ExecuteDirectly(context);
 
         // re-read for the final change vector: the revisions can move it
         using (var final = _database.DocumentsStorage.Get(context, targetId))
@@ -128,48 +137,6 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
 
         var source = ConversationDocument.ToDocument(_sourceConversationId, document.Data, maxModelIterationsPerCall: 0);
         return ConversationDocument.StartOver(targetId, source).ToBlittable(context);
-    }
-
-    private void VerifyExpectedChangeVector(DocumentsOperationContext context, string targetId)
-    {
-        if (_expectedChangeVector == null)
-            return;
-
-        using var existingDoc = _database.DocumentsStorage.Get(context, targetId);
-
-        if (_expectedChangeVector == string.Empty)
-        {
-            if (existingDoc != null)
-            {
-                throw new ConcurrencyException(
-                    $"Expected the conversation '{targetId}' to not exist, but it already exists with change vector '{existingDoc.ChangeVector}'.")
-                {
-                    ExpectedChangeVector = _expectedChangeVector,
-                    ActualChangeVector = existingDoc.ChangeVector,
-                    Id = targetId
-                };
-            }
-        }
-        else if (existingDoc == null)
-        {
-            throw new ConcurrencyException(
-                $"The conversation '{targetId}' does not exist, but an expected change vector was provided.")
-            {
-                ExpectedChangeVector = _expectedChangeVector,
-                ActualChangeVector = string.Empty,
-                Id = targetId
-            };
-        }
-        else if (existingDoc.ChangeVector != _expectedChangeVector)
-        {
-            throw new ConcurrencyException(
-                $"The conversation '{targetId}' was updated and doesn't match the expected change vector. Reload the conversation and try again.")
-            {
-                ExpectedChangeVector = _expectedChangeVector,
-                ActualChangeVector = existingDoc.ChangeVector,
-                Id = targetId
-            };
-        }
     }
 
     public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)

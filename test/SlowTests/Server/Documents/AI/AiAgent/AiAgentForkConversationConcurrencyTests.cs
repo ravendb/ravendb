@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Raven.Client.Exceptions;
+using Raven.Client.Util;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -48,6 +49,20 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = await GetDetailedMessagesAsync(store, "chats/1");
             AssertExactMessageCount(messages, 1, "the refused turn was not written");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task TwoFirstTurnsOfTheSameConversation_TheSecondWriteIsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await Assert.ThrowsAsync<ConcurrencyException>(() => RunTurnAsync(database, "chats/1", "slow",
+                duringTheCall: () => AsyncHelpers.RunSync(() => RunTurnAsync(database, "chats/1", "fast"))));
+
+            var messages = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(messages, 1, "the refused turn was not written");
+            Assert.Contains(messages.Messages, m => m.Content == "fast");
         }
     }
 }

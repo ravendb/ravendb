@@ -22,7 +22,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
 
         var conversationId = RequestHandler.GetStringQueryString("conversationId", required: true);
         // an empty token is a value of its own, which GetStringQueryString would read as missing
-        string snapshotToken = RequestHandler.HttpContext.Request.Query.TryGetValue("snapshotToken", out var tokens) ? tokens[0] : null;
+        var snapshotToken = RequestHandler.GetChangeVectorStringQueryString("snapshotToken", required: false);
         var pageSize = RequestHandler.GetPageSize();
         var detailLevel = RequestHandler.GetEnumQueryString<AiConversationDetailLevel>("detailLevel", required: false);
         var before = RequestHandler.GetDateTimeQueryString("before", required: false);
@@ -34,7 +34,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages : Abstr
         using (ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
         using (context.OpenReadTransaction())
         {
-            var collector = Collector.ForTheConversationAt(context, RequestHandler.Database, conversationId, snapshotToken, pageSize, detailLevel, before, after);
+            var collector = Collector.ForTheConversationAt(context, conversationId, snapshotToken, pageSize, detailLevel, before, after);
             if (collector == null)
             {
                 RequestHandler.HttpContext.Response.StatusCode = (int)System.Net.HttpStatusCode.NotFound;

@@ -6,11 +6,14 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Conventions;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.Revisions;
+using Raven.Client.Documents.Smuggler;
 using Raven.Client.Exceptions;
 using Raven.Client.Exceptions.Documents;
+using Raven.Server;
 using Raven.Server.Documents.Handlers.AI.Agents;
 using Tests.Infrastructure;
 using Xunit;
@@ -167,6 +170,45 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
+        [RavenFact(RavenTestCategory.Ai | RavenTestCategory.Cluster)]
+        public async Task Rewind_RemovesAttachmentsAddedLater_OnTheOtherNodeToo()
+        {
+            var (nodes, leader) = await CreateRaftCluster(2);
+            using var clusterStore = GetDocumentStore(new Options { Server = leader, ReplicationFactor = 2 });
+            using var store = StoreOf(leader, clusterStore.Database);
+            using var otherStore = StoreOf(nodes.Single(n => n != leader), clusterStore.Database);
+            var database = await Databases.GetDocumentDatabaseInstanceFor(leader, store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true, attachment: "upload");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "file.txt",
+                    new MemoryStream(Encoding.UTF8.GetBytes("content")), "text/plain");
+                await session.SaveChangesAsync();
+            }
+            Assert.True(await WaitForValueAsync(() => AttachmentExistsAsync(otherStore, "file.txt"), true, 30_000));
+
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"));
+
+            Assert.False(await WaitForValueAsync(() => AttachmentExistsAsync(otherStore, "file.txt"), false, 30_000));
+            Assert.True(await WaitForValueAsync(() => AttachmentExistsAsync(otherStore, "notes.txt"), true, 30_000));
+        }
+
+        private static IDocumentStore StoreOf(RavenServer node, string database) => new DocumentStore
+        {
+            Urls = [node.WebUrl],
+            Database = database,
+            Conventions = new DocumentConventions { DisableTopologyUpdates = true }
+        }.Initialize();
+
+        private static async Task<bool> AttachmentExistsAsync(IDocumentStore store, string name)
+        {
+            using var session = store.OpenAsyncSession();
+            return await session.Advanced.Attachments.ExistsAsync("chats/1", name);
+        }
+
         [RavenFact(RavenTestCategory.Ai)]
         public async Task Rewind_WithSeveralSubConversations()
         {
@@ -182,44 +224,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
 
+            var subs = new List<string>();
             for (var i = 1; i <= subsInSnapshot; i++)
+            {
+                subs.Add("chats/1/sub" + i);
                 CreateSubConversationDoc(store, "chats/1", "chats/1/sub" + i);
+            }
 
             if (nested)
+            {
+                subs.Add("chats/1/sub1/nested");
                 CreateSubConversationDoc(store, "chats/1/sub1", "chats/1/sub1/nested");
-
-            await AddQuestionWithTokenAsync(store, database, "chats/1");
+            }
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            using (var session = store.OpenSession())
+            {
+                foreach (var id in subs)
+                    session.Load<JObject>(id)["Agent"] = "changed later";
+                session.SaveChanges();
+            }
+            CreateSubConversationDoc(store, "chats/1", "chats/1/later");
 
             var forkResult = await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"), GetChangeVector(store, "chats/1"));
             Assert.Equal("chats/1", forkResult.ConversationId);
 
-            for (var i = 1; i <= subsInSnapshot; i++)
-                Assert.True(DocumentExists(store, "chats/1/sub" + i), "sub" + i + " should have been restored");
+            foreach (var id in subs)
+                Assert.Equal("sub-agent", GetDocumentAsJObject(store, id)?["Agent"]?.ToString());
 
             Assert.False(DocumentExists(store, "chats/1/later"));
-        }
-
-        private static JToken SortKeys(JToken token)
-        {
-            switch (token)
-            {
-                case JObject o:
-                    var sorted = new JObject();
-                    foreach (var property in o.Properties().OrderBy(p => p.Name, StringComparer.Ordinal))
-                        sorted.Add(property.Name, SortKeys(property.Value));
-                    return sorted;
-
-                case JArray a:
-                    var items = new JArray();
-                    foreach (var item in a)
-                        items.Add(SortKeys(item));
-                    return items;
-
-                default:
-                    return token;
-            }
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -638,6 +672,27 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task RewindAsync_CanBeRetriedAfterAConflict()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            var chat = store.AI.Conversation("test-agent", "chats/1", null, GetChangeVector(store, "chats/1"));
+
+            // someone else asks a question
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var token = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
+            await Assert.ThrowsAsync<ConcurrencyException>(() => chat.RewindAsync(token));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 3, "the refused rewind changes nothing");
+
+            await chat.RewindAsync(token);
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "the retry goes through");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAsync_ClearsPendingToolCalls()
         {
             using var store = GetDocumentStore();
@@ -960,11 +1015,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var current = GetChangeVector(store, "chats/1");
 
             var rewind = await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.RewindConversationAsync("chats/1", token, outdated));
-            Assert.Contains("was updated", rewind.Message);
+            Assert.Contains("Optimistic concurrency violation", rewind.Message);
 
             await RunTurnAsync(database, "chats/2", "a target", snapshotEachTurn: true);
             var fork = await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.ForkConversationAsync("chats/1", token, "chats/2", outdated));
-            Assert.Contains("was updated", fork.Message);
+            Assert.Contains("Optimistic concurrency violation", fork.Message);
 
             var missing = await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.ForkConversationAsync("chats/1", token, "chats/3", outdated));
             Assert.Contains("does not exist", missing.Message);
@@ -975,26 +1030,29 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task AConversationChangedBetweenTurns_HasNoTokenForTheNextQuestionOnly()
+        public async Task AnImportedConversation_HasATokenForEveryQuestion()
         {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+            using var source = GetDocumentStore();
+            using var target = GetDocumentStore();
+            var sourceDatabase = await Databases.GetDocumentDatabaseInstanceFor(source);
+            var targetDatabase = await Databases.GetDocumentDatabaseInstanceFor(target);
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(sourceDatabase, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(source, "chats/1", "chats/1/sub1", withMessages: true);
 
-            using (var session = store.OpenSession())
-            {
-                session.Load<JObject>("chats/1")["Expires"] = "01:00:00";
-                session.SaveChanges();
-            }
+            var export = await source.Smuggler.ExportAsync(new DatabaseSmugglerExportOptions(), target.Smuggler);
+            await export.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
 
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            // the import gives the documents new change vectors, and the sub-conversation has no turn of its own here
+            await RunTurnAsync(targetDatabase, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(targetDatabase, "chats/1", "turn 3", snapshotEachTurn: true);
+            Assert.NotNull(await TokenOfTheQuestionAsync(target, "chats/1", "turn 3"));
 
-            Assert.Null(await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"));
+            DeleteDocument(target, "chats/1/sub1");
+            await target.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(target, "chats/1", "turn 2"));
 
-            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 3"));
-            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "back before turn 3");
+            AssertExactMessageCount(await GetDetailedMessagesAsync(target, "chats/1"), 1, "back before turn 2");
+            Assert.Contains((await GetDetailedMessagesAsync(target, "chats/1/sub1")).Messages, m => m.Content == "what the parent asked");
         }
     }
 }

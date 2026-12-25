@@ -1330,44 +1330,35 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
         // a build from before the numbering wrote only the moment a message was written, and the
         // messages of one turn share it, so the order the document holds them in is all they have
         using var store = GetDocumentStore();
-        var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
         var theOneMoment = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-        using (var tx = context.OpenWriteTransaction())
+        using (var session = store.OpenAsyncSession())
         {
-            var messages = new Sparrow.Json.Parsing.DynamicJsonArray
-            {
-                MakeMsgWithNoNumber(context, "system", SystemPrompt, theOneMoment),
-                MakeMsgWithNoNumber(context, "user", "msg1", theOneMoment),
-                MakeMsgWithNoNumber(context, "assistant", "msg2", theOneMoment),
-                MakeMsgWithNoNumber(context, "user", "msg3", theOneMoment),
-                MakeMsgWithNoNumber(context, "assistant", "msg4", theOneMoment)
-            };
-
-            var doc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+            var conversation = new JObject
             {
                 ["Agent"] = AgentName,
                 ["Parameters"] = null,
-                ["Messages"] = messages,
-                ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
-                ["TotalUsage"] = new Sparrow.Json.Parsing.DynamicJsonValue
-                    { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
-                ["OpenActionCalls"] = new Sparrow.Json.Parsing.DynamicJsonValue(),
+                ["Messages"] = new JArray
+                {
+                    new JObject { ["role"] = "system", ["content"] = SystemPrompt, ["date"] = theOneMoment },
+                    new JObject { ["role"] = "user", ["content"] = "msg1", ["date"] = theOneMoment },
+                    new JObject { ["role"] = "assistant", ["content"] = "msg2", ["date"] = theOneMoment },
+                    new JObject { ["role"] = "user", ["content"] = "msg3", ["date"] = theOneMoment },
+                    new JObject { ["role"] = "assistant", ["content"] = "msg4", ["date"] = theOneMoment }
+                },
+                ["LinkedConversations"] = new JArray(),
+                ["TotalUsage"] = new JObject { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                ["OpenActionCalls"] = new JObject(),
                 ["LastMessageAt"] = theOneMoment,
                 ["CreatedAt"] = theOneMoment,
                 ["Expires"] = null,
                 ["RemainingToolIterations"] = 16,
-                ["SubConversationIds"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
-                [Raven.Client.Constants.Documents.Metadata.Key] = new Sparrow.Json.Parsing.DynamicJsonValue
-                {
-                    [Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection
-                }
-            }, "unnumbered-doc");
-
-            database.DocumentsStorage.Put(context, "chats/unnumbered", null, doc);
-            tx.Commit();
+                ["SubConversationIds"] = new JArray()
+            };
+            await session.StoreAsync(conversation, "chats/unnumbered");
+            session.Advanced.GetMetadataFor(conversation)[Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection;
+            await session.SaveChangesAsync();
         }
 
         var result = await store.AI.GetConversationMessagesAsync(
@@ -1395,16 +1386,6 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             ["content"] = content,
             ["date"] = date,
             ["seq"] = seq,
-        }, "msg");
-    }
-
-    private static BlittableJsonReaderObject MakeMsgWithNoNumber(DocumentsOperationContext context, string role, string content, DateTime date)
-    {
-        return context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
-        {
-            ["role"] = role,
-            ["content"] = content,
-            ["date"] = date,
         }, "msg");
     }
 

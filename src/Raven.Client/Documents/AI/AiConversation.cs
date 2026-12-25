@@ -103,7 +103,16 @@ internal class AiConversation : IAiConversationOperations
 
     public async Task<AiForkConversationResult> RewindAsync(string snapshotToken, CancellationToken token = default)
     {
-        var result = await _aiOperations.RewindConversationAsync(Id, snapshotToken, _changeVector, token).ConfigureAwait(false);
+        AiForkConversationResult result;
+        try
+        {
+            result = await _aiOperations.RewindConversationAsync(Id, snapshotToken, _changeVector, token).ConfigureAwait(false);
+        }
+        catch (ConcurrencyException e)
+        {
+            _changeVector = e.ActualChangeVector;
+            throw;
+        }
 
         // the rewind rewrote the conversation, so carry its version as the new baseline or the next
         // run on this instance reports a conflict against the version it replaced

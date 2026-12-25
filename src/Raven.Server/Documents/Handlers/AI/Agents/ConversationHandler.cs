@@ -127,6 +127,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             ValidateParameterValues(_request.Parameters);
             _document = new ConversationDocument(agentId, _request.Parameters);
             _document.Id = await GetDocumentIdAsync();
+            _document.ChangeVector = string.Empty; // must still be new when the turn is written
 
             if (_request.CreationOptions.ExpirationInSec.HasValue)
             {
@@ -164,7 +165,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             _document.ChangeVector = conversation.ChangeVector;
 
             if (_document.SnapshotEachTurn)
-                _snapshotToken = SnapshotToken.Take(context, database.DocumentsStorage, _conversationId, conversation);
+                _snapshotToken = SnapshotToken.Take(context, _conversationId, conversation);
         }
 
         // a conversation taken back to before its first question is opened again like a new one

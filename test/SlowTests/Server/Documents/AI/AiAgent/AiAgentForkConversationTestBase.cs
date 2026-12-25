@@ -28,7 +28,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI.AiAgent
 {
-    public abstract class AiAgentForkConversationTestBase : RavenTestBase
+    public abstract class AiAgentForkConversationTestBase : ClusterTestBase
     {
         protected AiAgentForkConversationTestBase(ITestOutputHelper output) : base(output)
         {
@@ -40,7 +40,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             var parsed = SnapshotToken.Parse(token);
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext ctx))
             using (ctx.OpenReadTransaction())
-                return (parsed.ConversationId, parsed.GetRevisions(ctx, database.DocumentsStorage).Select(r => r.Id.ToString()).ToList());
+                return (parsed.ConversationId, parsed.GetRevisions(ctx).Select(r => r.Id.ToString()).ToList());
         }
 
         protected void InjectOpenActionCall(IDocumentStore store, string conversationId, string toolId, string toolName, string arguments, string subConversationId = null)
@@ -442,7 +442,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             using (context.OpenReadTransaction())
             using (var stored = database.DocumentsStorage.Get(context, conversationId))
-                storedKeys = SnapshotToken.Take(context, database.DocumentsStorage, conversationId, stored);
+                storedKeys = SnapshotToken.Take(context, conversationId, stored);
 
             using var session = store.OpenSession();
             var conversation = session.Load<JObject>(conversationId);

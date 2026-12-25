@@ -104,6 +104,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.True(DocumentExists(store, "forked/1/Search/abc"));
         }
 
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData("forked/1/sub1")]
+        [InlineData("chats/2/sub1")]
+        public async Task Fork_IntoAnExistingSubConversation_IsRefused(string target)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "forked/1");
+
+            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/2", "chats/2/sub1");
+
+            // the fork holds this question too, but the revisions of its token are those of chats/1
+            var token = await TokenOfTheQuestionAsync(store, "forked/1", "turn 2");
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("forked/1", token, target));
+
+            Assert.Contains("is a sub-conversation of another conversation", ex.Message);
+            Assert.Equal("sub-agent", GetDocumentAsJObject(store, target)["Agent"]?.ToString());
+        }
+
         [RavenFact(RavenTestCategory.Ai)]
         public async Task ASubConversation_CannotBeRewoundOrForkedOnItsOwn()
         {

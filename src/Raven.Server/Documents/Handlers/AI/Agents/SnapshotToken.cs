@@ -4,10 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Exceptions;
-using Raven.Server.Documents.Handlers.Batches;
-using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
@@ -38,45 +35,33 @@ internal readonly struct SnapshotToken
     public string ConversationId => _token[.._separator];
 
     /// <summary>
-    /// The revision keys to store for the conversation as it is now, or null when its state, or that of one of its
-    /// sub-conversations, is not in a revision: see <see cref="CreateRevisions"/>.
+    /// The keys of the last revisions of the conversation and its sub-conversations, or null when one of them has none.
     /// </summary>
-    public static string Take(DocumentsOperationContext context, DocumentsStorage storage, string conversationId, Document conversation)
+    public static string Take(DocumentsOperationContext context, string conversationId, Document conversation)
     {
         if (conversation.Data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) && messages is { Length: 0 })
             return string.Empty;
 
         var keys = new StringBuilder();
-        if (TryAppend(conversation) == false)
+        if (TryAppend(conversationId) == false)
             return null;
 
-        foreach (var id in GetSubConversations(context, storage, conversationId))
+        foreach (var id in GetSubConversations(context, conversationId))
         {
-            using var document = storage.Get(context, id);
-            if (TryAppend(document) == false)
+            if (TryAppend(id) == false)
                 return null;
         }
 
         return keys.ToString();
 
-        bool TryAppend(Document document)
+        bool TryAppend(string id)
         {
-            var key = storage.RevisionsStorage.GetRevisionTokenKey(context, document.ChangeVector);
+            var storage = context.DocumentDatabase.DocumentsStorage.RevisionsStorage;
+            using var last = storage.GetRevisions(context, id, start: 0, take: 1).Revisions.FirstOrDefault();
+            var key = last == null ? null : storage.GetRevisionTokenKey(context, last.ChangeVector);
             keys.Append(key);
             return key != null;
         }
-    }
-
-    /// <summary>
-    /// Saves the state a turn or a rewind leaves, which is what the token of the next question names.
-    /// It works whatever the revisions configuration is.
-    /// </summary>
-    public static void CreateRevisions(DocumentsOperationContext context, DocumentDatabase database, params IEnumerable<string> ids)
-    {
-        new MergedBatchCommand(database)
-        {
-            ParsedCommands = ids.Select(id => new BatchRequestParser.CommandData { Id = id, Type = CommandType.ForceRevisionCreation }).ToArray()
-        }.ExecuteDirectly(context);
     }
 
     /// <summary>The token of a message of <paramref name="conversationId"/>, given what is stored on it.</summary>
@@ -86,11 +71,11 @@ internal readonly struct SnapshotToken
     /// <summary>
     /// Whether another conversation lists this one as its sub-conversation. It goes back only together with that one.
     /// </summary>
-    public static bool IsSubConversation(DocumentsOperationContext context, DocumentsStorage storage, string conversationId)
+    public static bool IsSubConversation(DocumentsOperationContext context, string conversationId)
     {
         for (var i = conversationId.IndexOf('/'); i > 0; i = conversationId.IndexOf('/', i + 1))
         {
-            using var parent = storage.Get(context, conversationId[..i]);
+            using var parent = context.DocumentDatabase.DocumentsStorage.Get(context, conversationId[..i]);
             if (parent != null &&
                 parent.Data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray ids) && ids != null &&
                 ids.Any(id => string.Equals(id.ToString(), conversationId, StringComparison.OrdinalIgnoreCase)))
@@ -104,7 +89,7 @@ internal readonly struct SnapshotToken
     /// Every existing sub-conversation, at any depth. SubConversationIds is an ordinary
     /// field, so ids outside the conversation are ignored.
     /// </summary>
-    public static HashSet<string> GetSubConversations(DocumentsOperationContext context, DocumentsStorage storage, string conversationId)
+    public static HashSet<string> GetSubConversations(DocumentsOperationContext context, string conversationId)
     {
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Walk(conversationId);
@@ -114,7 +99,7 @@ internal readonly struct SnapshotToken
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
 
-            using var document = storage.Get(context, id);
+            using var document = context.DocumentDatabase.DocumentsStorage.Get(context, id);
             if (document == null)
                 return;
 
@@ -164,13 +149,13 @@ internal readonly struct SnapshotToken
     /// The revisions the token names, the root conversation's first. In a fork that is the root of the conversation
     /// it was made from, and the rest are sub-conversations of that one.
     /// </summary>
-    public IEnumerable<Document> GetRevisions(DocumentsOperationContext context, DocumentsStorage storage)
+    public IEnumerable<Document> GetRevisions(DocumentsOperationContext context)
     {
         string root = null;
         for (var i = _separator + 1; i < _token.Length; i += RevisionKeyLength)
         {
             var key = _token.Substring(i, RevisionKeyLength);
-            var revision = storage.RevisionsStorage.GetRevisionByTokenKey(context, key);
+            var revision = context.DocumentDatabase.DocumentsStorage.RevisionsStorage.GetRevisionByTokenKey(context, key);
             if (revision == null)
             {
                 throw new BadRequestException($"The snapshot token references a revision that no longer exists (key: '{key}').");

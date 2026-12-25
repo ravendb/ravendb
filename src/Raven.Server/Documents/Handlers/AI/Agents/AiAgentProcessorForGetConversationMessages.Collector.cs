@@ -22,7 +22,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
     private sealed class Collector
     {
         private readonly DocumentsOperationContext _context;
-        private readonly DocumentDatabase _database;
         private readonly DocumentsStorage _storage;
         private readonly ConversationDocument _conversation;
 
@@ -41,16 +40,15 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly HashSet<long> _messagesSeen = new();
         private bool _hasMoreMessages;
 
-        private Collector(DocumentsOperationContext context, DocumentDatabase database, ConversationDocument conversation,
+        private Collector(DocumentsOperationContext context, ConversationDocument conversation,
             Document document, string snapshotToken, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
         {
             _context = context;
-            _database = database;
-            _storage = database.DocumentsStorage;
+            _storage = context.DocumentDatabase.DocumentsStorage;
             _conversation = conversation;
             _document = document;
             _snapshotToken = snapshotToken;
-            _isSubConversation = SnapshotToken.IsSubConversation(context, database.DocumentsStorage, conversation.Id);
+            _isSubConversation = SnapshotToken.IsSubConversation(context, conversation.Id);
             _pageSize = pageSize;
             _detailLevel = detailLevel;
             _forward = after.HasValue;
@@ -62,10 +60,10 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         /// Collects from the live conversation, or from the state <paramref name="snapshotToken"/> names.
         /// Null when there is nothing to read there.
         /// </summary>
-        public static Collector ForTheConversationAt(DocumentsOperationContext context, DocumentDatabase database,
+        public static Collector ForTheConversationAt(DocumentsOperationContext context,
             string conversationId, string snapshotToken, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
         {
-            var storage = database.DocumentsStorage;
+            var storage = context.DocumentDatabase.DocumentsStorage;
 
             SnapshotToken token = default;
             string source = null;
@@ -78,7 +76,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             else
             {
                 token = SnapshotToken.Parse(snapshotToken);
-                document = TheSnapshotRevision(context, storage, token, conversationId, out source);
+                document = TheSnapshotRevision(context, token, conversationId, out source);
             }
 
             if (document == null)
@@ -93,18 +91,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             else if (source != null)
                 conversation.ReplaceRoot(context, source, token.ConversationId);
 
-            return new Collector(context, database, conversation, document, snapshotToken, pageSize, detailLevel, before, after);
+            return new Collector(context, conversation, document, snapshotToken, pageSize, detailLevel, before, after);
         }
 
         /// <summary>
         /// The revision the token has for <paramref name="conversationId"/>, the root or one of its sub-conversations, or null.
         /// In a fork the revisions may be of the conversation it was made from, which is the <paramref name="source"/>.
         /// </summary>
-        private static Document TheSnapshotRevision(DocumentsOperationContext context, DocumentsStorage storage,
-            SnapshotToken token, string conversationId, out string source)
+        private static Document TheSnapshotRevision(DocumentsOperationContext context, SnapshotToken token, string conversationId, out string source)
         {
             source = null;
-            foreach (var revision in token.GetRevisions(context, storage))
+            foreach (var revision in token.GetRevisions(context))
             {
                 source ??= revision.Id;
                 if (string.Equals(SnapshotToken.ReplaceRoot(revision.Id, source, token.ConversationId), conversationId, StringComparison.OrdinalIgnoreCase))
@@ -118,7 +115,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         public List<string> Attachments => _snapshotToken switch
         {
-            null => ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_database, _context, _conversation.Id),
+            null => ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_context.DocumentDatabase, _context, _conversation.Id),
             "" => [],
             _ => TheAttachmentNamesIn(_document)
         };
