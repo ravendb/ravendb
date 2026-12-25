@@ -329,10 +329,21 @@ public interface IAiConversationOperations
     string Id { get; }
 
     /// <summary>
-    /// The current RavenDB change vector for this conversation document,  
+    /// The current RavenDB change vector for this conversation document,
     /// used to detect concurrent modifications.
     /// </summary>
     string ChangeVector { get; }
+
+
+    /// <summary>
+    /// Restores this conversation to what it was before the message that carries the token.
+    /// </summary>
+    /// <param name="snapshotToken">The <see cref="AiConversationMessage.SnapshotToken"/> of the message. Empty starts the conversation over.</param>
+    /// <param name="token">A <see cref="CancellationToken"/> used to cancel the operation.</param>
+    Task<AiForkConversationResult> RewindAsync(string snapshotToken, CancellationToken token = default);
+
+    /// <inheritdoc cref="RewindAsync"/>
+    AiForkConversationResult Rewind(string snapshotToken);
 
     /// <summary>
     /// Retrieves the list of action-tool requests  

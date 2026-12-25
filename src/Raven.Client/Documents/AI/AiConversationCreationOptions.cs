@@ -26,6 +26,13 @@ public class AiConversationCreationOptions : IDynamicJson
     public int? ExpirationInSec { get; set; }
     public int? MaxModelIterationsPerCall { get; set; }
 
+    /// <summary>
+    /// Lets the conversation be rewound to, or forked from, any question it was asked. The first message of each turn
+    /// gets a <see cref="Operations.AI.Agents.AiConversationMessage.SnapshotToken"/>. Set when the conversation is created, and cannot be changed later.
+    /// <para>Requires revisions on the <c>@conversations</c> collection.</para>
+    /// </summary>
+    public bool SnapshotEachTurn { get; set; }
+
     public AiConversationCreationOptions()
     {
     }
@@ -64,6 +71,7 @@ public class AiConversationCreationOptions : IDynamicJson
         {
             [nameof(ExpirationInSec)] = ExpirationInSec,
             [nameof(MaxModelIterationsPerCall)] = MaxModelIterationsPerCall,
+            [nameof(SnapshotEachTurn)] = SnapshotEachTurn,
             [nameof(Parameters)] = Parameters != null ? DynamicJsonValue.Convert(Parameters) : null,
         };
     }

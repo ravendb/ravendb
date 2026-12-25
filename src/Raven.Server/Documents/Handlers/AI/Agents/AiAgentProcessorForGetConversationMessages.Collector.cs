@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Client.Documents.Operations.Attachments;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Client.Exceptions;
 using Raven.Client.Json.Serialization;
 using Raven.Server.Documents.AI;
 using Raven.Server.ServerWide.Context;
@@ -20,8 +22,13 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
     private sealed class Collector
     {
         private readonly DocumentsOperationContext _context;
+        private readonly DocumentDatabase _database;
         private readonly DocumentsStorage _storage;
         private readonly ConversationDocument _conversation;
+
+        private readonly Document _document;
+
+        private readonly string _snapshotToken;
         private readonly int _pageSize;
         private readonly AiConversationDetailLevel _detailLevel;
         private readonly bool _forward;
@@ -30,20 +37,100 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<(long TimestampTicks, int Hash)> _seenMessageKeys = new();
+        private readonly HashSet<long> _messagesSeen = new();
         private bool _hasMoreMessages;
 
-        public Collector(DocumentsOperationContext context, DocumentsStorage storage, ConversationDocument conversation,
-            int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
+        private Collector(DocumentsOperationContext context, DocumentDatabase database, ConversationDocument conversation,
+            Document document, string snapshotToken, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
         {
             _context = context;
-            _storage = storage;
+            _database = database;
+            _storage = database.DocumentsStorage;
             _conversation = conversation;
+            _document = document;
+            _snapshotToken = snapshotToken;
             _pageSize = pageSize;
             _detailLevel = detailLevel;
             _forward = after.HasValue;
             _after = after ?? DateTime.MinValue;
             _before = before ?? DateTime.MaxValue;
+        }
+
+        /// <summary>
+        /// Collects from the live conversation, or from the state <paramref name="snapshotToken"/> names.
+        /// Null when there is nothing to read there.
+        /// </summary>
+        public static Collector ForTheConversationAt(DocumentsOperationContext context, DocumentDatabase database,
+            string conversationId, string snapshotToken, int pageSize, AiConversationDetailLevel detailLevel, DateTime? before, DateTime? after)
+        {
+            var storage = database.DocumentsStorage;
+
+            SnapshotToken token = default;
+            string source = null;
+            Document document;
+
+            if (string.IsNullOrEmpty(snapshotToken))
+            {
+                document = storage.Get(context, conversationId);
+            }
+            else
+            {
+                token = SnapshotToken.Parse(snapshotToken);
+                document = TheSnapshotRevision(context, storage, token, conversationId, out source);
+            }
+
+            if (document == null)
+                return null;
+
+            // cloneMessages: false — read-only flow, the read transaction stays open through the response write,
+            // so we borrow the source array reference instead of paying for a full-array clone.
+            var conversation = ConversationDocument.ToDocument(conversationId, document.Data, maxModelIterationsPerCall: 0, cloneMessages: false);
+
+            if (snapshotToken == string.Empty)
+                conversation = ConversationDocument.StartOver(conversationId, conversation);
+            else if (source != null)
+                conversation.ReplaceRoot(context, source, token.ConversationId);
+
+            return new Collector(context, database, conversation, document, snapshotToken, pageSize, detailLevel, before, after);
+        }
+
+        /// <summary>
+        /// The revision the token has for <paramref name="conversationId"/>, the root or one of its sub-conversations, or null.
+        /// In a fork the revisions may be of the conversation it was made from, which is the <paramref name="source"/>.
+        /// </summary>
+        private static Document TheSnapshotRevision(DocumentsOperationContext context, DocumentsStorage storage,
+            SnapshotToken token, string conversationId, out string source)
+        {
+            source = null;
+            foreach (var revision in token.GetRevisions(context, storage))
+            {
+                source ??= revision.Id;
+                if (string.Equals(SnapshotToken.ReplaceRoot(revision.Id, source, token.ConversationId), conversationId, StringComparison.OrdinalIgnoreCase))
+                    return revision;
+            }
+
+            return null;
+        }
+
+        public ConversationDocument Conversation => _conversation;
+
+        public List<string> Attachments => _snapshotToken switch
+        {
+            null => ConversationHandlerAttachments.GetConversationPersistedAttachmentsNames(_database, _context, _conversation.Id),
+            "" => [],
+            _ => TheAttachmentNamesIn(_document)
+        };
+
+        private static List<string> TheAttachmentNamesIn(Document document)
+        {
+            var names = new List<string>();
+            foreach (var attachment in AttachmentsStorage.GetAttachmentsFromDocumentMetadata(document.Data))
+            {
+                if (attachment.TryGet(nameof(AttachmentName.Name), out string name))
+                    names.Add(name);
+            }
+
+            return names;
         }
 
         public bool HasMoreMessages => _hasMoreMessages;
@@ -239,22 +326,12 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return true;
         }
 
-        private static (long TimestampTicks, int Hash) CreateDeduplicationKey(BlittableJsonReaderObject msg)
-        {
-            // Timestamp alone is not unique for old conversations created before the monotonic timestamp fix.
-            // Add a hash of the serialized blittable message so identical messages dedup correctly,
-            // while distinct messages sharing the same timestamp do not collide.
-
-            msg.TryGet(ConversationDocument.DateProperty, out DateTime timestamp);
-            var hash = msg.GetHashCode();
-            return (timestamp.Ticks, hash);
-        }
-
         private void TryProcessMessage(ConversationDocument.MessagesList messages, ref int index)
         {
             var msg = messages[index];
 
-            if (_seenMessageKeys.Add(CreateDeduplicationKey(msg)) == false) // already seen this message - skip
+            // a history document holds copies of messages the live one kept
+            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq) && _messagesSeen.Add(seq) == false)
                 return;
 
             if (TryCollectToolResponse(msg))
@@ -275,7 +352,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 }
             }
 
-            var converted = ParseAndConvertMessage(msg, _toolResponses);
+            var converted = ParseAndConvertMessage(_conversation.Id, msg, _toolResponses);
             if (converted == null)
                 return; // internal or unrecognized role
 
@@ -330,7 +407,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return lo;
         }
 
-        private static AiConversationMessage ParseAndConvertMessage(BlittableJsonReaderObject msg, Dictionary<string, (string Content, string SubConversationId)> toolResponses)
+        private static AiConversationMessage ParseAndConvertMessage(string conversationId, BlittableJsonReaderObject msg, Dictionary<string, (string Content, string SubConversationId)> toolResponses)
         {
             msg.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role);
 
@@ -405,6 +482,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
+            msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string storedKeys);
+
             var result = new AiConversationMessage
             {
                 Role = apiRole.Value,
@@ -412,7 +491,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId
+                SubConversationId = subConversationId,
+                SnapshotToken = Agents.SnapshotToken.For(conversationId, storedKeys)
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

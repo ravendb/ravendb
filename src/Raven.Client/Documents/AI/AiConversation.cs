@@ -100,7 +100,24 @@ internal class AiConversation : IAiConversationOperations
             return _conversationId;
         }
     }
-    
+
+    public async Task<AiForkConversationResult> RewindAsync(string snapshotToken, CancellationToken token = default)
+    {
+        var result = await _aiOperations.RewindConversationAsync(Id, snapshotToken, _changeVector, token).ConfigureAwait(false);
+
+        // the rewind rewrote the conversation, so carry its version as the new baseline or the next
+        // run on this instance reports a conflict against the version it replaced
+        _changeVector = result.ChangeVector;
+
+        // they belong to the turns that were discarded
+        _actionRequests = null;
+        _actionResponses.Clear();
+
+        return result;
+    }
+
+    public AiForkConversationResult Rewind(string snapshotToken) => AsyncHelpers.RunSync(() => RewindAsync(snapshotToken));
+
     public void AddArtificialActionWithResponse(string toolId, string actionResponse)
     {
         ValidationMethods.AssertNotNullOrEmpty(toolId, nameof(toolId));

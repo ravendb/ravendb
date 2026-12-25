@@ -33,12 +33,19 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
     public string Id;
 
     public DateTime LastMessageAt;
+
+    /// <summary>Numbers the messages, so a copy kept in history is recognized as the same message.</summary>
+    public long LastMessageSeq;
+
     public DateTime CreatedAt = DateTime.UtcNow;
     public TimeSpan? Expires;
 
     public int RemainingToolIterations;
 
     public bool Debug;
+
+    /// <summary>Settled when the conversation is created.</summary>
+    public bool SnapshotEachTurn;
 
     public HashSet<string> SubConversationIds = new (StringComparer.OrdinalIgnoreCase);
 
@@ -177,13 +184,60 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The state before the first question: the same agent, parameters and options, and nothing said yet.
+    /// The next turn opens it the way it opens a new conversation.
+    /// </summary>
+    public static ConversationDocument StartOver(string id, ConversationDocument source)
+    {
+        var conversation = new ConversationDocument(source.Agent, source.Parameters)
+        {
+            Id = id,
+            Expires = source.Expires,
+            Debug = source.Debug,
+            SnapshotEachTurn = source.SnapshotEachTurn,
+            LastMessageAt = DateTime.UtcNow
+        };
+
+        conversation.Messages.Clear(); // an empty list, where a new one would be written as null
+        return conversation;
+    }
+
+    /// <summary>Points everything that names a sub-conversation of <paramref name="from"/> at its copy under <paramref name="to"/>.</summary>
+    public void ReplaceRoot(JsonOperationContext context, string from, string to)
+    {
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        SubConversationIds = SubConversationIds.Select(id => SnapshotToken.ReplaceRoot(id, from, to)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var call in OpenActionCalls.Values)
+        {
+            if (call.SubConversationId != null)
+                call.SubConversationId = SnapshotToken.ReplaceRoot(call.SubConversationId, from, to);
+        }
+
+        for (var i = 0; i < Messages.Count; i++)
+        {
+            var message = Messages[i];
+            if (message.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out string id) == false || id == null)
+                continue;
+
+            message.Modifications = new DynamicJsonValue(message)
+            {
+                [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = SnapshotToken.ReplaceRoot(id, from, to)
+            };
+            Messages[i] = context.ReadObject(message, "message");
+        }
+    }
+
     public void EnsureInitialized()
     {
         if (Messages.Count == 0)
             throw new InvalidOperationException("conversation document is not initialized. Call Initialize() first.");
     }
 
-    public BlittableJsonReaderObject ToBlittable(JsonOperationContext context)
+    public BlittableJsonReaderObject ToBlittable(JsonOperationContext context, BlittableJsonReaderArray attachments = null)
     {
         var metadata = new DynamicJsonValue
         {
@@ -194,6 +248,9 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         {
             metadata[Constants.Documents.Metadata.Expires] = DateTime.UtcNow.Add(Expires.Value);
         }
+
+        if (attachments != null)
+            metadata[Constants.Documents.Metadata.Attachments] = attachments;
 
         var conversation = ToJson();
         conversation[Constants.Documents.Metadata.Key] = metadata;
@@ -234,6 +291,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             [nameof(TotalUsage)] = TotalUsage.ToJson(),
             [nameof(OpenActionCalls)] = DynamicJsonValue.Convert(OpenActionCalls),
             [nameof(LastMessageAt)] = LastMessageAt,
+            [nameof(LastMessageSeq)] = LastMessageSeq,
             [nameof(CreatedAt)] = CreatedAt,
             [nameof(Expires)] = Expires,
             [nameof(CurrentUsage)] = CurrentUsage,
@@ -244,10 +302,14 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
         if (Debug)
             json[nameof(Debug)] = true;
 
+        if (SnapshotEachTurn)
+            json[nameof(SnapshotEachTurn)] = true;
+
         return json;
     }
 
     public const string DateProperty = "date";
+    public const string SeqProperty = "seq";
     public const string UsageProperty = "usage";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
@@ -260,6 +322,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
         msg.Modifications ??= new DynamicJsonValue(msg);
         msg.Modifications[DateProperty] = currentDate;
+        msg.Modifications[SeqProperty] = ++LastMessageSeq;
         if (usage != null)
             msg.Modifications[UsageProperty] = usage.ToJson();
         if (isNoSchema)
@@ -284,6 +347,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             throw new ArgumentException($"Missing Open Tool Calls in '{id}' conversation document");
         if (document.TryGet(nameof(LastMessageAt), out DateTime lastMessageAt) == false)
             throw new ArgumentException($"Missing LastMessageAt in '{id}' conversation document");
+        document.TryGet(nameof(LastMessageSeq), out long lastMessageSeq);
         if (document.TryGet(nameof(CreatedAt), out DateTime createAt) == false)
             throw new ArgumentException($"Missing CreatedAt in '{id}' conversation document");
         if (document.TryGet(nameof(Expires), out TimeSpan? expires) == false)
@@ -292,6 +356,7 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             remainingToolIterations = maxModelIterationsPerCall;
 
         document.TryGet(nameof(Debug), out bool debug);
+        document.TryGet(nameof(SnapshotEachTurn), out bool snapshotEachTurn);
 
         var openTools = new Dictionary<string, AiAgentActionRequest>();
         foreach (var callId in openToolCalls.GetPropertyNames())
@@ -308,10 +373,12 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             TotalUsage = JsonDeserializationClient.AiUsage(usage),
             OpenActionCalls = openTools,
             LastMessageAt = lastMessageAt,
+            LastMessageSeq = lastMessageSeq,
             CreatedAt = createAt,
             Expires = expires,
             RemainingToolIterations = remainingToolIterations,
-            Debug = debug
+            Debug = debug,
+            SnapshotEachTurn = snapshotEachTurn
         };
 
         if (document.TryGet(nameof(CurrentUsage), out BlittableJsonReaderObject currentUsageBlittable))

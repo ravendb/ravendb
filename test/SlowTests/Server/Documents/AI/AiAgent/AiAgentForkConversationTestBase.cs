@@ -1,0 +1,571 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.IO;
+using System.Net.Http;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using FastTests;
+using Newtonsoft.Json.Linq;
+using Raven.Client;
+using Raven.Client.Documents;
+using Raven.Client.Documents.AI;
+using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Server.Documents.Handlers.Batches;
+using Raven.Server.Documents.Handlers.Batches.Commands;
+using Raven.Client.Documents.Commands.Batches;
+using Raven.Client.Documents.Operations.Revisions;
+using Raven.Server.Documents;
+using Raven.Server.Documents.Handlers.AI.Agents;
+using Raven.Server.ServerWide.Context;
+using Sparrow.Json;
+using Sparrow.Json.Parsing;
+using Tests.Infrastructure;
+using Xunit;
+
+namespace SlowTests.Server.Documents.AI.AiAgent
+{
+    public abstract class AiAgentForkConversationTestBase : RavenTestBase
+    {
+        protected AiAgentForkConversationTestBase(ITestOutputHelper output) : base(output)
+        {
+        }
+
+        /// <summary>Tokens name revisions, so the conversations collection has to keep them.</summary>
+        protected internal override DocumentStore GetDocumentStore(Options options = null, [CallerMemberName] string caller = null)
+        {
+            var keepingConversationRevisions = options == null ? new Options() : new Options(options);
+
+            keepingConversationRevisions.ModifyDatabaseRecord += record =>
+            {
+                record.Revisions ??= new RevisionsConfiguration();
+                record.Revisions.Collections ??= new Dictionary<string, RevisionsCollectionConfiguration>(StringComparer.OrdinalIgnoreCase);
+                record.Revisions.Collections[Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration();
+            };
+
+            return base.GetDocumentStore(keepingConversationRevisions, caller);
+        }
+
+        internal (string ConversationId, List<string> Revisions) ParseToken(IDocumentStore store, string token)
+        {
+            var database = Databases.GetDocumentDatabaseInstanceFor(store).GetAwaiter().GetResult();
+            var parsed = SnapshotToken.Parse(token);
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext ctx))
+            using (ctx.OpenReadTransaction())
+                return (parsed.ConversationId, parsed.GetRevisions(ctx, database.DocumentsStorage).Select(r => r.Id.ToString()).ToList());
+        }
+
+        protected void InjectOpenActionCall(IDocumentStore store, string conversationId, string toolId, string toolName, string arguments, string subConversationId = null)
+        {
+            using var session = store.OpenSession();
+            var doc = session.Load<JObject>(conversationId);
+            if (doc == null)
+                return;
+
+            var openCalls = doc[nameof(ConversationDocument.OpenActionCalls)] as JObject ?? new JObject();
+
+            var callValue = new JObject
+            {
+                ["ToolId"] = toolId,
+                ["Name"] = toolName,
+                ["Arguments"] = arguments
+            };
+
+            if (subConversationId != null)
+                callValue["SubConversationId"] = subConversationId;
+
+            openCalls[toolId] = callValue;
+            doc[nameof(ConversationDocument.OpenActionCalls)] = openCalls;
+
+            session.SaveChanges();
+        }
+
+        protected void CreateSubConversationDoc(IDocumentStore store, string parentId, string subConversationId, bool withMessages = false)
+        {
+            var messages = withMessages
+                ? new JArray
+                {
+                    new JObject { ["role"] = "system", ["content"] = "You are a sub-agent." },
+                    new JObject { ["role"] = "user", ["content"] = "what the parent asked" },
+                    new JObject { ["role"] = "assistant", ["content"] = "{\"Answer\":\"the sub-agent's answer\"}" }
+                }
+                : new JArray();
+
+            using (var session = store.OpenSession())
+            {
+                var subDoc = new JObject
+                {
+                    ["Agent"] = "sub-agent",
+                    ["Parameters"] = new JObject(),
+                    ["Messages"] = messages,
+                    ["LinkedConversations"] = new JArray(),
+                    ["TotalUsage"] = new JObject { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                    ["OpenActionCalls"] = new JObject(),
+                    ["LastMessageAt"] = DateTime.UtcNow,
+                    ["CreatedAt"] = DateTime.UtcNow,
+                    ["Expires"] = null,
+                    ["CurrentUsage"] = new JObject { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                    ["RemainingToolIterations"] = 16,
+                    ["SubConversationIds"] = new JArray()
+                };
+                session.Store(subDoc, subConversationId);
+
+                var metadata = session.Advanced.GetMetadataFor(subDoc);
+                metadata[Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection;
+
+                session.SaveChanges();
+            }
+
+            using (var session = store.OpenSession())
+            {
+                var parentDoc = session.Load<JObject>(parentId);
+                if (parentDoc != null)
+                {
+                    var subIds = parentDoc["SubConversationIds"] as JArray ?? new JArray();
+                    subIds.Add(subConversationId);
+                    parentDoc["SubConversationIds"] = subIds;
+                    session.SaveChanges();
+                }
+            }
+        }
+
+        protected static AiAgentConfiguration CreateTestAgent()
+        {
+            return new AiAgentConfiguration("test-agent", "fake-connection",
+                "You are a test AI agent.")
+            {
+                SampleObject = "{\"Answer\":\"response\"}"
+            };
+        }
+
+        protected static AiAgentConfiguration CreateTestAgentWithTruncation()
+        {
+            var agent = new AiAgentConfiguration("test-agent-truncation", "fake-connection",
+                "You are a test AI agent.")
+            {
+                SampleObject = "{\"Answer\":\"response\"}",
+                ChatTrimming = new AiAgentChatTrimmingConfiguration
+                {
+                    Truncate = new AiAgentTruncateChat
+                    {
+                        MessagesLengthBeforeTruncate = 5,
+                        MessagesLengthAfterTruncate = 3
+                    },
+                    History = new AiAgentHistoryConfiguration()
+                }
+            };
+            return agent;
+        }
+
+        protected async Task<AiInternalConversationResult> RunTurnAsync(
+            DocumentDatabase database, string conversationId, string prompt,
+            bool snapshotEachTurn = false,
+            AiAgentConfiguration agent = null,
+            Dictionary<string, object> parameters = null,
+            Action duringTheCall = null,
+            string answer = null,
+            bool cancelPendingActionTools = false, string attachment = null,
+            Action<JObject> onRequest = null)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                if (parameters != null)
+                {
+                    foreach (var (key, value) in parameters)
+                        creation.AddParameter(key, value);
+                }
+
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: payload =>
+                    {
+                        onRequest?.Invoke(payload);
+                        duringTheCall?.Invoke();
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(answer ?? MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(agent ?? CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt,
+                    AttachmentCommands = AnAttachment(database, attachment)
+                }, changeVector: null, cancelPendingActionTools: cancelPendingActionTools);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
+        // "upload" sends notes.txt with the request, anything else is the document to copy it from
+        private static MergedBatchCommand AnAttachment(DocumentDatabase database, string attachment)
+        {
+            if (attachment == null)
+                return null;
+
+            if (attachment != "upload")
+            {
+                return new MergedBatchCommand(database)
+                {
+                    ParsedCommands = new[]
+                    {
+                        new BatchRequestParser.CommandData { Type = CommandType.AttachmentCOPY, Id = attachment, Name = "notes.txt", DestinationName = "notes.txt" }
+                    }
+                };
+            }
+
+            var content = "notes"u8.ToArray();
+            return new MergedBatchCommand(database)
+            {
+                ParsedCommands = new[]
+                {
+                    new BatchRequestParser.CommandData { Type = CommandType.AttachmentPUT, Name = "notes.txt", ContentType = "text/plain" }
+                },
+                AttachmentStreams =
+                [
+                    new MergedBatchCommand.AttachmentStream
+                    {
+                        Stream = new MemoryStream(content),
+                        Hash = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(content))
+                    }
+                ]
+            };
+        }
+
+        /// <summary>
+        /// Finishes a turn that was parked on an open action call: the request carries the answer to
+        /// the tool and no prompt of its own.
+        /// </summary>
+        protected async Task<AiInternalConversationResult> RunActionResponseTurnAsync(
+            DocumentDatabase database, string conversationId, string toolId, string response, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var responses = context.ReadObject(new DynamicJsonValue
+                {
+                    ["array"] = new DynamicJsonArray(new[]
+                    {
+                        new DynamicJsonValue { ["ToolId"] = toolId, ["Content"] = response }
+                    })
+                }, "action-responses");
+                responses.TryGet("array", out BlittableJsonReaderArray actionResponses);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{response} - acknowledged\""))
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = null,
+                    CreationOptions = creation,
+                    ActionResponses = actionResponses
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
+        protected async Task<AiInternalConversationResult> RunTurnWithConcurrentWriteAsync(
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
+            string changeVector, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        using (var session = store.OpenSession())
+                        {
+                            var document = session.Load<JObject>(conversationId);
+                            document["Debug"] = document["Debug"]?.Value<bool>() != true;
+                            session.SaveChanges();
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
+        protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotEachTurn)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        using (var session = store.OpenSession())
+                        {
+                            var document = session.Load<JObject>(conversationId);
+                            document["Debug"] = document["Debug"]?.Value<bool>() != true;
+                            session.SaveChanges();
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(
+                                Wire.Stream(Wire.ContentDelta($"{{\"Answer\":\"{prompt} - response\"}}"), Wire.FinishChunk("stop")),
+                                Encoding.UTF8, "text/event-stream")
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                using var clientStream = new MemoryStream();
+
+                try
+                {
+                    await handler.HandleStreamingRequestAsync(context, clientStream, "Answer", CancellationToken.None);
+                    return (Encoding.UTF8.GetString(clientStream.ToArray()), null);
+                }
+                catch (Exception e)
+                {
+                    return (Encoding.UTF8.GetString(clientStream.ToArray()), e);
+                }
+            }
+        }
+
+        protected async Task<AiInternalConversationResult> RunTurnTouchingDuringTheCallAsync(
+            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
+            string documentToTouch, string agentValue)
+        {
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                var creation = new AiConversationCreationOptions { SnapshotEachTurn = true };
+                var blittable = context.ReadObject(creation.ToJson(), "params");
+                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
+
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
+                    onRequest: _ =>
+                    {
+                        using (var session = store.OpenSession())
+                        {
+                            var document = session.Load<JObject>(documentToTouch);
+                            document["Agent"] = agentValue;
+                            session.SaveChanges();
+                        }
+
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
+                        };
+                    })
+                {
+                    Authentication = null
+                };
+
+                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
+                {
+                    Parameters = blittableParams,
+                    CreationOptions = creation,
+                    UserPrompt = prompt
+                }, changeVector: null);
+
+                return await handler.HandleRequestAsync(context, CancellationToken.None);
+            }
+        }
+
+        protected async Task<AiConversationMessagesResult> GetDetailedMessagesAsync(
+            Raven.Client.Documents.IDocumentStore store, string conversationId)
+        {
+            return await store.AI.GetConversationMessagesAsync(
+                new GetConversationMessagesOptions
+                {
+                    ConversationId = conversationId,
+                    DetailLevel = AiConversationDetailLevel.Detailed,
+                    PageSize = 100
+                });
+        }
+
+        /// <summary>The token of the question that opened the named turn.</summary>
+        protected async Task<string> TokenOfTheQuestionAsync(IDocumentStore store, string conversationId, string turn)
+        {
+            var messages = (await GetDetailedMessagesAsync(store, conversationId)).Messages;
+            return messages.Single(m => m.Role == AiMessageRole.User && m.Content?.Contains(turn) == true).SnapshotToken;
+        }
+
+        /// <summary>The token of the last question.</summary>
+        protected async Task<string> TokenOfTheLastQuestionAsync(IDocumentStore store, string conversationId)
+        {
+            var messages = (await GetDetailedMessagesAsync(store, conversationId)).Messages;
+            return messages.Last(m => m.Role == AiMessageRole.User).SnapshotToken;
+        }
+
+        /// <summary>Adds a question with a token for the current state, without running a turn. Returns the token.</summary>
+        protected static Task<string> AddQuestionWithTokenAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
+        {
+            string storedKeys;
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            using (context.OpenReadTransaction())
+            using (var stored = database.DocumentsStorage.Get(context, conversationId))
+                storedKeys = SnapshotToken.Take(context, database, conversationId, stored);
+
+            using var session = store.OpenSession();
+            var conversation = session.Load<JObject>(conversationId);
+            var messages = (JArray)conversation["Messages"];
+
+            messages.Add(new JObject
+            {
+                ["role"] = "user",
+                ["content"] = "a question asked where the state stands",
+                ["date"] = DateTime.UtcNow,
+                ["snapshotToken"] = storedKeys
+            });
+
+            session.SaveChanges();
+
+            return Task.FromResult(SnapshotToken.For(conversationId, storedKeys));
+        }
+
+        protected static void AssertExactMessageCount(AiConversationMessagesResult result, int expectedTurnCount, string description)
+        {
+            // System prompt = 1 message, each turn = 2 messages (user + assistant)
+            // and before the first turn there is nothing yet
+            int expected = expectedTurnCount == 0 ? 0 : 1 + 2 * expectedTurnCount;
+            Assert.True(expected == result.Messages.Count,
+                $"{description}: expected {expectedTurnCount} turns ({expected} messages), got {result.Messages.Count}");
+        }
+
+        protected List<string> GetLinkedConversations(IDocumentStore store, string conversationId)
+        {
+            using var session = store.OpenSession();
+            var doc = session.Load<JObject>(conversationId);
+            if (doc == null)
+                return new List<string>();
+            var linked = doc[nameof(ConversationDocument.LinkedConversations)] as JArray;
+            return linked?.Select(x => x.ToString()).ToList() ?? new List<string>();
+        }
+
+        /// <summary>The tokens of the messages in the live document.</summary>
+        protected List<string> TokensOf(IDocumentStore store, string conversationId)
+        {
+            var messages = GetDocumentAsJObject(store, conversationId)?[nameof(ConversationDocument.Messages)] as JArray;
+            return messages?.Children<JObject>()
+                .Select(m => SnapshotToken.For(conversationId, m["snapshotToken"]?.ToString()))
+                .Where(token => token != null)
+                .ToList() ?? new List<string>();
+        }
+
+        protected bool HistoryHoldsAMessageContaining(IDocumentStore store, string conversationId, string content)
+        {
+            foreach (var historyId in GetLinkedConversations(store, conversationId))
+            {
+                var messages = GetDocumentAsJObject(store, historyId)?[nameof(ConversationDocument.Messages)] as JArray;
+                if (messages != null && messages.Children<JObject>().Any(m => m["content"]?.ToString()?.Contains(content) == true))
+                    return true;
+            }
+
+            return false;
+        }
+
+        protected HashSet<string> GetSubConversationIds(IDocumentStore store, string conversationId)
+        {
+            using var session = store.OpenSession();
+            var doc = session.Load<JObject>(conversationId);
+            if (doc == null)
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var subs = doc[nameof(ConversationDocument.SubConversationIds)] as JArray;
+            if (subs == null)
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return subs.Select(x => x.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        protected bool DocumentExists(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Advanced.Exists(documentId);
+        }
+
+        protected string GetChangeVector(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            var document = session.Load<JObject>(documentId);
+            return document == null ? null : session.Advanced.GetChangeVectorFor(document);
+        }
+
+        protected int CountRevisions(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Advanced.Revisions.GetMetadataFor(documentId, pageSize: 1024).Count;
+        }
+
+        protected bool HasOpenActionCalls(IDocumentStore store, string conversationId)
+        {
+            using var session = store.OpenSession();
+            var doc = session.Load<JObject>(conversationId);
+            if (doc == null)
+                return false;
+            var openCalls = doc[nameof(ConversationDocument.OpenActionCalls)] as JObject;
+            return openCalls != null && openCalls.Count > 0;
+        }
+
+        protected JObject GetDocumentAsJObject(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            return session.Load<JObject>(documentId);
+        }
+
+        protected void PutRogueDocument(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            session.Store(new JObject { ["Rogue"] = true }, documentId);
+            session.SaveChanges();
+        }
+
+        protected void DeleteDocument(IDocumentStore store, string documentId)
+        {
+            using var session = store.OpenSession();
+            session.Delete(documentId);
+            session.SaveChanges();
+        }
+    }
+}
