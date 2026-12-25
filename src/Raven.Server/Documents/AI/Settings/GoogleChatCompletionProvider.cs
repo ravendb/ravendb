@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Server.Documents.ETL.Providers.AI;
+using Raven.Server.Json;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 using Sparrow.Server.Json.Sync;
@@ -47,7 +48,7 @@ internal class GoogleChatCompletionProvider : AbstractOpenAiChatCompletionProvid
 
     public override AiError ParseError(BlittableJsonReaderObject content, HttpResponseMessage response)
     {
-        var holder = GoogleErrorHolder.Deserializer(content);
+        var holder = JsonDeserializationServer.GoogleErrorHolder(content);
         var error = holder?.error;
 
         if (error == null)
@@ -161,27 +162,26 @@ internal class GoogleChatCompletionProvider : AbstractOpenAiChatCompletionProvid
         return rateLimitType;
     }
 
-    private class GoogleError
+    internal sealed class GoogleError
     {
         public string status { get; set; }
         public string message { get; set; }
         public List<GoogleErrorDetail> details { get; set; }
     }
 
-    private class GoogleErrorHolder
+    internal sealed class GoogleErrorHolder
     {
-        public static readonly Func<BlittableJsonReaderObject, GoogleErrorHolder> Deserializer = JsonDeserializationBase.GenerateJsonDeserializationRoutine<GoogleErrorHolder>();
         public GoogleError error { get; set; }
     }
 
-    private class GoogleErrorDetail
+    internal sealed class GoogleErrorDetail
     {
         public string Type { get; set; }
         public List<GoogleQuotaViolation> violations { get; set; }
         public string retryDelay { get; set; }
     }
 
-    private class GoogleQuotaViolation
+    internal sealed class GoogleQuotaViolation
     {
         public string quotaMetric { get; set; }
         public string quotaId { get; set; }

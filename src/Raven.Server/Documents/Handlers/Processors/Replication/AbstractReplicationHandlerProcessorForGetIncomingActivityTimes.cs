@@ -5,6 +5,7 @@ using JetBrains.Annotations;
 using Raven.Client.Http;
 using Raven.Server.Documents.Commands.Replication;
 using Raven.Server.Documents.Replication.Stats;
+using Raven.Server.Json;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 
@@ -25,7 +26,7 @@ namespace Raven.Server.Documents.Handlers.Processors.Replication
         }
     }
 
-    public sealed class ReplicationIncomingLastActivityTimePreview
+    public sealed class ReplicationIncomingLastActivityTimePreview : IFillFromBlittableJson
     {
         public IDictionary<IncomingConnectionInfo, DateTime> Stats;
 
@@ -44,6 +45,20 @@ namespace Raven.Server.Documents.Handlers.Processors.Replication
                 ["Key"] = kvp.Key.ToJson(),
                 ["Value"] = kvp.Value
             };
+        }
+
+        // Stats is written as an array of key and value pairs, because its keys are objects.
+        public void FillFromBlittableJson(BlittableJsonReaderObject json)
+        {
+            Stats = new Dictionary<IncomingConnectionInfo, DateTime>();
+            if (json.TryGet(nameof(Stats), out BlittableJsonReaderArray stats) == false || stats == null)
+                return;
+
+            foreach (BlittableJsonReaderObject stat in stats)
+            {
+                if (stat.TryGet("Key", out BlittableJsonReaderObject key) && key != null && stat.TryGet("Value", out DateTime lastActivity))
+                    Stats[JsonDeserializationServer.ReplicationIncomingConnectionInfo(key)] = lastActivity;
+            }
         }
     }
 }

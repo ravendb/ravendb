@@ -15,11 +15,11 @@ namespace Raven.Server.ServerWide.Commands.ETL
 {
     public abstract class UpdateEtlCommand<T, TConnectionString> : UpdateDatabaseRecordFeaturesCommand where T : EtlConfiguration<TConnectionString> where TConnectionString : ConnectionString
     {
-        public long TaskId { get; protected set; }
+        public long TaskId { get; protected internal set; }
 
-        public T Configuration { get; protected set; }
+        public T Configuration { get; protected internal set; }
 
-        public EtlType EtlType { get; protected set; }
+        public EtlType EtlType { get; protected internal set; }
 
         protected UpdateEtlCommand()
         {

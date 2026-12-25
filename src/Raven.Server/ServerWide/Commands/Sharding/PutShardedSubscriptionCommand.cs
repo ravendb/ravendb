@@ -13,7 +13,7 @@ public sealed class PutShardedSubscriptionCommand : PutSubscriptionCommand
 {
     public Dictionary<string, string> InitialChangeVectorPerShard;
 
-    private PutShardedSubscriptionCommand()
+    internal PutShardedSubscriptionCommand()
     {
 
     }

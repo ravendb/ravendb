@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Raven.Client.Documents.Session.Operations;
 using Raven.Client.Documents.Session.TimeSeries;
+using Raven.Client.Json.Serialization;
 using Raven.Client.Util;
 using Sparrow.Json;
 
@@ -32,8 +33,6 @@ namespace Raven.Client.Documents.Queries.TimeSeries
     {
         private readonly IAsyncEnumerator<BlittableJsonReaderObject> _outer;
         private readonly CancellationToken _token;
-
-        private static readonly Func<BlittableJsonReaderObject, T> Converter = JsonDeserializationBase.GenerateJsonDeserializationRoutine<T>();
 
         internal TimeSeriesStreamEnumerator(StreamOperation.TimeSeriesStreamEnumerator outer)
         {
@@ -68,7 +67,7 @@ namespace Raven.Client.Documents.Queries.TimeSeries
             _token.ThrowIfCancellationRequested();
             using (_outer.Current)
             {
-                Current = Converter(_outer.Current);
+                Current = JsonDeserializationClient.ReadTimeSeriesEntry<T>(_outer.Current);
             }
             return true;
         }
@@ -150,7 +149,7 @@ namespace Raven.Client.Documents.Queries.TimeSeries
         public double[] Max, Min, Last, First, Average, Sum, Percentile, Slope, StandardDeviation;
         public DateTime To, From;
 
-        public object Key { get; private set; }
+        public object Key { get; internal set; }
 
         [OnDeserialized]
         internal void OnNewtonSoftJsonDeserialized(StreamingContext context)

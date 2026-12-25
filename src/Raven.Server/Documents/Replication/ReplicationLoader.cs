@@ -2069,7 +2069,7 @@ namespace Raven.Server.Documents.Replication
         public sealed class IncomingConnectionRejectionInfo
         {
             public string Reason { get; set; }
-            public DateTime When { get; } = DateTime.UtcNow;
+            public DateTime When { get; internal set; } = DateTime.UtcNow;
         }
 
         public int GetMinNumberOfReplicas()

@@ -67,8 +67,6 @@ namespace Raven.Server.ServerWide.Commands
 
     public sealed class PublishedServerUrls : IDynamicJson
     {
-        private static Func<BlittableJsonReaderObject, PublishedServerUrls> _converter = JsonDeserializationBase.GenerateJsonDeserializationRoutine<PublishedServerUrls>();
-
         [JsonDeserializationStringDictionary(StringComparison.OrdinalIgnoreCase)]
         public Dictionary<string, UrlInfo> Urls; // map node tag to private url
 
@@ -88,7 +86,7 @@ namespace Raven.Server.ServerWide.Commands
                 if (current == null)
                     return new PublishedServerUrls { Urls = new Dictionary<string, UrlInfo>(StringComparer.OrdinalIgnoreCase) };
 
-                return _converter(current);
+                return JsonDeserializationCluster.PublishedServerUrls(current);
             }
         }
 

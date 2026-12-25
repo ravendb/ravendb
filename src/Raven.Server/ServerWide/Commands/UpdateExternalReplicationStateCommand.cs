@@ -10,7 +10,7 @@ namespace Raven.Server.ServerWide.Commands
     {
         public ExternalReplicationState ExternalReplicationState { get; set; }
 
-        private UpdateExternalReplicationStateCommand()
+        internal UpdateExternalReplicationStateCommand()
         {
             // for deserialization
         }

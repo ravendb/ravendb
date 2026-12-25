@@ -47,7 +47,7 @@ namespace Raven.Client.Documents.Smuggler
             _progress = new SmugglerProgress(this);
         }
 
-        public string Message { get; private set; }
+        public string Message { get; internal set; }
 
         public TimeSpan Elapsed => _sw.Elapsed;
 

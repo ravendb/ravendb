@@ -7,19 +7,19 @@ namespace Raven.Client.Documents.Indexes
 {
     public sealed class AdditionalAssembly : IDynamicJson
     {
-        public string AssemblyName { get; private set; }
+        public string AssemblyName { get; internal set; }
 
-        public string AssemblyPath { get; private set; }
+        public string AssemblyPath { get; internal set; }
 
-        public string PackageName { get; private set; }
+        public string PackageName { get; internal set; }
 
-        public string PackageVersion { get; private set; }
+        public string PackageVersion { get; internal set; }
 
-        public string PackageSourceUrl { get; private set; }
+        public string PackageSourceUrl { get; internal set; }
 
-        public HashSet<string> Usings { get; private set; }
+        public HashSet<string> Usings { get; internal set; }
 
-        private AdditionalAssembly()
+        internal AdditionalAssembly()
         {
         }
 

@@ -66,7 +66,7 @@ namespace Raven.Server.Documents.Queries
             httpContext.Items["TrafficWatch"] = (str, type);
         }
 
-        private IndexQueryServerSide()
+        internal IndexQueryServerSide()
         {
             // for deserialization
         }

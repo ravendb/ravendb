@@ -3094,7 +3094,7 @@ namespace Raven.Server
                     buffer
                 ))
                 {
-                    var maintenanceHeader = JsonDeserializationRachis<ClusterMaintenanceSupervisor.ClusterMaintenanceConnectionHeader>.Deserialize(headerJson);
+                    var maintenanceHeader = JsonDeserializationRachis.ClusterMaintenanceConnectionHeader(headerJson);
 
                     if (_clusterMaintenanceWorker?.CurrentTerm > maintenanceHeader.Term)
                     {

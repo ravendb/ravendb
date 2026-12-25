@@ -106,7 +106,7 @@ namespace Raven.Client.Documents.Subscriptions
 
         internal const int DefaultReceiveBufferSizeInBytes = 32 * 1024;
 
-        private SubscriptionWorkerOptions()
+        internal SubscriptionWorkerOptions()
         {
             // for deserialization
             Strategy = SubscriptionOpeningStrategy.OpenIfFree;
@@ -134,8 +134,8 @@ namespace Raven.Client.Documents.Subscriptions
         /// <summary>
         /// Subscription name as received from CreateSubscription
         /// </summary>
-        // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Local : It does not play nicely with JsonDeserializationBase.GenerateJsonDeserializationRoutine
-        public string SubscriptionName { get; private set; }
+        // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Local : the generated JSON reader sets it
+        public string SubscriptionName { get; internal set; }
 
         /// <summary>
         /// Cooldown time between connection retry. Default: 5 seconds
