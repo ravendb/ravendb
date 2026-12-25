@@ -521,6 +521,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var changeVector = GetChangeVector(store, "companies/1");
 
+            await SaveRevisionsAsync(store, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             var token = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
 
@@ -623,6 +624,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
+            await SaveRevisionsAsync(store, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"));
 
@@ -970,6 +972,29 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(current, GetChangeVector(store, "chats/1"));
             Assert.Contains("a target", GetDocumentAsJObject(store, "chats/2").ToString());
             Assert.False(DocumentExists(store, "chats/3"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task AConversationChangedBetweenTurns_HasNoTokenForTheNextQuestionOnly()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            using (var session = store.OpenSession())
+            {
+                session.Load<JObject>("chats/1")["Expires"] = "01:00:00";
+                session.SaveChanges();
+            }
+
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            Assert.Null(await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"));
+
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 3"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 2, "back before turn 3");
         }
     }
 }

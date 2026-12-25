@@ -301,7 +301,7 @@ public sealed class MergedBatchCommand : TransactionMergedCommand
                         // if attachment type is not sent, we fallback to default, which is Document
                         cmd.AttachmentType = AttachmentType.Document;
                     }
-                    var attachmentCopyResult = Database.DocumentsStorage.AttachmentsStorage.CopyAttachment(context, cmd.Id, cmd.Name, cmd.DestinationId, cmd.DestinationName, cmd.ChangeVector, cmd.AttachmentType, updateDocument: false, extractCollectionName: ModifiedCollections is not null);
+                    var attachmentCopyResult = Database.DocumentsStorage.AttachmentsStorage.CopyAttachment(context, cmd.Id, cmd.Name, cmd.DestinationId, cmd.DestinationName, cmd.ChangeVector, cmd.AttachmentType, extractCollectionName: ModifiedCollections is not null);
 
                     if (attachmentCopyResult.CollectionName != null)
                         ModifiedCollections?.Add(attachmentCopyResult.CollectionName.Name);

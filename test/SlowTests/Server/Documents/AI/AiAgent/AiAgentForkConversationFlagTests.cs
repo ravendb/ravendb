@@ -1,8 +1,15 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Server.Documents;
 using Raven.Server.Documents.Handlers.AI.Agents;
+using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 using Sparrow.Json.Parsing;
 using Tests.Infrastructure;
@@ -66,21 +73,48 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.StartsWith("forked/1.", TokensOf(store, "forked/1").Last());
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task ASubConversation_HasNoTokens()
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task ASubAgent_InheritsTheFlag(bool snapshotEachTurn)
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+            // it is never run, only described to the model
+            await store.AI.CreateAgentAsync(new AiAgentConfiguration("helper", "fake-connection", "You help.") { Identifier = "helper", SampleObject = "{\"Answer\":\"response\"}", Disabled = true });
 
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc", withMessages: true);
+            var agent = CreateTestAgent();
+            agent.SubAgents = [new AiAgentToolSubAgent { Identifier = "helper", Description = "helps" }];
 
-            Assert.True((await GetDetailedMessagesAsync(store, "chats/1")).Messages.Any(m => m.SnapshotToken != null));
+            var handler = new SubAgentRequestHandler(Server.ServerStore, database) { Authentication = null };
+            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+            {
+                handler.Initialize(agent, "chats/1", new RequestBody
+                {
+                    CreationOptions = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn },
+                    UserPrompt = "ask the helper"
+                }, changeVector: null);
 
-            var sub = await GetDetailedMessagesAsync(store, "chats/1/Search/abc");
-            Assert.Contains(sub.Messages, m => m.Role == AiMessageRole.User);
-            Assert.DoesNotContain(sub.Messages, m => m.SnapshotToken != null);
-            Assert.Empty(TokensOf(store, "chats/1/Search/abc"));
+                await Assert.ThrowsAsync<OperationCanceledException>(() => handler.HandleRequestAsync(context, CancellationToken.None));
+            }
+
+            Assert.Equal(snapshotEachTurn, handler.CreationOptions[nameof(AiConversationCreationOptions.SnapshotEachTurn)]);
+        }
+
+        /// <summary>Keeps the options of the request to the sub-agent, and stops there.</summary>
+        private class SubAgentRequestHandler(Raven.Server.ServerWide.ServerStore server, DocumentDatabase database)
+            : MockLlmConversationHandler(server, database, _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(MockLlm.CreateToolCallResponse("helper", "{\"subAgentUserPrompt\":\"help\"}"))
+            })
+        {
+            public DynamicJsonValue CreationOptions;
+
+            protected override DynamicJsonValue CreateAgentRequest(string agent, string conversationId, string prompt, IEnumerable<object> actionResponses, DynamicJsonValue creationOptions, bool cancelPendingActionTools = false)
+            {
+                CreationOptions = creationOptions;
+                throw new OperationCanceledException();
+            }
         }
 
         [RavenTheory(RavenTestCategory.Ai)]

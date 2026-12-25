@@ -93,6 +93,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 session.SaveChanges();
             }
 
+            await SaveRevisionsAsync(store, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
             var token = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
 

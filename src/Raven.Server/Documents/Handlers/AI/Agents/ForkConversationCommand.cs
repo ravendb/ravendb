@@ -97,20 +97,14 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
             _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentBeforeRevert(context, idLsv);
             _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, idLsv, data, out var hasAttachments);
 
-            var flags = hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None;
-            using (var existing = _database.DocumentsStorage.Get(context, id))
-            {
-                // a reverted document gets a revision even if its content did not change, and the next question's token needs one
-                if (existing != null)
-                    flags |= DocumentFlags.Reverted | (existing.Flags & (DocumentFlags.HasRevisions | DocumentFlags.HasCounters | DocumentFlags.HasTimeSeries));
-            }
-
             _database.DocumentsStorage.Put(context, id, null, data,
-                flags: flags,
+                flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None,
                 nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
         }
 
-        // re-read for the final change vector: the attachments above move it
+        Agents.SnapshotToken.CreateRevisions(context, _database, documents.Keys);
+
+        // re-read for the final change vector: the revisions can move it
         using (var final = _database.DocumentsStorage.Get(context, targetId))
         {
             ResultConversationId = final.Id;

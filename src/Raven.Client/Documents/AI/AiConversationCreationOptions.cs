@@ -29,7 +29,11 @@ public class AiConversationCreationOptions : IDynamicJson
     /// <summary>
     /// Lets the conversation be rewound to, or forked from, any question it was asked. The first message of each turn
     /// gets a <see cref="Operations.AI.Agents.AiConversationMessage.SnapshotToken"/>. Set when the conversation is created, and cannot be changed later.
-    /// <para>Requires revisions on the <c>@conversations</c> collection.</para>
+    /// <para>
+    /// Each turn saves the conversation as a revision, even if revisions are not configured, or are disabled, for the
+    /// <c>@conversations</c> collection. Without a configuration they are kept without a limit. Like any revisions, they stay
+    /// after the conversation is deleted or expires, until the revisions bin is cleaned.
+    /// </para>
     /// </summary>
     public bool SnapshotEachTurn { get; set; }
 

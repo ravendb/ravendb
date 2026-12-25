@@ -29,6 +29,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
         private readonly Document _document;
 
         private readonly string _snapshotToken;
+        private readonly bool _isSubConversation;
         private readonly int _pageSize;
         private readonly AiConversationDetailLevel _detailLevel;
         private readonly bool _forward;
@@ -49,6 +50,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             _conversation = conversation;
             _document = document;
             _snapshotToken = snapshotToken;
+            _isSubConversation = SnapshotToken.IsSubConversation(context, database.DocumentsStorage, conversation.Id);
             _pageSize = pageSize;
             _detailLevel = detailLevel;
             _forward = after.HasValue;
@@ -357,7 +359,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 }
             }
 
-            var converted = ParseAndConvertMessage(_conversation.Id, msg, _toolResponses);
+            var converted = ParseAndConvertMessage(msg, _toolResponses);
             if (converted == null)
                 return; // internal or unrecognized role
 
@@ -367,6 +369,9 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
             if (PassesDetailFilter(converted) == false)
                 return;
+
+            if (_isSubConversation == false && msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string storedKeys))
+                converted.SnapshotToken = SnapshotToken.For(_conversation.Id, storedKeys);
 
             _results.Add(converted);
         }
@@ -415,7 +420,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             return lo;
         }
 
-        private static AiConversationMessage ParseAndConvertMessage(string conversationId, BlittableJsonReaderObject msg, Dictionary<string, (string Content, string SubConversationId)> toolResponses)
+        private static AiConversationMessage ParseAndConvertMessage(BlittableJsonReaderObject msg, Dictionary<string, (string Content, string SubConversationId)> toolResponses)
         {
             msg.TryGet(ChatCompletionClient.Constants.RequestFields.Role, out string role);
 
@@ -490,8 +495,6 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (apiRole == AiMessageRole.Internal)
                 msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SubConversationId, out subConversationId);
 
-            msg.TryGet(ChatCompletionClient.Constants.ResponseFields.SnapshotToken, out string storedKeys);
-
             var result = new AiConversationMessage
             {
                 Role = apiRole.Value,
@@ -499,8 +502,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
-                SubConversationId = subConversationId,
-                SnapshotToken = Agents.SnapshotToken.For(conversationId, storedKeys)
+                SubConversationId = subConversationId
             };
 
             if (msg.TryGet(ChatCompletionClient.Constants.ResponseFields.ToolCalls, out BlittableJsonReaderArray toolCallsArray) && toolCallsArray != null)

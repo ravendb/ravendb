@@ -103,5 +103,41 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("forked/1", forkResult.ConversationId);
             Assert.True(DocumentExists(store, "forked/1/Search/abc"));
         }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task ASubConversation_CannotBeRewoundOrForkedOnItsOwn()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            // the hash at the end of the id can have a slash in it
+            const string subId = "chats/1/Search/ab/c=";
+            await RunTurnAsync(database, subId, "asked by the parent", snapshotEachTurn: true);
+            await RunTurnAsync(database, subId, "asked again", snapshotEachTurn: true);
+            var token = TokensOf(store, subId).Last();
+            Assert.StartsWith(subId + ".", token);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            using (var session = store.OpenSession())
+            {
+                ((JArray)session.Load<JObject>("chats/1")["SubConversationIds"]).Add(subId);
+                session.SaveChanges();
+            }
+
+            Assert.All((await GetDetailedMessagesAsync(store, subId)).Messages, m => Assert.Null(m.SnapshotToken));
+
+            var before = GetChangeVector(store, subId);
+            foreach (var t in new[] { token, string.Empty })
+            {
+                var rewind = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.RewindConversationAsync(subId, t));
+                Assert.Contains("is a sub-conversation", rewind.Message);
+
+                var fork = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync(subId, t, "forked/1"));
+                Assert.Contains("is a sub-conversation", fork.Message);
+            }
+
+            Assert.Equal(before, GetChangeVector(store, subId));
+            Assert.False(DocumentExists(store, "forked/1"));
+        }
     }
 }

@@ -46,12 +46,13 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             _conversationDoc = _conversation.ToBlittable(context);
             PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
-            if (Attachments is not null)
-            {
-                Attachments.ExecuteDirectly(context);
-                var d = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);// Attachments will change the document change vector; re-read to return the final CV.
-                PutResult.ChangeVector = d.Document.ChangeVector;
-            }
+            Attachments?.ExecuteDirectly(context);
+
+            if (_conversation.SnapshotEachTurn)
+                SnapshotToken.CreateRevisions(context, _database, PutResult.Id);
+
+            // both can change the document's change vector; re-read to return the final one
+            PutResult.ChangeVector = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector).Document.ChangeVector;
 
             return 1;
         }

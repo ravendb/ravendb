@@ -164,7 +164,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             _document.ChangeVector = conversation.ChangeVector;
 
             if (_document.SnapshotEachTurn)
-                _snapshotToken = SnapshotToken.Take(context, database, _conversationId, conversation);
+                _snapshotToken = SnapshotToken.Take(context, database.DocumentsStorage, _conversationId, conversation);
         }
 
         // a conversation taken back to before its first question is opened again like a new one

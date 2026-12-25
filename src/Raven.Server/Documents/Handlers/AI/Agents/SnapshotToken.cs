@@ -1,9 +1,13 @@
 using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Exceptions;
+using Raven.Server.Documents.Handlers.Batches;
+using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.ServerWide.Context;
 using Sparrow.Json;
 
@@ -34,47 +38,67 @@ internal readonly struct SnapshotToken
     public string ConversationId => _token[.._separator];
 
     /// <summary>
-    /// The revision keys to store for the conversation as it is now, or null when its state is not in a revision,
-    /// as when revisions are not configured for the conversations collection.
+    /// The revision keys to store for the conversation as it is now, or null when its state, or that of one of its
+    /// sub-conversations, is not in a revision: see <see cref="CreateRevisions"/>.
     /// </summary>
-    public static string Take(DocumentsOperationContext context, DocumentDatabase database, string conversationId, Document conversation)
+    public static string Take(DocumentsOperationContext context, DocumentsStorage storage, string conversationId, Document conversation)
     {
         if (conversation.Data.TryGet(nameof(ConversationDocument.Messages), out BlittableJsonReaderArray messages) && messages is { Length: 0 })
             return string.Empty;
 
         var keys = new StringBuilder();
-        if (TryAppend(conversationId, conversation) == false)
+        if (TryAppend(conversation) == false)
             return null;
 
-        foreach (var id in GetSubConversations(context, database.DocumentsStorage, conversationId))
+        foreach (var id in GetSubConversations(context, storage, conversationId))
         {
-            using var document = database.DocumentsStorage.Get(context, id);
-            if (TryAppend(id, document) == false)
+            using var document = storage.Get(context, id);
+            if (TryAppend(document) == false)
                 return null;
         }
 
         return keys.ToString();
 
-        bool TryAppend(string id, Document document)
+        bool TryAppend(Document document)
         {
-            var key = database.DocumentsStorage.RevisionsStorage.GetRevisionTokenKey(context, document.ChangeVector);
-            if (key != null)
-            {
-                keys.Append(key);
-                return true;
-            }
-
-            var logger = database.Loggers.GetLogger(typeof(SnapshotToken));
-            if (logger.IsInfoEnabled)
-                logger.Info($"No snapshot token was taken for conversation '{conversationId}': '{id}' has no revision of its current state. Check the revisions configuration of the conversations collection.");
-
-            return false;
+            var key = storage.RevisionsStorage.GetRevisionTokenKey(context, document.ChangeVector);
+            keys.Append(key);
+            return key != null;
         }
+    }
+
+    /// <summary>
+    /// Saves the state a turn or a rewind leaves, which is what the token of the next question names.
+    /// It works whatever the revisions configuration is.
+    /// </summary>
+    public static void CreateRevisions(DocumentsOperationContext context, DocumentDatabase database, params IEnumerable<string> ids)
+    {
+        new MergedBatchCommand(database)
+        {
+            ParsedCommands = ids.Select(id => new BatchRequestParser.CommandData { Id = id, Type = CommandType.ForceRevisionCreation }).ToArray()
+        }.ExecuteDirectly(context);
     }
 
     /// <summary>The token of a message of <paramref name="conversationId"/>, given what is stored on it.</summary>
     public static string For(string conversationId, string storedKeys) =>
         string.IsNullOrEmpty(storedKeys) ? storedKeys : conversationId + Separator + storedKeys;
+
+    /// <summary>
+    /// Whether another conversation lists this one as its sub-conversation. It goes back only together with that one.
+    /// </summary>
+    public static bool IsSubConversation(DocumentsOperationContext context, DocumentsStorage storage, string conversationId)
+    {
+        for (var i = conversationId.IndexOf('/'); i > 0; i = conversationId.IndexOf('/', i + 1))
+        {
+            using var parent = storage.Get(context, conversationId[..i]);
+            if (parent != null &&
+                parent.Data.TryGet(nameof(ConversationDocument.SubConversationIds), out BlittableJsonReaderArray ids) && ids != null &&
+                ids.Any(id => string.Equals(id.ToString(), conversationId, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Every existing sub-conversation, at any depth. SubConversationIds is an ordinary

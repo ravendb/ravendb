@@ -52,6 +52,9 @@ internal sealed class AiAgentProcessorForForkConversation : AbstractDatabaseHand
                     throw new BadRequestException($"'{sourceConversationId}' is not a conversation; only a conversation can be {What}.");
                 }
 
+                if (SnapshotToken.IsSubConversation(context, RequestHandler.Database.DocumentsStorage, sourceConversationId))
+                    throw new BadRequestException($"'{sourceConversationId}' is a sub-conversation, so it cannot be {What} on its own, only with the conversation it belongs to.");
+
                 // an empty token starts the conversation over, so it may not be accepted where no message carries one
                 if (body.SnapshotToken == string.Empty &&
                     (document.Data.TryGet(nameof(ConversationDocument.SnapshotEachTurn), out bool snapshots) == false || snapshots == false))

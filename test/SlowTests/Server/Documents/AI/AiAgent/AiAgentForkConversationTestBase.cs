@@ -34,21 +34,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         {
         }
 
-        /// <summary>Tokens name revisions, so the conversations collection has to keep them.</summary>
-        protected internal override DocumentStore GetDocumentStore(Options options = null, [CallerMemberName] string caller = null)
-        {
-            var keepingConversationRevisions = options == null ? new Options() : new Options(options);
-
-            keepingConversationRevisions.ModifyDatabaseRecord += record =>
-            {
-                record.Revisions ??= new RevisionsConfiguration();
-                record.Revisions.Collections ??= new Dictionary<string, RevisionsCollectionConfiguration>(StringComparer.OrdinalIgnoreCase);
-                record.Revisions.Collections[Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration();
-            };
-
-            return base.GetDocumentStore(keepingConversationRevisions, caller);
-        }
-
         internal (string ConversationId, List<string> Revisions) ParseToken(IDocumentStore store, string token)
         {
             var database = Databases.GetDocumentDatabaseInstanceFor(store).GetAwaiter().GetResult();
@@ -81,6 +66,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             doc[nameof(ConversationDocument.OpenActionCalls)] = openCalls;
 
             session.SaveChanges();
+
+            SaveRevisionsAsync(store, conversationId).GetAwaiter().GetResult();
         }
 
         protected void CreateSubConversationDoc(IDocumentStore store, string parentId, string subConversationId, bool withMessages = false)
@@ -130,6 +117,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     session.SaveChanges();
                 }
             }
+
+            SaveRevisionsAsync(store, parentId).GetAwaiter().GetResult();
         }
 
         protected static AiAgentConfiguration CreateTestAgent()
@@ -392,6 +381,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                             var document = session.Load<JObject>(documentToTouch);
                             document["Agent"] = agentValue;
                             session.SaveChanges();
+
+                            // as the sub-agent does when it saves its own turn
+                            session.Advanced.Revisions.ForceRevisionCreationFor(documentToTouch);
+                            session.SaveChanges();
                         }
 
                         return new HttpResponseMessage(HttpStatusCode.OK)
@@ -441,13 +434,15 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>Adds a question with a token for the current state, without running a turn. Returns the token.</summary>
-        protected static Task<string> AddQuestionWithTokenAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
+        protected async Task<string> AddQuestionWithTokenAsync(IDocumentStore store, DocumentDatabase database, string conversationId)
         {
+            await SaveRevisionsAsync(store, conversationId);
+
             string storedKeys;
             using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
             using (context.OpenReadTransaction())
             using (var stored = database.DocumentsStorage.Get(context, conversationId))
-                storedKeys = SnapshotToken.Take(context, database, conversationId, stored);
+                storedKeys = SnapshotToken.Take(context, database.DocumentsStorage, conversationId, stored);
 
             using var session = store.OpenSession();
             var conversation = session.Load<JObject>(conversationId);
@@ -463,7 +458,21 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             session.SaveChanges();
 
-            return Task.FromResult(SnapshotToken.For(conversationId, storedKeys));
+            await SaveRevisionsAsync(store, conversationId);
+
+            return SnapshotToken.For(conversationId, storedKeys);
+        }
+
+        /// <summary>What the end of a turn does, for a test that changes the conversation or its sub-conversations by hand.</summary>
+        protected async Task SaveRevisionsAsync(IDocumentStore store, string conversationId)
+        {
+            using var session = store.OpenAsyncSession();
+            session.Advanced.Revisions.ForceRevisionCreationFor(conversationId);
+
+            foreach (var id in GetSubConversationIds(store, conversationId).Where(id => id.StartsWith(conversationId + "/") && DocumentExists(store, id)))
+                session.Advanced.Revisions.ForceRevisionCreationFor(id);
+
+            await session.SaveChangesAsync();
         }
 
         protected static void AssertExactMessageCount(AiConversationMessagesResult result, int expectedTurnCount, string description)
