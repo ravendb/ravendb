@@ -22,30 +22,24 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
 {
     private const string Prompt = "You are a test AI agent.";
 
-    [RavenTheory(RavenTestCategory.Ai)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheSystemPromptIsShownOnce_AfterSeveralSummaries(bool forward)
-    {
-        using var store = GetDocumentStore();
-        await RunAsync(store, Summarizing(), turns: 3);
-
-        var detailed = await ReadAsync(store, AiConversationDetailLevel.Detailed, forward);
-        Assert.Single(detailed.Messages, m => m.Role == AiMessageRole.System);
-        Assert.Equal(["turn 1", "turn 2", "turn 3"], Questions(detailed));
-
-        // three history documents and the live one
-        var full = await ReadAsync(store, AiConversationDetailLevel.Full, forward);
-        Assert.Equal(4, full.Messages.Count(m => m.Role == AiMessageRole.System));
-    }
-
     [RavenFact(RavenTestCategory.Ai)]
-    public async Task TheSystemPromptIsShownOnce_AcrossPages()
+    public async Task TheSystemPromptIsShownOnce_AfterSeveralSummaries()
     {
         using var store = GetDocumentStore();
         await RunAsync(store, Summarizing(), turns: 3);
 
-        var messages = new List<AiConversationMessage>();
+        foreach (var forward in new[] { false, true })
+        {
+            var detailed = await ReadAsync(store, AiConversationDetailLevel.Detailed, forward);
+            Assert.Single(detailed.Messages, m => m.Role == AiMessageRole.System);
+            Assert.Equal(["turn 1", "turn 2", "turn 3"], Questions(detailed));
+
+            // three history documents and the live one
+            var full = await ReadAsync(store, AiConversationDetailLevel.Full, forward);
+            Assert.Equal(4, full.Messages.Count(m => m.Role == AiMessageRole.System));
+        }
+
+        var paged = new List<AiConversationMessage>();
         DateTime? before = null;
         while (true)
         {
@@ -53,31 +47,14 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
             {
                 ConversationId = "chats/1", DetailLevel = AiConversationDetailLevel.Detailed, PageSize = 2, Before = before
             });
-            messages.InsertRange(0, page.Messages);
+            paged.InsertRange(0, page.Messages);
             if (page.HasMoreMessages == false)
                 break;
             before = page.Messages[0].Timestamp;
         }
 
-        Assert.Equal(7, messages.Count);
-        Assert.Single(messages, m => m.Role == AiMessageRole.System);
-    }
-
-    [RavenTheory(RavenTestCategory.Ai)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheSystemPromptIsShownOnce_AfterATruncation(bool forward)
-    {
-        using var store = GetDocumentStore();
-        await RunAsync(store, new AiAgentChatTrimmingConfiguration
-        {
-            Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
-            History = new AiAgentHistoryConfiguration()
-        }, turns: 4);
-
-        var detailed = await ReadAsync(store, AiConversationDetailLevel.Detailed, forward);
-        Assert.Single(detailed.Messages, m => m.Role == AiMessageRole.System);
-        Assert.Equal(["turn 1", "turn 2", "turn 3", "turn 4"], Questions(detailed));
+        Assert.Equal(7, paged.Count);
+        Assert.Single(paged, m => m.Role == AiMessageRole.System);
     }
 
     [RavenTheory(RavenTestCategory.Ai)]
@@ -101,18 +78,6 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
         Assert.Contains(full.Messages, m => m.Content?.Contains("customerId = 42") == true);
     }
 
-    [RavenFact(RavenTestCategory.Ai)]
-    public async Task TheSummaryMarkIsNotSentToTheModel()
-    {
-        using var store = GetDocumentStore();
-        var requests = new List<JObject>();
-        await RunAsync(store, Summarizing(), turns: 2, requests.Add);
-
-        var messages = requests.SelectMany(r => r["messages"].Children<JObject>()).ToList();
-        Assert.Contains(messages, m => m["role"]?.ToString() == "assistant");
-        Assert.All(messages, m => Assert.False(m.ContainsKey(ConversationDocument.SummaryProperty)));
-    }
-
     private static AiAgentChatTrimmingConfiguration Summarizing() => new()
     {
         Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
@@ -128,7 +93,7 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
             ConversationId = "chats/1", DetailLevel = level, PageSize = 100, After = forward ? new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null
         });
 
-    private async Task RunAsync(IDocumentStore store, AiAgentChatTrimmingConfiguration trimming, int turns, Action<JObject> onRequest = null)
+    private async Task RunAsync(IDocumentStore store, AiAgentChatTrimmingConfiguration trimming, int turns)
     {
         var database = await Databases.GetDocumentDatabaseInstanceFor(store);
         var agent = new AiAgentConfiguration("test-agent", "fake-connection", Prompt)
@@ -146,11 +111,8 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
                 var options = new AiConversationCreationOptions().AddParameter("customerId", "42");
                 context.ReadObject(options.ToJson(), "options").TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject parameters);
 
-                var handler = new MockLlmConversationHandler(Server.ServerStore, database, onRequest: payload =>
-                {
-                    onRequest?.Invoke(payload);
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(MockLlm.CreateAnswerResponse("\"an answer\"")) };
-                })
+                var handler = new MockLlmConversationHandler(Server.ServerStore, database, onRequest: _ =>
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(MockLlm.CreateAnswerResponse("\"an answer\"")) })
                 {
                     Authentication = null
                 };

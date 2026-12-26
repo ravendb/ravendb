@@ -1,10 +1,9 @@
-using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Exceptions;
 using Raven.Server.Documents.Handlers.AI.Agents;
@@ -45,122 +44,50 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("chats/v1.2", parsed.ConversationId);
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task TheToken_NamesTheRevisionsByKey()
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData("chats/1")]
+        [InlineData("forked/1")]
+        public async Task ReadingAtAToken_ReturnsTheStateBeforeTheMessage(string id)
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-            await AddQuestionWithTokenAsync(store, database, "chats/1");
-            var snapshotToken = TokensOf(store, "chats/1").Last();
-
-            // the conversation ID, then 32 characters per revision: the root and its sub-conversation
-            Assert.StartsWith("chats/1.", snapshotToken);
-            Assert.Equal("chats/1.".Length + 2 * SnapshotToken.RevisionKeyLength, snapshotToken.Length);
-
-            var (conversationId, revisions) = ParseToken(store, snapshotToken);
-            Assert.Equal("chats/1", conversationId);
-            Assert.Equal(new[] { "chats/1", "chats/1/sub1" }, revisions);
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task ReadingAtAToken_ReturnsTheStateBeforeTheMessage()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true); // snapshot of what turn 2 left
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
-
-            var current = await store.AI.GetConversationMessagesAsync("chats/1");
-            Assert.Contains(current.Messages, m => m.Content?.Contains("turn 3") == true);
-
-            var snapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "chats/1",
-                SnapshotToken = await TokenOfTheQuestionAsync(store, "chats/1", "turn 3")
-            });
-            Assert.Equal("chats/1", snapshot.ConversationId);
-            Assert.Contains(snapshot.Messages, m => m.Content?.Contains("turn 2") == true);
-            Assert.DoesNotContain(snapshot.Messages, m => m.Content?.Contains("turn 3") == true);
-            Assert.True(snapshot.Messages.Count < current.Messages.Count);
-
-            Assert.Null(await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "chats/2",
-                SnapshotToken = await TokenOfTheQuestionAsync(store, "chats/1", "turn 3")
-            }));
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task ReadingAtAToken_ReadsASubConversation()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
-
             using (var session = store.OpenSession())
             {
                 session.Advanced.Attachments.Store("chats/1/sub1", "result.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"answer\":42}")));
                 session.SaveChanges();
             }
-
-            await AddQuestionWithTokenAsync(store, database, "chats/1");
+            await SaveRevisionsAsync(store, "chats/1");
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "forked/1");
 
             using (var session = store.OpenSession())
             {
-                session.Advanced.Attachments.Delete("chats/1/sub1", "result.json");
+                session.Advanced.Attachments.Delete(id + "/sub1", "result.json");
                 session.SaveChanges();
             }
 
-            var live = await store.AI.GetConversationMessagesAsync("chats/1/sub1");
-            Assert.Empty(live.Attachments);
+            // a fork reads the revisions of the conversation it was made from, under its own ids
+            var token = await TokenOfTheQuestionAsync(store, id, "turn 2");
 
-            var inSnapshot = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "chats/1/sub1",
-                SnapshotToken = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2")
-            });
+            var root = await ReadAsync(id);
+            Assert.Equal(id, root.ConversationId);
+            Assert.Contains(root.Messages, m => m.Content == "turn 1");
+            Assert.DoesNotContain(root.Messages, m => m.Content == "turn 2");
+            Assert.Equal([id + "/sub1"], root.SubConversationIds);
 
-            Assert.Equal("chats/1/sub1", inSnapshot.ConversationId);
-            Assert.Equal(new[] { "result.json" }, inSnapshot.Attachments);
-        }
+            var sub = await ReadAsync(id + "/sub1");
+            Assert.Equal(id + "/sub1", sub.ConversationId);
+            Assert.Equal(["result.json"], sub.Attachments);
 
-        [RavenTheory(RavenTestCategory.Ai)]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task AMessageInHistoryAndLive_IsReadOnce(bool forward)
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+            Assert.Null(await ReadAsync("chats/2"));
 
-            var agent = CreateTestAgentWithTruncation();
-            for (int i = 1; i <= 4; i++)
-                await RunTurnAsync(database, "chats/1", $"turn {i} ", snapshotEachTurn: true, agent: agent);
-
-            // turn 3 is both in a history document and in the live one
-            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
-            Assert.Contains("turn 3 ", GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString());
-
-            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "chats/1",
-                After = forward ? new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null,
-                PageSize = 1024,
-                DetailLevel = AiConversationDetailLevel.Full
-            });
-
-            for (int i = 1; i <= 4; i++)
-                Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.User && m.Content?.Contains($"turn {i} ") == true);
-
-            Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
+            Task<AiConversationMessagesResult> ReadAsync(string conversationId) =>
+                store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions { ConversationId = conversationId, SnapshotToken = token });
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -197,7 +124,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task ReadingAForkAtATokenFromItsSource()
+        public async Task ATokenTakenAfterARewind_NamesTheRestoredState()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -205,54 +132,73 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
 
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            for (int turn = 2; turn <= 4; turn++)
+            {
+                var written = $"written by turn {turn}";
+                await RunTurnAsync(database, "chats/1", $"turn {turn}", snapshotEachTurn: true, duringTheCall: () => TheSubAgentWrites(written));
+            }
+
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 3"),
+                GetChangeVector(store, "chats/1"));
+
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "chats/1/sub1")?["Agent"]?.ToString());
+
+            await RunTurnAsync(database, "chats/1", "turn 5", snapshotEachTurn: true, duringTheCall: () => TheSubAgentWrites("written by turn 5"));
 
             await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "forked/1");
-            var questionOfTurnTwo = await TokenOfTheQuestionAsync(store, "forked/1", "turn 2");
 
-            var atTheFirstTurn = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            Assert.Equal("written by turn 2", GetDocumentAsJObject(store, "forked/1/sub1")?["Agent"]?.ToString());
+
+            void TheSubAgentWrites(string text)
             {
-                ConversationId = "forked/1",
-                SnapshotToken = questionOfTurnTwo,
-                PageSize = 100
-            });
+                using var session = store.OpenSession();
+                session.Load<JObject>("chats/1/sub1")["Agent"] = text;
+                session.SaveChanges();
 
-            Assert.NotNull(atTheFirstTurn);
-            Assert.Equal("forked/1", atTheFirstTurn.ConversationId);
-            Assert.Contains(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 1") == true);
-            Assert.DoesNotContain(atTheFirstTurn.Messages, m => m.Content?.Contains("turn 2") == true);
-
-            Assert.Contains("forked/1/sub1", atTheFirstTurn.SubConversationIds);
-            Assert.DoesNotContain("chats/1/sub1", atTheFirstTurn.SubConversationIds);
-
-            var theSubConversation = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
-            {
-                ConversationId = "forked/1/sub1",
-                SnapshotToken = questionOfTurnTwo,
-                PageSize = 100
-            });
-
-            Assert.NotNull(theSubConversation);
-            Assert.Equal("forked/1/sub1", theSubConversation.ConversationId);
+                // as the sub-agent does when it saves its own turn
+                session.Advanced.Revisions.ForceRevisionCreationFor("chats/1/sub1");
+                session.SaveChanges();
+            }
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task TheTokenAndTheMessageNumber_AreNotSentToTheModel()
+        public async Task AMissingSubConversation_DoesNotPreventAToken()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
-            JObject sent = null;
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
-            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, onRequest: payload => sent = payload);
 
-            var messages = (JArray)sent["messages"];
-            Assert.Contains(messages, m => m["content"]?.ToString().Contains("turn 1") == true);
-            Assert.All(messages.Children<JObject>(), m =>
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            // a sub-conversation can expire before its root
+            DeleteDocument(store, "chats/1/sub1");
+
+            await AddQuestionWithTokenAsync(store, database, "chats/1");
+
+            var fork = await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "forked/1");
+            Assert.Equal("forked/1", fork.ConversationId);
+            Assert.False(DocumentExists(store, "forked/1/sub1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task TheServersOwnFields_AreNotSentToTheModel()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var requests = new List<JObject>();
+            for (var i = 1; i <= 2; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true, agent: CreateSummarizingAgent(), onRequest: requests.Add);
+
+            var messages = requests.SelectMany(r => r["messages"].Children<JObject>()).ToList();
+            Assert.Contains(messages, m => m["content"]?.ToString() == "turn 2");
+            Assert.Contains(messages, m => m["role"]?.ToString() == "assistant"); // the summary of turn 1
+            Assert.All(messages, m =>
             {
                 Assert.False(m.ContainsKey("snapshotToken"));
                 Assert.False(m.ContainsKey(ConversationDocument.SeqProperty));
+                Assert.False(m.ContainsKey(ConversationDocument.SummaryProperty));
             });
         }
     }

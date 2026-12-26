@@ -13,24 +13,38 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
-        public async Task Fork_ToAnExistingId_IsRefusedOnlyWithAnEmptyChangeVector()
+        public async Task RewindAndFork_CheckTheExpectedChangeVector()
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            var token = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
+            var outdated = GetChangeVector(store, "chats/1");
 
-            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "same-target");
+            // someone else asks another question in the meantime
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/2", "a target");
+            var current = GetChangeVector(store, "chats/1");
+            var target = GetChangeVector(store, "chats/2");
 
-            var lastQuestion = await TokenOfTheLastQuestionAsync(store, "chats/1");
-            await Assert.ThrowsAsync<ConcurrencyException>(() =>
-                store.AI.ForkConversationAsync("chats/1", lastQuestion, "same-target", expectedChangeVector: string.Empty));
+            await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.RewindConversationAsync("chats/1", token, outdated));
+            await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.ForkConversationAsync("chats/1", token, "chats/2", outdated));
+            await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.ForkConversationAsync("chats/1", token, "chats/2", expectedChangeVector: string.Empty));
+            await Assert.ThrowsAsync<ConcurrencyException>(() => store.AI.ForkConversationAsync("chats/1", token, "chats/3", outdated));
 
-            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "same-target");
+            Assert.Equal(current, GetChangeVector(store, "chats/1"));
+            Assert.Equal(target, GetChangeVector(store, "chats/2"));
+            Assert.False(DocumentExists(store, "chats/3"));
 
-            var msgs = await GetDetailedMessagesAsync(store, "same-target");
-            AssertExactMessageCount(msgs, 1, "both forks restore the same state");
+            var fork = await store.AI.ForkConversationAsync("chats/1", token, "chats/2", target);
+            Assert.Equal(GetChangeVector(store, "chats/2"), fork.ChangeVector);
+            await store.AI.ForkConversationAsync("chats/1", token, "chats/2");
+
+            var replaced = await GetDetailedMessagesAsync(store, "chats/2");
+            AssertExactMessageCount(replaced, 1, "replaced by the fork, which ends before turn 2");
+            Assert.Contains(replaced.Messages, m => m.Content == "turn 1");
         }
 
         [RavenFact(RavenTestCategory.Ai)]

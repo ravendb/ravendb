@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -29,6 +28,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             CreateSubConversationDoc(store, "chats/1", "chats/1/Search/abc", withMessages: true);
+            using (var session = store.OpenSession())
+            {
+                // the message a sub-agent's action call leaves in its parent
+                ((JArray)session.Load<JObject>("chats/1")["Messages"]).Add(new JObject
+                {
+                    ["role"] = "internal",
+                    ["type"] = "sub-agent-action-call",
+                    ["content"] = "[sub-agent called action-tool 'lookup']",
+                    ["toolName"] = "lookup",
+                    ["subConversationId"] = "chats/1/Search/abc"
+                });
+                session.SaveChanges();
+            }
             InjectOpenActionCall(store, "chats/1", "call-1", "Search", "{\"q\":\"x\"}", "chats/1/Search/abc");
 
             using (var session = store.OpenSession())
@@ -79,8 +91,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task AFork_GetsAFreshExpiration()
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData("turn 1")]
+        [InlineData("turn 2")]
+        public async Task AFork_GetsAFreshExpiration(string question)
         {
             using var store = GetDocumentStore();
             var database = await Databases.GetDocumentDatabaseInstanceFor(store);
@@ -95,7 +109,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await SaveRevisionsAsync(store, "chats/1");
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
-            var token = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
+            var token = await TokenOfTheQuestionAsync(store, "chats/1", question);
 
             var before = DateTime.UtcNow;
             await store.AI.ForkConversationAsync("chats/1", token, "forked/1");
@@ -108,27 +122,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 var expires = DateTime.Parse(session.Advanced.GetMetadataFor(fork)[Constants.Documents.Metadata.Expires].ToString(), null, System.Globalization.DateTimeStyles.RoundtripKind);
                 Assert.InRange(expires, before.AddHours(1), DateTime.UtcNow.AddHours(1));
             }
-        }
-
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task ASummary_KeepsTheParameterValues()
-        {
-            using var store = GetDocumentStore();
-            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
-
-            var agent = CreateTestAgent();
-            agent.Parameters = [new AiAgentParameter("customerId") { Description = "the customer" }];
-            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
-            {
-                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 }
-            };
-
-            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: false, agent: agent,
-                parameters: new Dictionary<string, object> { ["customerId"] = "customers/42-A" });
-
-            var messages = (JArray)GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
-            Assert.Contains(messages, m => m[ConversationDocument.SummaryProperty]?.Value<bool>() == true);
-            Assert.Contains(messages, m => m["content"]?.ToString().Contains("customerId = customers/42-A") == true);
         }
     }
 }

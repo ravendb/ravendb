@@ -4,7 +4,6 @@ using System.Linq;
 using System.Net;
 using System.IO;
 using System.Net.Http;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,15 +31,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
     {
         protected AiAgentForkConversationTestBase(ITestOutputHelper output) : base(output)
         {
-        }
-
-        internal (string ConversationId, List<string> Revisions) ParseToken(IDocumentStore store, string token)
-        {
-            var database = Databases.GetDocumentDatabaseInstanceFor(store).GetAwaiter().GetResult();
-            var parsed = SnapshotToken.Parse(token);
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext ctx))
-            using (ctx.OpenReadTransaction())
-                return (parsed.ConversationId, parsed.GetRevisions(ctx).Select(r => r.Id.ToString()).ToList());
         }
 
         protected void InjectOpenActionCall(IDocumentStore store, string conversationId, string toolId, string toolName, string arguments, string subConversationId = null)
@@ -130,26 +120,20 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             };
         }
 
-        protected static AiAgentConfiguration CreateTestAgentWithTruncation()
+        /// <summary>An agent that replaces the conversation with a summary after every turn.</summary>
+        protected static AiAgentConfiguration CreateSummarizingAgent()
         {
-            var agent = new AiAgentConfiguration("test-agent-truncation", "fake-connection",
-                "You are a test AI agent.")
+            var agent = CreateTestAgent();
+            agent.ChatTrimming = new AiAgentChatTrimmingConfiguration
             {
-                SampleObject = "{\"Answer\":\"response\"}",
-                ChatTrimming = new AiAgentChatTrimmingConfiguration
-                {
-                    Truncate = new AiAgentTruncateChat
-                    {
-                        MessagesLengthBeforeTruncate = 5,
-                        MessagesLengthAfterTruncate = 3
-                    },
-                    History = new AiAgentHistoryConfiguration()
-                }
+                Tokens = new AiAgentSummarizationByTokens { MaxTokensBeforeSummarization = 0 },
+                History = new AiAgentHistoryConfiguration()
             };
             return agent;
         }
 
-        protected async Task<AiInternalConversationResult> RunTurnAsync(
+        /// <summary>Asks a question, and returns the change vector the client gets with the answer.</summary>
+        protected async Task<string> RunTurnAsync(
             DocumentDatabase database, string conversationId, string prompt,
             bool snapshotEachTurn = false,
             AiAgentConfiguration agent = null,
@@ -194,7 +178,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                     AttachmentCommands = AnAttachment(database, attachment)
                 }, changeVector: null, cancelPendingActionTools: cancelPendingActionTools);
 
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
+                await handler.HandleRequestAsync(context, CancellationToken.None);
+                return handler.GetConversationResponse(context, response: null, toolsIterations: 0)[nameof(ConversationResult<object>.ChangeVector)]?.ToString();
             }
         }
 
@@ -272,46 +257,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             }
         }
 
-        protected async Task<AiInternalConversationResult> RunTurnWithConcurrentWriteAsync(
-            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
-            string changeVector, bool snapshotEachTurn)
-        {
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            {
-                var creation = new AiConversationCreationOptions { SnapshotEachTurn = snapshotEachTurn };
-                var blittable = context.ReadObject(creation.ToJson(), "params");
-                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
-
-                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
-                    onRequest: _ =>
-                    {
-                        using (var session = store.OpenSession())
-                        {
-                            var document = session.Load<JObject>(conversationId);
-                            document["Debug"] = document["Debug"]?.Value<bool>() != true;
-                            session.SaveChanges();
-                        }
-
-                        return new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
-                        };
-                    })
-                {
-                    Authentication = null
-                };
-
-                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
-                {
-                    Parameters = blittableParams,
-                    CreationOptions = creation,
-                    UserPrompt = prompt
-                }, changeVector);
-
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
-            }
-        }
-
         protected async Task<(string Streamed, Exception Error)> RunStreamingTurnWithConcurrentWriteAsync(
             DocumentDatabase database, IDocumentStore store, string conversationId, string prompt, bool snapshotEachTurn)
         {
@@ -360,50 +305,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 {
                     return (Encoding.UTF8.GetString(clientStream.ToArray()), e);
                 }
-            }
-        }
-
-        protected async Task<AiInternalConversationResult> RunTurnTouchingDuringTheCallAsync(
-            DocumentDatabase database, IDocumentStore store, string conversationId, string prompt,
-            string documentToTouch, string agentValue)
-        {
-            using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
-            {
-                var creation = new AiConversationCreationOptions { SnapshotEachTurn = true };
-                var blittable = context.ReadObject(creation.ToJson(), "params");
-                blittable.TryGet(nameof(AiConversationCreationOptions.Parameters), out BlittableJsonReaderObject blittableParams);
-
-                var handler = new MockLlmConversationHandler(Server.ServerStore, database,
-                    onRequest: _ =>
-                    {
-                        using (var session = store.OpenSession())
-                        {
-                            var document = session.Load<JObject>(documentToTouch);
-                            document["Agent"] = agentValue;
-                            session.SaveChanges();
-
-                            // as the sub-agent does when it saves its own turn
-                            session.Advanced.Revisions.ForceRevisionCreationFor(documentToTouch);
-                            session.SaveChanges();
-                        }
-
-                        return new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent(MockLlm.CreateAnswerResponse($"\"{prompt} - response\""))
-                        };
-                    })
-                {
-                    Authentication = null
-                };
-
-                handler.Initialize(CreateTestAgent(), conversationId, new RequestBody
-                {
-                    Parameters = blittableParams,
-                    CreationOptions = creation,
-                    UserPrompt = prompt
-                }, changeVector: null);
-
-                return await handler.HandleRequestAsync(context, CancellationToken.None);
             }
         }
 
@@ -484,16 +385,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 $"{description}: expected {expectedTurnCount} turns ({expected} messages), got {result.Messages.Count}");
         }
 
-        protected List<string> GetLinkedConversations(IDocumentStore store, string conversationId)
-        {
-            using var session = store.OpenSession();
-            var doc = session.Load<JObject>(conversationId);
-            if (doc == null)
-                return new List<string>();
-            var linked = doc[nameof(ConversationDocument.LinkedConversations)] as JArray;
-            return linked?.Select(x => x.ToString()).ToList() ?? new List<string>();
-        }
-
         /// <summary>The tokens of the messages in the live document.</summary>
         protected List<string> TokensOf(IDocumentStore store, string conversationId)
         {
@@ -502,18 +393,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 .Select(m => SnapshotToken.For(conversationId, m["snapshotToken"]?.ToString()))
                 .Where(token => token != null)
                 .ToList() ?? new List<string>();
-        }
-
-        protected bool HistoryHoldsAMessageContaining(IDocumentStore store, string conversationId, string content)
-        {
-            foreach (var historyId in GetLinkedConversations(store, conversationId))
-            {
-                var messages = GetDocumentAsJObject(store, historyId)?[nameof(ConversationDocument.Messages)] as JArray;
-                if (messages != null && messages.Children<JObject>().Any(m => m["content"]?.ToString()?.Contains(content) == true))
-                    return true;
-            }
-
-            return false;
         }
 
         protected HashSet<string> GetSubConversationIds(IDocumentStore store, string conversationId)
