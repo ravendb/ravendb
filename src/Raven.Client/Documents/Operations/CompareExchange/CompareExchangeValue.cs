@@ -17,9 +17,9 @@ namespace Raven.Client.Documents.Operations.CompareExchange
         public T Value { get; set; }
 
         /// <summary>
-        /// The change vector for the compare-exchange value, used for concurrency checks.
+        /// Set by the server only on values included in a cluster-wide load, where the client uses it to track atomic guards of missing documents. Null otherwise.
         /// </summary>
-        public string ChangeVector { get; internal set; }
+        internal string ChangeVector { get; set; }
 
         /// <inheritdoc cref="ICompareExchangeValue.Metadata"/>
         public IMetadataDictionary Metadata => _metadataAsDictionary ??= new MetadataAsDictionary();
