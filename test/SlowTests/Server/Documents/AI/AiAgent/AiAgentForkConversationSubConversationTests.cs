@@ -25,6 +25,19 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal("other/1/sub", SnapshotToken.ReplaceRoot("other/1/sub", "chats/42", "new/id"));
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task ForkToTheStart_IntoItsOwnSubConversation_IsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.ForkConversationAsync("chats/1", "", "chats/1/sub"));
+            Assert.Contains("one of its own", ex.Message);
+            Assert.False(DocumentExists(store, "chats/1/sub"));
+        }
+
         [RavenTheory(RavenTestCategory.Ai)]
         [InlineData("chats/1", "chats/1/sub1", "one of its own")]
         [InlineData("forked/1", "chats/1/sub1", "one of its own")]
@@ -63,7 +76,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             const string subId = "chats/1/Search/ab/c=";
             await RunTurnAsync(database, subId, "asked by the parent", snapshotEachTurn: true);
             await RunTurnAsync(database, subId, "asked again", snapshotEachTurn: true);
-            var token = TokensOf(store, subId).Last();
+            var token = await TokenOfTheLastQuestionAsync(store, subId);
             Assert.StartsWith("v1." + subId + ".", token);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);

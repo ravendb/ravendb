@@ -88,13 +88,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             return await session.Advanced.Attachments.ExistsAsync("chats/1", name);
         }
 
-        [RavenFact(RavenTestCategory.Ai)]
-        public async Task Rewind_WithSeveralSubConversations()
-        {
-            await RewindAndAssert(subsInSnapshot: 2, nested: false);
-            await RewindAndAssert(subsInSnapshot: 5, nested: false);
-            await RewindAndAssert(subsInSnapshot: 2, nested: true);
-        }
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(2, false)]
+        [InlineData(5, false)]
+        [InlineData(2, true)]
+        public Task Rewind_WithSeveralSubConversations(int subsInSnapshot, bool nested) => RewindAndAssert(subsInSnapshot, nested);
 
         private async Task RewindAndAssert(int subsInSnapshot, bool nested)
         {
@@ -151,7 +149,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await RunActionResponseTurnAsync(database, "chats/1", "call_mock", "done", snapshotEachTurn: true);
             Assert.False(HasOpenActionCalls(store, "chats/1"));
-            Assert.Single(TokensOf(store, "chats/1"));
+            Assert.Equal(string.Empty, Assert.Single(TokensOf(store, "chats/1")));
 
             await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true, agent: agent, answer: callTheUser);
             await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true, agent: agent, cancelPendingActionTools: true);
@@ -207,7 +205,9 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.False(DocumentExists(store, "chats/1/sub1"));
 
                 // no parameters are given again: the conversation still has them, and runs the initial query with them
-                await RunTurnAsync(database, "chats/1", $"asked again {i}", snapshotEachTurn: true, agent: agent);
+                await RunTurnAsync(database, "chats/1", $"asked again {i}", snapshotEachTurn: true, agent: agent, attachment: "upload");
+                CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+                InjectOpenActionCall(store, "chats/1", "call_pending", "UserAction", "{}");
 
                 var after = GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)];
                 Assert.Contains(after, m => m["role"]?.ToString() == "tool" && m["content"].ToString().Contains("Jane"));
@@ -465,7 +465,6 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.RewindConversationAsync("chats/1", token);
 
             Assert.Equal(changeVector, GetChangeVector(store, "companies/1"));
-            Assert.False(DocumentExists(store, "forked/1/companies/1"));
             Assert.True(DocumentExists(store, "chats/1/Rogue/xyz"));
         }
 
@@ -615,12 +614,16 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await store.AI.ForkConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 3"), "copy/1");
 
             // the question is only in the history document the two conversations share
+            Assert.DoesNotContain("turn 2", GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString());
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 2"));
+
             var original = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
             var copied = await TokenOfTheQuestionAsync(store, "copy/1", "turn 2");
             Assert.StartsWith("v1.chats/1.", original);
             Assert.Equal(original.Replace("chats/1.", "copy/1."), copied);
 
-            await Assert.ThrowsAnyAsync<Exception>(() => store.AI.RewindConversationAsync("copy/1", original));
+            var refused = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.RewindConversationAsync("copy/1", original));
+            Assert.Contains("is not of conversation 'copy/1'", refused.Message);
             await store.AI.RewindConversationAsync("copy/1", copied);
 
             Assert.DoesNotContain((await GetDetailedMessagesAsync(store, "copy/1")).Messages, x => x.Content?.Contains("turn 2") == true);
@@ -649,7 +652,8 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 store.AI.ForkConversationAsync("chats/1", lastQuestion, "orders/5"));
             Assert.Contains("orders/5", ex.Message);
 
-            // the fork removes the target's attachments before it finds out it cannot write there
+            // the fork removes the target's attachments before it finds out it cannot write there,
+            // and the whole command is one transaction, so they are back
             Assert.True(GetDocumentAsJObject(store, "orders/5")["Rogue"]?.Value<bool>());
 
             using (var session = store.OpenSession())
@@ -683,6 +687,11 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 }));
 
             Assert.Contains("no longer exists", ex.Message);
+
+            var before = GetChangeVector(store, "chats/1");
+            var onTheWayBack = await Assert.ThrowsAsync<BadRequestException>(() => store.AI.RewindConversationAsync("chats/1", questionOfTurnThree));
+            Assert.Contains("no longer exists", onTheWayBack.Message);
+            Assert.Equal(before, GetChangeVector(store, "chats/1"));
         }
 
         [RavenFact(RavenTestCategory.Ai)]

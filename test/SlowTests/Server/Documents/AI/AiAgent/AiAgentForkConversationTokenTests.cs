@@ -231,7 +231,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             var messages = requests.SelectMany(r => r["messages"].Children<JObject>()).ToList();
             Assert.Contains(messages, m => m["content"]?.ToString() == "turn 2");
-            Assert.Contains(messages, m => m["role"]?.ToString() == "assistant"); // the summary of turn 1
+            Assert.Contains(messages, m => m["role"]?.ToString() == "assistant" && m["content"]?.ToString() == "turn 1 - response");
             Assert.All(messages, m =>
             {
                 Assert.False(m.ContainsKey("snapshotToken"));
