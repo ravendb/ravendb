@@ -177,7 +177,10 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             // anything that commits while the model is answering is a conflict, not something to overwrite
             _document.ChangeVector = conversation.ChangeVector;
 
-            if (_document.SnapshotEachTurn)
+            // only the first thing the user says in a turn carries a token, so a further request of a
+            // turn already begun walks the tree for a token that AddQuestion would never be there to take
+            if (_document.SnapshotEachTurn &&
+                (RequestBody.HasUserPrompt(_request.Content) || _request.AttachmentCommands?.ParsedCommands.Count > 0))
                 _snapshotToken = SnapshotToken.Take(context, _conversationId, conversation);
         }
 

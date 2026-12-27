@@ -400,6 +400,22 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task ATurnOfAttachmentsAlone_HasAToken()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+
+            // nothing was typed: the list of attachments is what the user said this turn
+            await RunTurnAsync(database, "chats/1", prompt: null, snapshotEachTurn: true, attachment: "upload");
+
+            var carrying = (await GetDetailedMessagesAsync(store, "chats/1")).Messages.Where(m => m.SnapshotToken != null).ToList();
+            Assert.Equal(2, carrying.Count);
+            Assert.StartsWith("v1.chats/1.", carrying[1].SnapshotToken);
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAndFork_RefuseWhatTheyCannotRestore()
         {
             using var store = GetDocumentStore();
