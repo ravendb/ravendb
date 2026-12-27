@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -67,6 +68,22 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
             await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 5"));
             AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 4, "back before turn 5");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task AFailedTurn_LeavesTheConversationAtTheSameVersion()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            var before = GetChangeVector(store, "chats/1");
+
+            // the client still has this version, and would get a conflict on its next try
+            await Assert.ThrowsAnyAsync<Exception>(() => RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true,
+                duringTheCall: () => throw new InvalidOperationException("the model is down")));
+
+            Assert.Equal(before, GetChangeVector(store, "chats/1"));
         }
 
         private static Task ConfigureRevisionsAsync(IDocumentStore store, RevisionsCollectionConfiguration configuration) =>
