@@ -86,6 +86,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Equal(before, GetChangeVector(store, "chats/1"));
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task WhereRevisionsAreNotKeyedByTheirHash_TheFlagIsRefused()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            database.SupportedFeatures.SupportedFeatureTypes.HashedRevisionPk = false;
+
+            var refused = await Assert.ThrowsAnyAsync<Exception>(() => RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true));
+            Assert.Contains(Raven.Client.Constants.DatabaseRecord.SupportedFeatures.HashedRevisionPk, refused.Message);
+            Assert.False(DocumentExists(store, "chats/1"));
+
+            // a conversation that asks for no snapshots is unaffected
+            await RunTurnAsync(database, "chats/2", "turn 1", snapshotEachTurn: false);
+            Assert.True(DocumentExists(store, "chats/2"));
+        }
+
         private static Task ConfigureRevisionsAsync(IDocumentStore store, RevisionsCollectionConfiguration configuration) =>
             store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
             {
