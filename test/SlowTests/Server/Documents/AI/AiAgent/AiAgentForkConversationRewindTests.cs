@@ -317,6 +317,89 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task RewindingTwice_WalksBackOneTurnAtATime()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var before = await GetDetailedMessagesAsync(store, "chats/1");
+            await store.AI.RewindConversationAsync("chats/1", before.Messages[^2].SnapshotToken, GetChangeVector(store, "chats/1"));
+
+            var afterTheFirst = await GetDetailedMessagesAsync(store, "chats/1");
+            AssertExactMessageCount(afterTheFirst, 2, "two turns left");
+
+            await store.AI.RewindConversationAsync("chats/1", afterTheFirst.Messages[^2].SnapshotToken, GetChangeVector(store, "chats/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 1, "one turn left");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task TwoForksOfTheSameQuestion_AreIndependent()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            var questionOfTurnTwo = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
+
+            await store.AI.ForkConversationAsync("chats/1", questionOfTurnTwo, "copy/a");
+            await store.AI.ForkConversationAsync("chats/1", questionOfTurnTwo, "copy/b");
+
+            await RunTurnAsync(database, "copy/a", "the way a");
+            await RunTurnAsync(database, "copy/b", "the way b");
+
+            var a = await GetDetailedMessagesAsync(store, "copy/a");
+            var b = await GetDetailedMessagesAsync(store, "copy/b");
+
+            Assert.Contains(a.Messages, m => m.Content?.Contains("the way a") == true);
+            Assert.DoesNotContain(a.Messages, m => m.Content?.Contains("the way b") == true);
+            Assert.Contains(b.Messages, m => m.Content?.Contains("the way b") == true);
+            Assert.DoesNotContain(b.Messages, m => m.Content?.Contains("the way a") == true);
+
+            foreach (var fork in new[] { a, b })
+            {
+                Assert.DoesNotContain(fork.Messages, m => m.Content?.Contains("turn 2") == true);
+                Assert.DoesNotContain(fork.Messages, m => m.Content?.Contains("turn 3") == true);
+                AssertExactMessageCount(fork, 2, "it holds the turn before the question and its own");
+            }
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 3, "the source is left alone");
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task Rewind_RemovesAttachmentsAddedLater()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Advanced.Attachments.Store("chats/1", "file.txt",
+                    new MemoryStream(Encoding.UTF8.GetBytes("content")), "text/plain");
+                await session.SaveChangesAsync();
+            }
+
+            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
+
+            using (var session = store.OpenAsyncSession())
+            {
+                var entity = await session.LoadAsync<object>("chats/1");
+                Assert.Empty(session.Advanced.Attachments.GetNames(entity));
+                Assert.Null(await session.Advanced.Attachments.GetAsync("chats/1", "file.txt"));
+            }
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAndFork_RefuseWhatTheyCannotRestore()
         {
             using var store = GetDocumentStore();
