@@ -28,6 +28,8 @@ namespace Raven.Client.Json
 
         private Stream _requestStream;
 
+        private bool _loggedAbortedUpload;
+
         private readonly Func<Stream, Task> _asyncTaskWriter;
         private readonly DocumentConventions _conventions;
 
@@ -49,6 +51,7 @@ namespace Raven.Client.Json
                 : _tcs!.Task;
 
         // An empty write with a canceled token makes Http2Stream.SendDataAsync cancel the whole request body, waking the stalled write.
+        // Verified with SocketsHttpHandler on .NET 5 and later; on .NET Core 3.x it doesn't end the upload, see WaitForAbortedUploadAsync.
         internal void AbortUpload()
         {
             var stream = Volatile.Read(ref _requestStream); // SerializeToStreamAsync clears the field concurrently
@@ -75,13 +78,16 @@ namespace Raven.Client.Json
                 _ = abort.Exception;
         }
 
-        internal static async Task WaitForAbortedUploadAsync(Task requestBodyTask, Uri url, CancellationToken token)
+        internal async Task WaitForAbortedUploadAsync(Task requestBodyTask, Uri url, CancellationToken token)
         {
             var upload = requestBodyTask.WithCancellation(token);
 
-            if (Logger.IsOperationsEnabled && await Task.WhenAny(upload, Task.Delay(AbortedUploadWarningTimeout)).ConfigureAwait(false) != upload)
+            if (_loggedAbortedUpload == false && Logger.IsOperationsEnabled && await upload.WaitWithTimeout(AbortedUploadWarningTimeout).ConfigureAwait(false) == false)
+            {
+                _loggedAbortedUpload = true;
                 Logger.Operations($"The request body upload to '{url}' is still running {AbortedUploadWarningTimeout} after it was aborted, so the request keeps waiting for it. " +
                                   $"The HTTP handler on this runtime ({RuntimeInformation.FrameworkDescription}) doesn't support aborting a request body that the server stopped reading.");
+            }
 
             await upload.ConfigureAwait(false); // The writer may still use the caller's context
         }

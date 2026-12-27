@@ -149,7 +149,7 @@ namespace Raven.Client.Http
                     await bufferResponseTask.WithCancellation(token).ConfigureAwait(false);
 
                     content.AbortUpload();
-                    await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, token).ConfigureAwait(false);
+                    await content.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, token).ConfigureAwait(false);
                 }
                 else
                 {
@@ -161,7 +161,7 @@ namespace Raven.Client.Http
                 content.AbortUpload();
                 response.Dispose();
 
-                await BlittableJsonContent.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, CancellationToken.None).ConfigureAwait(false);
+                await content.WaitForAbortedUploadAsync(requestBodyTask, response.RequestMessage?.RequestUri, CancellationToken.None).ConfigureAwait(false);
 
                 bufferResponseTask?.IgnoreUnobservedExceptions();
 
