@@ -5,6 +5,7 @@ using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.CdcSink;
 using Raven.Quill.Hosting;
 using Raven.Quill.AiHelper;
+using Raven.Quill.Contracts;
 using Raven.Quill.Infrastructure;
 using Raven.Quill.Licensing;
 using Raven.Quill.Wizard;
@@ -102,13 +103,13 @@ public abstract class QuillTestBase : RavenTestBase
     }
 
 
-    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null)
+    private protected async Task<QuillApp> NewAppAsync(QuillHost? host = null, string? cdcTaskName = null)
     {
         var slug = "app-" + Guid.NewGuid().ToString("N");
         host ??= Host;
 
         var cdc = AiHelperSamples.BuildCdcConfig();
-        cdc.Name = $"{slug}-cdc";
+        cdc.Name = cdcTaskName ?? $"{slug}-cdc";
         cdc.SkipInitialLoad = true;
 
         using var session = host.Config.OpenAsyncSession();
@@ -152,6 +153,23 @@ public abstract class QuillTestBase : RavenTestBase
 
         var app = new QuillApp(this, host, store, slug);
         return app;
+    }
+
+    // The source database of a test app does not exist, so its CDC task records an error each time it tries to connect.
+    private protected static async Task<IReadOnlyList<CdcError>> WaitForCdcErrorsAsync(QuillApp app)
+    {
+        var errors = await WaitForPredicateAsync(e => e.Count > 0, app.GetCdcErrorsAsync, timeout: 30_000, interval: 200);
+        if (errors.Count == 0)
+            throw new TimeoutException($"no CDC error recorded for '{app.Slug}' within 30s");
+
+        return errors;
+    }
+
+    // A disabled task records nothing more and keeps the errors it has, so the list stops changing.
+    private protected static async Task DisableCdcOnceItHasErrorsAsync(QuillApp app)
+    {
+        await WaitForCdcErrorsAsync(app);
+        await app.DisableCdcAsync();
     }
 
     protected IDocumentStore GetQuillDocumentStore(string slug, QuillHost host) => GetDocumentStore(new Options

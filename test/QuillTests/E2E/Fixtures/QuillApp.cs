@@ -4,6 +4,7 @@ using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.AI;
 using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.CdcSink;
+using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Quill.Contracts;
 using Raven.Quill.Wizard;
 
@@ -114,7 +115,22 @@ public sealed class QuillApp : IAsyncDisposable
 
     public Task<IReadOnlyList<CdcError>> GetCdcErrorsAsync() => Host.GetCdcErrorsAsync(Slug);
 
+    public Task ClearCdcErrorsAsync() => Host.ClearCdcErrorsAsync(Slug);
+
     public Task RestartCdcAsync() => Host.RestartCdcAsync(Slug);
+
+    public async Task DisableCdcAsync()
+    {
+        var cdc = await GetCdcAsync();
+        await Store.Maintenance.SendAsync(
+            new ToggleOngoingTaskStateOperation(cdc.Configuration.TaskId, OngoingTaskType.CdcSink, disable: true));
+    }
+
+    public async Task DeleteCdcAsync()
+    {
+        var cdc = await GetCdcAsync();
+        await Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(cdc.Configuration.TaskId, OngoingTaskType.CdcSink));
+    }
 
     public async ValueTask DisposeAsync()
     {

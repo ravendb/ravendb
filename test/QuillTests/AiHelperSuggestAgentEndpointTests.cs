@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using QuillTests.E2E.Fixtures;
 using Raven.Client.Documents.Operations.AI.Agents;
-using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Quill.Contracts;
 using Raven.Quill.Wizard;
 using Tests.Infrastructure;
@@ -68,8 +67,7 @@ public class AiHelperSuggestAgentEndpointTests(ITestOutputHelper output, QuillAi
     {
         await using var app = await NewAppAsync();
 
-        var r = await app.Store.Maintenance.SendAsync(new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(r.TaskId, OngoingTaskType.CdcSink));
+        await app.DeleteCdcAsync();
 
         var ex = await Assert.ThrowsAsync<QuillHttpException>(() => app.SuggestAgentAsync(new SuggestAgentRequest(null, "from-data")));
         Assert.Equal(HttpStatusCode.BadRequest, ex.StatusCode);

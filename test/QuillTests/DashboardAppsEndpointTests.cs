@@ -52,7 +52,7 @@ public class DashboardAppsEndpointTests(ITestOutputHelper output, QuillCollectio
             ConnectionStringName = app.Host.ConnectionStringName,
         });
 
-        await WaitForCdcErrorsAsync(app.Slug);
+        await WaitForCdcErrorsAsync(app);
 
         var appResp = (await Host.GetDashboardAppsAsync()).Single(a => a.Slug == app.Slug);
 
@@ -65,23 +65,11 @@ public class DashboardAppsEndpointTests(ITestOutputHelper output, QuillCollectio
     {
         await using var app = await NewAppAsync();
 
-        await WaitForCdcErrorsAsync(app.Slug);
+        await WaitForCdcErrorsAsync(app);
 
         var appResp = (await Host.GetDashboardAppsAsync()).Single(a => a.Slug == app.Slug);
 
         Assert.Equal("setup", appResp.Status);
-    }
-
-    private async Task WaitForCdcErrorsAsync(string slug)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while ((await Host.GetCdcErrorsAsync(slug)).Count == 0)
-        {
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"no CDC error recorded for '{slug}' within 30s");
-
-            await Task.Delay(200);
-        }
     }
 
     [RavenFact(RavenTestCategory.Quill)]

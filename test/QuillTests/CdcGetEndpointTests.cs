@@ -2,7 +2,6 @@ using System.Net;
 using QuillTests.E2E.Fixtures;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations.CdcSink;
-using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Quill.Wizard;
 using Tests.Infrastructure;
 using Xunit;
@@ -47,9 +46,7 @@ public class CdcGetEndpointTests(ITestOutputHelper output) : QuillTestBase(outpu
     {
         await using var app = await NewAppAsync();
 
-        var task = await app.Store.Maintenance.SendAsync(
-            new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(task.TaskId, OngoingTaskType.CdcSink));
+        await app.DeleteCdcAsync();
 
         var ex = await Assert.ThrowsAsync<QuillHttpException>(() => app.GetCdcAsync());
         Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);

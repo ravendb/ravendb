@@ -1,9 +1,7 @@
 using System.Net;
 using QuillTests.E2E.Fixtures;
-using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Quill.Auth;
 using Raven.Quill.Cdc;
-using Raven.Quill.Contracts;
 using Tests.Infrastructure;
 using Xunit;
 
@@ -160,29 +158,13 @@ public class CdcPerformanceEndpointTests(ITestOutputHelper output) : QuillTestBa
     {
         await using var app = await NewAppAsync();
 
-        var errors = await WaitForCdcErrorsAsync(app.Slug);
+        var errors = await WaitForCdcErrorsAsync(app);
 
         var performance = await Host.GetCdcPerformanceAsync(app.Slug);
 
         Assert.Equal("error", performance.Status);
         Assert.True(performance.ErrorCount >= errors.Count,
             $"performance reported {performance.ErrorCount} errors, the list holds {errors.Count}");
-    }
-
-    private async Task<IReadOnlyList<CdcError>> WaitForCdcErrorsAsync(string slug)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (true)
-        {
-            var errors = await Host.GetCdcErrorsAsync(slug);
-            if (errors.Count > 0)
-                return errors;
-
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"no CDC error recorded for '{slug}' within 30s");
-
-            await Task.Delay(200);
-        }
     }
 
     [RavenFact(RavenTestCategory.Quill)]
@@ -244,8 +226,7 @@ public class CdcPerformanceEndpointTests(ITestOutputHelper output) : QuillTestBa
     {
         await using var app = await NewAppAsync();
 
-        var r = await app.Store.Maintenance.SendAsync(new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(r.TaskId, OngoingTaskType.CdcSink));
+        await app.DeleteCdcAsync();
 
         var ex = await Assert.ThrowsAsync<QuillHttpException>(() => app.GetCdcPerformanceAsync());
         Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
@@ -267,8 +248,7 @@ public class CdcPerformanceEndpointTests(ITestOutputHelper output) : QuillTestBa
     {
         await using var app = await NewAppAsync();
 
-        var r = await app.Store.Maintenance.SendAsync(new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(r.TaskId, OngoingTaskType.CdcSink));
+        await app.DeleteCdcAsync();
 
         var errors = await app.GetCdcErrorsAsync();
         Assert.Empty(errors);
