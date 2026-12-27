@@ -236,6 +236,86 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.NotNull(await TokenOfTheQuestionAsync(store, "chats/1", "asked again"));
         }
 
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Rewind_RestoresSubConversationsWithTheirAttachments(bool purgeOnDelete)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
+            {
+                Collections = new Dictionary<string, RevisionsCollectionConfiguration>
+                {
+                    [Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection] = new RevisionsCollectionConfiguration
+                    {
+                        PurgeOnDelete = purgeOnDelete
+                    }
+                }
+            }));
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Advanced.Attachments.Store("chats/1/sub1", "result.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"answer\":42}")));
+                session.SaveChanges();
+            }
+
+            await AddQuestionWithTokenAsync(store, database, "chats/1");
+
+            using (var session = store.OpenSession())
+            {
+                session.Load<JObject>("chats/1/sub1")["Agent"] = "changed after the snapshot";
+                session.SaveChanges();
+            }
+
+            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "chats/1", expectedChangeVector: GetChangeVector(store, "chats/1"));
+
+            using (var session = store.OpenSession())
+            {
+                Assert.Equal("sub-agent", session.Load<JObject>("chats/1/sub1")["Agent"]?.ToString());
+
+                using var attachment = session.Advanced.Attachments.Get("chats/1/sub1", "result.json");
+                Assert.NotNull(attachment);
+                Assert.Equal("{\"answer\":42}", new StreamReader(attachment.Stream).ReadToEnd());
+            }
+
+            var restored = await AddQuestionWithTokenAsync(store, database, "chats/1");
+            var fork = await store.AI.ForkConversationAsync("chats/1", restored, "forked/1");
+            Assert.Equal("forked/1", fork.ConversationId);
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task AForkRewoundPastWhereItWasMade_RestoresUnderItsOwnIds()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1");
+
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+            await RunTurnAsync(database, "chats/1", "turn 3", snapshotEachTurn: true);
+
+            await store.AI.ForkConversationAsync("chats/1", await TokenOfTheLastQuestionAsync(store, "chats/1"), "forked/1");
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+
+            await store.AI.RewindConversationAsync("forked/1", await TokenOfTheQuestionAsync(store, "forked/1", "turn 2"),
+                GetChangeVector(store, "forked/1"));
+
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "forked/1"), 1, "the fork, back before turn 2");
+            Assert.Contains("forked/1/sub1", GetSubConversationIds(store, "forked/1"));
+            Assert.DoesNotContain("chats/1/sub1", GetSubConversationIds(store, "forked/1"));
+            Assert.True(DocumentExists(store, "forked/1/sub1"));
+
+            Assert.True(DocumentExists(store, "chats/1/sub1"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 3, "the source is left alone");
+        }
+
         [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAndFork_RefuseWhatTheyCannotRestore()
         {
