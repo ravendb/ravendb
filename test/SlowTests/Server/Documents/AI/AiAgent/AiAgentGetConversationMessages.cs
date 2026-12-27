@@ -1376,7 +1376,96 @@ public class AiAgentGetConversationMessages(ITestOutputHelper output) : RavenTes
             Assert.Equal($"msg{i}", result.Messages[i].Content);
     }
 
+    [RavenFact(RavenTestCategory.Ai)]
+    public async Task CanGetConversationMessages_MessagesWithNoNumber_InHistoryAndLive_ComeBackOnce()
+    {
+        // trimming leaves the tail it kept in both documents, and a conversation from before the
+        // numbering has no seq, so the copies are recognised by when they were written and what they say
+        using var store = GetDocumentStore();
+        var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+        var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        using (database.DocumentsStorage.ContextPool.AllocateOperationContext(out DocumentsOperationContext context))
+        using (var tx = context.OpenWriteTransaction())
+        {
+            var historyMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
+            for (int i = 1; i <= 10; i++)
+                historyMessages.Add(MakeUnnumberedMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+
+            var historyDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+            {
+                ["Agent"] = AgentName,
+                ["Parameters"] = null,
+                ["Messages"] = historyMessages,
+                ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
+                ["TotalUsage"] = new Sparrow.Json.Parsing.DynamicJsonValue
+                    { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                ["OpenActionCalls"] = new Sparrow.Json.Parsing.DynamicJsonValue(),
+                ["LastMessageAt"] = baseTime.AddMinutes(10),
+                ["CreatedAt"] = baseTime,
+                ["Expires"] = null,
+                ["RemainingToolIterations"] = 16,
+                ["SubConversationIds"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
+                [Raven.Client.Constants.Documents.Metadata.Key] = new Sparrow.Json.Parsing.DynamicJsonValue
+                {
+                    [Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationHistoryCollection
+                }
+            }, "history-doc");
+            database.DocumentsStorage.Put(context, "ConversationHistory/1$chats/unnumbered-overlap", null, historyDoc);
+
+            var currentMessages = new Sparrow.Json.Parsing.DynamicJsonArray();
+            for (int i = 8; i <= 15; i++)
+                currentMessages.Add(MakeUnnumberedMsg(context, i % 2 == 1 ? "user" : "assistant", $"msg{i}", baseTime.AddMinutes(i)));
+
+            var currentDoc = context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+            {
+                ["Agent"] = AgentName,
+                ["Parameters"] = null,
+                ["Messages"] = currentMessages,
+                ["LinkedConversations"] = new Sparrow.Json.Parsing.DynamicJsonArray { "ConversationHistory/1$chats/unnumbered-overlap" },
+                ["TotalUsage"] = new Sparrow.Json.Parsing.DynamicJsonValue
+                    { ["PromptTokens"] = 0, ["CompletionTokens"] = 0, ["TotalTokens"] = 0, ["CachedTokens"] = 0, ["ReasoningTokens"] = 0 },
+                ["OpenActionCalls"] = new Sparrow.Json.Parsing.DynamicJsonValue(),
+                ["LastMessageAt"] = baseTime.AddMinutes(15),
+                ["CreatedAt"] = baseTime,
+                ["Expires"] = null,
+                ["RemainingToolIterations"] = 16,
+                ["SubConversationIds"] = new Sparrow.Json.Parsing.DynamicJsonArray(),
+                [Raven.Client.Constants.Documents.Metadata.Key] = new Sparrow.Json.Parsing.DynamicJsonValue
+                {
+                    [Raven.Client.Constants.Documents.Metadata.Collection] = Raven.Client.Constants.Documents.Collections.AiAgentConversationCollection
+                }
+            }, "current-doc");
+            database.DocumentsStorage.Put(context, "chats/unnumbered-overlap", null, currentDoc);
+            tx.Commit();
+        }
+
+        var result = await store.AI.GetConversationMessagesAsync(
+            new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/unnumbered-overlap",
+                DetailLevel = AiConversationDetailLevel.Detailed,
+                PageSize = 12
+            });
+
+        Assert.Equal(12, result.Messages.Count);
+
+        for (int i = 0; i < result.Messages.Count; i++)
+            Assert.Equal($"msg{4 + i}", result.Messages[i].Content);
+    }
+
     #region Test Message Helpers
+
+    private static BlittableJsonReaderObject MakeUnnumberedMsg(DocumentsOperationContext context, string role, string content, DateTime date)
+    {
+        return context.ReadObject(new Sparrow.Json.Parsing.DynamicJsonValue
+        {
+            ["role"] = role,
+            ["content"] = content,
+            ["date"] = date,
+        }, "msg");
+    }
 
     private static BlittableJsonReaderObject MakeMsg(DocumentsOperationContext context, string role, string content, DateTime date, long seq)
     {

@@ -37,7 +37,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
 
         private readonly List<AiConversationMessage> _results = new();
         private readonly Dictionary<string, (string Content, string SubConversationId)> _toolResponses = new(StringComparer.Ordinal);
-        private readonly HashSet<long> _messagesSeen = new();
+        private readonly HashSet<(long Number, int Hash)> _messagesSeen = new();
         private bool _hasMoreMessages;
 
         private Collector(DocumentsOperationContext context, ConversationDocument conversation,
@@ -335,7 +335,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 return;
 
             // a history document holds copies of messages the live one kept
-            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq) && _messagesSeen.Add(seq) == false)
+            if (_messagesSeen.Add(KeyOf(msg)) == false)
                 return;
 
             if (TryCollectToolResponse(msg))
@@ -371,6 +371,17 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 converted.SnapshotToken = SnapshotToken.For(_conversation.Id, storedKeys);
 
             _results.Add(converted);
+        }
+
+        // a message written before this branch numbered them is identified the way it was then:
+        // the moment it was written and what it says
+        private static (long Number, int Hash) KeyOf(BlittableJsonReaderObject msg)
+        {
+            if (msg.TryGet(ConversationDocument.SeqProperty, out long seq))
+                return (seq, 0);
+
+            msg.TryGet(ConversationDocument.DateProperty, out DateTime writtenAt);
+            return (writtenAt.Ticks, msg.GetHashCode());
         }
 
         private bool PassesDetailFilter(AiConversationMessage msg)
