@@ -238,9 +238,10 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await AssertRefusedAsync<BadRequestException>(history, "", "is not a conversation");
             await AssertRefusedAsync<BadRequestException>("chats/3", "", "takes no snapshots");
             await AssertRefusedAsync<BadRequestException>("chats/1", null, "No snapshot token");
-            await AssertRefusedAsync<BadRequestException>("chats/1", "not a token", "Invalid snapshot token");
+            await AssertRefusedAsync<BadRequestException>("chats/1", "not a token", "not issued in a format this server reads");
+            await AssertRefusedAsync<BadRequestException>("chats/1", "v1.chats/1.", "Invalid snapshot token format");
             await AssertRefusedAsync<BadRequestException>("chats/1", theirs, "is not of conversation 'chats/1'");
-            await AssertRefusedAsync<BadRequestException>("chats/1", mine + theirs["chats/2.".Length..], "is not part of the conversation 'chats/1'");
+            await AssertRefusedAsync<BadRequestException>("chats/1", mine + theirs["v1.chats/2.".Length..], "is not part of the conversation 'chats/1'");
 
             Assert.Equal(before, GetChangeVector(store, "chats/1"));
             Assert.False(DocumentExists(store, "copy/1"));
@@ -313,7 +314,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Contains("turn 1", carrying[0].Content);
             Assert.Equal(string.Empty, carrying[0].SnapshotToken);
             Assert.Contains("turn 2", carrying[1].Content);
-            Assert.StartsWith("chats/1.", carrying[1].SnapshotToken);
+            Assert.StartsWith("v1.chats/1.", carrying[1].SnapshotToken);
         }
 
         [RavenFact(RavenTestCategory.Ai)]
@@ -433,7 +434,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the question is only in the history document the two conversations share
             var original = await TokenOfTheQuestionAsync(store, "chats/1", "turn 2");
             var copied = await TokenOfTheQuestionAsync(store, "copy/1", "turn 2");
-            Assert.StartsWith("chats/1.", original);
+            Assert.StartsWith("v1.chats/1.", original);
             Assert.Equal(original.Replace("chats/1.", "copy/1."), copied);
 
             await Assert.ThrowsAnyAsync<Exception>(() => store.AI.RewindConversationAsync("copy/1", original));

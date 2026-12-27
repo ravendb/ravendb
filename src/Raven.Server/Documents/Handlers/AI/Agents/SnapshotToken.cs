@@ -12,8 +12,9 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 
 /// <summary>
 /// Names the revisions a conversation and its sub-conversations stood at when a question was asked:
-/// "{conversation ID}.{revision keys}", each key being the revision's primary key in base64url (32 characters),
-/// the root conversation's first. Base64url has no '.', so the token splits at its last '.'.
+/// "v1.{conversation ID}.{revision keys}", each key being the revision's primary key in base64url (32 characters),
+/// the root conversation's first. The version says how the rest of the token is built, so one built another way
+/// is refused by name rather than misread. Base64url has no '.', so the keys follow the last '.'.
 /// Only the keys are stored on the message. The ID is that of the conversation the message is read from, so a fork,
 /// which holds the same messages and shares the same history, gives tokens of its own.
 /// An empty token means nothing was said before the question.
@@ -21,18 +22,24 @@ namespace Raven.Server.Documents.Handlers.AI.Agents;
 internal readonly struct SnapshotToken
 {
     public const int RevisionKeyLength = 32;
+    private const string V1 = "v1";
+
+    // a token says which version issued it; Parse takes every version whose keys this server still resolves
+    private const string IssuedVersion = V1;
     private const char Separator = '.';
 
     private readonly string _token;
+    private readonly int _start;
     private readonly int _separator;
 
-    private SnapshotToken(string token, int separator)
+    private SnapshotToken(string token, int start, int separator)
     {
         _token = token;
+        _start = start;
         _separator = separator;
     }
 
-    public string ConversationId => _token[.._separator];
+    public string ConversationId => _token[_start.._separator];
 
     /// <summary>
     /// The keys of the last revisions of the conversation and its sub-conversations, or null when one of them has none.
@@ -66,7 +73,7 @@ internal readonly struct SnapshotToken
 
     /// <summary>The token of a message of <paramref name="conversationId"/>, given what is stored on it.</summary>
     public static string For(string conversationId, string storedKeys) =>
-        string.IsNullOrEmpty(storedKeys) ? storedKeys : conversationId + Separator + storedKeys;
+        string.IsNullOrEmpty(storedKeys) ? storedKeys : IssuedVersion + Separator + conversationId + Separator + storedKeys;
 
     /// <summary>
     /// Whether another conversation lists this one as its sub-conversation. It goes back only together with that one.
@@ -132,17 +139,24 @@ internal readonly struct SnapshotToken
 
     public static SnapshotToken Parse(string token)
     {
+        var version = token.IndexOf(Separator);
+        if (version <= 0 || token.AsSpan(0, version).SequenceEqual(V1) == false)
+        {
+            // the token itself stays out of the message - it is caller-supplied and unbounded
+            throw new BadRequestException(
+                $"The snapshot token was not issued in a format this server reads (\"{V1}\"). Read the conversation again and use the token it gives now.");
+        }
+
         var separator = token.LastIndexOf(Separator);
         var keys = token.AsSpan(separator + 1);
 
         // every key is 24 bytes, a whole number of base64 groups, so the keys are valid if their concatenation is
-        if (separator <= 0 || keys.IsEmpty || keys.Length % RevisionKeyLength != 0 || Base64Url.IsValid(keys) == false)
+        if (separator <= version + 1 || keys.IsEmpty || keys.Length % RevisionKeyLength != 0 || Base64Url.IsValid(keys) == false)
         {
-            // the token itself stays out of the message - it is caller-supplied and unbounded
-            throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{{conversation ID}}.{{revision keys}}\".");
+            throw new BadRequestException($"Invalid snapshot token format: got {token.Length} chars, expected \"{IssuedVersion}.{{conversation ID}}.{{revision keys}}\".");
         }
 
-        return new SnapshotToken(token, separator);
+        return new SnapshotToken(token, version + 1, separator);
     }
 
     /// <summary>

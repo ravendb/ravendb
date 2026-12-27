@@ -64,7 +64,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             await RunTurnAsync(database, subId, "asked by the parent", snapshotEachTurn: true);
             await RunTurnAsync(database, subId, "asked again", snapshotEachTurn: true);
             var token = TokensOf(store, subId).Last();
-            Assert.StartsWith(subId + ".", token);
+            Assert.StartsWith("v1." + subId + ".", token);
 
             await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
             using (var session = store.OpenSession())

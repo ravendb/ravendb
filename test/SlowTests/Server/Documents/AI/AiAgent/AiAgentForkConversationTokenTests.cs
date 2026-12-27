@@ -23,24 +23,31 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         [RavenFact(RavenTestCategory.Ai)]
         public void Parse_ValidatesTheFormat()
         {
-            // no separator
-            var ex1 = Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats-42" + AKey));
-            Assert.Contains("Invalid snapshot token format", ex1.Message);
+            // no version
+            var ex1 = Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42." + AKey));
+            Assert.Contains("not issued in a format this server reads", ex1.Message);
+
+            // a version this server does not read
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("v2.chats/42." + AKey));
+
+            // no separator at all
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats-42" + AKey));
 
             // no conversation ID
-            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("." + AKey));
+            var ex2 = Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("v1.." + AKey));
+            Assert.Contains("Invalid snapshot token format", ex2.Message);
 
             // no revision keys
-            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42."));
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("v1.chats/42."));
 
             // a key cut short
-            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42." + AKey[..31]));
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("v1.chats/42." + AKey[..31]));
 
             // not base64url
-            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("chats/42." + AKey[..31] + "+"));
+            Assert.Throws<BadRequestException>(() => SnapshotToken.Parse("v1.chats/42." + AKey[..31] + "+"));
 
             // the ID may hold a '.', the keys cannot
-            var parsed = SnapshotToken.Parse("chats/v1.2." + AKey + AKey);
+            var parsed = SnapshotToken.Parse("v1.chats/v1.2." + AKey + AKey);
             Assert.Equal("chats/v1.2", parsed.ConversationId);
         }
 
