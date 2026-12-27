@@ -106,6 +106,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 source ??= revision.Id;
                 if (string.Equals(SnapshotToken.ReplaceRoot(revision.Id, source, token.ConversationId), conversationId, StringComparison.OrdinalIgnoreCase))
                     return revision;
+
+                revision.Dispose();
             }
 
             return null;

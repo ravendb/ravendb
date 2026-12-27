@@ -79,6 +79,7 @@ internal sealed class ForkConversationCommand : MergedTransactionCommand<Documen
                     metadata.TryGet(Constants.Documents.Metadata.Attachments, out attachments);
 
                 documents[SnapshotToken.ReplaceRoot(revision.Id, source, targetId)] = conversation.ToBlittable(context, attachments);
+                revision.Dispose();
             }
         }
 
