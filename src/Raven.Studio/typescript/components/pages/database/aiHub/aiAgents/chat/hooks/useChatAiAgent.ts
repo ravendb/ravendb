@@ -1,7 +1,7 @@
 import { DEFAULT_ITEMS_TO_PROCESS } from "common/constants/maxItemsToProcess";
 import { chatAiAgentActions, chatAiAgentSelectors } from "../store/chatAiAgentSlice";
 import { tryHandleSubmit } from "components/utils/common";
-import { TimeInSeconds } from "common/constants/timeInSeconds";
+import { SECONDS_IN } from "common/constants/time";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import { licenseSelectors } from "components/common/shell/licenseSlice";
 import { useChanges } from "components/hooks/useChanges";
@@ -99,7 +99,7 @@ export default function useChatAiAgent(queryParams: ChatAiAgentQueryParams) {
             isEnableDocumentExpiration: !isDocumentExpirationEnabled,
             isDocumentExpireInCustomizeEnabled: false,
             persistenceConversationIdPrefix: "",
-            persistenceExpiresInSeconds: TimeInSeconds.Day * 30,
+            persistenceExpiresInSeconds: SECONDS_IN.day * 30,
         } satisfies Required<ChatAiAgentFormData>;
     });
 
@@ -173,4 +173,4 @@ export default function useChatAiAgent(queryParams: ChatAiAgentQueryParams) {
     };
 }
 
-const minimumCommunityDeleteFrequencyInSec = TimeInSeconds.Day * 36;
+const minimumCommunityDeleteFrequencyInSec = SECONDS_IN.day * 36;

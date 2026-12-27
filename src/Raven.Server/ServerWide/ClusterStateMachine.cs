@@ -38,6 +38,7 @@ using Raven.Server.Commercial;
 using Raven.Server.Config;
 using Raven.Server.Config.Categories;
 using Raven.Server.Documents;
+using Raven.Server.Documents.PeriodicBackup.BackupHistory;
 using Raven.Server.Integrations.PostgreSQL.Commands;
 using Raven.Server.Json;
 using Raven.Server.Logging;
@@ -1784,6 +1785,8 @@ namespace Raven.Server.ServerWide
                 // db can be idle when we are deleting it
                 serverStore?.IdleDatabases.TryRemove(record.DatabaseName, out _);
             }
+
+            BackupHistoryStorage.DeleteDatabaseHistory(context, record);
 
             var databaseLowered = $"{record.DatabaseName.ToLowerInvariant()}/";
             using (Slice.From(context.Allocator, databaseLowered, out var databaseSlice))

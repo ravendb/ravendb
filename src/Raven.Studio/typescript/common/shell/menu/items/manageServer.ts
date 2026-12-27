@@ -17,6 +17,7 @@ import BackupDecisionLog = require("components/pages/resources/manageServer/back
 import ServerWideConnectionStrings = require("components/pages/resources/manageServer/serverWideConnectionStrings/ServerWideConnectionStrings");
 import ServerWideTasks = require("components/pages/resources/manageServer/serverWideTasks/ServerWideTasks");
 import AddServerWideTask = require("components/pages/resources/manageServer/serverWideTasks/AddServerWideTask");
+import BackupActivityPage = require("components/pages/database/tasks/backups/activity/BackupActivityPage");
 
 export = getManageServerMenuItem;
 
@@ -114,6 +115,17 @@ function getManageServerMenuItem() {
             requiredAccess: "Operator",
             search: {
                 alternativeTitles: ["Certificates"],
+            },
+        }),
+        new leafMenuItem({
+            route: 'admin/settings/backupActivity',
+            moduleId: reactUtils.bridgeToReact(BackupActivityPage.ServerWideBackupActivityPage, "nonShardedView"),
+            title: "Backup Activity",
+            nav: true,
+            css: 'icon-backup-history',
+            dynamicHash: appUrl.forServerWideBackupActivity,
+            search: {
+                alternativeTitles: ["Server-Wide Backup Activity", "Backup Activity of All Databases"],
             },
         }),
         new leafMenuItem({

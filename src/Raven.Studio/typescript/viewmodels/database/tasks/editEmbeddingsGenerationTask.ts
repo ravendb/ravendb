@@ -20,7 +20,7 @@ import saveExpirationConfigurationCommand = require("commands/database/documents
 import maxItemsToProcess = require("common/constants/maxItemsToProcess");
 import activeDatabaseTracker = require("common/shell/activeDatabaseTracker");
 import licenseModel = require("models/auth/licenseModel");
-import TimeInSeconds = require("common/constants/timeInSeconds");
+import time = require("common/constants/time");
 import popoverUtils = require("common/popoverUtils");
 import testAiConnectionStringCommand = require("commands/database/cluster/testAiConnectionStringCommand");
 import aiConnectionStringUtils = require("components/pages/database/settings/connectionStrings/editForms/aiConnectionStringUtils");
@@ -28,7 +28,7 @@ import eventsCollector = require("common/eventsCollector");
 import generalUtils = require("common/generalUtils");
 import tasksCommonContent = require("models/database/tasks/tasksCommonContent");
 
-const minimumCommunityDeleteFrequencyInSec = TimeInSeconds.TimeInSeconds.Day * 36;
+const minimumCommunityDeleteFrequencyInSec = time.SECONDS_IN.day * 36;
 
 const {
     aiConnectionStringUtils: { getConnectorType, mapAiConnectionStringToSettingsDto },
