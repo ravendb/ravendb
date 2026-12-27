@@ -121,6 +121,47 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         /// <summary>An agent that replaces the conversation with a summary after every turn.</summary>
+        protected static AiAgentConfiguration CreateTestAgentWithTruncation()
+        {
+            var agent = new AiAgentConfiguration("test-agent-truncation", "fake-connection",
+                "You are a test AI agent.")
+            {
+                SampleObject = "{\"Answer\":\"response\"}",
+                ChatTrimming = new AiAgentChatTrimmingConfiguration
+                {
+                    Truncate = new AiAgentTruncateChat
+                    {
+                        MessagesLengthBeforeTruncate = 5,
+                        MessagesLengthAfterTruncate = 3
+                    },
+                    History = new AiAgentHistoryConfiguration()
+                }
+            };
+            return agent;
+        }
+
+        protected List<string> GetLinkedConversations(IDocumentStore store, string conversationId)
+        {
+            using var session = store.OpenSession();
+            var doc = session.Load<JObject>(conversationId);
+            if (doc == null)
+                return new List<string>();
+            var linked = doc[nameof(ConversationDocument.LinkedConversations)] as JArray;
+            return linked?.Select(x => x.ToString()).ToList() ?? new List<string>();
+        }
+
+        protected bool HistoryHoldsAMessageContaining(IDocumentStore store, string conversationId, string content)
+        {
+            foreach (var historyId in GetLinkedConversations(store, conversationId))
+            {
+                var messages = GetDocumentAsJObject(store, historyId)?[nameof(ConversationDocument.Messages)] as JArray;
+                if (messages != null && messages.Children<JObject>().Any(m => m["content"]?.ToString()?.Contains(content) == true))
+                    return true;
+            }
+
+            return false;
+        }
+
         protected static AiAgentConfiguration CreateSummarizingAgent()
         {
             var agent = CreateTestAgent();

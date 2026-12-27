@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -49,6 +50,36 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             // the ID may hold a '.', the keys cannot
             var parsed = SnapshotToken.Parse("v1.chats/v1.2." + AKey + AKey);
             Assert.Equal("chats/v1.2", parsed.ConversationId);
+        }
+
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AMessageInHistoryAndLive_IsReadOnce(bool forward)
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            var agent = CreateTestAgentWithTruncation();
+            for (int i = 1; i <= 4; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i} ", snapshotEachTurn: true, agent: agent);
+
+            // turn 3 is both in a history document and in the live one
+            Assert.True(HistoryHoldsAMessageContaining(store, "chats/1", "turn 3 "));
+            Assert.Contains("turn 3 ", GetDocumentAsJObject(store, "chats/1")[nameof(ConversationDocument.Messages)].ToString());
+
+            var transcript = await store.AI.GetConversationMessagesAsync(new GetConversationMessagesOptions
+            {
+                ConversationId = "chats/1",
+                After = forward ? new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null,
+                PageSize = 1024,
+                DetailLevel = AiConversationDetailLevel.Full
+            });
+
+            for (int i = 1; i <= 4; i++)
+                Assert.Single(transcript.Messages, m => m.Role == AiMessageRole.User && m.Content?.Contains($"turn {i} ") == true);
+
+            Assert.DoesNotContain(transcript.Messages.GroupBy(m => $"{m.Role}|{m.Content}"), g => g.Count() > 1);
         }
 
         [RavenTheory(RavenTestCategory.Ai)]

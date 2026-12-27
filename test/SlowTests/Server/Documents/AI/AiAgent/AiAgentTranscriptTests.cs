@@ -84,6 +84,23 @@ public class AiAgentTranscriptTests(ITestOutputHelper output) : RavenTestBase(ou
         History = new AiAgentHistoryConfiguration()
     };
 
+    [RavenTheory(RavenTestCategory.Ai)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheSystemPromptIsShownOnce_AfterATruncation(bool forward)
+    {
+        using var store = GetDocumentStore();
+        await RunAsync(store, new AiAgentChatTrimmingConfiguration
+        {
+            Truncate = new AiAgentTruncateChat { MessagesLengthBeforeTruncate = 4, MessagesLengthAfterTruncate = 2 },
+            History = new AiAgentHistoryConfiguration()
+        }, turns: 4);
+
+        var detailed = await ReadAsync(store, AiConversationDetailLevel.Detailed, forward);
+        Assert.Single(detailed.Messages, m => m.Role == AiMessageRole.System);
+        Assert.Equal(["turn 1", "turn 2", "turn 3", "turn 4"], Questions(detailed));
+    }
+
     private static IEnumerable<string> Questions(AiConversationMessagesResult result) =>
         result.Messages.Where(m => m.Role == AiMessageRole.User).Select(m => m.Content);
 
