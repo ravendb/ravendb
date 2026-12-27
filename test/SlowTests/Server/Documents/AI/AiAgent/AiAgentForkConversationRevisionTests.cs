@@ -52,6 +52,23 @@ namespace SlowTests.Server.Documents.AI.AiAgent
             Assert.Empty(RevisionsBin(database));
         }
 
+        [RavenFact(RavenTestCategory.Ai)]
+        public async Task ARevisionsConfiguration_DecidesHowManyAreKept()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await ConfigureRevisionsAsync(store, new RevisionsCollectionConfiguration { MinimumRevisionsToKeep = 2 });
+
+            for (var i = 1; i <= 5; i++)
+                await RunTurnAsync(database, "chats/1", $"turn {i}", snapshotEachTurn: true);
+
+            Assert.Equal(2, CountRevisions(store, "chats/1"));
+
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 5"));
+            AssertExactMessageCount(await GetDetailedMessagesAsync(store, "chats/1"), 4, "back before turn 5");
+        }
+
         private static Task ConfigureRevisionsAsync(IDocumentStore store, RevisionsCollectionConfiguration configuration) =>
             store.Maintenance.SendAsync(new ConfigureRevisionsOperation(new RevisionsConfiguration
             {

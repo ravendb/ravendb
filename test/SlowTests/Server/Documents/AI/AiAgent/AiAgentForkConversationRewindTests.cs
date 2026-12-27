@@ -217,6 +217,26 @@ namespace SlowTests.Server.Documents.AI.AiAgent
         }
 
         [RavenFact(RavenTestCategory.Ai)]
+        public async Task ARewindThatLeavesASubConversationUnchanged_StillAllowsTheNextToken()
+        {
+            using var store = GetDocumentStore();
+            var database = await Databases.GetDocumentDatabaseInstanceFor(store);
+
+            await RunTurnAsync(database, "chats/1", "turn 1", snapshotEachTurn: true);
+            CreateSubConversationDoc(store, "chats/1", "chats/1/sub1", withMessages: true);
+            await RunTurnAsync(database, "chats/1", "turn 2", snapshotEachTurn: true);
+
+            // the first rewind gives the hand-made sub-conversation the fields the server writes, so
+            // the second one writes it again with exactly the content it already has
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 2"));
+            await RunTurnAsync(database, "chats/1", "turn 2 again", snapshotEachTurn: true);
+            await store.AI.RewindConversationAsync("chats/1", await TokenOfTheQuestionAsync(store, "chats/1", "turn 2 again"));
+
+            await RunTurnAsync(database, "chats/1", "asked again", snapshotEachTurn: true);
+            Assert.NotNull(await TokenOfTheQuestionAsync(store, "chats/1", "asked again"));
+        }
+
+        [RavenFact(RavenTestCategory.Ai)]
         public async Task RewindAndFork_RefuseWhatTheyCannotRestore()
         {
             using var store = GetDocumentStore();
