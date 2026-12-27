@@ -3,8 +3,6 @@ using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Raven.Client.Http;
 using Raven.Server.ServerWide.Context;
-using Raven.Server.Utils;
-using Raven.Server.Web.Http;
 using Sparrow.Json;
 
 namespace Raven.Server.Documents.Handlers.Processors.OngoingTasks;
@@ -15,25 +13,16 @@ internal sealed class OngoingTasksHandlerProcessorForGiveBackBackupPlace : Abstr
     {
     }
 
-    public override async ValueTask ExecuteAsync()
+    public override ValueTask ExecuteAsync()
     {
         var taskId = RequestHandler.GetLongQueryString("taskId");
         var operationId = RequestHandler.GetLongQueryString("operationId");
 
-        var responsibleNode = await BackupUtils.WaitAndGetResponsibleNodeAsync(taskId, RequestHandler.Database);
+        var backupState = ServerStore.ServerBackupRunner.GetDatabaseStateByTaskId(RequestHandler.Database.Name, taskId);
+        ServerStore.ServerBackupRunner.GiveBackHeldPlace(backupState, operationId);
 
-        if (responsibleNode == ServerStore.NodeTag)
-        {
-            var backupState = ServerStore.ServerBackupRunner.GetDatabaseStateByTaskId(RequestHandler.Database.Name, taskId);
-            if (backupState != null)
-                ServerStore.ServerBackupRunner.GiveBackHeldPlace(backupState, operationId);
-
-            RequestHandler.NoContentStatus();
-            return;
-        }
-
-        var cmd = new GiveBackBackupPlaceCommand(taskId, operationId) { SelectedNodeTag = responsibleNode };
-        await RequestHandler.ExecuteRemoteAsync(new ProxyCommand(cmd, HttpContext));
+        RequestHandler.NoContentStatus();
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -50,7 +39,7 @@ internal sealed class GiveBackBackupPlaceCommand : RavenCommand
 
     public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
     {
-        url = $"{node.Url}/databases/{node.Database}/admin/backup/place?taskId={_taskId}&operationId={_operationId}";
+        url = $"{node.Url}/databases/{node.Database}/admin/backup/concurrency-place?taskId={_taskId}&operationId={_operationId}";
 
         return new HttpRequestMessage
         {

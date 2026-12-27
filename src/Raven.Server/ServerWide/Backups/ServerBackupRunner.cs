@@ -457,6 +457,7 @@ public class ServerBackupRunner : IDisposable
     public long StartBackupNowTask(DocumentDatabase database, long taskId, bool isFullBackup, long operationId, DateTime? startTimeUtc = null, bool ignoreConcurrencyLimit = false)
     {
         var backupState = GetDatabaseStateByTaskId(database.Name, taskId);
+
         if (backupState == null || backupState.TryClaimHeldPlace(operationId) == false)
             backupState = TakePlaceForBackupNow(database.Name, taskId, ignoreConcurrencyLimit);
 
@@ -471,14 +472,15 @@ public class ServerBackupRunner : IDisposable
     internal void HoldPlaceForBackupNow(string databaseName, long taskId, long operationId, bool ignoreConcurrencyLimit)
     {
         var backupState = TakePlaceForBackupNow(databaseName, taskId, ignoreConcurrencyLimit);
-        backupState.HoldPlace(operationId);
+        backupState.SetPlaceHeldBy(operationId);
 
-        _ = GiveBackHeldPlaceAfterTimeoutAsync(backupState, operationId);
+        _ = TimeoutManager.WaitFor(_serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2, _serverStore.ServerShutdown)
+            .ContinueWith(_ => GiveBackHeldPlace(backupState, operationId));
     }
 
     internal void GiveBackHeldPlace(DatabaseBackupState backupState, long operationId)
     {
-        if (backupState.TryClaimHeldPlace(operationId) == false)
+        if (backupState == null || backupState.TryClaimHeldPlace(operationId) == false)
             return;
 
         backupState.Running.Lower();
@@ -486,27 +488,6 @@ public class ServerBackupRunner : IDisposable
 
         if (backupState.Logger.IsInfoEnabled)
             backupState.Logger.Info($"Gave back the concurrent backups place held for {backupState} under operation id '{operationId}', its backup didn't start.");
-    }
-
-    private async Task GiveBackHeldPlaceAfterTimeoutAsync(DatabaseBackupState backupState, long operationId)
-    {
-        try
-        {
-            await TimeoutManager.WaitFor(_serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2, _serverStore.ServerShutdown);
-
-            if (_serverStore.ServerShutdown.IsCancellationRequested)
-                return;
-
-            GiveBackHeldPlace(backupState, operationId);
-        }
-        catch (OperationCanceledException) when (_serverStore.ServerShutdown.IsCancellationRequested)
-        {
-        }
-        catch (Exception e)
-        {
-            if (_logger.IsWarnEnabled)
-                _logger.Warn($"Failed to give back the concurrent backups place held for {backupState}.", e);
-        }
     }
 
     private DatabaseBackupState TakePlaceForBackupNow(string databaseName, long taskId, bool ignoreConcurrencyLimit)
