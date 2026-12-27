@@ -105,8 +105,7 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
             var sb = new StringBuilder($"{node.Url}/databases/{node.Database}/ai/agent/conversation/messages")
                 .Append($"?pageSize={_params.PageSize}");
 
-            if (string.IsNullOrEmpty(_params.ConversationId) == false)
-                sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
+            sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
             if (_params.SnapshotToken != null)
                 sb.Append("&snapshotToken=").Append(Uri.EscapeDataString(_params.SnapshotToken));
 
