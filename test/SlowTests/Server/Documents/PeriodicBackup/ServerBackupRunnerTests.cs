@@ -19,6 +19,7 @@ using Raven.Client.ServerWide.Operations.Configuration;
 using Raven.Client.Util;
 using Raven.Server;
 using Raven.Server.Config;
+using Raven.Server.Config.Settings;
 using Raven.Server.Documents;
 using Raven.Server.Documents.PeriodicBackup;
 using Raven.Server.Logging;
@@ -480,6 +481,15 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         var taskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"), fullBackupFrequency: "* * * * *"), store);
         var graceEndUtc = server.Statistics.StartUpTime + gracePeriod;
+
+        BackupDecisionLogSummary summary = null;
+        Assert.True(await WaitForValueAsync(() =>
+            {
+                summary = GetSummary(server.ServerStore.ServerBackupRunner);
+                return Task.FromResult(summary.HeldBack.Count == 1);
+            }, true, timeout: (int)gracePeriod.TotalMilliseconds, interval: 250),
+            "The due backup is not held back during the server startup grace period.");
+        Assert.Equal(ServerStartupPolicy.Instance.Name, summary.ServerBlock?.Detail);
 
         BackupDecision started = null;
         Assert.True(await WaitForValueAsync(() =>
@@ -1437,12 +1447,69 @@ public class ServerBackupRunnerTests : ClusterTestBase
             Assert.True(await WaitForSummaryCountsAsync(node.ServerStore.ServerBackupRunner, disabledTasks: databaseNames.Count), $"Node '{node.ServerStore.NodeTag}' does not count the disabled task.");
     }
 
-    private static Task<bool> WaitForSummaryCountsAsync(ServerBackupRunner runner, int waitingForSchedule = 0, int running = 0, int disabledTasks = 0, int tasksOnOtherNodes = 0)
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task DueBackupMustBeCountedAsHeldBackDuringAServerHold()
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "1"
+            }
+        });
+        using var store = GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+        await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store);
+        var dueTaskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), store);
+
+        var runner = server.ServerStore.ServerBackupRunner;
+        var testingStuff = server.ServerStore.ForTestingPurposesOnly();
+        server.Configuration.Backup.LowMemoryBackupDelay = new TimeSetting(TimeSpan.FromSeconds(5));
+        Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 2), "precondition: both backups wait for their schedule");
+
+        testingStuff.SimulateLowMemory = true;
+        testingStuff.IgnoreHealthChecksBeforeBackup = false;
+
+        try
+        {
+            Assert.Equal(new ServerLowMemoryPolicy().Name, await WaitForValueAsync(() => Task.FromResult(GetSummary(runner).ServerBlock?.Detail), new ServerLowMemoryPolicy().Name, timeout: 15_000, interval: 100));
+            Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 2), "Backups that are not due are held back.");
+
+            var state = await WaitForStateAsync(runner, store.Database, dueTaskId);
+            state.NextBackup = new NextBackup { DateTime = DateTime.UtcNow, IsFull = true, TaskId = dueTaskId };
+            Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 1, heldBack: 1), "The due backup is not held back.");
+
+            Cluster.SuspendObserver(server);
+            var newTaskId = (await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"))))).TaskId;
+            var newState = await WaitForStateAsync(runner, store.Database, newTaskId);
+            var activeWindow = server.Configuration.Backup.BackupRunnerFrequency.AsTimeSpan * 2;
+            Assert.True(await WaitForValueAsync(() => Task.FromResult(newState.TryGetLatestDecision(out var latest) && latest.Detail == BackupShouldRunOnThisNodePolicy.Instance.Name && DateTime.UtcNow - latest.LastTime > activeWindow),
+                true, timeout: 15_000, interval: 100), "precondition: the decision of the task without a responsible node is old");
+            Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 1, heldBack: 2), "The task without a responsible node is not held back.");
+        }
+        finally
+        {
+            server.ServerStore.Observer.Suspended = false;
+            testingStuff.IgnoreHealthChecksBeforeBackup = true;
+            testingStuff.SimulateLowMemory = false;
+        }
+
+        Assert.True(await WaitForValueAsync(() => WaitForSummaryCountsAsync(runner, waitingForSchedule: 3), true, timeout: 60_000, interval: 100), "The held backups did not return to waiting for their schedule after the hold ended.");
+        Assert.True(WaitForValue(() => Decisions(server, store.Database, dueTaskId).Any(x => x.Category == BackupDecisionCategory.Completed), true, timeout: 15_000, interval: 250),
+            $"The held backup didn't run after the hold ended.{Environment.NewLine}{Dump(Decisions(server, store.Database, dueTaskId))}");
+    }
+
+    private static BackupDecisionLogSummary GetSummary(ServerBackupRunner runner)
+    {
+        return runner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 1 }, afterEtag: null).Summary;
+    }
+
+    private static Task<bool> WaitForSummaryCountsAsync(ServerBackupRunner runner, int waitingForSchedule = 0, int heldBack = 0, int running = 0, int disabledTasks = 0, int tasksOnOtherNodes = 0)
     {
         return WaitForValueAsync(() =>
         {
-            var summary = runner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 1 }, afterEtag: null).Summary;
-            return Task.FromResult(summary.WaitingForSchedule.Count == waitingForSchedule && summary.Running.DatabasesBackingUp == running &&
+            var summary = GetSummary(runner);
+            return Task.FromResult(summary.WaitingForSchedule.Count == waitingForSchedule && summary.HeldBack.Count == heldBack && summary.Running.DatabasesBackingUp == running &&
                                    summary.DisabledTasks == disabledTasks && summary.TasksOnOtherNodes == tasksOnOtherNodes);
         }, true, timeout: 15_000, interval: 100);
     }

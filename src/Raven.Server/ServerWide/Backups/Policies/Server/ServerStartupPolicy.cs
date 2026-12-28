@@ -21,7 +21,7 @@ public class ServerStartupPolicy : IServerBackupPolicy
 
     public bool CanDoBackup(ServerStore serverStore, DateTime now, string databaseName, out string reason, out BackupDecisionCategory category)
     {
-        category = BackupDecisionCategory.Waiting;
+        category = BackupDecisionCategory.HeldBack;
 
         if (now - serverStore.Server.Statistics.StartUpTime < serverStore.Configuration.Backup.ServerStartupGracePeriod.AsTimeSpan)
         {

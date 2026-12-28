@@ -455,11 +455,13 @@ public sealed class BackupDecisionTracker
                 }
 
                 var nextBackup = backupState.NextBackup;
-                if (nextBackup == null)
-                    continue;
+                if (nextBackup == null || nextBackup.DateTime <= now)
+                {
+                    if (summary.ServerBlock != null)
+                        summary.HeldBack.Count++;
 
-                if (nextBackup.DateTime <= now)
                     continue;
+                }
 
                 if (_runner.IsActiveOnThisNode(context, backupState) == false)
                     continue;

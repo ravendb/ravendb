@@ -1427,7 +1427,7 @@ public class ServerBackupRunner : IDisposable
                 return;
 
             case DatabaseDisabledException:
-                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.", DatabaseStatePolicy.Instance.LogLevel);
+                FinishRunning(backupState, BackupDecisionCategory.HeldBack, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.", DatabaseStatePolicy.Instance.LogLevel);
                 return;
 
             case DatabaseRestoringException:

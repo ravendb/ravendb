@@ -32,6 +32,7 @@ public class DatabaseStatePolicy : IDatabaseBackupPolicy
             if (rawRecord.IsDisabled)
             {
                 reason = "The database is disabled.";
+                category = BackupDecisionCategory.HeldBack;
                 return false;
             }
 
