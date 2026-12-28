@@ -12,7 +12,6 @@ using JetBrains.Annotations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features.Authentication;
 using Newtonsoft.Json;
-using Raven.Client;
 using Raven.Client.Documents.AI;
 using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Documents.Commands.MultiGet;
@@ -137,19 +136,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
             _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
             if (_document.SnapshotEachTurn)
-            {
-                // a token names a revision by its hashed primary key; where the cluster still writes
-                // revisions under the change vector itself, no token can ever be built or resolved
-                if (database.SupportedFeatures.SupportedFeatureTypes.HashedRevisionPk == false)
-                {
-                    throw new InvalidOperationException(
-                        $"Cannot start the conversation '{_document.Id}' with a snapshot of each turn: this database does not support " +
-                        $"'{Constants.DatabaseRecord.SupportedFeatures.HashedRevisionPk}' yet, and a snapshot has no way to name a revision without it. " +
-                        "Finish upgrading every node of the cluster, then start the conversation again.");
-                }
-
                 _snapshotToken = string.Empty;
-            }
         }
         else
         {
