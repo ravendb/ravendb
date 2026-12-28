@@ -443,6 +443,10 @@ $collections-list-shrink-limit: 200px;
                     //Hover on submenu
                     .level-1:not(:hover) {
                         transform: translateX(calc(100% - $gutter));
+
+                        @starting-style {
+                            transform: translateX(0);
+                        }
                     }
                     a.active:hover + .level-1 {
                         animation: none;
