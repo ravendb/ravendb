@@ -129,9 +129,11 @@ namespace SlowTests.Server.Documents.PeriodicBackup
         }
 
         [GoogleCloudRetryTheory, Trait("Category", "Smuggler")]
-        [InlineData(7, 3, false)]
-        [InlineData(10, 3, true)]
-        public async Task can_delete_backups_by_date_google_cloud(int backupAgeInSeconds, int numberOfBackupsToCreate, bool checkIncremental)
+        [InlineData(7, 3, false, BackupUploadMode.Default)]
+        [InlineData(10, 3, true, BackupUploadMode.Default)]
+        [InlineData(7, 3, false, BackupUploadMode.DirectUpload)]
+        [InlineData(10, 3, true, BackupUploadMode.DirectUpload)]
+        public async Task can_delete_backups_by_date_google_cloud(int backupAgeInSeconds, int numberOfBackupsToCreate, bool checkIncremental, BackupUploadMode backupUploadMode)
         {
             var testSettings = GoogleCloudRetryFactAttribute.GoogleCloudSettings;
             var settings = new GoogleCloudSettings
@@ -149,6 +151,7 @@ namespace SlowTests.Server.Documents.PeriodicBackup
                         (configuration, databaseName) =>
                         {
                             configuration.GoogleCloudSettings = settings;
+                            configuration.BackupUploadMode = backupUploadMode;
                         },
                         databaseName =>
                         {
