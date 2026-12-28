@@ -29,7 +29,7 @@ public class BackupShouldRunOnThisNodePolicy : IDatabaseBackupPolicy
         switch (taskStatus)
         {
             case ServerBackupRunner.TaskStatus.Disabled:
-                BackupDisabledPolicy.IsDisabled(backupState.Configuration, out reason, out category);
+                BackupDisabledPolicy.IsDisabled(backupState.Configuration, out reason);
                 return false;
 
             case ServerBackupRunner.TaskStatus.MissingResponsibleNode:

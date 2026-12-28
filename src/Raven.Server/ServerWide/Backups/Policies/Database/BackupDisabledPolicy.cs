@@ -19,13 +19,13 @@ public class BackupDisabledPolicy : IDatabaseBackupPolicy
 
     public bool CanDoBackup(ClusterOperationContext context, ServerStore serverStore, DatabaseBackupState backupState, DateTime now, out string reason, out BackupDecisionCategory category)
     {
-        return IsDisabled(backupState.Configuration, out reason, out category) == false;
-    }
-
-    internal static bool IsDisabled(PeriodicBackupConfiguration configuration, out string reason, out BackupDecisionCategory category)
-    {
         category = BackupDecisionCategory.Waiting;
 
+        return IsDisabled(backupState.Configuration, out reason) == false;
+    }
+
+    internal static bool IsDisabled(PeriodicBackupConfiguration configuration, out string reason)
+    {
         if (configuration.Disabled)
         {
             reason = "The task is disabled.";
@@ -35,7 +35,6 @@ public class BackupDisabledPolicy : IDatabaseBackupPolicy
         if (configuration.HasBackup() == false)
         {
             reason = "All destinations of the task are disabled.";
-            category = BackupDecisionCategory.HeldBack;
             return true;
         }
 

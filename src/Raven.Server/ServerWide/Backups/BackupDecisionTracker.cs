@@ -333,7 +333,9 @@ public sealed class BackupDecisionTracker
         {
             WaitingForSchedule = scheduleSummary.WaitingForSchedule,
             HeldBack = scheduleSummary.HeldBack,
-            ServerBlock = scheduleSummary.ServerBlock
+            ServerBlock = scheduleSummary.ServerBlock,
+            DisabledTasks = scheduleSummary.DisabledTasks,
+            TasksOnOtherNodes = scheduleSummary.TasksOnOtherNodes
         };
 
         summary.Running.DatabasesBackingUp = counter.CurrentNumberOfRunningBackups;
@@ -404,11 +406,24 @@ public sealed class BackupDecisionTracker
         {
             foreach (var (taskId, backupState) in backupStates)
             {
-                if (backupState.Stale)
-                    continue;
-
                 if (backupState.Running)
                     continue;
+
+                if (backupState.Stale)
+                {
+                    switch (_runner.GetTaskStatus(backupState.Configuration, backupState.DatabaseName, out _, context))
+                    {
+                        case ServerBackupRunner.TaskStatus.Disabled:
+                            summary.DisabledTasks++;
+                            break;
+
+                        case ServerBackupRunner.TaskStatus.ActiveByOtherNode:
+                            summary.TasksOnOtherNodes++;
+                            break;
+                    }
+
+                    continue;
+                }
 
                 if (backupState.TryGetLatestDecision(out var latest) && now - latest.LastTime <= activeWindow)
                 {

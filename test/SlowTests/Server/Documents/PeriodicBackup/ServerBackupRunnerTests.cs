@@ -1347,6 +1347,106 @@ public class ServerBackupRunnerTests : ClusterTestBase
         return string.Join(Environment.NewLine, decisions.Take(take).Select(d => $"{d.LastTime:HH:mm:ss.fff} x{d.Count} {d.Category} {d.Detail} {d.Reason}"));
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task DisabledBackupTaskMustBeCountedInTheDecisionLogSummary()
+    {
+        using var server = GetNewServer();
+        using var store = GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+
+        var runner = server.ServerStore.ServerBackupRunner;
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"));
+        config.TaskId = await Backup.UpdateConfigAsync(server, config, store);
+        Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 1), "The new task does not wait for its schedule.");
+
+        config.Disabled = true;
+        await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        Assert.True(await WaitForSummaryCountsAsync(runner, disabledTasks: 1), "The disabled task is not counted.");
+
+        config.LocalSettings.Disabled = true;
+        await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        await store.Maintenance.SendAsync(new ToggleOngoingTaskStateOperation(config.TaskId, OngoingTaskType.Backup, disable: false));
+        Assert.True(await WaitForValueAsync(() => Task.FromResult(Decisions(server, store.Database, config.TaskId).Any(x =>
+                x.Category == BackupDecisionCategory.Waiting && x.Detail == BackupDisabledPolicy.Instance.Name && x.Reason == "All destinations of the task are disabled.")), true, timeout: 15_000, interval: 100),
+            $"The decision log does not show the task without an enabled destination as waiting.{Environment.NewLine}{Dump(Decisions(server, store.Database, config.TaskId))}");
+        Assert.True(await WaitForSummaryCountsAsync(runner, disabledTasks: 1), "The task without an enabled destination is not counted as disabled.");
+
+        config.LocalSettings.Disabled = false;
+        config.Disabled = false;
+        await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+        Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 1), "The enabled task is still counted as disabled.");
+
+        var state = await WaitForStateAsync(runner, store.Database, config.TaskId);
+        var database = await Databases.GetDocumentDatabaseInstanceFor(server, store);
+        var hold = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[store.Database] = new ServerBackupRunner.TestingStuffInternal { OnBackupTaskRunHoldBackupExecution = hold };
+
+        try
+        {
+            runner.StartBackupNowTask(database, config.TaskId, isFullBackup: true, database.Operations.GetNextOperationId());
+
+            config.Disabled = true;
+            await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+            Assert.True(await WaitForValueAsync(() => Task.FromResult(state.Stale.IsRaised()), true, timeout: 15_000, interval: 50), "precondition: the runner applied the change");
+            Assert.True(await WaitForSummaryCountsAsync(runner, running: 1), "The task disabled during its backup is counted twice.");
+        }
+        finally
+        {
+            hold.TrySetResult(null);
+        }
+
+        Assert.True(await WaitForSummaryCountsAsync(runner, disabledTasks: 1), "The task disabled during its backup is not counted after the backup stopped.");
+
+        await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(config.TaskId, OngoingTaskType.Backup));
+        Assert.True(await WaitForSummaryCountsAsync(runner), "The deleted task is still counted.");
+    }
+
+    [RavenTheory(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster | RavenTestCategory.Sharding)]
+    [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+    public async Task BackupTaskOfAnotherNodeMustBeCountedInTheDecisionLogSummary(Options options)
+    {
+        const int shards = 3;
+        var sharded = options.DatabaseMode == RavenDatabaseMode.Sharded;
+        var (nodes, leader) = await CreateRaftCluster(2, watcherCluster: true);
+
+        if (sharded)
+            options = Sharding.GetOptionsForCluster(leader, shards, shardReplicationFactor: 2, orchestratorReplicationFactor: 2);
+        else
+            options.ReplicationFactor = 2;
+
+        options.Server = leader;
+        using var store = GetDocumentStore(options);
+        var databaseNames = sharded ? Enumerable.Range(0, shards).Select(x => ShardHelper.ToShardName(store.Database, x)).ToList() : new List<string> { store.Database };
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"));
+        config.TaskId = (await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config))).TaskId;
+        Assert.True(await WaitForValueAsync(() => Task.FromResult(databaseNames.All(x => BackupUtils.GetResponsibleNodeTag(leader.ServerStore, x, config.TaskId) != null)), true, timeout: 60_000, interval: 250),
+            "precondition: the cluster chose a responsible node");
+
+        foreach (var node in nodes)
+        {
+            var ownTasks = databaseNames.Count(x => BackupUtils.GetResponsibleNodeTag(leader.ServerStore, x, config.TaskId) == node.ServerStore.NodeTag);
+            Assert.True(await WaitForSummaryCountsAsync(node.ServerStore.ServerBackupRunner, waitingForSchedule: ownTasks, tasksOnOtherNodes: databaseNames.Count - ownTasks),
+                $"Node '{node.ServerStore.NodeTag}' does not count {ownTasks} waiting tasks and {databaseNames.Count - ownTasks} tasks on other nodes.");
+        }
+
+        config.Disabled = true;
+        await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config));
+
+        foreach (var node in nodes)
+            Assert.True(await WaitForSummaryCountsAsync(node.ServerStore.ServerBackupRunner, disabledTasks: databaseNames.Count), $"Node '{node.ServerStore.NodeTag}' does not count the disabled task.");
+    }
+
+    private static Task<bool> WaitForSummaryCountsAsync(ServerBackupRunner runner, int waitingForSchedule = 0, int running = 0, int disabledTasks = 0, int tasksOnOtherNodes = 0)
+    {
+        return WaitForValueAsync(() =>
+        {
+            var summary = runner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 1 }, afterEtag: null).Summary;
+            return Task.FromResult(summary.WaitingForSchedule.Count == waitingForSchedule && summary.Running.DatabasesBackingUp == running &&
+                                   summary.DisabledTasks == disabledTasks && summary.TasksOnOtherNodes == tasksOnOtherNodes);
+        }, true, timeout: 15_000, interval: 100);
+    }
+
     private async Task<DatabaseBackupState> WaitForStateAsync(ServerBackupRunner runner, string database, long taskId)
     {
         DatabaseBackupState state = null;

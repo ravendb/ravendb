@@ -369,6 +369,10 @@ public sealed class BackupDecisionLogSummary : IDynamicJson
 
     public ServerBlockSummary ServerBlock { get; set; }
 
+    public int DisabledTasks { get; set; }
+
+    public int TasksOnOtherNodes { get; set; }
+
     public OutcomeSummary Failed { get; set; } = new();
 
     public OutcomeSummary Completed { get; set; } = new();
@@ -381,6 +385,8 @@ public sealed class BackupDecisionLogSummary : IDynamicJson
             [nameof(WaitingForSchedule)] = WaitingForSchedule.ToJson(),
             [nameof(HeldBack)] = HeldBack.ToJson(),
             [nameof(ServerBlock)] = ServerBlock?.ToJson(),
+            [nameof(DisabledTasks)] = DisabledTasks,
+            [nameof(TasksOnOtherNodes)] = TasksOnOtherNodes,
             [nameof(Failed)] = Failed.ToJson(),
             [nameof(Completed)] = Completed.ToJson()
         };
