@@ -379,6 +379,72 @@ public abstract class QuillDiscordTestBase(ITestOutputHelper output, QuillDiscor
         Random.Shared.NextInt64(100_000_000_000_000_000, 999_999_999_999_999_999).ToString();
 }
 
+// ---- WhatsApp ----
+
+public sealed class QuillWhatsAppFixture : QuillCollectionHost
+{
+    public MockWhatsAppApi Meta { get; private set; } = null!;
+
+    internal FakeAgentRouter Router { get; } = new();
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Meta = await MockWhatsAppApi.StartAsync();
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Meta.DisposeAsync();
+    }
+}
+
+public abstract class QuillWhatsAppTestBase(ITestOutputHelper output, QuillWhatsAppFixture fixture)
+    : QuillTestBase(output, fixture)
+{
+    protected MockWhatsAppApi Meta => fixture.Meta;
+
+    internal FakeAgentRouter Router => fixture.Router;
+
+    protected override Task<QuillHost> NewHostAsync(
+        Action<ApplianceOptions>? configure = null, Action<IServiceCollection>? configureServices = null,
+        string setupPackagePath = "", bool seedChatConnectionString = true, bool longLived = false) =>
+        base.NewHostAsync(
+            configure: opts =>
+            {
+                opts.WhatsApp.ApiUrl = fixture.Meta.BaseAddress;
+                opts.WhatsApp.RateLimitRetryDelay = TimeSpan.FromMilliseconds(50);
+                configure?.Invoke(opts);
+            },
+            configureServices: services =>
+            {
+                services.RemoveAll<Raven.Quill.Agents.IAgentRouter>();
+                services.AddSingleton<Raven.Quill.Agents.IAgentRouter>(fixture.Router);
+                configureServices?.Invoke(services);
+            },
+            setupPackagePath: setupPackagePath, seedChatConnectionString: seedChatConnectionString,
+            longLived: longLived);
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Meta.Reset();
+        Router.Reset();
+    }
+
+    /// Without the greeting: the fake agent saves no conversation, so each of its answers comes after one.
+    protected IReadOnlyList<MockWhatsAppApi.SentMessage> Answers =>
+        Meta.SentMessages.Where(message => message.Text != Raven.Quill.WhatsApp.WhatsAppTurns.DefaultGreeting).ToList();
+
+    protected static string NewAccessToken() => "EAA" + Guid.NewGuid().ToString("N");
+
+    protected static string NewAppSecret() => Guid.NewGuid().ToString("N");
+
+    protected static string NewMetaId() =>
+        Random.Shared.NextInt64(100_000_000_000_000, 999_999_999_999_999).ToString();
+}
+
 // ---- AI models ----
 
 /// A resettable <see cref="IAiHelperClient"/> that records the last call and returns a per-test-configurable

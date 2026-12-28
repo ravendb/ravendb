@@ -1132,6 +1132,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{slug}/whatsapp/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Per-channel WhatsApp status: whether Meta accepts the access token, and the last message, send error and signature failure. */
+        get: operations["whatsapp.health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1587,6 +1604,7 @@ export interface components {
             telegram?: null | components["schemas"]["TelegramSummaryResponse"];
             slack?: null | components["schemas"]["SlackSummaryResponse"];
             discord?: null | components["schemas"]["DiscordSummaryResponse"];
+            whatsApp?: null | components["schemas"]["WhatsAppSummaryResponse"];
             setupError?: null | string;
         };
         /** @enum {unknown} */
@@ -2059,14 +2077,6 @@ export interface components {
         PlanEntryStatus: "Registered" | "Rejected" | "Removed";
         /** @enum {unknown} */
         PlannerAgent: "Proposal" | "Area";
-        ProblemDetails: {
-            type?: null | string;
-            title?: null | string;
-            /** Format: int32 */
-            status?: null | number;
-            detail?: null | string;
-            instance?: null | string;
-        };
         /** @enum {unknown} */
         PropertyCase: "Unspecified" | "SnakeCase" | "CamelCase" | "PascalCase";
         ProposedArea: {
@@ -2097,6 +2107,7 @@ export interface components {
             telegram?: null | components["schemas"]["TelegramProvisionRequest"];
             slack?: null | components["schemas"]["SlackProvisionRequest"];
             discord?: null | components["schemas"]["DiscordProvisionRequest"];
+            whatsApp?: null | components["schemas"]["WhatsAppProvisionRequest"];
         };
         ProvisionChannelResponse: {
             channelId: string;
@@ -2304,6 +2315,7 @@ export interface components {
             telegram?: null | components["schemas"]["TelegramUpdateRequest"];
             slack?: null | components["schemas"]["SlackUpdateRequest"];
             discord?: null | components["schemas"]["DiscordUpdateRequest"];
+            whatsApp?: null | components["schemas"]["WhatsAppUpdateRequest"];
         };
         UpdateWidgetThemeRequest: {
             theme: null | components["schemas"]["WidgetTheme"];
@@ -2362,6 +2374,53 @@ export interface components {
             secret?: null | string;
             /** Format: int32 */
             maxResponseSize?: null | number;
+        };
+        WhatsAppChannelHealthResponse: {
+            channelId: string;
+            enabled: boolean;
+            tokenValid: null | boolean;
+            tokenError: null | string;
+            live: boolean;
+            /** Format: date-time */
+            lastInboundAt: null | string;
+            /** Format: date-time */
+            lastSignatureFailureAt: null | string;
+            /** Format: date-time */
+            lastSendErrorAt: null | string;
+            lastSendError: null | string;
+            /** Format: date-time */
+            accessTokenExpiresAt: null | string;
+        };
+        WhatsAppProvisionRequest: {
+            accessToken: null | string;
+            phoneNumberId: null | string;
+            messagingAccountId: null | string;
+            appSecret: null | string;
+            parameterBindings?: null | {
+                [key: string]: components["schemas"]["ChannelParameterBinding"];
+            };
+        };
+        WhatsAppSummaryResponse: {
+            phoneNumberId: string;
+            messagingAccountId: string;
+            displayPhoneNumber: string;
+            verifiedName: string;
+            /** Format: date-time */
+            accessTokenExpiresAt: null | string;
+            callbackUrl: null | string;
+            verifyToken: string;
+            greeting: null | string;
+            parameterBindings: {
+                [key: string]: components["schemas"]["ChannelParameterBinding"];
+            };
+        };
+        WhatsAppUpdateRequest: {
+            accessToken?: null | string;
+            appSecret?: null | string;
+            parameterBindings?: null | {
+                [key: string]: components["schemas"]["ChannelParameterBinding"];
+            };
+            greeting?: null | string;
         };
         /** @enum {unknown} */
         WidgetAppearance: "Light" | "Dark" | "System";
@@ -3253,15 +3312,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
         };
     };
     "channels.list": {
@@ -3338,15 +3388,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
         };
     };
     "channels.delete": {
@@ -3375,15 +3416,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -5145,6 +5177,37 @@ export interface operations {
             };
         };
     };
+    "whatsapp.health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsAppChannelHealthResponse"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
 }
 
 export type AbsorbedTable = components["schemas"]["AbsorbedTable"];
@@ -5286,7 +5349,6 @@ export type PlanChangeKind = components["schemas"]["PlanChangeKind"];
 export type PlanEntry = components["schemas"]["PlanEntry"];
 export type PlanEntryStatus = components["schemas"]["PlanEntryStatus"];
 export type PlannerAgent = components["schemas"]["PlannerAgent"];
-export type ProblemDetails = components["schemas"]["ProblemDetails"];
 export type PropertyCase = components["schemas"]["PropertyCase"];
 export type ProposedArea = components["schemas"]["ProposedArea"];
 export type ProposedCollection = components["schemas"]["ProposedCollection"];
@@ -5333,6 +5395,10 @@ export type VerifyCdcTableRequest = components["schemas"]["VerifyCdcTableRequest
 export type VertexAIVersion = components["schemas"]["VertexAIVersion"];
 export type VertexSettings = components["schemas"]["VertexSettings"];
 export type WebhookBinding = components["schemas"]["WebhookBinding"];
+export type WhatsAppChannelHealthResponse = components["schemas"]["WhatsAppChannelHealthResponse"];
+export type WhatsAppProvisionRequest = components["schemas"]["WhatsAppProvisionRequest"];
+export type WhatsAppSummaryResponse = components["schemas"]["WhatsAppSummaryResponse"];
+export type WhatsAppUpdateRequest = components["schemas"]["WhatsAppUpdateRequest"];
 export type WidgetAppearance = components["schemas"]["WidgetAppearance"];
 export type WidgetDefaultThemeResponse = components["schemas"]["WidgetDefaultThemeResponse"];
 export type WidgetFontOption = components["schemas"]["WidgetFontOption"];
@@ -5460,6 +5526,9 @@ export const API_ENDPOINTS = {
         tokensByApp: "/usage/by-app",
         usage: "/usage",
     },
+    whatsapp: {
+        health: (slug: string) => `/apps/${encodeURIComponent(slug)}/whatsapp/health`,
+    },
 } as const;
 
 export function createServerApi(client: ApiClient) {
@@ -5575,6 +5644,9 @@ export function createServerApi(client: ApiClient) {
             overview: (slug: string) => client.get<AppOverviewResponse, ApiErrorResponse>(API_ENDPOINTS.stats.overview(slug)),
             tokensByApp: () => client.get<TokensByAppResponse>(API_ENDPOINTS.stats.tokensByApp),
             usage: (searchParams: { app?: string; day?: string; month?: string; year: string; }) => client.get<UsageResponse>(API_ENDPOINTS.stats.usage, { searchParams }),
+        },
+        whatsapp: {
+            health: (slug: string) => client.get<WhatsAppChannelHealthResponse[], ApiErrorResponse>(API_ENDPOINTS.whatsapp.health(slug)),
         },
     };
 }

@@ -68,3 +68,9 @@ public class QuillDiscordCollection : ICollectionFixture<QuillDiscordFixture>
 {
     public const string Name = "quill-discord";
 }
+
+[CollectionDefinition(Name)]
+public class QuillWhatsAppCollection : ICollectionFixture<QuillWhatsAppFixture>
+{
+    public const string Name = "quill-whatsapp";
+}

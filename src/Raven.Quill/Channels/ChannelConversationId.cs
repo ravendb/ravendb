@@ -23,6 +23,7 @@ internal static class ChannelConversationId
         ChannelType.Telegram => "telegram",
         ChannelType.Slack => "slack",
         ChannelType.Discord => "discord",
+        ChannelType.WhatsApp => "whatsapp",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "channel type does not derive conversation ids"),
     };
 

@@ -8,7 +8,8 @@ public sealed record UpdateChannelRequest(
     bool? Enabled,
     TelegramUpdateRequest? Telegram = null,
     SlackUpdateRequest? Slack = null,
-    DiscordUpdateRequest? Discord = null);
+    DiscordUpdateRequest? Discord = null,
+    WhatsAppUpdateRequest? WhatsApp = null);
 
 public sealed record TelegramUpdateRequest(
     string? BotToken = null,
@@ -24,3 +25,10 @@ public sealed record SlackUpdateRequest(
 public sealed record DiscordUpdateRequest(
     string? BotToken = null,
     Dictionary<string, ChannelParameterBinding>? ParameterBindings = null);
+
+/// <param name="Greeting">An empty text brings back the default one.</param>
+public sealed record WhatsAppUpdateRequest(
+    string? AccessToken = null,
+    string? AppSecret = null,
+    Dictionary<string, ChannelParameterBinding>? ParameterBindings = null,
+    string? Greeting = null);

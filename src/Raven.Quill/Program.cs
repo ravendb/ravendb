@@ -27,6 +27,7 @@ using Raven.Quill.Licensing;
 using Raven.Quill.Discord;
 using Raven.Quill.Slack;
 using Raven.Quill.Telegram;
+using Raven.Quill.WhatsApp;
 using Raven.Quill.Logging;
 using Sparrow.Logging;
 using Sparrow.Server.Logging;
@@ -173,7 +174,8 @@ builder.Services.AddTransient<ILicenseStatsProvider, LicenseStatsProvider>();
 builder.Services.AddChannels()
     .AddSlackChannel()
     .AddDiscordChannel()
-    .AddTelegramChannel();
+    .AddTelegramChannel()
+    .AddWhatsAppChannel();
 if (!isOpenApiDocumentGeneration)
 {
     builder.Services.AddHostedService<RavenReadinessService>();
@@ -241,6 +243,18 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
             });
     });
+    // Meta can deliver many accounts through the same source IP. An answered message brings at least four calls (the
+    // message, and "sent", "delivered" and "read" for our answer), so this is at most 1,500 answered messages a minute.
+    // It only stops a flood: the signature of each call decides who gets in.
+    options.AddPolicy(WhatsAppWebhookEndpoints.RateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? httpContext.Connection.Id,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 6000,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
 });
 
 builder.Services.Configure<RouteHandlerOptions>(static options => options.ThrowOnBadRequest = true);
@@ -356,6 +370,8 @@ ChatEndpoints.Map(app);
 AssistantEndpoints.Map(app);
 // map before MapSpaFallback or /apps/{slug}/embed/* is swallowed as index.html
 EmbedEndpoints.Map(app);
+WhatsAppWebhookEndpoints.Map(app);
+WhatsAppEndpoints.Map(app);
 StaticAssetEndpoints.MapSpaFallback(app);
 
 app.Run();

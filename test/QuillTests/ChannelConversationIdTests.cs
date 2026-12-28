@@ -32,17 +32,16 @@ public class ChannelConversationIdTests(ITestOutputHelper output) : NoDisposalNe
     [InlineData(ChannelType.Telegram, "chats/telegram/abc123/u1/")]
     [InlineData(ChannelType.Slack, "chats/slack/abc123/u1/")]
     [InlineData(ChannelType.Discord, "chats/discord/abc123/u1/")]
+    [InlineData(ChannelType.WhatsApp, "chats/whatsapp/abc123/u1/")]
     public void Each_channel_type_maps_to_its_pinned_id_segment(ChannelType type, string expectedPrefix)
     {
         Assert.Equal(expectedPrefix, ChannelConversationId.ChatPrefix(type, "abc123", "u1"));
     }
 
-    [RavenTheory(RavenTestCategory.Quill)]
-    [InlineData(ChannelType.IFrame)]
-    [InlineData(ChannelType.WhatsApp)]
-    public void Channel_types_without_derived_ids_are_rejected(ChannelType type)
+    [RavenFact(RavenTestCategory.Quill)]
+    public void Channel_types_without_derived_ids_are_rejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => ChannelConversationId.ChatPrefix(type, "abc123", "u1"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ChannelConversationId.ChatPrefix(ChannelType.IFrame, "abc123", "u1"));
     }
 
     [RavenFact(RavenTestCategory.Quill)]

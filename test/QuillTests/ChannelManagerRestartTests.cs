@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using QuillTests.E2E.Fixtures;
 using Raven.Quill.Channels;
 using Tests.Infrastructure;
@@ -21,7 +22,11 @@ public class ChannelManagerRestartTests(ITestOutputHelper output) : QuillTestBas
                 // far longer than the test holds a stop, so the held stop never times out
                 opts.ChannelRuntimeStopTimeout = TimeSpan.FromSeconds(30);
             },
-            configureServices: services => services.AddSingleton<IChannelRuntimeFactory>(factory));
+            configureServices: services =>
+            {
+                services.RemoveAll<IChannelRuntimeFactory>();
+                services.AddSingleton<IChannelRuntimeFactory>(factory);
+            });
         await using var app = await NewAppAsync(host);
         var manager = host.Services.GetRequiredService<ChannelManager>();
 
@@ -86,7 +91,6 @@ public class ChannelManagerRestartTests(ITestOutputHelper output) : QuillTestBas
         return (FakeRuntime)manager.RuntimeFor(app.Slug, channelId)!;
     }
 
-    // WhatsApp has no real runtime yet, so this fake is the only factory for it in the host.
     private sealed class FakeRuntimeFactory : IChannelRuntimeFactory
     {
         private long _restartAtTicks = DateTime.MaxValue.Ticks;
