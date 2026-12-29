@@ -25,7 +25,7 @@ internal sealed class OngoingTasksHandlerProcessorForHoldBackupPlace : AbstractD
 
         try
         {
-            ServerStore.ServerBackupRunner.HoldPlaceForBackupNow(RequestHandler.Database.Name, taskId, operationId, ignoreConcurrencyLimit);
+            ServerStore.ServerBackupRunner.HoldPlaceForBackupNow(RequestHandler.Database.Name, taskId, operationId, ignoreConcurrencyLimit, RequestHandler.AbortRequestToken);
         }
         catch (ConcurrentBackupsLimitReachedException e)
         {

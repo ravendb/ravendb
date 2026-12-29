@@ -332,6 +332,9 @@ public class ServerBackupRunner : IDisposable
 
             var tcs = new TaskCompletionSource<IOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            if (backupState.Logger.IsInfoEnabled)
+                backupState.Logger.Info($"Starting backup task '{backupState.Configuration.Name}' of database '{backupState.DatabaseName}'");
+
             backupState.AddToDecisionLog(BackupDecisionCategory.Started, detail: null, reason: null, DateTime.UtcNow, LogLevel.Info);
 
             var task = database.Operations.AddLocalOperation(
@@ -469,10 +472,16 @@ public class ServerBackupRunner : IDisposable
         return operationId;
     }
 
-    internal void HoldPlaceForBackupNow(string databaseName, long taskId, long operationId, bool ignoreConcurrencyLimit)
+    internal void HoldPlaceForBackupNow(string databaseName, long taskId, long operationId, bool ignoreConcurrencyLimit, CancellationToken token)
     {
         var backupState = TakePlaceForBackupNow(databaseName, taskId, ignoreConcurrencyLimit);
         backupState.SetPlaceHeldBy(operationId);
+
+        if (token.IsCancellationRequested)
+        {
+            GiveBackHeldPlace(backupState, operationId);
+            token.ThrowIfCancellationRequested();
+        }
 
         _ = TimeoutManager.WaitFor(_serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2, _serverStore.ServerShutdown)
             .ContinueWith(_ => GiveBackHeldPlace(backupState, operationId));
@@ -1776,7 +1785,7 @@ public class ServerBackupRunner : IDisposable
             ? $"Could not start backup task '{backupState.Configuration.TaskId}' because there is already a running backup under operation id '{runningTask.Id}'"
             : backupState.StatusUpdateInProgress
                 ? $"Could not start backup task '{backupState.Configuration.TaskId}' because the status of a skipped incremental backup of this task is being saved, please try again in a few seconds"
-                : $"Could not start backup task '{backupState.Configuration.TaskId}' because a backup of this task is already starting";
+                : $"Could not start backup task '{backupState.Configuration.TaskId}' because a backup of this task is already starting, please try again in a few seconds";
 
         return new BackupAlreadyRunningException(message)
         {

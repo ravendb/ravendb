@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
+using Raven.Client;
 using Raven.Client.Documents.Operations.Backups;
 using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Client.Util;
@@ -55,7 +56,7 @@ namespace Raven.Server.ServerWide.Backups
 
         public OperationCancelToken RunningCancel { get; internal set; }
 
-        private HeldPlace _heldPlace;
+        private long _heldPlaceOperationId = Constants.Operations.InvalidOperationId;
 
         private string _cancelReason;
 
@@ -184,15 +185,13 @@ namespace Raven.Server.ServerWide.Backups
 
         internal void SetPlaceHeldBy(long operationId)
         {
-            Volatile.Write(ref _heldPlace, new HeldPlace(operationId));
+            Interlocked.Exchange(ref _heldPlaceOperationId, operationId);
         }
 
         internal bool TryClaimHeldPlace(long operationId)
         {
-            var heldPlace = Volatile.Read(ref _heldPlace);
-
-            return heldPlace?.OperationId == operationId &&
-                   Interlocked.CompareExchange(ref _heldPlace, null, heldPlace) == heldPlace;
+            return operationId != Constants.Operations.InvalidOperationId &&
+                   Interlocked.CompareExchange(ref _heldPlaceOperationId, Constants.Operations.InvalidOperationId, operationId) == operationId;
         }
 
         internal void SetCancelReason(string reason)
@@ -249,11 +248,6 @@ namespace Raven.Server.ServerWide.Backups
         public bool TryGetLatestDecision(out BackupDecision decision)
         {
             return _decisionLog.TryGetLatest(out decision);
-        }
-
-        private sealed class HeldPlace(long operationId)
-        {
-            public readonly long OperationId = operationId;
         }
     }
 }

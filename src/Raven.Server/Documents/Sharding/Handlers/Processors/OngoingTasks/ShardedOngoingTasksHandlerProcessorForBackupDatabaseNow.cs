@@ -82,7 +82,9 @@ namespace Raven.Server.Documents.Sharding.Handlers.Processors.OngoingTasks
                         new ShardedGiveBackBackupPlaceOperation(RequestHandler.HttpContext, nodeTagPerShard, taskId, operationId), giveBackToken.Token);
                 }
 
-                if (e is OperationCanceledException && RequestHandler.DatabaseContext.DatabaseShutdown.IsCancellationRequested == false)
+                if (e is OperationCanceledException &&
+                    RequestHandler.DatabaseContext.DatabaseShutdown.IsCancellationRequested == false &&
+                    RequestHandler.AbortRequestToken.IsCancellationRequested == false)
                 {
                     throw new RavenTimeoutException($"Can't start backup with taskId {taskId} of sharded database '{RequestHandler.DatabaseName}' because not all shards answered within {timeout}", e)
                     {

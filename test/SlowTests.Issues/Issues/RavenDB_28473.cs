@@ -99,11 +99,11 @@ public class RavenDB_28473 : ClusterTestBase
             Assert.Equal(0, freeNodeRunner.ConcurrentBackups.CurrentNumberOfRunningBackups);
 
             var otherOperationId = Sharding.GetOrchestrator(shardedStore.Database, fullNode).Operations.GetNextOperationId();
-            freeNodeRunner.HoldPlaceForBackupNow(freeShardName, shardedTaskId, otherOperationId, ignoreConcurrencyLimit: false);
+            freeNodeRunner.HoldPlaceForBackupNow(freeShardName, shardedTaskId, otherOperationId, ignoreConcurrencyLimit: false, CancellationToken.None);
             try
             {
                 var alreadyStarting = await Assert.ThrowsAsync<BackupAlreadyRunningException>(() => shardedStore.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, shardedTaskId)));
-                Assert.Contains("a backup of this task is already starting", alreadyStarting.Message);
+                Assert.Contains("a backup of this task is already starting, please try again in a few seconds", alreadyStarting.Message);
                 Assert.True(freeShard.Running);
 
                 await Assert.ThrowsAsync<BackupAlreadyRunningException>(() => shardedStore.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, shardedTaskId, ignoreConcurrencyLimit: true)));
@@ -192,8 +192,8 @@ public class RavenDB_28473 : ClusterTestBase
 
         var heldFor = Stopwatch.StartNew();
         var expiredOperationId = orchestrator.Operations.GetNextOperationId();
-        runner.HoldPlaceForBackupNow(shardName, taskId, expiredOperationId, ignoreConcurrencyLimit: false);
-        runner.HoldPlaceForBackupNow(shardName, deletedTaskId, orchestrator.Operations.GetNextOperationId(), ignoreConcurrencyLimit: false);
+        runner.HoldPlaceForBackupNow(shardName, taskId, expiredOperationId, ignoreConcurrencyLimit: false, CancellationToken.None);
+        runner.HoldPlaceForBackupNow(shardName, deletedTaskId, orchestrator.Operations.GetNextOperationId(), ignoreConcurrencyLimit: false, CancellationToken.None);
         await store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(deletedTaskId, OngoingTaskType.Backup));
         await AssertWaitForNullAsync(() => Task.FromResult(runner.GetDatabaseStateByTaskId(shardName, deletedTaskId)));
         Assert.True(backupState.Running);
@@ -210,7 +210,7 @@ public class RavenDB_28473 : ClusterTestBase
         Assert.Equal(0, counter.CurrentNumberOfRunningBackups);
 
         var operationId = orchestrator.Operations.GetNextOperationId();
-        runner.HoldPlaceForBackupNow(shardName, taskId, operationId, ignoreConcurrencyLimit: false);
+        runner.HoldPlaceForBackupNow(shardName, taskId, operationId, ignoreConcurrencyLimit: false, CancellationToken.None);
 
         var holdBackup = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         await Backup.HoldBackupExecutionIfNeededAndInvoke(shardName, runner.ForTestingPurposesOnly(), () =>
@@ -228,7 +228,7 @@ public class RavenDB_28473 : ClusterTestBase
         Assert.False(backupState.Running);
 
         var disabledOperationId = orchestrator.Operations.GetNextOperationId();
-        runner.HoldPlaceForBackupNow(shardName, taskId, disabledOperationId, ignoreConcurrencyLimit: false);
+        runner.HoldPlaceForBackupNow(shardName, taskId, disabledOperationId, ignoreConcurrencyLimit: false, CancellationToken.None);
         await store.Maintenance.SendAsync(new ToggleOngoingTaskStateOperation(taskId, OngoingTaskType.Backup, disable: true));
         await WaitAndAssertForValueAsync(() => backupState.Configuration.Disabled, true);
 
@@ -297,5 +297,9 @@ public class RavenDB_28473 : ClusterTestBase
             releaseShard.Set();
             await stuckShardTask;
         }
+
+        await WaitAndAssertForValueAsync(() => server.Metrics.Requests.ConcurrentRequestsCount, 0L);
+        Assert.False(stuckShard.Running);
+        Assert.Equal(0, runner.ConcurrentBackups.CurrentNumberOfRunningBackups);
     }
 }

@@ -59,6 +59,10 @@ namespace Raven.Server.Documents.Handlers.Processors.OngoingTasks
 
                 var sw = Stopwatch.StartNew();
                 ServerStore.ServerBackupRunner.ConcurrentBackups.TakePlace(OriginalDatabaseName, backupName, Logger);
+
+                if (Logger.IsInfoEnabled)
+                    Logger.Info($"Starting backup task '{backupName}' of database '{RequestHandler.DatabaseName}'");
+
                 var scheduled = false;
                 try
                 {
