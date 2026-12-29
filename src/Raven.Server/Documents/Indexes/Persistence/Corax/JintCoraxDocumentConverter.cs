@@ -11,7 +11,6 @@ using Jint.Runtime.Descriptors;
 using Raven.Client;
 using Raven.Client.Documents.Indexes;
 using Raven.Client.Exceptions.Corax;
-using Raven.Server.Documents.ETL.Providers.AI.Embeddings;
 using Raven.Server.Documents.Indexes.MapReduce.Static;
 using Raven.Server.Documents.Indexes.Static;
 using Raven.Server.Documents.Indexes.Static.Spatial;
@@ -37,8 +36,6 @@ public sealed class CoraxJintDocumentConverter : CoraxJintDocumentConverterBase
 public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBase
 {
     private readonly IndexFieldOptions _allFields;
-    private readonly bool _ticksSupport;
-    private readonly bool _dynamicFieldsProperlyHandleDynamicConfiguration;
 
     protected CoraxJintDocumentConverterBase(Index index, IndexDefinition definition, bool storeValue, int numberOfBaseFields, string keyFieldName,
         string storeValueFieldName, ICollection<IndexField> fields = null, bool canContainSourceDocumentId = false) :
@@ -47,9 +44,6 @@ public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBas
         definition.Fields.TryGetValue(Constants.Documents.Indexing.Fields.AllFields, out _allFields);
 
         Debug.Assert(index.Type.IsJavaScript());
-
-        _ticksSupport = IndexDefinitionBaseServerSide.IndexVersion.IsTimeTicksInJavaScriptIndexesSupported(index.Definition.Version);
-        _dynamicFieldsProperlyHandleDynamicConfiguration = IndexDefinitionBaseServerSide.IndexVersion.JavaScriptProperlyHandleDynamicFieldsIndexFields <= index.Definition.Version;
     }
 
     protected override bool SetDocumentFields<TBuilder>(LazyStringValue key, LazyStringValue sourceDocumentId, object doc, JsonOperationContext indexContext, TBuilder builder,
@@ -132,7 +126,7 @@ public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBas
 
         void ProcessAsJson(JsValue actualValue, IndexField field, ObjectInstance documentToProcess, out bool shouldSkip)
         {
-            var value = TypeConverter.ToBlittableSupportedType(actualValue, flattenArrays: false, forIndexing: true, canTryJsStringToDateConversion: _ticksSupport,
+            var value = TypeConverter.ToBlittableSupportedType(actualValue, flattenArrays: false, forIndexing: true, canTryJsStringToDateConversion: true,
                 engine: documentToProcess.Engine, context: indexContext);
             InsertRegularField(field, value, indexContext, builder, sourceDocument, out shouldSkip);
         }
@@ -190,7 +184,7 @@ public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBas
                     else
                     {
                         value = TypeConverter.ToBlittableSupportedType(val, flattenArrays: false, forIndexing: true,
-                            canTryJsStringToDateConversion: _ticksSupport, engine: documentToProcess.Engine, context: indexContext);
+                            canTryJsStringToDateConversion: true, engine: documentToProcess.Engine, context: indexContext);
 
                         InsertRegularField(field, value, indexContext, builder, sourceDocument, out shouldSkip);
 
@@ -507,7 +501,7 @@ public abstract class CoraxJintDocumentConverterBase : CoraxDocumentConverterBas
         scope.DynamicFields ??= new();
         if (scope.DynamicFields.TryGetValue(fieldName, out var persistedIndexField))
         {
-            if (persistedIndexField.Indexing != fieldIndexing && _dynamicFieldsProperlyHandleDynamicConfiguration)
+            if (persistedIndexField.Indexing != fieldIndexing)
                 throw new InvalidDataException($"Inconsistent dynamic field creation options were detected. Field '{fieldName}' was created with '{persistedIndexField.Indexing}' analyzer but now '{field.Indexing}' analyzer was specified. This is not supported");
             field = persistedIndexField;
         }
