@@ -62,10 +62,14 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
 
         var chat = store.AI.Conversation(identifier, "chats/",
             new AiConversationCreationOptions());
+        const string userName = "The user's name is Bruce Wayne, also known as Batman";
         bool wasCalled = false;
-        chat.Receive<object>("whoami", (a, args) =>
+        bool answerCalls = false;
+        chat.Receive<object>("whoami", (request, args) =>
         {
             wasCalled = true;
+            if (answerCalls)
+                chat.AddActionResponse(request.ToolId, userName);
         });
 
         // asking for the name makes small models call 'whoami' too
@@ -80,27 +84,17 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
         Assert.True(wasCalled);
         Assert.Empty(toolPhaseStream.ToString());
 
-        // the system prompt tells the model to call 'whoami' before answering, so models (Gemini, OpenAI) sometimes call it again
-        // after getting the response - answer every such call, but still require the final answer within a few rounds
+        // the model may call 'whoami' again after getting the response, 'Receive' answers those calls
+        answerCalls = true;
+        foreach (var request in chat.RequiredActions())
+            chat.AddActionResponse(request.ToolId, userName);
+
         var finalAnswerStream = new StringBuilder();
-        for (var round = 1; ; round++)
+        result = await chat.StreamAsync<AiAgentBasics.OutputSchema>("Answer", s =>
         {
-            foreach (var request in chat.RequiredActions())
-                chat.AddActionResponse(request.ToolId, "The user's name is Bruce Wayne, also known as Batman");
-
-            finalAnswerStream.Clear();
-            result = await chat.StreamAsync<AiAgentBasics.OutputSchema>("Answer", s =>
-            {
-                finalAnswerStream.Append(s);
-                return Task.CompletedTask;
-            }, CancellationToken.None);
-
-            if (result.Status != AiConversationResult.ActionRequired || round == 3)
-                break;
-
-            Assert.Empty(finalAnswerStream.ToString());
-        }
-
+            finalAnswerStream.Append(s);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
         Assert.Equal(AiConversationResult.Done, result.Status);
         Assert.Equal(result.Answer.Answer, finalAnswerStream.ToString());
     }
