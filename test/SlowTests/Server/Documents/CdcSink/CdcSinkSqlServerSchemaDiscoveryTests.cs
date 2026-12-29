@@ -16,8 +16,13 @@ namespace SlowTests.Server.Documents.CdcSink
     [Collection(nameof(CdcSinkSqlServerTests))]
     public class CdcSinkSqlServerSchemaDiscoveryTests : CdcSinkIntegrationTestBase
     {
-        public CdcSinkSqlServerSchemaDiscoveryTests(ITestOutputHelper output) : base(output)
+        // We use the fixture's database, where CDC and its two Agent jobs already exist. Creating the jobs for a new
+        // database takes locks in msdb and master, and can lose a deadlock to a session working on another database.
+        private readonly string _cdcConnectionString;
+
+        public CdcSinkSqlServerSchemaDiscoveryTests(ITestOutputHelper output, CdcSqlServerFixture fixture) : base(output)
         {
+            _cdcConnectionString = fixture.ConnectionString;
         }
 
         private void ExecuteMsSql(string connectionString, string sql)
@@ -75,26 +80,27 @@ namespace SlowTests.Server.Documents.CdcSink
         [RavenFact(RavenTestCategory.Sinks, MsSqlCdcRequired = true)]
         public async Task FlagsCdcEnrollmentPerTableAndPerColumn()
         {
-            using var teardown = WithSqlDatabase(MigrationProvider.MsSQL, out var connectionString, out _, dataSet: null, includeData: false);
+            var suffix = Guid.NewGuid().ToString("N");
+            var trackedTable = "tracked_" + suffix;
+            var untrackedTable = "untracked_" + suffix;
 
-            ExecuteMsSql(connectionString, @"
-                CREATE TABLE tracked (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100), secret VARCHAR(100));
-                CREATE TABLE untracked (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100));");
+            ExecuteMsSql(_cdcConnectionString, $@"
+                CREATE TABLE {trackedTable} (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100), secret VARCHAR(100));
+                CREATE TABLE {untrackedTable} (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100));");
 
-            // Enable CDC at the database level then on `tracked` with a column allow-list.
+            // Enable CDC on `tracked` with a column allow-list.
             // `untracked` stays out of cdc.change_tables.
-            ExecuteMsSql(connectionString, "EXEC sys.sp_cdc_enable_db");
-            ExecuteMsSql(connectionString, @"
+            ExecuteMsSql(_cdcConnectionString, $@"
                 EXEC sys.sp_cdc_enable_table
                     @source_schema   = N'dbo',
-                    @source_name     = N'tracked',
+                    @source_name     = N'{trackedTable}',
                     @role_name       = NULL,
                     @captured_column_list = N'id, name'");
 
             var discovery = CdcSinkSchemaDiscovery.For("Microsoft.Data.SqlClient");
-            var schema = await discovery.DiscoverAsync(connectionString, schemas: null, CancellationToken.None);
+            var schema = await discovery.DiscoverAsync(_cdcConnectionString, schemas: null, CancellationToken.None);
 
-            var tracked = schema.Tables.Single(t => t.SourceTableName == "tracked");
+            var tracked = schema.Tables.Single(t => t.SourceTableName == trackedTable);
             Assert.True(tracked.IsCdcEnabled);
             Assert.True(tracked.Columns.Single(c => c.Name == "id").IsCdcCapturable);
             Assert.True(tracked.Columns.Single(c => c.Name == "name").IsCdcCapturable);
@@ -103,7 +109,7 @@ namespace SlowTests.Server.Documents.CdcSink
             Assert.False(secret.IsCdcCapturable);
             Assert.False(string.IsNullOrEmpty(secret.UnsupportedReason));
 
-            var untracked = schema.Tables.Single(t => t.SourceTableName == "untracked");
+            var untracked = schema.Tables.Single(t => t.SourceTableName == untrackedTable);
             Assert.False(untracked.IsCdcEnabled);
             Assert.All(untracked.Columns, c =>
             {
@@ -136,26 +142,25 @@ namespace SlowTests.Server.Documents.CdcSink
         [RavenFact(RavenTestCategory.Sinks, MsSqlCdcRequired = true)]
         public async Task ExcludesCdcAndSystemSchemaTablesFromDiscovery()
         {
-            using var teardown = WithSqlDatabase(MigrationProvider.MsSQL, out var connectionString, out _, dataSet: null, includeData: false);
+            var trackedTable = "tracked_" + Guid.NewGuid().ToString("N");
 
-            ExecuteMsSql(connectionString, "CREATE TABLE tracked (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100));");
+            ExecuteMsSql(_cdcConnectionString, $"CREATE TABLE {trackedTable} (id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(100));");
 
-            // Enabling CDC creates the internal cdc.* catalog (cdc.change_tables, cdc.lsn_time_mapping,
-            // cdc.dbo_tracked_CT, ...) plus dbo.systranschemas. None of those are valid CDC sources.
-            ExecuteMsSql(connectionString, "EXEC sys.sp_cdc_enable_db");
-            ExecuteMsSql(connectionString, @"
+            // A CDC-enabled database holds the internal cdc.* catalog (cdc.change_tables, cdc.lsn_time_mapping,
+            // cdc.dbo_<table>_CT, ...) plus dbo.systranschemas. None of those are valid CDC sources.
+            ExecuteMsSql(_cdcConnectionString, $@"
                 EXEC sys.sp_cdc_enable_table
                     @source_schema = N'dbo',
-                    @source_name   = N'tracked',
+                    @source_name   = N'{trackedTable}',
                     @role_name     = NULL");
 
             var discovery = CdcSinkSchemaDiscovery.For("Microsoft.Data.SqlClient");
-            var schema = await discovery.DiscoverAsync(connectionString, schemas: null, CancellationToken.None);
+            var schema = await discovery.DiscoverAsync(_cdcConnectionString, schemas: null, CancellationToken.None);
 
             Assert.DoesNotContain(schema.Tables, t => string.Equals(t.SourceTableSchema, "cdc", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(schema.Tables, t => string.Equals(t.SourceTableSchema, "sys", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(schema.Tables, t => string.Equals(t.SourceTableName, "systranschemas", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(schema.Tables, t => string.Equals(t.SourceTableName, "tracked", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(schema.Tables, t => string.Equals(t.SourceTableName, trackedTable, StringComparison.OrdinalIgnoreCase));
         }
 
         [RavenFact(RavenTestCategory.Sinks, MsSqlRequired = true)]
