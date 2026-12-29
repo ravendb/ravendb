@@ -80,7 +80,7 @@ namespace Corax
 
             public static readonly Slice LargePostingListsSetSlice = Voron.Global.Constants.PostingList.PostingListRegister, PostingListsSlice,  EntryIdToLocationSlice, LastEntryIdSlice, 
                 StoredFieldsSlice, EntriesTermsContainerSlice, FieldsSlice, EntriesToSpatialSlice, EntriesToTermsSlice,
-                DynamicFieldsAnalyzersSlice, NumberOfTermsInIndex, MultipleTermsInField, NullPostingLists, NonExistingPostingLists, VectorFieldsRootPagesSlice, PaginationBasedOnEntryIdSupportStatus;
+                NumberOfTermsInIndex, MultipleTermsInField, NullPostingLists, NonExistingPostingLists, VectorFieldsRootPagesSlice, PaginationBasedOnEntryIdSupportStatus;
 
             public const int DynamicField = -2;
 
@@ -121,7 +121,6 @@ namespace Corax
                     Slice.From(ctx, "LastEntryId", ByteStringType.Immutable, out LastEntryIdSlice);
                     Slice.From(ctx, "EntriesToTerms", ByteStringType.Immutable, out EntriesToTermsSlice);
                     Slice.From(ctx, "EntriesToSpatial", ByteStringType.Immutable, out EntriesToSpatialSlice);
-                    Slice.From(ctx, "DynamicFieldsAnalyzers", ByteStringType.Immutable, out DynamicFieldsAnalyzersSlice);
                     Slice.From(ctx, "NumberOfTermsInIndex", ByteStringType.Immutable, out NumberOfTermsInIndex);
                     Slice.From(ctx, "MultipleTermsInField", ByteStringType.Immutable, out MultipleTermsInField);
                     Slice.From(ctx, "NullPostingLists", ByteStringType.Immutable, out NullPostingLists);

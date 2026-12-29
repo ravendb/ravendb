@@ -5,7 +5,6 @@ using System.Runtime.CompilerServices;
 using Corax.Mappings;
 using Corax.Pipeline;
 using Sparrow.Server;
-using Voron;
 
 namespace Corax.Analyzers
 {
@@ -41,17 +40,7 @@ namespace Corax.Analyzers
                 if (hasDynamics is false)
                     ThrowWhenDynamicFieldNotFound(fieldName);
 
-                using var _ = Slice.From(indexSearcher.Allocator, fieldName, out var fieldNameSlice);
-                var mode = _indexSearcher.GetFieldIndexingModeForDynamic(fieldNameSlice);
-
-                _analyzer = mode switch
-                {
-                    FieldIndexingMode.Normal => fieldsMapping!.DefaultAnalyzer,
-                    FieldIndexingMode.Search => fieldsMapping!.SearchAnalyzer(fieldName.ToString()),
-                    FieldIndexingMode.No => Analyzer.CreateDefaultAnalyzer(_indexSearcher.Allocator),
-                    FieldIndexingMode.Exact => fieldsMapping!.ExactAnalyzer(fieldName.ToString()),
-                    _ => ThrowWhenAnalyzerModeNotFound(mode)
-                };
+                _analyzer = fieldsMapping!.DefaultAnalyzer;
             }
 
             InitializeTemporaryBuffers(indexSearcher.Allocator);
@@ -102,12 +91,6 @@ namespace Corax.Analyzers
             tokens = outputTokens;
 
             return scope;
-        }
-
-        [DoesNotReturn]
-        private static Analyzer ThrowWhenAnalyzerModeNotFound(FieldIndexingMode mode)
-        {
-            throw new ArgumentOutOfRangeException($"{mode} is not implemented in {nameof(AnalyzerScope)}");
         }
 
         [DoesNotReturn]

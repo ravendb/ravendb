@@ -126,27 +126,12 @@ internal sealed unsafe class AnalyzersScope : IDisposable
             if (_hasDynamics is false)
                 ThrowWhenDynamicFieldNotFound(fieldName);
 
-            var mode = _indexSearcher.GetFieldIndexingModeForDynamic(fieldName);
-            
-            analyzer = mode switch
-            {
-                FieldIndexingMode.Normal => _knownFields!.DefaultAnalyzer,
-                FieldIndexingMode.Search => _knownFields!.SearchAnalyzer(fieldName.ToString()),
-                FieldIndexingMode.No => Analyzer.CreateDefaultAnalyzer( _indexSearcher.Allocator),
-                FieldIndexingMode.Exact => _knownFields!.ExactAnalyzer(fieldName.ToString()),
-                _ => ThrowWhenAnalyzerModeNotFound(mode)
-            };
+            analyzer = _knownFields!.DefaultAnalyzer;
         }
 
         _analyzersCache[fieldName] = analyzer;
         
         return analyzer;
-    }
-
-    [DoesNotReturn]
-    private static Analyzer ThrowWhenAnalyzerModeNotFound(FieldIndexingMode mode)
-    {
-        throw new ArgumentOutOfRangeException($"{mode} is not implemented in {nameof(AnalyzersScope)}");
     }
 
     [DoesNotReturn]

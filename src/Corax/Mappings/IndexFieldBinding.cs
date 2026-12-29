@@ -16,14 +16,12 @@ public sealed class IndexFieldBinding
     private Analyzer _analyzer;
     public readonly bool HasSuggestions;
     public readonly bool HasSpatial;
-    public FieldIndexingMode FieldIndexingMode => _silentlyChangedIndexingModeLegacy ?? _fieldIndexingMode;
+    public readonly FieldIndexingMode FieldIndexingMode;
     public readonly bool ShouldStore;
-    private FieldIndexingMode? _silentlyChangedIndexingModeLegacy;
 
     private readonly bool _isFieldBindingForWriter;
     public readonly FieldMetadata Metadata;
     public readonly VectorOptions VectorOptions;
-    private FieldIndexingMode _fieldIndexingMode;
     private string _fieldNameAsString;
     private string _fieldNameForStatistics;
 
@@ -39,7 +37,7 @@ public sealed class IndexFieldBinding
         FieldNameLong = fieldNameLong;
         FieldTermTotalSumField = fieldTermTotalSumField;
         HasSuggestions = hasSuggestions;
-        _fieldIndexingMode = fieldIndexingMode;
+        FieldIndexingMode = fieldIndexingMode;
         ShouldStore = shouldStore;
         HasSpatial = hasSpatial;
         _isFieldBindingForWriter = isFieldBindingForWriter;
@@ -70,13 +68,6 @@ public sealed class IndexFieldBinding
         {
             return FieldIndexingMode != FieldIndexingMode.No;
         }
-    }
-
-    public void OverrideFieldIndexingMode(FieldIndexingMode mode)
-    {
-        AssertBindingIsMadeForIndexing();
-        
-        _silentlyChangedIndexingModeLegacy = mode;
     }
 
     public void SetAnalyzer(Analyzer analyzer)

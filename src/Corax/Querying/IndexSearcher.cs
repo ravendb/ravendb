@@ -46,7 +46,6 @@ public sealed unsafe partial class IndexSearcher : IDisposable
     // Searcher-lifetime scratch key handed to EntryTermsReaders created via GetEntryTermsReader
     // without an explicit key. Acquired lazily from the pool on first use and released in Dispose.
     private CompactKey _sharedEntryReaderKey;
-    private Tree _persistedDynamicTreeAnalyzer;
     private bool _nullTermsMarkersLoaded;
     private bool _nonExistingTermsMarkersLoaded;
     
@@ -527,15 +526,6 @@ public sealed unsafe partial class IndexSearcher : IDisposable
         }
 
         return fieldsInIndex;
-    }
-
-    public FieldIndexingMode GetFieldIndexingModeForDynamic(Slice name)
-    {
-        _persistedDynamicTreeAnalyzer ??= _transaction.ReadTree(Constants.IndexWriter.DynamicFieldsAnalyzersSlice);
-        if (_persistedDynamicTreeAnalyzer == null || _persistedDynamicTreeAnalyzer.TryRead(name, out var reader) == false)
-            return FieldIndexingMode.Normal;
-
-        return (FieldIndexingMode)reader.Read<byte>();
     }
 
     public FieldMetadata GetFieldMetadata(string fieldName, FieldIndexingMode mode = FieldIndexingMode.Normal)
