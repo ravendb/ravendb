@@ -88,6 +88,21 @@ namespace Sparrow.Compression
         [ThreadStatic]
         private static LZ4_stream_t_internal* _cachedCtx;
 
+        // Never read, but do not remove: once the thread exits this object is collected
+        // and its finalizer frees the memory behind _cachedCtx.
+        [ThreadStatic]
+        private static CachedCtxOwner _cachedCtxOwner;
+
+        private sealed class CachedCtxOwner(LZ4_stream_t_internal* ctx)
+        {
+            private readonly LZ4_stream_t_internal* _ctx = ctx;
+
+            ~CachedCtxOwner()
+            {
+                Sparrow.Utils.NativeMemory.Free((byte*)_ctx, sizeof(LZ4_stream_t_internal));
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static LZ4_stream_t_internal* GetCachedCtx()
         {
@@ -102,6 +117,7 @@ namespace Sparrow.Compression
             var ptr = (LZ4_stream_t_internal*)Sparrow.Utils.NativeMemory.AllocateMemory(
                 sizeof(LZ4_stream_t_internal));
             Memory.Set((byte*)ptr, 0, (uint)sizeof(LZ4_stream_t_internal));
+            _cachedCtxOwner = new CachedCtxOwner(ptr);
             _cachedCtx = ptr;
             return ptr;
         }
