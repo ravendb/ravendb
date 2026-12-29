@@ -769,7 +769,8 @@ public static partial class CoraxQueryBuilder
 
         // an exact string range on an auto index queries the exact field, as a single comparison does
         exact = QueryBuilderHelper.IsExact(index, exact, fieldName);
-        if (exact && metadata.IsDynamic && valueFirstType == ValueTokenType.String && valueSecondType == ValueTokenType.String)
+        if (exact && metadata.IsDynamic && valueFirstType == ValueTokenType.String && valueSecondType == ValueTokenType.String &&
+            fieldName.Value != RavenConstants.Documents.Indexing.Fields.DocumentIdFieldName)
             fieldName = new QueryFieldName(AutoIndexField.GetExactAutoIndexFieldName(fieldName), fieldName.IsQuoted);
 
         var fieldMetadata = QueryBuilderHelper.GetFieldMetadata(allocator, fieldName, index, indexFieldsMapping, fieldsToFetch, builderParameters.HasDynamics, builderParameters.DynamicFields, exact: exact, hasBoost: builderParameters.HasBoost);
