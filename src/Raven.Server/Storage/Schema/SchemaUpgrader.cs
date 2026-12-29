@@ -20,7 +20,7 @@ namespace Raven.Server.Storage.Schema
 
             public const int DocumentsVersion = 72_003;
 
-            public const int LuceneIndexVersion = 62_000;
+            public const int LuceneIndexVersion = 80_000;
 
             public const int CoraxIndexVersion = 80_000;
 
