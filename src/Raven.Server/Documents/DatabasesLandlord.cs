@@ -113,6 +113,8 @@ namespace Raven.Server.Documents
             internal Action DelayNotifyFeaturesAboutStateChange;
             internal ManualResetEventSlim AfterDatabaseRemovedFromIdle = null;
             internal bool SkipShouldContinueDisposeCheck = false;
+            internal Action<string> OnRequestWaitingForDatabaseToLoad;
+            internal Action<DocumentDatabase> OnUpdateOnStateChange;
 
             internal bool HasWakeupTimer(string databaseName) =>
                 _parent._wakeupTimers.TryGetValue(databaseName, out var timer) && timer.IsValueCreated;
@@ -1076,6 +1078,10 @@ namespace Raven.Server.Documents
 
                 // if we have a very long init process, make sure that we reset the last idle time for this db.
                 LastRecentlyUsed.AddOrUpdate(databaseName, SystemTime.UtcNow, (_, time) => SystemTime.UtcNow);
+
+                // taken before the database is exposed to anyone else, so any later change of the markers is an activity that isn't ours
+                if (wakeup != null)
+                    documentDatabase.MarkAsWokenUpForBackup();
 
                 return documentDatabase;
             }

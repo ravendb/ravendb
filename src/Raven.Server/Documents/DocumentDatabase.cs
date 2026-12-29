@@ -270,6 +270,27 @@ namespace Raven.Server.Documents
 
         public DateTime LastAccessTime;
 
+        private DateTime? _lastAccessTimeWhenWokenUpForBackup;
+        private DateTime _lastDocumentsWorkTimeWhenWokenUpForBackup;
+
+        internal bool IsWokenUpForBackup => _lastAccessTimeWhenWokenUpForBackup.HasValue;
+
+        internal void MarkAsWokenUpForBackup()
+        {
+            _lastDocumentsWorkTimeWhenWokenUpForBackup = DocumentsStorage.Environment.LastWorkTime;
+            _lastAccessTimeWhenWokenUpForBackup = LastAccessTime;
+        }
+
+        internal bool HasActivitySinceWokenUpForBackup() =>
+            _lastAccessTimeWhenWokenUpForBackup != LastAccessTime ||
+            _lastDocumentsWorkTimeWhenWokenUpForBackup != DocumentsStorage.Environment.LastWorkTime;
+
+        internal bool CanGoBackToSleepAfterBackup() =>
+            IsWokenUpForBackup &&
+            PeriodicBackupRunner.ConfigurationsLoaded &&
+            PeriodicBackupRunner.HasRunningBackups() == false &&
+            HasActivitySinceWokenUpForBackup() == false;
+
         public DatabaseInfoCache DatabaseInfoCache { get; set; }
 
         public readonly SystemTime Time = new SystemTime();
@@ -1700,6 +1721,8 @@ namespace Raven.Server.Documents
 
         public async Task UpdateOnStateChange(DatabaseRecord record, long index)
         {
+            ServerStore.DatabasesLandlord.ForTestingPurposes?.OnUpdateOnStateChange?.Invoke(this);
+
             SetIds(record);
             SetUnusedDatabaseIds(record);
             InitializeFromDatabaseRecord(record);

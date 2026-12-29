@@ -54,6 +54,10 @@ namespace Raven.Server.Documents.PeriodicBackup
         private bool _disposed;
         private readonly DateTime? _databaseWakeUpTimeUtc;
 
+        // written by the state change that registers the tasks so the sweep sees all the registered tasks
+        private volatile bool _configurationsLoaded;
+        internal bool ConfigurationsLoaded => _configurationsLoaded;
+
         // interval can be 2^32-2 milliseconds at most
         // this is the maximum interval acceptable in .Net's threading timer
         public readonly TimeSpan MaxTimerTimeout = TimeSpan.FromMilliseconds(Math.Pow(2, 32) - 2);
@@ -173,6 +177,8 @@ namespace Raven.Server.Documents.PeriodicBackup
 
         private void StartBackupTaskAndRescheduleIfNeeded(PeriodicBackup periodicBackup, NextBackup currentBackup)
         {
+            _forTestingPurposes?.BeforeStartingBackupTask?.Invoke();
+
             try
             {
                 CreateBackupTask(periodicBackup, currentBackup.IsFull, currentBackup.DateTime);
@@ -515,6 +521,17 @@ namespace Raven.Server.Documents.PeriodicBackup
             }
         }
 
+        internal bool HasRunningBackups()
+        {
+            foreach (var periodicBackup in _periodicBackups)
+            {
+                if (periodicBackup.Value.RunningTask != null)
+                    return true;
+            }
+
+            return false;
+        }
+
         private void ScheduleNextBackup(PeriodicBackup periodicBackup, TimeSpan? elapsed, bool lockTaken)
         {
             try
@@ -686,6 +703,7 @@ namespace Raven.Server.Documents.PeriodicBackup
                     periodicBackup.Value.Dispose();
                 }
                 _periodicBackups.Clear();
+                _configurationsLoaded = true;
                 return;
             }
 
@@ -725,6 +743,8 @@ namespace Raven.Server.Documents.PeriodicBackup
                 // currently running backups will continue to run
                 deletedBackup.Dispose();
             }
+
+            _configurationsLoaded = true;
         }
 
         private void UpdatePeriodicBackup(long taskId,
@@ -1110,6 +1130,8 @@ namespace Raven.Server.Documents.PeriodicBackup
             internal Action AfterBackupBatchCompleted;
 
             internal ManualResetEvent HoldBackupFromFinishing;
+
+            internal Action BeforeStartingBackupTask;
         }
     }
 }
