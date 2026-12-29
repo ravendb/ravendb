@@ -130,6 +130,20 @@ class periodicBackupConfiguration extends backupConfiguration {
             }
         });
         
+        this.maxReadOpsPerSecond.extend({
+            required: {
+                onlyIf: () => this.isSetMaxReadOpsPerSecond()
+            },
+            digit: {
+                message: "Please enter a positive whole number",
+                onlyIf: () => this.isSetMaxReadOpsPerSecond()
+            },
+            min: {
+                params: 1,
+                onlyIf: () => this.isSetMaxReadOpsPerSecond()
+            }
+        });
+
         this.validationGroup = ko.validatedObservable({
             backupType: this.backupType,
             fullBackupFrequency: this.fullBackupFrequency,
@@ -137,6 +151,7 @@ class periodicBackupConfiguration extends backupConfiguration {
             incrementalBackupFrequency: this.incrementalBackupFrequency,
             incrementalBackupEnabled: this.incrementalBackupEnabled,
             mentorNode: this.mentorNode,
+            maxReadOpsPerSecond: this.maxReadOpsPerSecond,
             minimumBackupAgeToKeep: this.retentionPolicy().minimumBackupAgeToKeep,
             hasDestination: this.hasDestination
         });

@@ -126,6 +126,24 @@
                     </div>
                 </div>
                 <div data-bind="compose: $root.taskResponsibleNodeSectionView"></div>
+                <div class="row margin-bottom margin-bottom-sm">
+                    <div class="col-sm-offset-4 col-lg-offset-2 col-sm-4">
+                        <div class="toggle">
+                            <div class="toggle" data-placement="right" data-toggle="tooltip" title="Limits the impact of the backup on the database performance." data-animation="true">
+                                <input id="isSetMaxReadOpsPerSecond" type="checkbox" data-bind="checked: isSetMaxReadOpsPerSecond">
+                                <label for="isSetMaxReadOpsPerSecond">Set max read operations per second</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div data-bind="collapse: isSetMaxReadOpsPerSecond">
+                    <div class="row margin-bottom" data-bind="validationElement: maxReadOpsPerSecond">
+                        <label for="maxReadOpsPerSecond" class="control-label col-sm-4 col-lg-2">Max read operations per second</label>
+                        <div class="col-sm-4">
+                            <input id="maxReadOpsPerSecond" type="number" min="1" class="form-control" placeholder="e.g. 1000" data-bind="numericInput: maxReadOpsPerSecond" />
+                        </div>
+                    </div>
+                </div>
                 <div data-bind="collapse: isSnapshot, with: snapshot">
                     <div class="row margin-bottom-xs">
                         <div class="col-sm-4 col-sm-offset-4 col-lg-offset-2">
