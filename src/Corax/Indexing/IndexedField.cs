@@ -50,7 +50,6 @@ internal sealed class IndexedField
     public readonly bool ShouldIndex;
     public readonly bool HasSuggestions;
     public readonly bool ShouldStore;
-    private readonly SupportedFeatures _supportedFeatures;
     public readonly bool IsVirtual;
     public bool HasMultipleTermsPerField;
     private DocumentEntryId _lastEntryIdWithTerm = DocumentEntryId.Invalid;
@@ -125,7 +124,6 @@ internal sealed class IndexedField
         ShouldIndex = binding.FieldIndexingMode != FieldIndexingMode.No;
         HasSuggestions = binding.HasSuggestions;
         ShouldStore = binding.ShouldStore;
-        _supportedFeatures = source._supportedFeatures;
         IsVirtual = source.IsVirtual;
         HasMultipleTermsPerField = source.HasMultipleTermsPerField;
         _lastEntryIdWithTerm = source._lastEntryIdWithTerm;
@@ -139,13 +137,13 @@ internal sealed class IndexedField
         AssertIndexedFieldClassHasNotChanged();
     }
 
-    public IndexedField(IndexFieldBinding binding, in SupportedFeatures supportedFeatures) : this(binding.FieldId, binding.FieldName, binding.FieldNameLong, binding.FieldNameDouble,
-        binding.FieldTermTotalSumField, binding.Analyzer, binding.FieldIndexingMode, binding.HasSuggestions, binding.ShouldStore, supportedFeatures, binding.VectorOptions, binding.FieldNameForStatistics)
+    public IndexedField(IndexFieldBinding binding) : this(binding.FieldId, binding.FieldName, binding.FieldNameLong, binding.FieldNameDouble,
+        binding.FieldTermTotalSumField, binding.Analyzer, binding.FieldIndexingMode, binding.HasSuggestions, binding.ShouldStore, binding.VectorOptions, binding.FieldNameForStatistics)
     {
     }
 
     private IndexedField(int id, Slice name, Slice nameLong, Slice nameDouble, Slice nameTotalLengthOfTerms, Analyzer analyzer,
-        FieldIndexingMode fieldIndexingMode, bool hasSuggestions, bool shouldStore, in SupportedFeatures supportedFeatures, string nameForStatistics, long fieldRootPage, long termsVectorFieldRootPage, FastList<EntriesModifications> storage, Dictionary<Slice, int> textual, Dictionary<long, int> longs, Dictionary<double, int> doubles, VectorOptions vectorOptions, IndexedField parent, bool isCreatedByDelete)
+        FieldIndexingMode fieldIndexingMode, bool hasSuggestions, bool shouldStore, string nameForStatistics, long fieldRootPage, long termsVectorFieldRootPage, FastList<EntriesModifications> storage, Dictionary<Slice, int> textual, Dictionary<long, int> longs, Dictionary<double, int> doubles, VectorOptions vectorOptions, IndexedField parent, bool isCreatedByDelete)
     {
         _parent = parent;
         Name = name;
@@ -156,7 +154,6 @@ internal sealed class IndexedField
         Analyzer = analyzer;
         HasSuggestions = hasSuggestions;
         ShouldStore = shouldStore;
-        _supportedFeatures = supportedFeatures;
         FieldRootPage = fieldRootPage;
         TermsVectorFieldRootPage = termsVectorFieldRootPage;
         Storage = storage;
@@ -177,7 +174,7 @@ internal sealed class IndexedField
     }
     
     public IndexedField(int id, Slice name, Slice nameLong, Slice nameDouble, Slice nameTotalLengthOfTerms, Analyzer analyzer,
-        FieldIndexingMode fieldIndexingMode, bool hasSuggestions, bool shouldStore, in SupportedFeatures supportedFeatures, VectorOptions vectorOptions, string nameForStatistics = null, long fieldRootPage = Constants.IndexWriter.UninitializedFieldRootPage, long termsVectorFieldRootPage = Constants.IndexWriter.UninitializedFieldRootPage, bool isCreatedByDelete = false)
+        FieldIndexingMode fieldIndexingMode, bool hasSuggestions, bool shouldStore, VectorOptions vectorOptions, string nameForStatistics = null, long fieldRootPage = Constants.IndexWriter.UninitializedFieldRootPage, long termsVectorFieldRootPage = Constants.IndexWriter.UninitializedFieldRootPage, bool isCreatedByDelete = false)
     {
         Name = name;
         NameLong = nameLong;
@@ -187,7 +184,6 @@ internal sealed class IndexedField
         Analyzer = analyzer;
         HasSuggestions = hasSuggestions;
         ShouldStore = shouldStore;
-        _supportedFeatures = supportedFeatures;
         FieldRootPage = fieldRootPage;
         TermsVectorFieldRootPage = termsVectorFieldRootPage;
         Storage = new FastList<EntriesModifications>();
@@ -223,7 +219,7 @@ internal sealed class IndexedField
         
         return new IndexedField(Constants.IndexWriter.DynamicField, Name, NameLong, NameDouble,
             NameTotalLengthOfTerms, analyzer, fieldIndexingMode, dynamicField.HasSuggestions, dynamicField.ShouldStore,
-            _supportedFeatures, dynamicField.FieldNameForStatistics, FieldRootPage, TermsVectorFieldRootPage, Storage, Textual, Longs, Doubles, dynamicField.VectorOptions, this, isCreatedByDelete);
+            dynamicField.FieldNameForStatistics, FieldRootPage, TermsVectorFieldRootPage, Storage, Textual, Longs, Doubles, dynamicField.VectorOptions, this, isCreatedByDelete);
     }
     
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -287,7 +283,7 @@ internal sealed class IndexedField
         [
             nameof(_parent), nameof(Spatial), nameof(Storage), nameof(Textual), nameof(_entryToTerms), nameof(Longs), nameof(Doubles), nameof(Suggestions),
             nameof(Analyzer), nameof(NameForStatistics), nameof(Name), nameof(NameLong), nameof(NameDouble), nameof(NameTotalLengthOfTerms), nameof(Id),
-            nameof(FieldIndexingMode), nameof(ShouldIndex), nameof(HasSuggestions), nameof(ShouldStore), nameof(_supportedFeatures), nameof(IsVirtual),
+            nameof(FieldIndexingMode), nameof(ShouldIndex), nameof(HasSuggestions), nameof(ShouldStore), nameof(IsVirtual),
             nameof(HasMultipleTermsPerField), nameof(_lastEntryIdWithTerm), nameof(FieldRootPage), nameof(TermsVectorFieldRootPage), nameof(FieldSupportsPhraseQuery), nameof(IsCreatedByDelete), nameof(_vectorOptions), nameof(VectorIndexer), nameof(_isCreatedByField), nameof(_fieldRootPage), nameof(_hnswIsCreated)
         ];
 

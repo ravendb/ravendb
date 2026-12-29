@@ -213,7 +213,7 @@ namespace Corax.Indexing
             _knownFieldsTerms = new IndexedField[bufferSize];
             for (int i = 0; i < bufferSize; ++i)
             {
-                _knownFieldsTerms[i] = new IndexedField(fieldsMapping.GetByFieldId(i), _supportedFeatures);
+                _knownFieldsTerms[i] = new IndexedField(fieldsMapping.GetByFieldId(i));
             }
         }
 
@@ -439,7 +439,7 @@ namespace Corax.Indexing
                 indexedField = source?.CreateVirtualIndexedField(binding, createdByDelete)
                                ?? new IndexedField(Constants.IndexWriter.DynamicField, binding.FieldName, binding.FieldNameLong,
                                    binding.FieldNameDouble, binding.FieldTermTotalSumField, binding.Analyzer,
-                                   binding.FieldIndexingMode, binding.HasSuggestions, binding.ShouldStore, _supportedFeatures, binding.VectorOptions);
+                                   binding.FieldIndexingMode, binding.HasSuggestions, binding.ShouldStore, binding.VectorOptions);
             }
             else
             {
@@ -457,7 +457,7 @@ namespace Corax.Indexing
                 IndexFieldsMappingBuilder.GetFieldForTotalSum(context, clonedFieldName, out var nameSum);
                 var field = source is null
                     ? new IndexedField(Constants.IndexWriter.DynamicField, clonedFieldName, fieldNameLong, fieldNameDouble, nameSum, analyzer, mode,
-                        hasSuggestions: false, shouldStore: false, _supportedFeatures, vectorOptions: null, isCreatedByDelete: createdByDelete)
+                        hasSuggestions: false, shouldStore: false, vectorOptions: null, isCreatedByDelete: createdByDelete)
                     : source.CreateVirtualIndexedField(
                         new IndexFieldBinding(Constants.IndexWriter.DynamicField, clonedFieldName, fieldNameLong, fieldNameDouble, nameSum, true, analyzer,
                             hasSuggestions: false, FieldIndexingMode.Normal), createdByDelete);
