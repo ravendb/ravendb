@@ -1971,8 +1971,6 @@ namespace Raven.Server.Documents
                     flags,
                     nonPersistentFlags).Etag;
 
-                EnsureLastEtagIsPersisted(context, etag);
-
                 // We have to raise the notification here because even though we have deleted
                 // a deleted value, we changed the change vector. And maybe we need to replicate
                 // that. Another issue is that the last tombstone etag has changed, and we need
@@ -2022,8 +2020,6 @@ namespace Raven.Server.Documents
                     changeVector = context.GetChangeVector(tombstone.ChangeVector);
                     etag = tombstone.Etag;
                 }
-
-                EnsureLastEtagIsPersisted(context, etag);
 
                 var tombstoneChangeVector = context.GetChangeVector(changeVector ?? local.Tombstone?.ChangeVector);
                 var revisionsStorage = DocumentDatabase.DocumentsStorage.RevisionsStorage;
@@ -2178,7 +2174,6 @@ namespace Raven.Server.Documents
             // Tombstone.DeleteEtag is not relevant, but we need a unique one here
             // we use a negative value here to indicate a missing replicated tombstone
             var newEtag = GenerateNextEtag();
-            EnsureLastEtagIsPersisted(context, newEtag);
             return -newEtag;
         }
 
@@ -2234,15 +2229,16 @@ namespace Raven.Server.Documents
             _lastEtag = ReadLastEtag(tx);
         }
 
-        public void EnsureLastEtagIsPersisted(DocumentsOperationContext context, long docEtag)
+        // Called once per merged write transaction, under the write lock, right before commit.
+        public void EnsureLastEtagIsPersisted(DocumentsOperationContext context)
         {
-            // this is called only from write tx, don't need to worry about threading to read _lastEtag
-            if (docEtag != _lastEtag)
-                return;
-            var etagTree = context.Transaction.InnerTransaction.ReadTree(EtagsSlice);
+            var tx = context.Transaction.InnerTransaction;
             var etag = _lastEtag;
+            // a reload starts from ReadLastEtag, so write only when no row it reads holds the last etag (that row was deleted, or the etag left none)
+            if (ReadLastEtag(tx) == etag)
+                return;
             using (Slice.External(context.Allocator, (byte*)&etag, sizeof(long), out Slice etagSlice))
-                etagTree.Add(LastEtagSlice, etagSlice);
+                tx.ReadTree(EtagsSlice).Add(LastEtagSlice, etagSlice);
         }
 
         public (long Etag, string ChangeVector) CreateTombstone(DocumentsOperationContext context,
@@ -2726,8 +2722,6 @@ namespace Raven.Server.Documents
             var deleteCount = table.DeleteBackwardFrom(TombstonesSchema.FixedSizeIndexes[CollectionEtagsSlice], etag, numberOfEntriesToDelete);
             if (_logger.IsDebugEnabled && deleteCount > 0)
                 _logger.Debug($"Deleted {deleteCount:#,#;;0} tombstones earlier than {etag} in {collection}");
-            if (deleteCount > 0)
-                EnsureLastEtagIsPersisted(context, etag);
 
             return deleteCount;
         }

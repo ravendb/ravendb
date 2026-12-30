@@ -35,6 +35,7 @@ using Raven.Server.Documents.Queries;
 using Raven.Server.Documents.CdcSink;
 using Raven.Server.Documents.QueueSink;
 using Raven.Server.Documents.Replication;
+using Raven.Server.Documents.Revisions;
 using Raven.Server.Documents.Smuggler;
 using Raven.Server.Documents.Subscriptions;
 using Raven.Server.Documents.TcpHandlers;
@@ -215,6 +216,7 @@ namespace Raven.Server.Documents
                 });
                 _hasClusterTransaction = new ManualResetEventSlim(false);
                 CountersRepairTask = new CountersRepairTask(this, DatabaseShutdown);
+                RevisionsKeyCleaner = new RevisionsKeyCleaner(this, DatabaseShutdown);
                 QueueSinkLoader = new QueueSinkLoader(this, serverStore);
                 CdcSinkLoader = new CdcSinkLoader(this, serverStore);
                 _proxyRequestExecutor = CreateRequestExecutor();
@@ -376,6 +378,8 @@ namespace Raven.Server.Documents
 
         public CountersRepairTask CountersRepairTask { get; private set; }
 
+        public RevisionsKeyCleaner RevisionsKeyCleaner { get; private set; }
+
         public CompareExchangeStorage CompareExchangeStorage { get; private set; }
 
         public EmbeddingsGenerator EmbeddingsGeneratorQueries { get; private set; }
@@ -518,6 +522,9 @@ namespace Raven.Server.Documents
                     var lastCounterFixed = DocumentsStorage.ReadLastFixedCounterKey(ctx.Transaction.InnerTransaction);
                     if (lastCounterFixed != CountersRepairTask.Completed)
                         _ = Task.Run(() => CountersRepairTask.Start(lastCounterFixed));
+
+                    if (RevisionsStorage.AllRevisionRowsHashed(ctx.Transaction.InnerTransaction) == false) // every row hashed, every conflict revision listed
+                        _ = Task.Run(() => RevisionsKeyCleaner.Start());
                 }
 
                 _ = Task.Run(async () =>
@@ -2393,8 +2400,6 @@ namespace Raven.Server.Documents
     public class SupportedFeatureTypes
     {
         public bool ThrowRevisionKeyTooBigFix;
-        // Gate matching the HashedRevisionPk wire token; suppresses the raw-form probe in DualFormProbe
-        // on born-clean databases.
         public bool HashedRevisionPk;
         public bool PullReplicationCompositeChangeVectors;
         public bool ThrowControlCharactersInIdentifier;

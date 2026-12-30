@@ -361,7 +361,7 @@ namespace Raven.Server.Documents.TransactionMerger
                         try
                         {
                             result = ExecutePendingOperationsInTransaction(pendingOps, context, null, ref transactionMeter);
-                            UpdateGlobalReplicationInfoBeforeCommit(context);
+                            UpdateGlobalStateBeforeCommit(context);
                         }
                         finally
                         {
@@ -463,7 +463,7 @@ namespace Raven.Server.Documents.TransactionMerger
             NotifyOnThreadPool(rejectedBuffer);
         }
 
-        internal abstract void UpdateGlobalReplicationInfoBeforeCommit(TOperationContext context);
+        internal abstract void UpdateGlobalStateBeforeCommit(TOperationContext context);
 
         private void NotifyTransactionFailureAndRerunIndependently(List<MergedTransactionCommand<TOperationContext, TTransaction>> pendingOps, Exception e)
         {
@@ -539,7 +539,7 @@ namespace Raven.Server.Documents.TransactionMerger
                             result = ExecutePendingOperationsInTransaction(
                                 currentPendingOps, current,
                                 previous.Transaction.InnerTransaction.LowLevelTransaction.AsyncCommit, ref transactionMeter);
-                            UpdateGlobalReplicationInfoBeforeCommit(current);
+                            UpdateGlobalStateBeforeCommit(current);
                         }
                         finally
                         {
@@ -911,7 +911,7 @@ namespace Raven.Server.Documents.TransactionMerger
                                     op.RetryOnError = false;
 
                                     op.Execute(context, _recording.State);
-                                    UpdateGlobalReplicationInfoBeforeCommit(context);
+                                    UpdateGlobalStateBeforeCommit(context);
 
                                     _recording.State?.TryRecord(context, TxInstruction.Commit);
                                     tx.Commit();

@@ -47,6 +47,10 @@ public partial class RevisionsStorage
                     return 0;
                 }
 
+                var table = revisionsStorage.EnsureRevisionTableCreated(context.Transaction.InnerTransaction, collectionName);
+                if (revisionsStorage.CleanupHasNotPassed(context, table, prefixSlice))
+                    throw new InvalidOperationException($"Cannot delete revisions of '{_id}' by change vector until the revisions key cleanup reaches it. Try again later.");
+
                 foreach (var cv in _cvs)
                 {
                     var result = revisionsStorage.ForceDeleteAllRevisionsFor(context, lowerId, prefixSlice, collectionName,
