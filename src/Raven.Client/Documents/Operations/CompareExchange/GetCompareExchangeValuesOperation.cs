@@ -24,6 +24,8 @@ namespace Raven.Client.Documents.Operations.CompareExchange
 
         private readonly bool _materializeMetadata;
 
+        private readonly bool _clusterWideTx;
+
         /// <summary>
         /// Operation to retrieve multiple compare exchange values from a database in a single request.
         /// A compare exchange is a key-value pair is a distributed coordination mechanism that ensures a consistent state across the cluster.
@@ -37,13 +39,14 @@ namespace Raven.Client.Documents.Operations.CompareExchange
         {
         }
 
-        internal GetCompareExchangeValuesOperation(string[] keys, bool materializeMetadata)
+        internal GetCompareExchangeValuesOperation(string[] keys, bool materializeMetadata, bool clusterWideTx = false)
         {
             if (keys == null || keys.Length == 0)
                 throw new ArgumentNullException(nameof(keys));
 
             _keys = keys;
             _materializeMetadata = materializeMetadata;
+            _clusterWideTx = clusterWideTx;
         }
 
         public GetCompareExchangeValuesOperation(string startWith, int? start = null, int? pageSize = null)
@@ -87,6 +90,10 @@ namespace Raven.Client.Documents.Operations.CompareExchange
                     {
                         pathBuilder.Append("&key=").Append(Uri.EscapeDataString(key));
                     }
+
+                    // an atomic guard of a cluster transaction the database has not applied yet is not returned
+                    if (_operation._clusterWideTx)
+                        pathBuilder.Append("&txMode=ClusterWide");
                 }
                 else
                 {

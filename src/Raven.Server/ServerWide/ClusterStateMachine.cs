@@ -920,6 +920,7 @@ namespace Raven.Server.ServerWide
                 var items = context.Transaction.InnerTransaction.OpenTable(CompareExchangeSchema, CompareExchange);
 
                 HashSet<string> databasesToUpdate = null;
+                string databaseWithAtomicGuardChanges = null;
 
                 if (hasAddCommands)
                 {
@@ -936,6 +937,8 @@ namespace Raven.Server.ServerWide
                         compareExchange.Execute(context, items, index);
 
                         databasesToUpdate.Add(compareExchange.Database);
+                        if (ClusterWideTransactionHelper.IsAtomicGuardKey(compareExchange.Key))
+                            databaseWithAtomicGuardChanges = compareExchange.Database;
                     }
                 }
 
@@ -954,6 +957,8 @@ namespace Raven.Server.ServerWide
                         compareExchange.Execute(context, items, index);
 
                         databasesToUpdate.Add(compareExchange.Database);
+                        if (ClusterWideTransactionHelper.IsAtomicGuardKey(compareExchange.Key))
+                            databaseWithAtomicGuardChanges = compareExchange.Database;
                     }
                 }
 
@@ -963,7 +968,16 @@ namespace Raven.Server.ServerWide
                         SetIndexForBackup(context, databaseName, index, commandType);
                 }
 
-                OnTransactionDispose(context, index);
+                // as in ExecuteCompareExchange
+                if (databaseWithAtomicGuardChanges != null)
+                {
+                    Debug.Assert(databasesToUpdate.Count == 1, $"A {commandType} is expected to hold the commands of a single database, got: {string.Join(", ", databasesToUpdate)}");
+                    NotifyDatabaseAboutChanged(context, databaseWithAtomicGuardChanges, index, commandType, DatabasesLandlord.ClusterDatabaseChangeType.PendingClusterTransactions, changeState: null);
+                }
+                else
+                {
+                    OnTransactionDispose(context, index);
+                }
             }
             catch (Exception e)
             {
@@ -3286,7 +3300,12 @@ namespace Raven.Server.ServerWide
 
                 SetIndexForBackup(context, compareExchange.Database, index, type);
 
-                OnTransactionDispose(context, index);
+                // cluster-wide reads hide an atomic guard above the index the database applied, so wake the database's cluster
+                // transaction loop, as a cluster transaction does, instead of waiting for the next one or for the loop's timer
+                if (ClusterWideTransactionHelper.IsAtomicGuardKey(compareExchange.Key))
+                    NotifyDatabaseAboutChanged(context, compareExchange.Database, index, type, DatabasesLandlord.ClusterDatabaseChangeType.PendingClusterTransactions, changeState: null);
+                else
+                    OnTransactionDispose(context, index);
             }
             catch (Exception e)
             {
