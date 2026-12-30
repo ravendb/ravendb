@@ -47,6 +47,8 @@ public sealed class BackupDecisionTracker
 
     private long _appliedRefreshGeneration;
 
+    private Type _loggedRefreshError;
+
     private DateTime _runnerStartTime;
 
     private DateTime? _serverHeldUntil;
@@ -152,7 +154,15 @@ public sealed class BackupDecisionTracker
 
     internal IDisposable StartWatching()
     {
-        Interlocked.Increment(ref _watchers);
+        if (Interlocked.Increment(ref _watchers) == 1)
+        {
+            lock (_decisionEtagLock)
+            {
+                _scheduleSummary = null;
+                _loggedRefreshError = null;
+            }
+        }
+
         RefreshSummary();
 
         return new DisposableAction(() => Interlocked.Decrement(ref _watchers));
@@ -179,8 +189,7 @@ public sealed class BackupDecisionTracker
         }
         catch (Exception e)
         {
-            if (_logger.IsWarnEnabled)
-                _logger.Warn("Failed to refresh the backup decision log summary.", e);
+            LogRefreshFailure("Failed to refresh the backup decision log summary.", e);
         }
     }
 
@@ -220,7 +229,18 @@ public sealed class BackupDecisionTracker
 
         _appliedRefreshGeneration = generation;
         _scheduleSummary = scheduleSummary;
+        _loggedRefreshError = null;
         return true;
+    }
+
+    private void LogRefreshFailure(string message, Exception e)
+    {
+        if (_logger.IsWarnEnabled == false)
+            return;
+
+        var error = e.GetType();
+        if (Interlocked.Exchange(ref _loggedRefreshError, error) != error)
+            _logger.Warn(message, e);
     }
 
     private void OnSummaryChanged()
@@ -342,9 +362,7 @@ public sealed class BackupDecisionTracker
         }
         catch (Exception e) when (cachedScheduleSummary != null)
         {
-            if (_logger.IsWarnEnabled)
-                _logger.Warn("Failed to refresh the backup decision log summary, showing the previous summary.", e);
-
+            LogRefreshFailure("Failed to refresh the backup decision log summary, showing the previous summary.", e);
             return cachedScheduleSummary;
         }
 

@@ -590,12 +590,14 @@ public class ServerBackupRunnerTests : ClusterTestBase
         if (outcome == BackupDecisionCategory.Failed)
             runner.ForTestingPurposesOnly().DatabaseTestingStuffInternals[deletedStore.Database] = new ServerBackupRunner.TestingStuffInternal { SimulateFailedBackup = true };
 
-        var deletedDatabaseTaskId = await Backup.UpdateConfigAndRunBackupAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), deletedStore, opStatus: opStatus);
-        Assert.Equal(deletedStore.Database, GetOutcomeSummary(out _).Latest?.Database);
+        var deletedDatabaseTaskId = await Backup.UpdateConfigAsync(server, Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder")), deletedStore);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count, waitingForSchedule: 2),
+            "The watched page did not count the added task as waiting for its schedule.");
 
-        runner.Decisions.RefreshSummary();
-        Assert.True(await WaitForWatchedCountAsync(2, waitingForSchedule: 2),
-            $"precondition: the watched page counts the {outcome} outcome and the waiting task of the database to delete");
+        await Backup.RunBackupAsync(server, deletedDatabaseTaskId, deletedStore, opStatus: opStatus);
+        Assert.Equal(deletedStore.Database, GetOutcomeSummary(out _).Latest?.Database);
+        Assert.True(await WaitForWatchedCountAsync(2),
+            $"precondition: the watched page counts the {outcome} outcome of the database to delete");
 
         await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(deletedStore.Database, hardDelete: true));
         Assert.True(WaitForValue(() => BackupTestBase.GetBackupState(runner, deletedStore.Database, deletedDatabaseTaskId) == null, true, timeout: 15_000, interval: 100),
@@ -612,19 +614,19 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         var keptState = BackupTestBase.GetBackupState(runner, store.Database, keptTaskId);
 
-        if (outcome == BackupDecisionCategory.Failed)
-        {
-            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
-            keptState.AddToDecisionLog(outcome, detail: null, reason: "repeated failure", DateTime.UtcNow, LogLevel.Debug);
-            Assert.Equal(2, keptState.GetDecisionLog()[0].Count);
+        var reason = outcome == BackupDecisionCategory.Failed ? "repeated failure" : null;
 
-            summary = GetOutcomeSummary(out shownInLog);
+        keptState.AddToDecisionLog(BackupDecisionCategory.Started, detail: null, reason: null, DateTime.UtcNow, LogLevel.Debug);
+        keptState.AddToDecisionLog(outcome, detail: null, reason, DateTime.UtcNow, LogLevel.Debug);
+        keptState.AddToDecisionLog(outcome, detail: null, reason, DateTime.UtcNow, LogLevel.Debug);
+        Assert.Equal(2, keptState.GetDecisionLog()[0].Count);
 
-            Assert.Equal(3, summary.Count);
-            Assert.Equal(shownInLog, summary.Count);
-            Assert.True(await WaitForWatchedCountAsync(summary.Count),
-                $"The watched page did not get the new {outcome} count after a repeated outcome.");
-        }
+        summary = GetOutcomeSummary(out shownInLog);
+
+        Assert.Equal(3, summary.Count);
+        Assert.Equal(shownInLog, summary.Count);
+        Assert.True(await WaitForWatchedCountAsync(summary.Count),
+            $"The watched page did not get the new {outcome} count after a repeated outcome.");
 
         for (var i = 0; i < BackupDecisionTracker.MaxDecisionLogSize; i++)
             keptState.AddToDecisionLog(BackupDecisionCategory.Waiting, $"detail {i}", reason: null, DateTime.UtcNow, LogLevel.Debug);
