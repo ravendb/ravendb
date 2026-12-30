@@ -1734,7 +1734,7 @@ public class PullReplicationFailoverTests : ReplicationTestBase
                 Mode = PullReplicationMode.SinkToHub,
                 CertificateWithPrivateKey = Convert.ToBase64String(pullCert.Export(X509ContentType.Pfx))
             };
-            await AddWatcherToReplicationTopology((DocumentStore)sinkStore, pullReplication, hubNodes.Select(s => s.WebUrl).ToArray());
+            var result = await AddWatcherToReplicationTopology((DocumentStore)sinkStore, pullReplication, hubNodes.Select(s => s.WebUrl).ToArray());
 
             // Batch 1 — fully committed
             using (var session = sinkStore.OpenSession())
@@ -1745,6 +1745,25 @@ public class PullReplicationFailoverTests : ReplicationTestBase
             }
 
             Assert.True(WaitForDocument(hubStore, "batch1-docs/511", 30_000));
+
+            // The document being on the hub doesn't mean that batch 1 is confirmed. The sink persists its cursor only after hub node A
+            // replicated the batch to both B and C and reported it back. Without the cursor, resending batch 1 after the failover is legitimate.
+            Assert.True(WaitForValue(() =>
+            {
+                using (Server.ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext ctx))
+                using (ctx.OpenReadTransaction())
+                {
+                    var key = ExternalReplicationState.GenerateItemName(
+                        sinkStore.Database, result.TaskId,
+                        ExternalReplicationState.ReplicationStateType.SinkCursor);
+                    var blittable = Server.ServerStore.Cluster.Read(ctx, key);
+                    if (blittable == null)
+                        return false;
+
+                    var state = JsonDeserializationCluster.ExternalReplicationState(blittable);
+                    return state.SourceChangeVector != null && state.SourceChangeVector.Contains("A:512-");
+                }
+            }, true, 30_000));
 
             // Batch 2 — in-flight when hub A dies
             using (var session = sinkStore.OpenSession())
