@@ -64,15 +64,25 @@ public sealed class BackupDecisionLog
 
     private int _count;
 
+    private readonly OutcomeCounter _failed = new();
+
+    private readonly OutcomeCounter _completed = new();
+
     public BackupDecisionLog(int maxSize)
     {
         _maxSize = maxSize;
     }
 
-    internal BackupDecision Add(BackupDecisionCategory category, string detail, string reason, DateTime time, Func<long> nextId, Func<long> nextEtag)
+    internal BackupDecision Add(BackupDecisionCategory category, string detail, string reason, DateTime time, Func<long> nextId, Func<long> nextEtag, out bool outcomesChanged)
     {
         lock (_locker)
         {
+            var outcome = GetOutcomeCounter(category);
+            if (outcome != null)
+                outcome.Count++;
+
+            outcomesChanged = outcome != null;
+
             if (_count > 0 && _decisions[_newestIndex].IsSameAs(category, detail, reason))
             {
                 var latest = _decisions[_newestIndex];
@@ -98,13 +108,57 @@ public sealed class BackupDecisionLog
                 Array.Resize(ref _decisions, Math.Min(Math.Max(InitialSize, _decisions.Length * 2), _maxSize));
 
             _newestIndex = (_newestIndex + 1) % _decisions.Length;
+
+            var evicted = _decisions[_newestIndex];
+            if (evicted != null)
+            {
+                var evictedOutcome = GetOutcomeCounter(evicted.Category);
+                if (evictedOutcome != null)
+                {
+                    evictedOutcome.Count -= evicted.Count;
+                    if (evictedOutcome.Count == 0)
+                        evictedOutcome.Latest = null;
+
+                    outcomesChanged = true;
+                }
+            }
+
             _decisions[_newestIndex] = decision;
+            if (outcome != null)
+                outcome.Latest = decision;
 
             if (_count < _decisions.Length)
                 _count++;
 
             return decision;
         }
+    }
+
+    internal void GetOutcomes(out OutcomeSnapshot failed, out OutcomeSnapshot completed)
+    {
+        lock (_locker)
+        {
+            failed = GetSnapshot(_failed);
+            completed = GetSnapshot(_completed);
+        }
+    }
+
+    private OutcomeCounter GetOutcomeCounter(BackupDecisionCategory category)
+    {
+        return category switch
+        {
+            BackupDecisionCategory.Failed => _failed,
+            BackupDecisionCategory.Completed => _completed,
+            _ => null
+        };
+    }
+
+    private static OutcomeSnapshot GetSnapshot(OutcomeCounter outcome)
+    {
+        if (outcome.Latest == null)
+            return default;
+
+        return new OutcomeSnapshot(outcome.Count, outcome.Latest.LastTime, outcome.Latest.Reason);
     }
 
     public List<BackupDecision> GetDecisions()
@@ -168,6 +222,15 @@ public sealed class BackupDecisionLog
     private BackupDecision GetNewest(int index)
     {
         return _decisions[(_newestIndex - index + _decisions.Length) % _decisions.Length];
+    }
+
+    internal readonly record struct OutcomeSnapshot(int Count, DateTime LastTime, string Reason);
+
+    private sealed class OutcomeCounter
+    {
+        public int Count;
+
+        public BackupDecision Latest;
     }
 
     private static BackupDecision Copy(BackupDecision decision)

@@ -840,11 +840,18 @@ public class ServerBackupRunner : IDisposable
                 AddDecisionIfChanged(backupState, category, BackupShouldRunOnThisNodePolicy.Instance, reason, now);
                 break;
 
-            case TaskStatus.ActiveByCurrentNode when wasStale:
-                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}' again.", now,
+            case TaskStatus.ActiveByCurrentNode when wasStale || IsHeldBackByMissingResponsibleNode(backupState):
+                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}'.", now,
                     BackupShouldRunOnThisNodePolicy.Instance.LogLevel);
                 break;
         }
+    }
+
+    private static bool IsHeldBackByMissingResponsibleNode(DatabaseBackupState backupState)
+    {
+        return backupState.TryGetLatestDecision(out var latest) &&
+               latest.Category == BackupDecisionCategory.HeldBack &&
+               latest.Detail == BackupShouldRunOnThisNodePolicy.Instance.Name;
     }
 
     private static void AddDecisionIfChanged(DatabaseBackupState backupState, BackupDecisionCategory category, IDatabaseBackupPolicy policy, string reason, DateTime now)
@@ -1332,6 +1339,8 @@ public class ServerBackupRunner : IDisposable
             if (IsTracked(trackedName, backupStates) && IsHosted(trackedName) == false)
                 StopTracking(trackedName, backupStates);
         }
+
+        Decisions.MarkSummaryOutdated();
     }
 
     private void ApplyDatabaseRecord(string trackedName)
@@ -1355,10 +1364,12 @@ public class ServerBackupRunner : IDisposable
 
                     if (isHosted == false || backupStates.IsEmpty)
                         StopTracking(trackedName, backupStates);
-
-                    return;
                 }
             }
+
+            Decisions.MarkSummaryOutdated();
+
+            return;
         }
     }
 
