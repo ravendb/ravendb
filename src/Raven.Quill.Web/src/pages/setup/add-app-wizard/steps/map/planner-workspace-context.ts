@@ -1,15 +1,14 @@
 import { createContext, useContext, type RefObject } from "react";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import {
-    getChatPhase,
     isAreaStarted,
     selectCanEditPlan,
     selectChat,
     selectHasUnsavedEdits,
     selectIsAnyChatWorking,
-    type PlannerChatPhase,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type { PlannerChatId } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { getChatPhase, type PlannerChatPhase } from "@/pages/setup/planner/session/planner-turns";
 
 type PlannerWorkspaceValue = {
     composerRef: RefObject<HTMLTextAreaElement | null>;

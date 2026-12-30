@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
 import {
     EMPTY_CHAT,
-    getChatPhase,
     initialPlannerState,
     isAreaStarted,
     selectAreConventionsLocked,
@@ -12,6 +10,7 @@ import {
     type PlannerState,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type { PlannerChat, PlannerReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { createReplyTurn, getChatPhase } from "@/pages/setup/planner/session/planner-turns";
 
 const chatWith = (turn: Partial<PlannerReplyTurn>): PlannerChat => ({
     ...EMPTY_CHAT,

@@ -16,6 +16,9 @@ import {
 
 export type ConfirmVariant = "primary" | "warning" | "destructive";
 
+/** `lg` fits content under the description, such as a list of what the action changes. */
+export type ConfirmSize = "default" | "lg";
+
 const VARIANT_CONFIG: Record<
     ConfirmVariant,
     { buttonVariant: "default" | "warning" | "destructive"; iconWrap: string; Icon: LucideIcon }
@@ -36,6 +39,7 @@ export type ConfirmDialogProps = {
     confirmLabel?: React.ReactNode;
     cancelLabel?: React.ReactNode;
     variant?: ConfirmVariant;
+    size?: ConfirmSize;
     icon?: React.ReactNode;
     onConfirm?: () => void;
     children?: React.ReactNode;
@@ -51,6 +55,7 @@ export function ConfirmDialog({
     confirmLabel = "Confirm",
     cancelLabel = "Cancel",
     variant = "primary",
+    size = "default",
     icon,
     onConfirm,
     children,
@@ -64,7 +69,7 @@ export function ConfirmDialog({
     return (
         <AlertDialog open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
             {trigger && <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>}
-            <AlertDialogContent>
+            <AlertDialogContent className={cn(size === "lg" && "sm:max-w-xl")}>
                 <AlertDialogHeader className="flex-row items-start gap-3">
                     {iconNode !== null && (
                         <span
@@ -74,7 +79,7 @@ export function ConfirmDialog({
                             {iconNode}
                         </span>
                     )}
-                    <div className="flex flex-col gap-2">
+                    <div className="flex min-w-0 flex-col gap-2">
                         <AlertDialogTitle>{title}</AlertDialogTitle>
                         {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
                     </div>

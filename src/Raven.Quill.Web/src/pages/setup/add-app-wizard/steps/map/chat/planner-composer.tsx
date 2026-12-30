@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
-import { ArrowUp, AtSign, Square } from "lucide-react";
+import { AtSign } from "lucide-react";
 import { Button } from "@/components/shadcn/ui/button";
 import {
     Command,
@@ -9,11 +9,10 @@ import {
     CommandItem,
     CommandList,
 } from "@/components/shadcn/ui/command";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/shadcn/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/shadcn/ui/popover";
-import { isSendMessageKey } from "@/lib/form-utils";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import { PlannerMentionChip } from "@/pages/setup/add-app-wizard/steps/map/chat/planner-mention-chip";
+import { PlannerComposerInput } from "@/pages/setup/planner/chat/planner-composer-input";
 import {
     useCanSendMessage,
     useChatPhase,
@@ -57,7 +56,6 @@ export function PlannerComposer({ chatId, collections }: { chatId: PlannerChatId
     // Until the first plan is there, there is nothing yet to ask the planner about.
     const isReadingSchema = isWorking && chatId === null && !hasProposal;
     const canWrite = isWorking ? !isBusy && !isReadingSchema : canSendMessage;
-    const canSend = canSendMessage && draft.trim() !== "";
     const setDraft = (value: string) => setPlannerDraft(chatId, value);
 
     // Typing MENTION_TRIGGER where a word starts opens the picker, which adds the collection as a chip. Pasted text,
@@ -116,80 +114,46 @@ export function PlannerComposer({ chatId, collections }: { chatId: PlannerChatId
     };
 
     return (
-        <InputGroup className="rounded-xl bg-card dark:bg-card">
-            {mentions.length > 0 && (
-                <InputGroupAddon align="block-start" className="flex-wrap gap-1.5">
-                    {mentions.map((collection) => (
-                        <PlannerMentionChip
-                            key={collection}
-                            collection={collection}
-                            onRemove={() => removePlannerMention(chatId, collection)}
-                        />
-                    ))}
-                </InputGroupAddon>
-            )}
-            <InputGroupTextarea
-                ref={composerRef}
-                rows={1}
-                aria-label={chatId === null ? "Message for the planner" : `Message for the ${chatId} agent`}
-                placeholder={describePlaceholder({
-                    chatId,
-                    isWorking,
-                    isReadingSchema,
-                    blockingChatId,
-                    hasUnsavedEdits,
-                    mentions,
-                })}
-                value={draft}
-                disabled={!canWrite}
-                className="max-h-48 min-h-10 px-3.5"
-                onChange={changeDraft}
-                onKeyDown={(event) => {
-                    if (isSendMessageKey(event)) {
-                        event.preventDefault();
-
-                        if (canSend) {
-                            void session.sendDraft(chatId);
-                        }
-                    }
-                }}
-            />
-            <InputGroupAddon align="block-end" className="gap-2 pt-0">
-                {isWorking ? (
-                    <Button
-                        variant="secondary"
-                        size="icon-sm"
-                        className="ml-auto"
-                        aria-label={chatId === null ? "Stop the planner" : `Stop the ${chatId} agent`}
-                        onClick={() => void session.stop(chatId)}
-                    >
-                        <Square className="fill-current" aria-hidden="true" />
-                    </Button>
-                ) : (
-                    canSendMessage && (
-                        <>
-                            <MentionPicker
-                                collections={collections.filter((collection) => !mentions.includes(collection.name))}
-                                isOpen={isMentionPickerOpen}
-                                onOpenChange={changeMentionPickerOpen}
-                                onPick={pickMention}
-                                onEscape={escapeMentionPicker}
-                                onReturnToComposer={returnToComposer}
-                            />
-                            <Button
-                                size="icon-sm"
-                                className="ml-auto"
-                                aria-label="Send"
-                                disabled={!canSend}
-                                onClick={() => void session.sendDraft(chatId)}
-                            >
-                                <ArrowUp aria-hidden="true" />
-                            </Button>
-                        </>
-                    )
-                )}
-            </InputGroupAddon>
-        </InputGroup>
+        <PlannerComposerInput
+            ref={composerRef}
+            label={chatId === null ? "Message for the planner" : `Message for the ${chatId} agent`}
+            placeholder={describePlaceholder({
+                chatId,
+                isWorking,
+                isReadingSchema,
+                blockingChatId,
+                hasUnsavedEdits,
+                mentions,
+            })}
+            value={draft}
+            isWorking={isWorking}
+            canWrite={canWrite}
+            canSendMessage={canSendMessage}
+            stopLabel={chatId === null ? "Stop the planner" : `Stop the ${chatId} agent`}
+            chips={
+                mentions.length > 0 &&
+                mentions.map((collection) => (
+                    <PlannerMentionChip
+                        key={collection}
+                        collection={collection}
+                        onRemove={() => removePlannerMention(chatId, collection)}
+                    />
+                ))
+            }
+            tools={
+                <MentionPicker
+                    collections={collections.filter((collection) => !mentions.includes(collection.name))}
+                    isOpen={isMentionPickerOpen}
+                    onOpenChange={changeMentionPickerOpen}
+                    onPick={pickMention}
+                    onEscape={escapeMentionPicker}
+                    onReturnToComposer={returnToComposer}
+                />
+            }
+            onChange={changeDraft}
+            onSend={() => void session.sendDraft(chatId)}
+            onStop={() => void session.stop(chatId)}
+        />
     );
 }
 

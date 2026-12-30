@@ -9,6 +9,11 @@ import type {
 } from "@/api/generated/server-api";
 import type { AppFormData } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import type { SourceTableRef } from "@/pages/setup/add-app-wizard/discover-utils";
+import type {
+    PlannerAnswersTurn,
+    PlannerLateError,
+    PlannerReplyTurnOf,
+} from "@/pages/setup/planner/session/planner-turns";
 
 /** A table the planner named, with the selected table the name means; null when it fits none. */
 type WithTableRef<Named> = Named & { tableRef: SourceTableRef | null };
@@ -54,11 +59,6 @@ export type PlannerChatId = string | null;
 
 export type PlannerView = { area: string | null; collection: string | null };
 
-/** `recommended` indexes into `options`; a question without options is answered in the operator's own words. */
-export type PlannerQuestion = { question: string; options: string[]; recommended: number | null };
-
-export type PlannerAnswer = { question: string; answer: string };
-
 export type PlannerActivity =
     | { type: "proposal" }
     | { type: "conventions"; propertyCase: string; propertyLanguage: string | null; notes: string | null }
@@ -68,12 +68,7 @@ export type PlannerActivity =
     | { type: "transientError"; collection: string; errors: string[] }
     | { type: "removed"; collection: string; reason: string | null }
     | { type: "note"; text: string }
-    /** The stream failed after the agent had finished the turn, which leaves the turn itself intact. */
-    | { type: "lateError"; message: string };
-
-export type PlannerTurnStatus = "working" | "done" | "stopped" | "failed";
-
-export type PlannerTurnEnding = { error: string | null; isStopped: boolean };
+    | PlannerLateError;
 
 export type PlannerPrompt = { text: string; mentions: string[] };
 
@@ -84,25 +79,7 @@ export type PlannerPromptTurn = {
     isBuildRequest: boolean;
 } & PlannerPrompt;
 
-export type PlannerAnswersTurn = {
-    kind: "answers";
-    id: string;
-    answers: PlannerAnswer[];
-};
-
-export type PlannerReplyTurn = {
-    kind: "planner";
-    id: string;
-    /** The turn that made the first proposal, or the one that first built an area. */
-    isOpening: boolean;
-    status: PlannerTurnStatus;
-    activity: PlannerActivity[];
-    reply: string | null;
-    gaps: string[];
-    questions: PlannerQuestion[];
-    error: string | null;
-    errorCode: string | null;
-};
+export type PlannerReplyTurn = PlannerReplyTurnOf<PlannerActivity>;
 
 export type PlannerTurn = PlannerPromptTurn | PlannerAnswersTurn | PlannerReplyTurn;
 

@@ -16,6 +16,7 @@ import { ConnectSourceStep } from "@/pages/setup/add-app-wizard/steps/connect/co
 import { PlannerExportConfigAction } from "@/pages/setup/add-app-wizard/steps/map/planner-export-config-action";
 import { PlannerHeaderActions } from "@/pages/setup/add-app-wizard/steps/map/planner-header-actions";
 import { PlannerStep } from "@/pages/setup/add-app-wizard/steps/map/planner-step";
+import { usePlannerBack } from "@/pages/setup/add-app-wizard/steps/map/use-planner-back";
 import { usePlannerNext } from "@/pages/setup/add-app-wizard/steps/map/use-planner-next";
 import { useApplyPlanner } from "@/pages/setup/add-app-wizard/steps/map/use-apply-planner";
 import { usePlannerUnbuiltConfirm } from "@/pages/setup/add-app-wizard/steps/map/use-planner-unbuilt-confirm";
@@ -39,6 +40,7 @@ export const useAppSteps = (): WizardSteps<AppStepId, AppFormData> => {
     const isVerifyCdcRunning = useIsVerifyCdcRunning();
     const plannerSelectionConfirm = usePlannerSelectionConfirm();
     const plannerNext = usePlannerNext();
+    const plannerBack = usePlannerBack();
     const plannerUnbuiltConfirm = usePlannerUnbuiltConfirm();
     const applyPlanner = useApplyPlanner();
     const mapTablesBeforeNext = useMapTablesStep();
@@ -101,6 +103,7 @@ export const useAppSteps = (): WizardSteps<AppStepId, AppFormData> => {
             confirmNext: plannerUnbuiltConfirm,
             isNextDisabled: plannerNext.isNextDisabled,
             nextNote: plannerNext.note,
+            back: plannerBack,
             footerComponent: PlannerExportConfigAction,
             badge: ({ isComplete }) => (isComplete ? <MapSourceBadge /> : null),
         },

@@ -11,13 +11,13 @@ import {
     toSearchKey,
     type PlanSource,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
-import { createReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
 import { EMPTY_CHAT, initialPlannerState } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import {
     resolveConfigTables,
     resolveProposalTables,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-table-refs";
 import type { PlannerEntry } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { createReplyTurn } from "@/pages/setup/planner/session/planner-turns";
 
 const discovery: DiscoverResponse = {
     catalogName: "demo_shop",

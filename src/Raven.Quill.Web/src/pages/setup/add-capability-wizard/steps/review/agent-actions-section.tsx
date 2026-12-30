@@ -22,7 +22,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
     const fieldArray = useFieldArray({ control, name: "review.actions" });
 
     return (
-        <div className={cn("grid gap-3 rounded-lg border bg-background p-4", className)}>
+        <div className={cn("flex flex-col gap-3 rounded-lg border bg-background p-4", className)}>
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     <Webhook className="size-4 text-muted-foreground" />
@@ -39,7 +39,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
             {fieldArray.fields.length === 0 ? (
                 <ConfigListEmpty label="No actions have been defined yet" />
             ) : (
-                <div className="grid gap-2">
+                <div className="flex flex-col gap-2">
                     {fieldArray.fields.map((field, index) => (
                         <ActionItem key={field.id} index={index} remove={() => fieldArray.remove(index)} />
                     ))}
@@ -50,7 +50,7 @@ export function AgentActionsSection({ className }: { className?: string }) {
 }
 
 function ActionItem({ index, remove }: { index: number; remove: () => void }) {
-    const { control, setValue } = useFormContext<AgentFormData>();
+    const { control } = useFormContext<AgentFormData>();
     const action = useWatch({ control, name: `review.actions.${index}` });
 
     if (!action) {
@@ -59,7 +59,8 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
 
     return (
         <ConfigItemCard
-            isExpanded={action.isExpanded}
+            isInitiallyExpanded={action.isInitiallyExpanded}
+            path={`review.actions.${index}`}
             editTitle="Configure action"
             summary={
                 <>
@@ -73,7 +74,6 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
                     )}
                 </>
             }
-            onToggleExpanded={(isExpanded) => setValue(`review.actions.${index}.isExpanded`, isExpanded)}
             onRemove={remove}
         >
             <FormInput
@@ -103,6 +103,7 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
                     placeholder: `{\n    "type": "object",\n    "properties": { ... }\n}`,
                     description: "Generated automatically from the sample parameters object when left empty.",
                 }}
+                isStrictName={`review.actions.${index}.isStrict`}
             />
             <FormInput
                 control={control}

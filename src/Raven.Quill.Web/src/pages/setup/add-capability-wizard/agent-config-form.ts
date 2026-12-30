@@ -1,6 +1,6 @@
-import type { UseFormSetValue } from "react-hook-form";
 import type {
     AiAgentConfiguration,
+    AiAgentHistoryConfiguration,
     AiAgentParameter,
     AiAgentToolAction,
     AiAgentToolQuery,
@@ -9,12 +9,12 @@ import type {
 import {
     toAgentIdentifier,
     type AgentActionFormData,
+    type AgentChatTrimmingFormData,
     type AgentConfigurationFormData,
     type AgentFormData,
     type AgentParameterFormData,
     type AgentQueryToolFormData,
 } from "@/pages/setup/add-capability-wizard/capability-wizard-validation";
-import { useCapabilityWizardStore } from "@/pages/setup/add-capability-wizard/capability-wizard-store";
 
 // Mapping between the wizard's editable agent configuration (form values) and the
 // AiAgentConfiguration the server API speaks. Mirrors Studio's editAiAgentUtils.
@@ -33,6 +33,8 @@ export function emptyAgentConfiguration(): AgentConfigurationFormData {
         parameters: [],
         queries: [],
         actions: [],
+        maxModelIterationsPerCall: null,
+        chatTrimming: toFormChatTrimming(undefined),
     };
 }
 
@@ -43,7 +45,7 @@ export function emptyAgentParameter(): AgentParameterFormData {
         description: "",
         policy: "Default",
         isSendToModel: true,
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -54,10 +56,10 @@ export function emptyAgentQueryTool(): AgentQueryToolFormData {
         query: "",
         parametersSampleObject: "",
         parametersSchema: "",
-        isStrict: false,
+        isStrict: true,
         allowModelQueries: "Default",
         addToInitialContext: "Default",
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -67,11 +69,11 @@ export function emptyAgentAction(): AgentActionFormData {
         description: "",
         parametersSampleObject: "",
         parametersSchema: "",
-        isStrict: false,
+        isStrict: true,
         url: "",
         secret: "",
         maxResponseSize: null,
-        isExpanded: true,
+        isInitiallyExpanded: true,
     };
 }
 
@@ -82,7 +84,7 @@ function toFormParameter(parameter: AiAgentParameter): AgentParameterFormData {
         description: parameter.description ?? "",
         policy: parameter.policy === "ForbidModelGeneration" ? "ForbidModelGeneration" : "Default",
         isSendToModel: parameter.sendToModel ?? true,
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
 }
 
@@ -106,6 +108,12 @@ function toOptionalBoolean(choice: AgentQueryToolFormData["allowModelQueries"]):
     return null;
 }
 
+// RavenDB always sends a schema generated from the sample object in strict mode, so the switch starts on for it
+// and the stored flag matters only for a written schema.
+function toFormIsStrict(parametersSchema: string | null | undefined, strict: boolean | undefined): boolean {
+    return !parametersSchema?.trim() || (strict ?? false);
+}
+
 function toFormQueryTool(query: AiAgentToolQuery): AgentQueryToolFormData {
     return {
         name: query.name ?? "",
@@ -113,10 +121,10 @@ function toFormQueryTool(query: AiAgentToolQuery): AgentQueryToolFormData {
         query: query.query ?? "",
         parametersSampleObject: query.parametersSampleObject ?? "",
         parametersSchema: query.parametersSchema ?? "",
-        isStrict: query.strict ?? false,
+        isStrict: toFormIsStrict(query.parametersSchema, query.strict),
         allowModelQueries: toTriState(query.options?.allowModelQueries),
         addToInitialContext: toTriState(query.options?.addToInitialContext),
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
 }
 
@@ -126,12 +134,58 @@ function toFormAction(action: AiAgentToolAction, binding: WebhookBinding | undef
         description: action.description ?? "",
         parametersSampleObject: action.parametersSampleObject ?? "",
         parametersSchema: action.parametersSchema ?? "",
-        isStrict: action.strict ?? false,
+        isStrict: toFormIsStrict(action.parametersSchema, action.strict),
         url: binding?.url ?? "",
         secret: binding?.secret ?? "",
         maxResponseSize: binding?.maxResponseSize ?? null,
-        isExpanded: false,
+        isInitiallyExpanded: false,
     };
+}
+
+function toFormChatTrimming(chatTrimming: AiAgentConfiguration["chatTrimming"]): AgentChatTrimmingFormData {
+    const tokens = chatTrimming?.tokens;
+    const history = chatTrimming?.history;
+
+    return {
+        maxTokensBeforeSummarization: tokens?.maxTokensBeforeSummarization ?? null,
+        maxTokensAfterSummarization: tokens?.maxTokensAfterSummarization ?? null,
+        isHistoryEnabled: history != null,
+        hasHistoryExpiration: history?.historyExpirationInSec != null,
+        historyExpirationInSec: history?.historyExpirationInSec ?? null,
+        summarizationTaskBeginningPrompt: tokens?.summarizationTaskBeginningPrompt ?? "",
+        summarizationTaskEndPrompt: tokens?.summarizationTaskEndPrompt ?? "",
+        summaryPrefix: tokens?.resultPrefix ?? "",
+    };
+}
+
+function buildChatTrimmingPayload(trimming: AgentChatTrimmingFormData): AiAgentConfiguration["chatTrimming"] {
+    return {
+        tokens: {
+            maxTokensBeforeSummarization: trimming.maxTokensBeforeSummarization,
+            maxTokensAfterSummarization: trimming.maxTokensAfterSummarization,
+            // RavenDB fills an empty prompt from its configuration when the agent is saved
+            summarizationTaskBeginningPrompt: toNullWhenBlank(trimming.summarizationTaskBeginningPrompt),
+            summarizationTaskEndPrompt: toNullWhenBlank(trimming.summarizationTaskEndPrompt),
+            resultPrefix: toNullWhenBlank(trimming.summaryPrefix),
+        },
+        history: buildHistoryPayload(trimming),
+    };
+}
+
+function buildHistoryPayload(trimming: AgentChatTrimmingFormData): AiAgentHistoryConfiguration | undefined {
+    if (!trimming.isHistoryEnabled) {
+        return undefined;
+    }
+
+    if (!trimming.hasHistoryExpiration) {
+        return { historyExpirationInSec: null };
+    }
+
+    return { historyExpirationInSec: trimming.historyExpirationInSec };
+}
+
+function toNullWhenBlank(text: string): string | null {
+    return text.trim() ? text : null;
 }
 
 // Actions are mapped only when their bindings come with them, which is the case for a stored agent
@@ -161,27 +215,9 @@ export function suggestionToAgentConfiguration(
                   toFormAction(action, bindingsByName.get((action.name ?? "").toLowerCase())),
               )
             : [],
+        maxModelIterationsPerCall: suggestion.maxModelIterationsPerCall ?? null,
+        chatTrimming: toFormChatTrimming(suggestion.chatTrimming),
     };
-}
-
-// Used wherever the operator picks an AI-suggested candidate (connect step prefetch, the
-// create step cards, and the review step's "AI suggestion" tab). Seeds the editable
-// configuration, discarding any previous edits.
-export function applySuggestionToForm(
-    setValue: UseFormSetValue<AgentFormData>,
-    suggestion: AiAgentConfiguration,
-    index: number,
-) {
-    setValue("create.mode", "ai");
-    setValue("create.selectedIndex", index);
-    seedAgentConfiguration(setValue, suggestion);
-}
-
-export function seedAgentConfiguration(setValue: UseFormSetValue<AgentFormData>, suggestion: AiAgentConfiguration) {
-    // Seeded configurations are expected to be valid, so validating here clears any
-    // stale errors left over from an abandoned manual setup.
-    setValue("review", suggestionToAgentConfiguration(suggestion), { shouldValidate: true });
-    useCapabilityWizardStore.getState().setHasEditedIdentifier(false);
 }
 
 // Builds the editable part of the provision payload from form values. Sub-agents stay
@@ -219,7 +255,7 @@ export function buildAgentConfigurationPayload(
                 // "no parameters" (same default the suggest endpoint uses).
                 parametersSampleObject: parametersSampleObject || (parametersSchema ? null : "{}"),
                 parametersSchema: parametersSchema || null,
-                strict: tool.isStrict,
+                strict: Boolean(parametersSchema) && tool.isStrict,
                 options:
                     allowModelQueries === null && addToInitialContext === null
                         ? undefined
@@ -236,9 +272,11 @@ export function buildAgentConfigurationPayload(
                 // same rule as the query tools above: "{}" stands for "no parameters"
                 parametersSampleObject: parametersSampleObject || (parametersSchema ? null : "{}"),
                 parametersSchema: parametersSchema || null,
-                strict: action.isStrict,
+                strict: Boolean(parametersSchema) && action.isStrict,
             };
         }),
+        maxModelIterationsPerCall: config.maxModelIterationsPerCall,
+        chatTrimming: buildChatTrimmingPayload(config.chatTrimming),
         subAgents: [],
         disabled: false,
     };

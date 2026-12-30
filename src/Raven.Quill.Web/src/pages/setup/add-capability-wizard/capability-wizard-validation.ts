@@ -33,8 +33,8 @@ const agentParameterSchema = z.object({
     description: z.string(),
     policy: z.enum(AGENT_PARAMETER_POLICIES),
     isSendToModel: z.boolean(),
-    // UI-only flag driving the expanded/collapsed card state; stripped before the API call.
-    isExpanded: z.boolean(),
+    // UI-only: whether the card starts expanded; stripped before the API call.
+    isInitiallyExpanded: z.boolean(),
 });
 
 // Parameters stay optional: parameterless queries are valid, and the provision payload
@@ -49,11 +49,10 @@ const agentQueryToolSchema = z.object({
     query: z.string().trim().min(1, "Query is required"),
     parametersSampleObject: z.string(),
     parametersSchema: z.string(),
-    // No field edits it yet; it is kept so that saving does not clear a value set outside Quill.
     isStrict: z.boolean(),
     allowModelQueries: z.enum(QUERY_TOOL_OPTION_CHOICES),
     addToInitialContext: z.enum(QUERY_TOOL_OPTION_CHOICES),
-    isExpanded: z.boolean(),
+    isInitiallyExpanded: z.boolean(),
 });
 
 // An action the LLM can trigger, together with the webhook Quill calls for it. The two are
@@ -82,7 +81,7 @@ const agentActionSchema = z
             .min(MIN_ACTION_RESPONSE_BYTES, `Cap must be at least ${MIN_ACTION_RESPONSE_BYTES} bytes`)
             .max(MAX_ACTION_RESPONSE_BYTES, `Cap must be at most ${MAX_ACTION_RESPONSE_BYTES} bytes`)
             .nullable(),
-        isExpanded: z.boolean(),
+        isInitiallyExpanded: z.boolean(),
     })
     .superRefine((action, ctx) => {
         // the server takes the schema and ignores the sample object when both are set, so it rejects the pair
@@ -104,6 +103,72 @@ function isHttpUrl(value: string) {
     }
 }
 
+// What an empty field falls back to: ConversationHandler.DefaultMaxModelIterationsPerCall in RavenDB,
+// and the token limits Quill's AgentConfigValidator fills in on save and before a test run.
+export const DEFAULT_MAX_MODEL_ITERATIONS_PER_CALL = 16;
+export const DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION = 32 * 1024;
+export const DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION = 4 * 1024;
+
+const MAX_INT32 = 2_147_483_647;
+
+const optionalTokenCountSchema = z
+    .number()
+    .int("Enter a whole number")
+    .positive("Enter a number greater than 0")
+    .nullable();
+
+// Quill always summarizes by tokens (AgentConfigValidator fills the strategy in), so only its settings are editable.
+const agentChatTrimmingSchema = z
+    .object({
+        maxTokensBeforeSummarization: optionalTokenCountSchema,
+        maxTokensAfterSummarization: optionalTokenCountSchema,
+        isHistoryEnabled: z.boolean(),
+        hasHistoryExpiration: z.boolean(),
+        historyExpirationInSec: z.number().nullable(),
+        summarizationTaskBeginningPrompt: z.string(),
+        summarizationTaskEndPrompt: z.string(),
+        summaryPrefix: z.string(),
+    })
+    .superRefine((trimming, ctx) => {
+        const before = trimming.maxTokensBeforeSummarization ?? DEFAULT_MAX_TOKENS_BEFORE_SUMMARIZATION;
+        const after = trimming.maxTokensAfterSummarization ?? DEFAULT_MAX_TOKENS_AFTER_SUMMARIZATION;
+
+        // A limit that is not a token count already has its own error, so comparing it would only add a second one
+        if (isTokenCount(before) && isTokenCount(after) && after >= before) {
+            ctx.addIssue({
+                code: "custom",
+                message: `Must be smaller than the max tokens before summarization (${before})`,
+                path: ["maxTokensAfterSummarization"],
+            });
+        }
+
+        if (!trimming.isHistoryEnabled || !trimming.hasHistoryExpiration) {
+            return;
+        }
+
+        const expiration = trimming.historyExpirationInSec;
+
+        if (expiration == null) {
+            ctx.addIssue({
+                code: "custom",
+                message: "Enter how long to keep the history",
+                path: ["historyExpirationInSec"],
+            });
+        } else if (expiration <= 0) {
+            ctx.addIssue({
+                code: "custom",
+                message: "Enter a duration greater than 0",
+                path: ["historyExpirationInSec"],
+            });
+        } else if (expiration > MAX_INT32) {
+            ctx.addIssue({ code: "custom", message: "Enter a shorter duration", path: ["historyExpirationInSec"] });
+        }
+    });
+
+function isTokenCount(value: number) {
+    return Number.isInteger(value) && value > 0;
+}
+
 export type ExistingAgent = Pick<AgentSummaryResponse, "agentId" | "name">;
 
 // Mirrors AiTaskIdentifierHelper.ValidateIdentifier, minus its blind spot: the server accepts a
@@ -120,6 +185,13 @@ const agentConfigurationFields = {
     parameters: z.array(agentParameterSchema),
     queries: z.array(agentQueryToolSchema),
     actions: z.array(agentActionSchema),
+    maxModelIterationsPerCall: z
+        .number()
+        .int("Enter a whole number")
+        .min(0, "Enter 0 or more")
+        .max(MAX_INT32, "Enter a smaller number")
+        .nullable(),
+    chatTrimming: agentChatTrimmingSchema,
 };
 
 /**
@@ -267,26 +339,6 @@ export const createAgentSchema = (existingAgents: ExistingAgent[] = []) =>
             type: z.literal("agent"),
         }),
         connection: connectionSchema,
-        create: z
-            .object({
-                // "ai": start from an AI-suggested data candidate; "prompt": generate one from a
-                // free-text description; "manual": build the configuration from scratch.
-                mode: z.enum(["ai", "prompt", "manual"]),
-                // Index into the AI-suggested candidates held in the wizard store.
-                selectedIndex: z.number().int().min(0),
-                // Free-text intent that drives the "from-prompt" suggest mode. UI-only: it is the
-                // input to generation, not part of the provisioned configuration.
-                promptInput: z.string(),
-            })
-            .superRefine((value, ctx) => {
-                if (value.mode === "prompt" && value.promptInput.trim().length === 0) {
-                    ctx.addIssue({
-                        code: "custom",
-                        message: "Describe what you'd like your agent to do",
-                        path: ["promptInput"],
-                    });
-                }
-            }),
         review: createAgentConfigurationSchema(existingAgents),
     });
 
@@ -302,7 +354,8 @@ export type AgentConfigurationFormData = AgentFormData["review"];
 export type AgentParameterFormData = AgentConfigurationFormData["parameters"][number];
 export type AgentQueryToolFormData = AgentConfigurationFormData["queries"][number];
 export type AgentActionFormData = AgentConfigurationFormData["actions"][number];
+export type AgentChatTrimmingFormData = AgentConfigurationFormData["chatTrimming"];
 
-// "channels" has no form fields of its own (channels are created through their own API);
-// it is an optional step shown after the agent is provisioned.
-export type AgentStepId = keyof AgentFormData | "channels";
+// "plan" and "channels" have no form fields of their own: the planner keeps its plan on the server, and
+// channels are created through their own API.
+export type AgentStepId = keyof AgentFormData | "plan" | "channels";

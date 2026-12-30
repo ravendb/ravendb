@@ -18,7 +18,7 @@ const PLAN_SOURCE_KEYS = [
 /** The plan last built, kept so every view that reads it shares one build per change. */
 let latestPlan: { state: SetupWizardState; plan: Plan } | null = null;
 
-function selectPlan(state: SetupWizardState): Plan {
+export function selectPlan(state: SetupWizardState): Plan {
     const previous = latestPlan;
     const isUnchanged =
         previous !== null &&

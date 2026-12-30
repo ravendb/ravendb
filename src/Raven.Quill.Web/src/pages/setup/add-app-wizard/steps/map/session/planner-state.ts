@@ -1,18 +1,15 @@
 import type { NamingConventions, ValidationIssue } from "@/api/generated/server-api";
 import type {
-    PlannerAnswersTurn,
     PlannerChat,
     PlannerChatId,
     PlannerEdit,
     PlannerEntry,
     PlannerPromptTurn,
     PlannerProposal,
-    PlannerQuestion,
-    PlannerReplyTurn,
-    PlannerTurn,
     PlannerView,
     SelectedTables,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { getLatestReply, isChatWorking, type PlannerAnswersTurn } from "@/pages/setup/planner/session/planner-turns";
 
 /**
  * The planner session. It lives in the wizard store rather than in the step body because the wizard
@@ -50,8 +47,6 @@ export type PlannerState = {
     plannerFilter: string;
 };
 
-export type PlannerChatPhase = "idle" | "working" | "awaitingAnswers" | "ready";
-
 export const EMPTY_CHAT: PlannerChat = { turns: [], abortController: null, draft: "", mentions: [] };
 
 export const PLAN_VIEW: PlannerView = { area: null, collection: null };
@@ -80,42 +75,11 @@ export const initialPlannerState: PlannerState = {
     plannerFilter: "",
 };
 
-const NO_QUESTIONS: PlannerQuestion[] = [];
-
 export function selectChat(
     state: Pick<PlannerState, "plannerProposalChat" | "plannerAreaChats">,
     chatId: PlannerChatId,
 ): PlannerChat {
     return chatId === null ? state.plannerProposalChat : (state.plannerAreaChats[chatId] ?? EMPTY_CHAT);
-}
-
-export function getLatestReply(turns: PlannerTurn[]): PlannerReplyTurn | undefined {
-    return turns.findLast((turn) => turn.kind === "planner");
-}
-
-export function isChatWorking(chat: PlannerChat): boolean {
-    return getLatestReply(chat.turns)?.status === "working";
-}
-
-export function getChatPhase(chat: PlannerChat): PlannerChatPhase {
-    const latestReply = getLatestReply(chat.turns);
-
-    if (!latestReply) {
-        return "idle";
-    }
-
-    if (latestReply.status === "working") {
-        return "working";
-    }
-
-    return getPendingQuestions(chat).length > 0 ? "awaitingAnswers" : "ready";
-}
-
-/** Questions can only be answered in a turn the agent finished; any other ending leaves nothing to answer. */
-export function getPendingQuestions(chat: PlannerChat): PlannerQuestion[] {
-    const latestTurn = chat.turns.at(-1);
-
-    return latestTurn?.kind === "planner" && latestTurn.status === "done" ? latestTurn.questions : NO_QUESTIONS;
 }
 
 export function selectWorkingChats(state: PlannerState): PlannerChatId[] {

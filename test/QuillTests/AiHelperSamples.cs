@@ -1,7 +1,4 @@
-using Raven.Client.Documents.Conventions;
-using Raven.Client.Documents.Operations.AI.Agents;
 using Raven.Client.Documents.Operations.CdcSink;
-using Sparrow.Json;
 
 namespace QuillTests;
 
@@ -52,28 +49,4 @@ internal static class AiHelperSamples
         ],
         Postgres = new CdcSinkPostgresSettings { PublicationName = "pub", SlotName = "slot" },
     };
-
-    public static AiAgentConfiguration BuildAgentConfig() => new()
-    {
-        Identifier = "shop-assistant",
-        Name = "Shop Assistant",
-        ConnectionStringName = "gpt",
-        SystemPrompt = "You help shoppers find orders.",
-        Queries = [new AiAgentToolQuery { Name = "findOrders", Description = "find orders", Query = "from Orders" }],
-        Parameters = [new AiAgentParameter { Name = "customerId", Description = "the customer id" }],
-    };
-
-    public static string AgentEnvelope(params AiAgentConfiguration[] agents)
-    {
-        using var ctx = JsonOperationContext.ShortTermSingleUse();
-        var envelope = new
-        {
-            Status = "Success",
-            Configurations = agents,
-            Rationale = new[] { "derived from the orders mapping" },
-            InputTokenCount = 1,
-            OutputTokenCount = 2,
-        };
-        return DocumentConventions.Default.Serialization.DefaultConverter.ToBlittable(envelope, ctx).ToString();
-    }
 }

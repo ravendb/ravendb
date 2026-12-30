@@ -3,9 +3,10 @@ import type { CdcSinkTableConfig, MigrationFrame, MigrationPlanGetResponse } fro
 import { ApiError } from "@/api/http-client";
 import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-store";
 import type { AppFormData } from "@/pages/setup/add-app-wizard/app-wizard-validation";
-import { getLatestReply, selectChat } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
+import { selectChat } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type { PlannerChatId } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
 import { createPlannerSession } from "@/pages/setup/add-app-wizard/steps/map/session/use-planner-session";
+import { getLatestReply } from "@/pages/setup/planner/session/planner-turns";
 
 const migration = vi.hoisted(() => ({
     proposalStart: vi.fn(),
@@ -358,7 +359,7 @@ describe("createPlannerSession", () => {
         await session.stop("Sales");
         await turn;
 
-        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", area: "Sales" });
+        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", name: "Sales" });
         expect(latestReply("Sales")?.status).toBe("stopped");
     });
 
@@ -491,7 +492,7 @@ describe("createPlannerSession", () => {
         store.resetPlannerState();
 
         await vi.waitFor(() => expect(setup.migrationStop).toHaveBeenCalledOnce());
-        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", area: "Sales" });
+        expect(setup.migrationStop).toHaveBeenCalledWith({ slug: "shop", agent: "Area", name: "Sales" });
         sales.stop();
     });
 

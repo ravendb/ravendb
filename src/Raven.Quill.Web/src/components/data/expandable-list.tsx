@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/shadcn/ui/button";
+import { cn } from "@/lib/utils";
 
 type ExpandableListRenderProps = {
     isExpanded: boolean;
@@ -15,6 +16,7 @@ type ExpandableListProps = {
     setIsExpanded: (isExpanded: boolean) => void;
     children: (props: ExpandableListRenderProps) => ReactNode;
     className?: string;
+    toggleClassName?: string;
 };
 
 /** Shows only the first `collapsedItemsCount` items until expanded, so long lists don't render
@@ -27,6 +29,7 @@ export function ExpandableList({
     setIsExpanded,
     children,
     className,
+    toggleClassName,
 }: ExpandableListProps) {
     const visibleCount = isExpanded ? itemsCount : Math.min(collapsedItemsCount, itemsCount);
     const hiddenCount = itemsCount - visibleCount;
@@ -36,7 +39,7 @@ export function ExpandableList({
         <div className={className}>
             {children({ isExpanded, visibleCount, hiddenCount })}
             {canToggle && (
-                <div className="flex justify-center">
+                <div className={cn("flex justify-center", toggleClassName)}>
                     <Button
                         type="button"
                         variant="link"

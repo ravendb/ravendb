@@ -5,10 +5,8 @@ using Raven.Client.Documents.Operations.CdcSink;
 using Raven.Client.Documents.Operations.ConnectionStrings;
 using Raven.Client.Documents.Operations.ETL.SQL;
 using Raven.Client.Documents.Operations.OngoingTasks;
-using Raven.Client.Exceptions;
 using Raven.Client.ServerWide.Operations;
 using Raven.Quill.Agents;
-using Raven.Quill.AiHelper;
 using Raven.Quill.Cdc;
 using Raven.Quill.Channels;
 using Raven.Quill.Contracts;
@@ -73,13 +71,6 @@ public static class AppsEndpoints
             .Produces(StatusCodes.Status200OK, contentType: "application/x-ndjson")
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
-        group.MapPost("/{slug}/suggest/agent", SuggestAgentAsync)
-            .WithName("apps.suggestAgent")
-            .Accepts<SuggestAgentRequest>("application/json")
-            .Produces<SuggestAgentResponse>()
-            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapDelete("/{slug}", DeleteAppAsync)
             .WithName("apps.delete")
@@ -134,91 +125,6 @@ public static class AppsEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> SuggestAgentAsync(
-        string slug,
-        SuggestAgentRequest body,
-        IDocumentStore store,
-        IAiHelperClient aiClient,
-        QuillLogger<AppsLogger> logger,
-        CancellationToken ct)
-    {
-        var app = await AppLookup.LoadAppAsync(store, slug, ct);
-
-        if (app is null)
-            return Results.NotFound(new ApiErrorResponse($"no app with slug '{slug}'"));
-
-        var mode = body?.Mode?.Trim().ToLowerInvariant();
-        if (mode != "from-data" && mode != "from-prompt")
-            return Results.BadRequest(new ApiErrorResponse("mode must be 'from-data' or 'from-prompt'"));
-
-        if (mode == "from-prompt" && string.IsNullOrWhiteSpace(body!.IntentPrompt))
-            return Results.BadRequest(new ApiErrorResponse("intentPrompt is required for from-prompt mode"));
-
-        var cdcConfig = (await AppLookup.LoadCdcTaskAsync(store, app, ct))?.Configuration;
-
-        if (mode == "from-data" && cdcConfig is null)
-            return Results.BadRequest(new ApiErrorResponse(
-                $"app '{slug}' has no CDC configuration to derive an agent from; use mode 'from-prompt'"));
-
-        var agents = await LoadAgentsForSteerAsync(store, app.Database, logger, ct);
-
-        var result = await aiClient.SuggestAiAgentAsync(
-            cdcConfig ?? new CdcSinkConfiguration(), collectionsSample: null, mode,
-            WithExistingAgents(body!.IntentPrompt, agents), ct);
-
-        if (result.Status != AiHelperStatus.Success)
-            return Results.Ok(new SuggestAgentResponse([], result.Rationale, result.Status.ToString()));
-
-        var maxCandidates = mode == "from-prompt" ? 1 : 3;
-        var valid = result.Configurations.Where(IsStructurallyValidDraft).Take(maxCandidates).ToArray();
-        if (valid.Length == 0)
-        {
-            if (logger.IsInfoEnabled)
-                logger.Info($"SuggestAgent: no structurally valid candidate returned for slug={slug}");
-            return Results.UnprocessableEntity(new ApiErrorResponse("AI service returned no structurally valid agent configuration"));
-        }
-
-        return Results.Ok(new SuggestAgentResponse(valid, result.Rationale, result.Status.ToString()));
-    }
-
-    private static async Task<List<AiAgentConfiguration>> LoadAgentsForSteerAsync(
-        IDocumentStore store, string database, QuillLogger<AppsLogger> logger, CancellationToken ct)
-    {
-        try
-        {
-            var agents = await store.Maintenance.ForDatabase(database).SendAsync(new GetAiAgentsOperation(), ct);
-            return agents.AiAgents ?? [];
-        }
-        catch (Exception ex) when (ct.IsCancellationRequested == false)
-        {
-            if (logger.IsWarnEnabled)
-                logger.Warn(ex, $"SuggestAgent: could not read the existing agents of database={database}; suggesting without them");
-            return [];
-        }
-    }
-
-    private static string? WithExistingAgents(string? intentPrompt, List<AiAgentConfiguration> agents)
-    {
-        var names = agents
-            .Where(agent => string.IsNullOrWhiteSpace(agent.Name) == false)
-            .Select(agent => $"\"{agent.Name}\"")
-            .ToArray();
-
-        if (names.Length == 0)
-            return intentPrompt;
-
-        var steer =
-            $"The app already has these agents: {string.Join(", ", names)}. " +
-            "Every suggested agent must have a name that is not one of those, and must cover a need they do not " +
-            "already cover.";
-
-        return string.IsNullOrWhiteSpace(intentPrompt) ? steer : $"{intentPrompt}\n\n{steer}";
-    }
-
-    private static bool IsStructurallyValidDraft(AiAgentConfiguration agent) =>
-        !string.IsNullOrWhiteSpace(agent.Name) &&
-        !string.IsNullOrWhiteSpace(agent.SystemPrompt);
-
     private static async Task<IResult> ListAsync(
         IDocumentStore store,
         CancellationToken ct)
@@ -256,39 +162,8 @@ public static class AppsEndpoints
         if (app is null)
             return Results.NotFound(new ApiErrorResponse($"no app with slug '{slug}'"));
 
-        var validationError = await AgentConfigValidator.ValidateAndPrepareAsync(store, slug, request, ct);
-        if (validationError is not null)
-            return validationError;
-
-        var body = request.Configuration;
-        
-        if (logger.IsInfoEnabled)
-            logger.Info(
-                $"Provisioning agent for app slug={app.Slug} name={body.Name} " +
-                $"identifier={(string.IsNullOrWhiteSpace(body.Identifier) ? "(server-assigned)" : body.Identifier)} " +
-                $"cs={body.ConnectionStringName} queries={body.Queries?.Count ?? 0}, " +
-                $"webhooks={request.ActionBindings?.Count ?? 0}");
-
-        try
-        {
-            var result = await AiAgentRegistrar.RegisterAsync(store, body, app.Database, ct);
-            await AiAgentRegistrar.RegisterBindingsAsync(store, app.Database, result.Identifier, request.ActionBindings, ct);
-            if (logger.AuditEnabled)
-                logger.Audit("POST",
-                    $"AiAgentConfiguration '{result.Identifier}' in App '{app.Slug}' " +
-                    $"actions=[{AgentActionBindings.DescribeTargetsForAudit(request.ActionBindings)}]",
-                    ctx);
-            return Results.Ok(new ProvisionAgentResponse(result.Identifier));
-        }
-        // map RavenDB validation to a 400 instead of a leaked 500
-        catch (RavenException ex)
-        {
-            if (logger.IsWarnEnabled)
-                logger.Warn(ex,
-                    $"Agent provisioning rejected by RavenDB for app slug={app.Slug} name={body.Name}");
-            return Results.BadRequest(new ApiErrorResponse(
-                $"agent configuration rejected: {RavenErrorText.Reason(ex)}"));
-        }
+        var (agentId, error) = await AiAgentRegistrar.ProvisionAsync(store, app, request, logger, ctx, ct);
+        return error is null ? Results.Ok(new ProvisionAgentResponse(agentId!)) : Results.BadRequest(error);
     }
 
     private static async Task CdcProgressAsync(
@@ -472,6 +347,13 @@ public static class AppsEndpoints
         {
             ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
             await ctx.Response.WriteAsJsonAsync(new ApiErrorResponse(Errors: shapeErrors.ToArray()), ct);
+            return;
+        }
+
+        if (AgentConfigValidator.TryPrepareChatTrimming(body.Configuration, out var trimmingErrors) == false)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await ctx.Response.WriteAsJsonAsync(new ApiErrorResponse(Errors: trimmingErrors.ToArray()), ct);
             return;
         }
 

@@ -50,6 +50,13 @@ public class WizardProvisionEndpointTests(ITestOutputHelper output, QuillCollect
         var first = await Host.ProvisionAsync(new ProvisionRequest("First App", slug));
 
         await SeedWizardMapAsync(Host.Config, slug, collection: "RenamedOrders");
+        using (var seeding = Host.Config.OpenAsyncSession())
+        {
+            seeding.Advanced.Patch<App, string?>($"apps/{slug}", provisioned => provisioned.AiAgentPlanId, "ai-agent-planner/1");
+            seeding.Advanced.Patch<App, Dictionary<string, int>?>($"apps/{slug}", provisioned => provisioned.AiAgentAppliedVersions, new() { ["Client loans"] = 9 });
+            await seeding.SaveChangesAsync();
+        }
+
         var second = await Host.ProvisionAsync(new ProvisionRequest("Second App", slug, UpdateExisting: true));
 
         Assert.Equal(first.Id, second.Id);
@@ -63,6 +70,8 @@ public class WizardProvisionEndpointTests(ITestOutputHelper output, QuillCollect
         Assert.Equal("Second App", app.AppName);
         // the CDC process state is keyed by task name, so an update must not rename the task
         Assert.Equal($"{slug}-cdc", app.CdcTaskName);
+        Assert.Null(app.AiAgentPlanId);
+        Assert.Null(app.AiAgentAppliedVersions);
     }
 
     [RavenFact(RavenTestCategory.Quill)]

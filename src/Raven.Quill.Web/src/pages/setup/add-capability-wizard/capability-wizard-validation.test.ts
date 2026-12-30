@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
+import { emptyAgentConfiguration } from "@/pages/setup/add-capability-wizard/agent-config-form";
 import {
     createAgentConfigurationSchema,
     editAgentConfigurationSchema,
@@ -16,14 +17,10 @@ const EXISTING_AGENTS: ExistingAgent[] = [
 
 function agentConfiguration(overrides: Partial<ConfigInput> = {}): ConfigInput {
     return {
+        ...emptyAgentConfiguration(),
         name: "Support Assistant",
         identifier: "support-assistant",
         systemPrompt: "You are a support assistant.",
-        sampleObject: '{"reply":""}',
-        outputSchema: "",
-        parameters: [],
-        queries: [],
-        actions: [],
         ...overrides,
     };
 }
@@ -115,5 +112,29 @@ describe("editAgentConfigurationSchema", () => {
         const result = editAgentConfigurationSchema.safeParse(agentConfiguration({ name: " " }));
 
         expect(result.success).toBe(false);
+    });
+});
+
+describe("agent chat trimming", () => {
+    function withTrimming(overrides: Partial<ConfigInput["chatTrimming"]>) {
+        const config = agentConfiguration();
+
+        return agentConfiguration({ chatTrimming: { ...config.chatTrimming, ...overrides } });
+    }
+
+    it("compares the token limits with the server defaults when a limit is empty", () => {
+        expect(parseIssues(withTrimming({ maxTokensAfterSummarization: 32768 }))).toMatchObject([
+            {
+                path: "chatTrimming.maxTokensAfterSummarization",
+                message: "Must be smaller than the max tokens before summarization (32768)",
+            },
+        ]);
+    });
+
+    it("requires the history expiration only while it is turned on", () => {
+        expect(parseIssues(withTrimming({ isHistoryEnabled: true, hasHistoryExpiration: true }))).toMatchObject([
+            { path: "chatTrimming.historyExpirationInSec", message: "Enter how long to keep the history" },
+        ]);
+        expect(parseIssues(withTrimming({ isHistoryEnabled: false, hasHistoryExpiration: true }))).toEqual([]);
     });
 });

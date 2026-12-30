@@ -170,9 +170,8 @@ curl -sk https://dashboard.<your-slug>.myquill.ai/api/apps/ -H "X-Api-Key: <your
 
 ## 5. AI connection string + agent + channel
 
-Replace `SLUG` and the key/host below. `/suggest/agent` asks the real RavenDB AI API to draft agent
-candidate(s); the example below then provisions a hand-written `product-catalog` agent whose query inputs
-are model-filled (so it works over the iframe).
+Replace `SLUG` and the key/host below. The example provisions a hand-written `product-catalog` agent whose
+query inputs are model-filled (so it works over the iframe).
 
 ```bash
 SLUG=northwind-demo
@@ -186,13 +185,7 @@ curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/ai/conn
        \"openAiSettings\":{\"apiKey\":\"$OPENAI_API_KEY\",\"endpoint\":\"https://api.openai.com/\",\"model\":\"gpt-4.1-mini\"}}"
 #   — or Ollama: "ollamaSettings":{"uri":"http://host.docker.internal:11434/","model":"llama3.1"}
 
-# (b) ask the AI Helper to draft agent config candidate(s) (real RavenDB AI API)
-curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/suggest/agent \
-  -H "X-Api-Key: $API_KEY" \
-  -H "Content-Type: application/json" -d '{"mode":"from-data"}'
-#   returns AI-drafted candidate(s); names/shape depend on the model and your CDC mapping
-
-# (c) provision the product-catalog agent (connectionStringName injected)
+# (b) provision the product-catalog agent (connectionStringName injected)
 curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/setup/agent \
   -H "X-Api-Key: $API_KEY" \
   -H "Content-Type: application/json" \
@@ -201,7 +194,7 @@ curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/setup/a
        "sampleObject":"{\"reply\":\"\"}",
        "queries":[{"name":"searchProducts","description":"Searches products by name; returns price, stock, and the Discontinued flag.","query":"from Products where search(ProductName, $term)","parametersSampleObject":"{ \"term\": \"tea*\" }"}]}'
 
-# (d) bind an iframe channel
+# (c) bind an iframe channel
 curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/setup/channel \
   -H "X-Api-Key: $API_KEY" \
   -H "Content-Type: application/json" \
@@ -210,7 +203,7 @@ curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/setup/c
 #   allowedOrigins is required. [] means "any site may frame it"; otherwise list exact
 #   scheme://host[:port] entries.
 
-# (e) mint a per-user embed link for the channel (short-lived, invocation-capped)
+# (d) mint a per-user embed link for the channel (short-lived, invocation-capped)
 curl -sk -X POST https://dashboard.<your-slug>.myquill.ai/api/apps/$SLUG/embed-links \
   -H "X-Api-Key: $API_KEY" \
   -H "Content-Type: application/json" \

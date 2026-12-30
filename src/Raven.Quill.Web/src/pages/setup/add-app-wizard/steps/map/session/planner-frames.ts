@@ -1,11 +1,5 @@
-import type {
-    CdcSinkTableConfig,
-    MigrationFrame,
-    MigrationPlanGetResponse,
-    OpenQuestion,
-} from "@/api/generated/server-api";
+import type { CdcSinkTableConfig, MigrationFrame, MigrationPlanGetResponse } from "@/api/generated/server-api";
 import {
-    getLatestReply,
     omitKey,
     selectChat,
     selectWorkingChats,
@@ -20,38 +14,17 @@ import type {
     PlannerActivity,
     PlannerChatId,
     PlannerEntry,
-    PlannerQuestion,
-    PlannerReplyTurn,
-    PlannerTurn,
-    PlannerTurnEnding,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import {
+    endReplyTurn,
+    failTurn,
+    getLatestReply,
+    toPlannerQuestion,
+    updateReplyTurn,
+    type PlannerTurnEnding,
+} from "@/pages/setup/planner/session/planner-turns";
 
 export const UNSPECIFIED_PROPERTY_CASE = "Unspecified";
-
-/** Quill ends a stream with this error frame after migrationStop. */
-export const STOPPED_TURN_ERROR = "The turn was stopped.";
-
-let nextTurnId = 0;
-
-export function createTurnId(): string {
-    nextTurnId += 1;
-    return `planner-turn-${nextTurnId}`;
-}
-
-export function createReplyTurn(isOpening: boolean): PlannerReplyTurn {
-    return {
-        kind: "planner",
-        id: createTurnId(),
-        isOpening,
-        status: "working",
-        activity: [],
-        reply: null,
-        gaps: [],
-        questions: [],
-        error: null,
-        errorCode: null,
-    };
-}
 
 export function isAreaNotStartedError(errorCode: string | null): boolean {
     return errorCode === "AreaNotStarted";
@@ -239,25 +212,6 @@ export function endPlannerTurn(
     };
 }
 
-/** A stream that ends before the agent says it is done left the turn unfinished, unless the operator disconnected it. */
-export function endReplyTurn(turns: PlannerTurn[], { error, isStopped }: PlannerTurnEnding): PlannerTurn[] {
-    return updateReplyTurn(turns, (turn): PlannerReplyTurn => {
-        if (error !== null) {
-            return failTurn(turn, error, null);
-        }
-
-        if (turn.status !== "working") {
-            return turn;
-        }
-
-        if (isStopped) {
-            return { ...turn, status: "stopped" };
-        }
-
-        return { ...turn, status: "failed", error: "The planner ended its turn without finishing it." };
-    });
-}
-
 export function applyStoredPlan(
     state: PlannerState,
     { plan, proposal }: MigrationPlanGetResponse,
@@ -302,33 +256,4 @@ export function applyStoredPlan(
             Object.entries(state.plannerRejectionIssues).filter(([name]) => isRejected(name)),
         ),
     };
-}
-
-/** A turn the agent already finished keeps its outcome: the plan is saved by then. */
-function failTurn(turn: PlannerReplyTurn, error: string, errorCode: string | null): PlannerReplyTurn {
-    if (turn.status === "done") {
-        return { ...turn, activity: [...turn.activity, { type: "lateError", message: error }] };
-    }
-
-    if (error === STOPPED_TURN_ERROR) {
-        return { ...turn, status: "stopped" };
-    }
-
-    return { ...turn, status: "failed", error, errorCode };
-}
-
-function toPlannerQuestion({ question, options, recommended }: OpenQuestion): PlannerQuestion {
-    const isRecommendationValid = recommended != null && recommended >= 0 && recommended < options.length;
-
-    return { question, options, recommended: isRecommendationValid ? recommended : null };
-}
-
-function updateReplyTurn(turns: PlannerTurn[], update: (turn: PlannerReplyTurn) => PlannerReplyTurn): PlannerTurn[] {
-    const last = turns.at(-1);
-
-    if (last?.kind !== "planner") {
-        return turns;
-    }
-
-    return [...turns.slice(0, -1), update(last)];
 }

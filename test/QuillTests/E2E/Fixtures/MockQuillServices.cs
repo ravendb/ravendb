@@ -45,11 +45,7 @@ public sealed class MockQuillServices : IAsyncDisposable
 
     // ---- /assistant/* — the bundled RavenDB's AI proxy hop, as Quill sees it ----
 
-    public string? LastAgentRequestBody { get; private set; }
-
     public string? LastChatbotRequestBody { get; private set; }
-
-    public (int Status, string Body) AgentResponse { get; set; } = (200, "{}");
 
     /// The Ongoing frames a Chatbot assist streams; the answer is their concatenation.
     public string[] ChatbotChunks { get; set; } = [];
@@ -75,9 +71,6 @@ public sealed class MockQuillServices : IAsyncDisposable
         string followUpQuestions = "[]",
         double usagePercentage = 1.5) =>
         $$$"""{"ConversationId":"{{{conversationId}}}","Status":"{{{status}}}","UsagePercentage":{{{usagePercentage}}},"Response":{"Answer":"","RelevantLinks":{{{relevantLinks}}},"FollowUpQuestions":{{{followUpQuestions}}}}}""";
-
-    /// Simulates slow LLM generation.
-    public TimeSpan AssistDelay { get; set; }
 
     /// When true, assist and check-consent answer 401 ConsentRequired until give-consent is called.
     public bool RequireConsentForAssist { get; set; }
@@ -204,15 +197,12 @@ public sealed class MockQuillServices : IAsyncDisposable
     /// Only the collection-shared instances need this; a per-test instance is disposed instead.
     public void Reset()
     {
-        LastAgentRequestBody = null;
         LastChatbotRequestBody = null;
-        AgentResponse = (200, "{}");
         ChatbotChunks = [];
         ChatbotResult = ChatbotResultBody();
         ChatbotFailure = null;
         ChatbotAbortsConnection = false;
         ChatbotErrorFrame = null;
-        AssistDelay = TimeSpan.Zero;
         RequireConsentForAssist = false;
         GiveConsentResponse = (200, "{\"Status\":\"Success\"}");
         CheckConsentResponse = null;
@@ -250,16 +240,8 @@ public sealed class MockQuillServices : IAsyncDisposable
                 return Results.BadRequest("Malformed JSON body.");
             }
 
-            if (AssistDelay > TimeSpan.Zero)
-                await Task.Delay(AssistDelay, ctx.RequestAborted);
-
             switch (operationType)
             {
-                case "CdcBasedAgentConfigSetup":
-                    LastAgentRequestBody = body;
-                    if (RequireConsentForAssist && _consentGiven == false)
-                        return Results.Content("{\"Status\":\"ConsentRequired\"}", "application/json", statusCode: 401);
-                    return Results.Content(AgentResponse.Body, "application/json", statusCode: AgentResponse.Status);
                 case "Chatbot":
                     LastChatbotRequestBody = body;
                     if (RequireConsentForAssist && _consentGiven == false)

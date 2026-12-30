@@ -364,6 +364,27 @@ public class ChannelLifecycleEndpointsTests(ITestOutputHelper output) : QuillTes
     }
 
     [RavenFact(RavenTestCategory.Quill)]
+    public async Task SetupTry_returns_400_for_token_limits_in_wrong_order()
+    {
+        await using var app = await NewAppAsync();
+
+        var resp = await Host.Client.PostAsJsonAsync(QuillRoutes.SetupTry(app.Slug),
+            new
+            {
+                prompt = "hi",
+                configuration = new
+                {
+                    name = "Draft", systemPrompt = "p", connectionStringName = "demo-llm",
+                    chatTrimming = new { tokens = new { maxTokensBeforeSummarization = 1000 } },
+                },
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        Assert.Contains("maxTokensAfterSummarization must be smaller than maxTokensBeforeSummarization",
+            await resp.Content.ReadAsStringAsync());
+    }
+
+    [RavenFact(RavenTestCategory.Quill)]
     public async Task SetupTry_returns_404_for_unknown_slug()
     {
         // raw: setup/try is a streaming endpoint — no typed happy wrapper to reuse

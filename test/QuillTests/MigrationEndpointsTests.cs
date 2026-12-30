@@ -10,6 +10,7 @@ using QuillTests.E2E.Fixtures;
 using Raven.Quill.AiHelper;
 using Raven.Quill.AiHelper.Migration;
 using Raven.Quill.Contracts;
+using Raven.Quill.Endpoints.Helpers;
 using Raven.Quill.Wizard;
 using Raven.Server.Documents.AI.AiAssistant.Handlers;
 using Tests.Infrastructure;
@@ -388,7 +389,7 @@ public class MigrationEndpointsTests(ITestOutputHelper output) : QuillTestBase(o
         var turn = host.Client.PostAsJsonAsync(QuillRoutes.MigrationAreaStart, new { slug = Slug, area = "Sales" });
         await planner.WaitForArrivalsAsync(1);
 
-        var stop = await host.Client.PostAsJsonAsync(QuillRoutes.MigrationStop, new { slug = Slug, agent = "Area", area = "Sales" });
+        var stop = await host.Client.PostAsJsonAsync(QuillRoutes.MigrationStop, new { slug = Slug, agent = "Area", name = "Sales" });
 
         Assert.Equal(HttpStatusCode.NoContent, stop.StatusCode);
         var frame = Assert.Single(await ReadFramesAsync(await turn.WaitAsync(TimeSpan.FromSeconds(30))));
@@ -397,9 +398,9 @@ public class MigrationEndpointsTests(ITestOutputHelper output) : QuillTestBase(o
 
     [RavenTheory(RavenTestCategory.Quill)]
     [InlineData("{\"slug\":\"" + Slug + "\",\"agent\":\"Area\"}")]
-    [InlineData("{\"slug\":\"" + Slug + "\",\"agent\":\"Proposal\",\"area\":\"Sales\"}")]
+    [InlineData("{\"slug\":\"" + Slug + "\",\"agent\":\"Proposal\",\"name\":\"Sales\"}")]
     [InlineData("{\"slug\":\"" + Slug + "\"}")]
-    [InlineData("{\"slug\":\"" + Slug + "\",\"agent\":2,\"area\":\"Sales\"}")]
+    [InlineData("{\"slug\":\"" + Slug + "\",\"agent\":3,\"name\":\"Sales\"}")]
     public async Task A_stop_without_a_known_agent_or_with_an_area_that_does_not_fit_it_is_400(string body)
     {
         await using var host = await NewMigrationHostAsync(StubPlannerHandler.Replying());
@@ -505,15 +506,23 @@ public class MigrationEndpointsTests(ITestOutputHelper output) : QuillTestBase(o
     }
 
     [RavenFact(RavenTestCategory.Quill)]
-    public async Task Connecting_to_a_different_source_forgets_the_plan()
+    public async Task Connecting_to_a_different_source_forgets_the_plan_and_keeps_the_ai_agent_plan_of_the_app()
     {
         await using var host = await NewMigrationHostAsync(StubPlannerHandler.Replying());
         await MigrationSamples.SeedDiscoveredSchemaAsync(host.Config, Slug, PlanId, selectedTables: [new SelectedSourceTable("orders", "public")]);
+        using (var session = host.Config.OpenAsyncSession())
+        {
+            await session.StoreAsync(new App { Slug = Slug, AiAgentPlanId = "ai-agent-planner/1", AiAgentAppliedVersions = new() { ["Client loans"] = 9 } }, AppLookup.DocumentIdFor(Slug));
+            await session.SaveChangesAsync();
+        }
 
         await host.SetupConnectAsync(new ConnectRequest("Npgsql", "invalid"));
 
         var state = await MigrationSamples.LoadStateAsync(host.Config, Slug);
         Assert.Null(state!.PlanId);
+        var app = await AppLookup.LoadAppAsync(host.Config, Slug, CancellationToken.None);
+        Assert.Equal("ai-agent-planner/1", app!.AiAgentPlanId);
+        Assert.Equal(9, app.AiAgentAppliedVersions!["Client loans"]);
         Assert.Null(state.PlanSelectedTables);
     }
 

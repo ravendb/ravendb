@@ -14,19 +14,14 @@ import {
     groupSaveIssues,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-edits";
 import {
-    createTurnId,
     isAreaAlreadyStartedError,
     isAreaNotStartedError,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-frames";
 import {
-    composeAnswersPrompt,
     composeBuildCollectionsPrompt,
-    composeContinuePrompt,
     composePlannerPrompt,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-prompts";
 import {
-    getChatPhase,
-    getLatestReply,
     getLatestUserTurn,
     isAreaStarted,
     isBuildTurn,
@@ -35,13 +30,20 @@ import {
     selectIsAnyChatWorking,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import type {
-    PlannerAnswer,
-    PlannerAnswersTurn,
     PlannerChatId,
     PlannerPrompt,
     PlannerPromptTurn,
-    PlannerTurnEnding,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import {
+    createTurnId,
+    getChatPhase,
+    getLatestReply,
+    receiveFrames,
+    toTurnEnding,
+    type PlannerAnswer,
+    type PlannerAnswersTurn,
+} from "@/pages/setup/planner/session/planner-turns";
+import { composeAnswersPrompt, composeContinuePrompt } from "@/pages/setup/planner/session/planner-prompts";
 
 type FrameStream = (slug: string, signal: AbortSignal) => AsyncGenerator<MigrationFrame>;
 
@@ -104,27 +106,6 @@ export function createPlannerSession({ getConnection, getSelectedTables }: Plann
             (activity) => activity.type === "conventions",
         ) ?? false;
 
-    /** Resolves to the error that broke the stream, or null once it ran to its end or a newer turn took over. */
-    const receiveFrames = async (
-        chatId: PlannerChatId,
-        controller: AbortController,
-        openStream: () => AsyncGenerator<MigrationFrame>,
-    ): Promise<unknown> => {
-        try {
-            for await (const frame of openStream()) {
-                if (!isCurrentTurn(chatId, controller)) {
-                    break;
-                }
-
-                getStore().receivePlannerFrame(chatId, frame);
-            }
-
-            return null;
-        } catch (error) {
-            return error;
-        }
-    };
-
     /** Resolves to the API error that refused the turn, if any. */
     const runTurn = async (
         chatId: PlannerChatId,
@@ -140,7 +121,11 @@ export function createPlannerSession({ getConnection, getSelectedTables }: Plann
         const controller = new AbortController();
         getStore().beginPlannerTurn({ chatId, userTurn, controller, isOpening });
 
-        const streamError = await receiveFrames(chatId, controller, () => stream(slug, controller.signal));
+        const streamError = await receiveFrames(
+            () => stream(slug, controller.signal),
+            () => isCurrentTurn(chatId, controller),
+            (frame) => getStore().receivePlannerFrame(chatId, frame),
+        );
 
         if (!isCurrentTurn(chatId, controller)) {
             return null;
@@ -416,12 +401,4 @@ export function createPlannerSession({ getConnection, getSelectedTables }: Plann
             }
         },
     };
-}
-
-function toTurnEnding(streamError: unknown, isAborted: boolean): PlannerTurnEnding {
-    if (streamError === null) {
-        return { error: null, isStopped: false };
-    }
-
-    return isAborted ? { error: null, isStopped: true } : { error: toError(streamError).message, isStopped: false };
 }

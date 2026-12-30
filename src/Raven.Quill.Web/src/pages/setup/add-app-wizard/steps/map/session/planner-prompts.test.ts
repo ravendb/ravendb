@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
     composeAddTablesPrompt,
-    composeAnswersPrompt,
     composeBuildCollectionsPrompt,
     composeFixCollectionPrompt,
     composePlannerPrompt,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-prompts";
+import { composeAnswersPrompt } from "@/pages/setup/planner/session/planner-prompts";
 
 describe("composePlannerPrompt", () => {
     it("sends a prompt without mentions as typed", () => {

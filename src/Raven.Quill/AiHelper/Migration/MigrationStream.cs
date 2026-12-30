@@ -3,13 +3,13 @@ using Raven.Quill.Endpoints.Helpers;
 
 namespace Raven.Quill.AiHelper.Migration;
 
-public sealed class MigrationStream(HttpContext context)
+public sealed class MigrationStream<TFrame>(HttpContext context)
 {
     public bool Started { get; private set; }
 
     public bool BrowserGone { get; private set; }
 
-    public async Task WriteAsync(MigrationFrame frame)
+    public async Task WriteAsync(TFrame frame)
     {
         if (BrowserGone)
             return;

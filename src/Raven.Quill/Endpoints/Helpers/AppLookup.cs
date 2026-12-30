@@ -1,4 +1,5 @@
 using Raven.Client.Documents;
+using Raven.Client.Documents.Session;
 using Raven.Quill.Wizard;
 using Raven.Client.Documents.Operations.CdcSink;
 using Raven.Client.Documents.Operations.OngoingTasks;
@@ -25,6 +26,12 @@ internal static class AppLookup
         session.Delete(DocumentIdFor(slug));
         session.Delete(WizardState.DocumentIdFor(slug));   // the app's in-progress wizard doc, if any
         await session.SaveChangesAsync(ct);
+    }
+
+    internal static void ForgetAiAgentPlan(IAsyncDocumentSession session, string slug)
+    {
+        session.Advanced.Patch<App, string?>(DocumentIdFor(slug), app => app.AiAgentPlanId, null);
+        session.Advanced.Patch<App, Dictionary<string, int>?>(DocumentIdFor(slug), app => app.AiAgentAppliedVersions, null);
     }
 
     // The app database is the source of truth: the wizard's state document is scratch space

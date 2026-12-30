@@ -1,30 +1,22 @@
 import { create } from "zustand";
-import type { AiAgentConfiguration } from "@/api/generated/server-api";
-
-// The agent configuration generated from a free-text prompt, kept with the prompt it was
-// generated from. Stored separately from `suggestions` (it is not one of the data-derived
-// cards) and reused as the provisioning base for "prompt" mode. The paired prompt lets the
-// wizard skip regenerating when the text is unchanged.
-export type PromptResult = {
-    prompt: string;
-    config: AiAgentConfiguration;
-};
+import type { AiAgentPlannerAppliedAgent } from "@/api/generated/server-api";
 
 export type CreatedAgent = {
     agentId: string;
     name: string;
 };
 
+/** The planner may build many agents; an agent configured by hand is one. */
+export type AgentMode = "planner" | "manual";
+
 export type CapabilityWizardState = {
-    // AI-suggested agent candidates returned by the suggest/agent endpoint. Held here (not in
-    // the form) because they are read-only source data the create/review steps select from.
-    suggestions: AiAgentConfiguration[];
-    setSuggestions: (suggestions: AiAgentConfiguration[]) => void;
-    // The latest agent generated from a custom prompt (see PromptResult).
-    promptResult: PromptResult | null;
-    setPromptResult: (result: PromptResult) => void;
-    createdAgent: CreatedAgent | null;
-    setCreatedAgent: (agent: CreatedAgent) => void;
+    agentMode: AgentMode;
+    setAgentMode: (mode: AgentMode) => void;
+    /** The agents this wizard run saved to the app, which the channels step connects. */
+    createdAgents: CreatedAgent[];
+    /** What Save agents did with each agent of the plan, failures included. Empty for an agent configured by hand. */
+    applyResults: AiAgentPlannerAppliedAgent[];
+    setSavedAgents: (createdAgents: CreatedAgent[], applyResults: AiAgentPlannerAppliedAgent[]) => void;
     hasEditedIdentifier: boolean;
     setHasEditedIdentifier: (hasEdited: boolean) => void;
     reset: () => void;
@@ -32,19 +24,18 @@ export type CapabilityWizardState = {
 
 const initialState: Pick<
     CapabilityWizardState,
-    "suggestions" | "promptResult" | "createdAgent" | "hasEditedIdentifier"
+    "agentMode" | "createdAgents" | "applyResults" | "hasEditedIdentifier"
 > = {
-    suggestions: [],
-    promptResult: null,
-    createdAgent: null,
+    agentMode: "planner",
+    createdAgents: [],
+    applyResults: [],
     hasEditedIdentifier: false,
 };
 
 export const useCapabilityWizardStore = create<CapabilityWizardState>((set) => ({
     ...initialState,
-    setSuggestions: (suggestions) => set({ suggestions }),
-    setPromptResult: (promptResult) => set({ promptResult }),
-    setCreatedAgent: (createdAgent) => set({ createdAgent }),
+    setAgentMode: (agentMode) => set({ agentMode }),
+    setSavedAgents: (createdAgents, applyResults) => set({ createdAgents, applyResults }),
     setHasEditedIdentifier: (hasEditedIdentifier) => set({ hasEditedIdentifier }),
     reset: () => set(initialState),
 }));

@@ -137,6 +137,7 @@ internal static class QuillRoutes
     public const string MigrationPlanDiscard = "/api/setup/migration/plan/discard";
     public const string MigrationStop = "/api/setup/migration/stop";
     public const string MigrationApply = "/api/setup/migration/apply";
+    public static string AiAgentPlanner(string slug, string call = "") => $"/api/apps/{slug}/ai-agent-planner{call}";
 
     // global (config-DB fan-out)
     public const string Usage = "/api/usage";
@@ -161,7 +162,6 @@ internal static class QuillRoutes
     public static string Agent(string slug, string agentId) => $"/api/apps/{slug}/agent/{agentId}";
     public static string SetupAgent(string slug) => $"/api/apps/{slug}/setup/agent";
     public static string EditAgent(string slug) => $"/api/apps/{slug}/agent";
-    public static string SuggestAgent(string slug) => $"/api/apps/{slug}/suggest/agent";
 
     public static string Channels(string slug) => $"/api/apps/{slug}/channels";
     public static string Channel(string slug, string channelId) => $"/api/apps/{slug}/channels/{channelId}";

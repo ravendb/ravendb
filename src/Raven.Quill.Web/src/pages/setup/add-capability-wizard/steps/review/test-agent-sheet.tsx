@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type Ref } from "react";
 import { Text } from "@/components/typography";
 import { type Control, useFieldArray, useForm, useFormContext, useWatch } from "react-hook-form";
 import { useParams } from "react-router";
@@ -33,19 +33,31 @@ import { isSendMessageKey } from "@/lib/form-utils";
 import AceEditor from "@/components/ace-editor/ace-editor";
 import { TestQueryToolCall } from "@/pages/setup/add-capability-wizard/steps/review/test-agent-tool-call";
 
-// Footer action for the wizard's Review step: opens a sheet to chat with the draft agent.
-// The button stays disabled until the draft has the minimum a test needs (name, system
-// prompt, and an AI provider connection).
+type AgentDraft = Pick<AgentFormData, "connection" | "review">;
+
+type TestAgentButtonProps = {
+    draft: AgentDraft;
+    isBusy: boolean;
+    size?: ComponentProps<typeof Button>["size"];
+    "aria-describedby"?: string;
+};
+
+// Footer action of the forms that edit an agent: tests the draft the form holds.
 export function ReviewTestAgentButton({ isBusy }: WizardFooterComponentProps) {
     const { control } = useFormContext<AgentFormData>();
-    const [name, systemPrompt, connectionStringName, actions] = useWatch({
-        control,
-        name: ["review.name", "review.systemPrompt", "connection.connectionStringName", "review.actions"],
-    });
-    const [isOpen, setIsOpen] = useState(false);
+    const [connection, review] = useWatch({ control, name: ["connection", "review"] });
 
-    const isReady = Boolean(name?.trim() && systemPrompt?.trim() && connectionStringName);
-    const hasActions = (actions?.length ?? 0) > 0;
+    return <TestAgentButton draft={{ connection, review }} isBusy={isBusy} />;
+}
+
+// Opens a sheet to chat with the draft agent. The button stays disabled until the draft has the
+// minimum a test needs (name, system prompt, and an AI provider connection).
+export function TestAgentButton({ draft, isBusy, size = "lg", "aria-describedby": describedBy }: TestAgentButtonProps) {
+    const [isOpen, setIsOpen] = useState(false);
+    const { name, systemPrompt, actions } = draft.review;
+
+    const isReady = Boolean(name.trim() && systemPrompt.trim() && draft.connection.connectionStringName);
+    const hasActions = actions.length > 0;
 
     return (
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
@@ -53,13 +65,14 @@ export function ReviewTestAgentButton({ isBusy }: WizardFooterComponentProps) {
                 <Button
                     type="button"
                     variant="outline"
-                    size="lg"
+                    size={size}
+                    aria-describedby={describedBy}
                     disabled={isBusy || !isReady}
                     title={
                         isReady ? undefined : "Add a name, system prompt, and AI provider connection before testing."
                     }
                 >
-                    <FlaskConical className="size-4" aria-hidden />
+                    <FlaskConical data-icon="inline-start" aria-hidden />
                     Test agent
                 </Button>
             </SheetTrigger>
@@ -75,7 +88,7 @@ export function ReviewTestAgentButton({ isBusy }: WizardFooterComponentProps) {
                             " Actions are excluded from test conversations — this agent is tested without them."}
                     </SheetDescription>
                 </SheetHeader>
-                <TestAgentPanel />
+                <TestAgentPanel draft={draft} />
             </SheetContent>
         </Sheet>
     );
@@ -142,9 +155,8 @@ const testFormSchema = z.object({
 
 type TestFormData = z.infer<typeof testFormSchema>;
 
-function TestAgentPanel() {
+function TestAgentPanel({ draft }: { draft: AgentDraft }) {
     const { slug = "" } = useParams();
-    const wizardForm = useFormContext<AgentFormData>();
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [isStreaming, setIsStreaming] = useState(false);
     const [areParametersCollapsed, setAreParametersCollapsed] = useState(false);
@@ -168,14 +180,9 @@ function TestAgentPanel() {
             NEWEST_PROMPT_TOP_GAP_IN_PX;
     }, [messages]);
 
-    // Re-read the draft's output shape live from the wizard form (it stays mounted behind the
-    // sheet), so the "Streamed field" options and the streaming preview track edits to the
-    // sample object / schema instead of a stale open-time snapshot.
-    const [sampleObject, outputSchema] = useWatch({
-        control: wizardForm.control,
-        name: ["review.sampleObject", "review.outputSchema"],
-    });
-    const answerShape = getOutputShape(sampleObject, outputSchema);
+    // Derived from the live draft, so the "Streamed field" options and the streaming preview track
+    // edits to the sample object / schema instead of a stale open-time snapshot.
+    const answerShape = getOutputShape(draft.review.sampleObject, draft.review.outputSchema);
     // Only string-typed fields can stream as text, so they alone populate the select.
     const streamFieldOptions = getStreamableFieldNames(answerShape);
 
@@ -193,7 +200,7 @@ function TestAgentPanel() {
             // The agent's declared parameters, ready for the operator to fill in values. RavenDB
             // requires every declared parameter value for a top-level conversation; policy only
             // controls parameter generation when this agent is used as a sub-agent.
-            parameters: wizardForm.getValues("review.parameters").map((parameter) => ({
+            parameters: draft.review.parameters.map((parameter) => ({
                 name: parameter.name,
                 value: "",
                 type: parameter.type,
@@ -225,13 +232,11 @@ function TestAgentPanel() {
             return;
         }
 
-        // Re-read the wizard form so the test always runs the latest draft. The streamed field
-        // fills into `answerShape` (derived above from the same live form values), so the live
-        // answer reads as a real JSON object while it streams in.
-        const wizardValues = wizardForm.getValues();
+        // The streamed field fills into `answerShape` (derived above from the same draft), so the
+        // live answer reads as a real JSON object while it streams in.
         // The draft test runs an unsaved configuration, so it has no action bindings to call and
         // would leave any action the model triggers unanswered. Test the agent without them.
-        const configuration = { ...buildAgentConfigurationPayload(wizardValues), actions: [] };
+        const configuration = { ...buildAgentConfigurationPayload(draft), actions: [] };
         const parameters = toParameterRecord(values.parameters);
         // An edit to the sample/schema may have dropped the selected field; fall back to the
         // first streamable one so the value sent matches the current options.
@@ -472,13 +477,14 @@ function TestParametersSection({
                         return (
                             <div key={field.id} className="grid gap-2 rounded-md border p-3">
                                 <div className="flex items-center justify-between gap-3">
-                                    <Text variant="label" as="span" className="truncate" title={field.name}>
+                                    <Text variant="label" as="span" className="min-w-0 truncate" title={field.name}>
                                         {field.name}
                                     </Text>
                                     <FormSwitch
                                         control={control}
                                         name={`parameters.${index}.isSendToModel`}
                                         label="Send to model"
+                                        className="w-auto shrink-0"
                                         disabled={disabled}
                                     />
                                 </div>

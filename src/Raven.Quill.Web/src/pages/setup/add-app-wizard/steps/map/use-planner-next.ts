@@ -3,13 +3,13 @@ import { useSetupWizardStore } from "@/pages/setup/add-app-wizard/app-wizard-sto
 import { isEditorMapping } from "@/pages/setup/add-app-wizard/steps/map/map-source-options";
 import { getPlannerNextState, type PlannerNextState } from "@/pages/setup/add-app-wizard/steps/map/planner-next";
 import {
-    getChatPhase,
     selectHasSession,
     selectIsAnyChatWorking,
     selectUnsavedCount,
 } from "@/pages/setup/add-app-wizard/steps/map/session/planner-state";
 import { countBuilt, isBuilt } from "@/pages/setup/add-app-wizard/steps/map/session/planner-plan";
 import { usePlan } from "@/pages/setup/add-app-wizard/steps/map/session/use-plan";
+import { getChatPhase } from "@/pages/setup/planner/session/planner-turns";
 
 export function usePlannerNext(): PlannerNextState {
     const consent = useAiConsent();

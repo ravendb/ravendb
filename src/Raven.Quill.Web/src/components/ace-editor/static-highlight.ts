@@ -8,6 +8,7 @@ import { Mode as KotlinMode } from "ace-builds/src-noconflict/mode-kotlin";
 import { Mode as PowershellMode } from "ace-builds/src-noconflict/mode-powershell";
 import { Mode as PythonMode } from "ace-builds/src-noconflict/mode-python";
 import { Mode as ShMode } from "ace-builds/src-noconflict/mode-sh";
+import { Mode as SqlMode } from "ace-builds/src-noconflict/mode-sql";
 import { Mode as SwiftMode } from "ace-builds/src-noconflict/mode-swift";
 import { Mode as VueMode } from "ace-builds/src-noconflict/mode-vue";
 import { Mode as YamlMode } from "ace-builds/src-noconflict/mode-yaml";
@@ -22,6 +23,7 @@ const MODES = {
     powershell: new PowershellMode(),
     python: new PythonMode(),
     sh: new ShMode(),
+    sql: new SqlMode(),
     swift: new SwiftMode(),
     vue: new VueMode(),
     yaml: new YamlMode(),

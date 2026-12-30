@@ -125,6 +125,22 @@
         background: color-mix(in oklch, var(--color-foreground) 20%, transparent);
         background-clip: padding-box;
     }
+
+    /* With custom scrollbars Chrome paints the corner, and the resize grip of a scrolling textarea, as a white box. */
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    ::-webkit-resizer {
+        background: linear-gradient(
+            135deg,
+            transparent 50%,
+            var(--color-muted-foreground) 50% 56%,
+            transparent 56% 72%,
+            var(--color-muted-foreground) 72% 78%,
+            transparent 78%
+        );
+    }
 }
 
 @layer components {

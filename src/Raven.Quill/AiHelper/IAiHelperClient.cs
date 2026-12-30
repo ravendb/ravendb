@@ -1,12 +1,7 @@
-using Raven.Client.Documents.Operations.CdcSink;
-
 namespace Raven.Quill.AiHelper;
 
 public interface IAiHelperClient
 {
-    Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct);
-
     /// <summary>Starts one AI assistant (chatbot) turn and hands back the upstream response for the
     /// caller to relay. The response is the caller's to dispose.</summary>
     Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct);

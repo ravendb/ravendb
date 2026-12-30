@@ -146,7 +146,7 @@ internal static class MigrationSamples
         return reader.ReadToEnd();
     }
 
-    public static string Sse(params MigrationFrame[] frames) =>
+    public static string Sse(params IMigrationFrame[] frames) =>
         ": keepalive\n\n" + string.Concat(frames.Select(f => $"data: {JsonSerializer.Serialize(f, WireOptions)}\n\n: keepalive\n\n"));
 
     public static DoneFrame Done(string conversationId = PlanId + "/proposal", string planId = PlanId) =>
@@ -179,7 +179,7 @@ public sealed class StubPlannerHandler(HttpStatusCode status, string body, strin
 
     public string LastBody { get; private set; } = string.Empty;
 
-    public static StubPlannerHandler Replying(params MigrationFrame[] frames) =>
+    public static StubPlannerHandler Replying(params IMigrationFrame[] frames) =>
         new(HttpStatusCode.OK, MigrationSamples.Sse(frames), "text/event-stream");
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -235,10 +235,6 @@ public sealed class GatedConsentClient : IAiHelperClient
     }
 
     public Task<AiHelperStatus> GiveConsentAsync(CancellationToken ct) => Task.FromResult(AiHelperStatus.Success);
-
-    public Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct) =>
-        throw new NotSupportedException();
 
     public Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct) =>
         throw new NotSupportedException();
@@ -309,10 +305,6 @@ public sealed class FakeConsentClient(AiHelperStatus consent) : IAiHelperClient
     public Task<AiHelperStatus> CheckConsentAsync(CancellationToken ct) => Task.FromResult(consent);
 
     public Task<AiHelperStatus> GiveConsentAsync(CancellationToken ct) => Task.FromResult(AiHelperStatus.Success);
-
-    public Task<SuggestAiAgentInternalResult> SuggestAiAgentAsync(
-        CdcSinkConfiguration cdcConfig, object? collectionsSample, string mode, string? prompt, CancellationToken ct) =>
-        throw new NotSupportedException();
 
     public Task<HttpResponseMessage> SendChatAsync(string message, string? conversationId, CancellationToken ct) =>
         throw new NotSupportedException();

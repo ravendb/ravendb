@@ -77,29 +77,29 @@ public static class WizardEndpoints
                 "that failed after the api created the plan, carries the plan id the api keeps the plan under. " +
                 "409 while a proposal turn or a manual save of the app runs.")
             .Accepts<MigrationProposalStartRequest>("application/json")
-            .Produces<MigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
+            .Produces<IMigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
         group.MapPost("/migration/proposal/ask", ProposalAskAsync)
             .WithName("setup.migrationProposalAsk")
             .WithDescription("One more turn with the proposal agent: a question, a re-proposal, or the conventions before the first area starts. 409 while a proposal turn or a manual save of the app runs.")
             .Accepts<MigrationProposalAskRequest>("application/json")
-            .Produces<MigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
+            .Produces<IMigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
         group.MapPost("/migration/area/start", AreaStartAsync)
             .WithName("setup.migrationAreaStart")
             .WithDescription(
                 "Opens an area for the first time: the area agent builds every collection the proposal gave it. " +
                 "Once per area; later opens read the cards from plan/get. The turn finishes even if the browser leaves. 409 while the area's turn or a manual save of the app runs.")
             .Accepts<MigrationAreaStartRequest>("application/json")
-            .Produces<MigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
+            .Produces<IMigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
         group.MapPost("/migration/area/ask", AreaAskAsync)
             .WithName("setup.migrationAreaAsk")
             .WithDescription("One more turn with an area's agent. The message names the collections it is about. 409 while the area's turn or a manual save of the app runs.")
             .Accepts<MigrationAreaAskRequest>("application/json")
-            .Produces<MigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
+            .Produces<IMigrationFrame>(StatusCodes.Status200OK, contentType: "application/x-ndjson");
         group.MapPost("/migration/stop", Stop)
             .WithName("setup.migrationStop")
             .WithDescription(
-                "Stops the running turn of the proposal or of one area, in the api too; its stream ends with an error " +
-                "frame and the area is free again. Leaving the page does not stop a turn. 204 also when none runs.")
+                "Stops the running turn of the proposal (agent Proposal), or of one area (agent Area, the area in name), in the api too; " +
+                "its stream ends with an error frame and the area is free again. Leaving the page does not stop a turn. 204 also when none runs.")
             .Accepts<MigrationStopRequest>("application/json")
             .Produces(StatusCodes.Status204NoContent)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
@@ -126,7 +126,7 @@ public static class WizardEndpoints
         group.MapPost("/migration/plan/discard", PlanDiscardAsync)
             .WithName("setup.migrationPlanDiscard")
             .WithDescription(
-                "Forgets the plan of an app, so a reloaded wizard starts the planner over instead of reopening it. " +
+                "Forgets the plan of an app and its AI Agent plan, so a reloaded wizard starts the planner over instead of reopening it. " +
                 "The mapping the app runs on stays. 204 also when the app has no plan.")
             .Accepts<MigrationPlanDiscardRequest>("application/json")
             .Produces(StatusCodes.Status204NoContent)
@@ -149,6 +149,7 @@ public static class WizardEndpoints
             .WithName("setup.provision")
             .WithDescription("Creates the app. Updating one that already exists under the same slug requires " +
                              "updateExisting, so a new app cannot silently take over a live one. " +
+                             "An update forgets the app's AI Agent plan, which was made from the previous mapping. " +
                              "The slug (also the app's database name, used in public embed URLs) derives " +
                              "from appName unless an explicit slug is supplied; either is normalized to " +
                              "lowercase ASCII alphanumerics with hyphens. A slug already taken, or whose " +
@@ -523,28 +524,28 @@ public static class WizardEndpoints
 
     private static async Task ProposalStartAsync(MigrationProposalStartRequest body, MigrationService service, HttpContext ctx, CancellationToken ct)
     {
-        var stream = new MigrationStream(ctx);
+        var stream = new MigrationStream<IMigrationFrame>(ctx);
         var refusal = await service.ProposalStartAsync(body, stream, ct);
         await RefuseAsync(ctx, stream, refusal);
     }
 
     private static async Task ProposalAskAsync(MigrationProposalAskRequest body, MigrationService service, HttpContext ctx, CancellationToken ct)
     {
-        var stream = new MigrationStream(ctx);
+        var stream = new MigrationStream<IMigrationFrame>(ctx);
         var refusal = await service.ProposalAskAsync(body, stream, ct);
         await RefuseAsync(ctx, stream, refusal);
     }
 
     private static async Task AreaStartAsync(MigrationAreaStartRequest body, MigrationService service, HttpContext ctx, CancellationToken ct)
     {
-        var stream = new MigrationStream(ctx);
+        var stream = new MigrationStream<IMigrationFrame>(ctx);
         var refusal = await service.AreaStartAsync(body, stream, ct);
         await RefuseAsync(ctx, stream, refusal);
     }
 
     private static async Task AreaAskAsync(MigrationAreaAskRequest body, MigrationService service, HttpContext ctx, CancellationToken ct)
     {
-        var stream = new MigrationStream(ctx);
+        var stream = new MigrationStream<IMigrationFrame>(ctx);
         var refusal = await service.AreaAskAsync(body, stream, ct);
         await RefuseAsync(ctx, stream, refusal);
     }
@@ -552,7 +553,7 @@ public static class WizardEndpoints
     private static IResult Stop(MigrationStopRequest body, MigrationService service) =>
         service.Stop(body) is { } refusal ? Refused(refusal) : Results.NoContent();
 
-    private static async Task RefuseAsync(HttpContext ctx, MigrationStream stream, MigrationService.Refusal? refusal)
+    internal static async Task RefuseAsync<TFrame>(HttpContext ctx, MigrationStream<TFrame> stream, MigrationService.Refusal? refusal)
     {
         if (refusal is null || stream.Started)
             return;
@@ -580,10 +581,11 @@ public static class WizardEndpoints
     private static async Task<IResult> PlanDiscardAsync(MigrationPlanDiscardRequest body, MigrationService service, CancellationToken ct) =>
         await service.PlanDiscardAsync(body, ct) is { } refusal ? Refused(refusal) : Results.NoContent();
 
-    private static IResult Refused(MigrationService.Refusal refusal) =>
+    internal static IResult Refused(MigrationService.Refusal refusal) =>
         Results.Json(new ApiErrorResponse(refusal.Message), statusCode: refusal.Status switch
         {
             null when refusal.IsConflict => StatusCodes.Status409Conflict,
+            null when refusal.IsNotFound => StatusCodes.Status404NotFound,
             null => StatusCodes.Status400BadRequest,
             var status when status.Value.ServiceAnswered() => StatusCodes.Status401Unauthorized,
             _ => StatusCodes.Status502BadGateway
@@ -755,6 +757,7 @@ public static class WizardEndpoints
         {
             session.Advanced.Patch<WizardState, Dictionary<string, int>?>(
                 WizardState.DocumentIdFor(slug), wizard => wizard.AppliedPlanVersions, state.LastMapPlanVersions);
+            AppLookup.ForgetAiAgentPlan(session, slug);
             await session.SaveChangesAsync(ct);
         }
 

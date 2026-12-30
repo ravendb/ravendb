@@ -16,8 +16,9 @@ import {
     PlannerWorkingActivity,
     WarningIcon,
     WorkingIcon,
-} from "@/pages/setup/add-app-wizard/steps/map/chat/planner-activity-parts";
+} from "@/pages/setup/planner/chat/planner-activity-parts";
 import type { PlannerActivity, PlannerReplyTurn } from "@/pages/setup/add-app-wizard/steps/map/session/planner-types";
+import { usePlannerActions } from "@/pages/setup/add-app-wizard/steps/map/use-planner-actions";
 
 const MAX_UNFOLDED_ROWS = 8;
 
@@ -66,6 +67,12 @@ export function PlannerActivityCard({
 }
 
 function ActivityRow({ activity }: { activity: PlannerActivity }) {
+    const { openCollectionByName } = usePlannerActions();
+    const collectionLink = (collection: string) => ({
+        label: collection,
+        onClick: () => openCollectionByName(collection),
+    });
+
     switch (activity.type) {
         case "conventions":
             return (
@@ -87,7 +94,7 @@ function ActivityRow({ activity }: { activity: PlannerActivity }) {
             return (
                 <ActivityRowLayout
                     icon={activity.warningCount > 0 ? <WarningIcon /> : <DoneIcon />}
-                    collection={activity.collection}
+                    link={collectionLink(activity.collection)}
                 >
                     {activity.warningCount > 0 ? `${verb} with ${formatCount(activity.warningCount, "warning")}` : verb}
                 </ActivityRowLayout>
@@ -96,7 +103,7 @@ function ActivityRow({ activity }: { activity: PlannerActivity }) {
 
         case "rejected":
             return (
-                <ActivityRowLayout icon={<FailedIcon />} collection={activity.collection}>
+                <ActivityRowLayout icon={<FailedIcon />} link={collectionLink(activity.collection)}>
                     {activity.isChange ? "change rejected with" : "failed with"}{" "}
                     {formatCount(activity.errorCount, "error")}
                 </ActivityRowLayout>
@@ -104,7 +111,7 @@ function ActivityRow({ activity }: { activity: PlannerActivity }) {
 
         case "transientError":
             return (
-                <ActivityRowLayout icon={<WarningIcon />} collection={activity.collection}>
+                <ActivityRowLayout icon={<WarningIcon />} link={collectionLink(activity.collection)}>
                     retrying after {formatCount(activity.errors.length, "error")}
                 </ActivityRowLayout>
             );

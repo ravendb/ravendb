@@ -2,8 +2,8 @@ import { Heading, Text } from "@/components/typography";
 import { formatCount } from "@/lib/format";
 import { AreaCollectionCard } from "@/pages/setup/add-app-wizard/steps/map/area/area-collection-card";
 import { AreaSwitcher } from "@/pages/setup/add-app-wizard/steps/map/area/area-switcher";
-import { BuildButton } from "@/pages/setup/add-app-wizard/steps/map/plan/build-button";
-import { PlannerBreadcrumb } from "@/pages/setup/add-app-wizard/steps/map/planner-breadcrumb";
+import { PlannerBuildButton } from "@/pages/setup/planner/planner-build-button";
+import { PlannerBreadcrumb } from "@/pages/setup/planner/planner-breadcrumb";
 import {
     EditsDisabledNote,
     PlannerUnsavedChanges,
@@ -31,7 +31,7 @@ export function AreaView({ plan, area }: { plan: Plan; area: PlanArea }) {
                 </Text>
                 {canBuild && (
                     <span className="ml-auto">
-                        <BuildButton
+                        <PlannerBuildButton
                             label={getBuildLabel(area)}
                             blockReason={buildBlockReason}
                             isPrimary

@@ -1,6 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ServerApi } from "@/api/generated/server-api";
-import { recordFetchStartedAt } from "@/lib/query-fetch-start";
 import { MS_IN } from "@/lib/time";
 
 const baseKey = "apps";
@@ -38,30 +37,6 @@ export function createAppsQueries(api: ServerApi["apps"]) {
                 // Data sync fails on its own schedule, often seconds after the view watching it
                 // opened, so a single fetch would leave the operator reading a stale zero.
                 refetchInterval: CDC_ERRORS_POLL_INTERVAL_MS,
-            }),
-        suggestAgentFromData: (slug: string) =>
-            queryOptions({
-                queryKey: [baseKey, "suggestAgentFromData", slug],
-                queryFn: async ({ queryKey }) => {
-                    recordFetchStartedAt(queryKey);
-
-                    // Suggestions are an optional aid — the wizard works without them — so
-                    // failures degrade to an empty list instead of blocking navigation. A missing
-                    // AI consent is reported alongside them so the step can name it instead of
-                    // blaming the operator's data.
-                    const result = await api
-                        .suggestAgent(slug, { mode: "from-data", intentPrompt: null })
-                        .catch(() => null);
-
-                    return {
-                        configurations: result?.status === "Success" ? result.configurations : [],
-                        failureStatus: result == null || result.status === "Success" ? null : result.status,
-                    };
-                },
-                // A non-empty suggestion is an expensive AI call: never refetch it behind the
-                // wizard. An empty one (failure or no candidates) stays stale so the next
-                // fetch retries.
-                staleTime: (query) => (query.state.data?.configurations.length ? Infinity : 0),
             }),
         aiConnectionStringsList: (slug: string) =>
             queryOptions({
