@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -201,7 +202,7 @@ public sealed class PrefetchRing : IDisposable
     }
 
     // runs on the ring's submitter thread; the context is the ring's GCHandle
-    [UnmanagedCallersOnly]
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void OnReadsDone(void* context, uint* groups, int count)
     {
         var slots = ((PrefetchRing)GCHandle.FromIntPtr((nint)context).Target)?._slots;
