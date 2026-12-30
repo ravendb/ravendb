@@ -206,8 +206,10 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
     {
         var writePaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var database = await GetDocumentDatabaseInstanceForAsync(store, options.DatabaseMode, id);
-        database.ForTestingPurposesOnly().BeforeExecutingClusterTransactions = () =>
+        var testing = database.ForTestingPurposesOnly();
+        testing.BeforeExecutingClusterTransactions = () =>
         {
+            testing.BeforeExecutingClusterTransactions = null;
             writePaused.TrySetResult();
             allowDocumentWrite.Wait(TimeSpan.FromSeconds(60));
         };

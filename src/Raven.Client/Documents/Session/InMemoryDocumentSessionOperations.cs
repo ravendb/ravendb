@@ -2500,7 +2500,7 @@ more responsive application.
             if (exception.ConcurrencyViolations == null)
                 return;
 
-            long index = exception.ConcurrencyViolations.Select(violation => violation.Actual).Prepend(0).Max();
+            var index = exception.ConcurrencyViolations.Select(violation => violation.Actual).Prepend(0).Max();
 
             if (index == 0)
                 return;
