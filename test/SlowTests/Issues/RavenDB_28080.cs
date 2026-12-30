@@ -894,6 +894,78 @@ namespace SlowTests.Issues
             }
         }
 
+        [RavenTheory(RavenTestCategory.Indexes)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task RenameThatCannotReopenTheStorageIsRetried(bool directoryIsMoved)
+        {
+            using DocumentStore store = GetDocumentStore(new Options { RunInMemory = false });
+            await StoreUsersAsync(store, 10);
+            await new UsersByName().ExecuteAsync(store);
+            Indexes.WaitForIndexing(store);
+
+            DocumentDatabase database = await GetDatabase(store.Database);
+            string oldDirectory = database.Configuration.Indexing.StoragePath.Combine(nameof(UsersByName)).FullPath;
+            string newDirectory = database.Configuration.Indexing.StoragePath.Combine("Users_ByName").FullPath;
+            string marker = Path.Combine(oldDirectory, "disable.marker");
+
+            Index index = database.IndexStore.GetIndex(nameof(UsersByName));
+            int attempts = 0;
+            bool release = false;
+            database.IndexStore.ForTestingPurposesOnly().BeforeIndexRename = _ =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    // the marker blocks the open of the storage, and moves with the directory
+                    File.WriteAllText(marker, string.Empty);
+                    if (directoryIsMoved == false)
+                        File.WriteAllText(newDirectory, "blocks the directory move");
+                }
+                else if (Volatile.Read(ref release))
+                {
+                    if (directoryIsMoved == false)
+                        File.Delete(newDirectory);
+                    File.Delete(directoryIsMoved ? Path.Combine(newDirectory, "disable.marker") : marker);
+                }
+            };
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation(nameof(UsersByName), "Users/ByName"));
+
+            // the third attempt starts after two failures
+            Assert.True(await WaitForValueAsync(() => Volatile.Read(ref attempts) >= 3, true, timeout: 60_000));
+
+            // the storage of the index is closed, and this does not fail the requests for the whole database
+            await store.Maintenance.SendAsync(new GetStatisticsOperation());
+            await store.Maintenance.SendAsync(new GetDetailedStatisticsOperation());
+            await store.Maintenance.SendAsync(new GetIndexesStatisticsOperation());
+            await store.Maintenance.SendAsync(new GetIndexesOperation(0, 10));
+            await store.Maintenance.SendAsync(new GetIndexingStatusOperation());
+            HttpClient client = store.GetRequestExecutor().HttpClient;
+            foreach (string path in new[] { "studio/footer/stats", "indexes/progress", "indexes/staleness?name=UsersByName", "debug/storage/report" })
+            {
+                using HttpResponseMessage response = await client.GetAsync($"{store.Urls[0]}/databases/{store.Database}/{path}");
+                Assert.True(response.IsSuccessStatusCode, $"{path}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            }
+            Assert.True((await GetRecordAsync(store)).RollingIndexes.ContainsKey("Users/ByName"), "The rename was reported as done");
+
+            Volatile.Write(ref release, true);
+            await WaitForRenameToCompleteAsync(store, "Users/ByName");
+
+            Assert.Same(index, database.IndexStore.GetIndex("Users/ByName"));
+            Assert.Equal(IndexRunningStatus.Running, index.Status);
+            Assert.Null(database.IndexStore.GetIndex(nameof(UsersByName)));
+            Assert.False(Directory.Exists(oldDirectory));
+
+            // the index still works, and indexes new documents
+            await StoreUsersAsync(store, 10);
+            Indexes.WaitForIndexing(store);
+            using (IAsyncDocumentSession session = store.OpenAsyncSession())
+            {
+                List<User> users = await session.Query<User>("Users/ByName").Where(x => x.Name == "user/3").ToListAsync();
+                Assert.NotEmpty(users);
+            }
+        }
+
         [RavenFact(RavenTestCategory.Indexes)]
         public async Task QueryThatWaitsForTheIndexGetsItsResultsWhenTheIndexIsRenamed()
         {
