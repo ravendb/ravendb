@@ -44,11 +44,14 @@ public partial class CoraxQueryBuilder
         public readonly bool IsVectorSingleClause;
         public readonly QueryTimeScope QueryTime;
         public readonly QueryTimingsScope QueryTimings;
+        public readonly int? FreshRandomSeed;
+        public bool TermScanLimitedByTake;
 
         internal Parameters(IndexSearcher searcher, ByteStringContext allocator, TransactionOperationContext serverContext, DocumentsOperationContext documentsContext,
             IndexQueryServerSide query, Index index, BlittableJsonReaderObject queryParameters, QueryBuilderFactories factories, IndexFieldsMapping indexFieldsMapping,
-            FieldsToFetch fieldsToFetch, Dictionary<string, CoraxHighlightingTermIndex> highlightingTerms, int take, bool deduplicationDisabled, IndexReadOperationBase indexReadOperation = null, List<string> buildSteps = null, QueryTimeScope queryTime = null, QueryTimingsScope queryTimings = null, CancellationToken token = default, bool allowImplicitScoreOrdering = true)
+            FieldsToFetch fieldsToFetch, Dictionary<string, CoraxHighlightingTermIndex> highlightingTerms, int take, bool deduplicationDisabled, IndexReadOperationBase indexReadOperation = null, List<string> buildSteps = null, QueryTimeScope queryTime = null, QueryTimingsScope queryTimings = null, CancellationToken token = default, bool allowImplicitScoreOrdering = true, int? freshRandomSeed = null)
         {
+            FreshRandomSeed = freshRandomSeed;
             QueryTime = queryTime;
             QueryTimings = queryTimings;
             IndexSearcher = searcher;
