@@ -21,6 +21,9 @@ namespace Sparrow.Json
 
         private static readonly PerCoreContainer<GlobalPoolItem> GlobalCache;
 
+        // Keep ordinary property buffers for reuse, but keep pooled arrays below the large object heap threshold.
+        internal const int MaxRetainedPropertyBufferBytes = 64 * Global.Constants.Size.Kilobyte;
+
         static AbstractBlittableJsonDocumentBuilder()
         {
             // PERF: Utilizing PerCoreContainer to manage GlobalPoolItem instances.
@@ -47,6 +50,8 @@ namespace Sparrow.Json
 
         public virtual void Dispose()
         {
+            // Return() runs for every object, so wait until all siblings have had a chance to reuse the buffer.
+            _propertiesCache.TrimForPooling();
             GlobalCache.TryPush(_cacheItem);
 
             // PERF: Efficiently clearing the continuation stack by using WeakClear,
@@ -177,6 +182,16 @@ namespace Sparrow.Json
                 n.Clear();
                 _cache.Add(n);
                 n = null;
+            }
+
+            internal void TrimForPooling()
+            {
+                for (int i = 0; i < _cache.Count; i++)
+                {
+                    var list = _cache[i];
+                    if (list.Capacity > MaxRetainedPropertyBufferBytes / Unsafe.SizeOf<T>())
+                        list.Capacity = 0;
+                }
             }
         }
 
