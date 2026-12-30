@@ -51,7 +51,10 @@ public abstract class OpenAiBaseSettings : AbstractAiSettings, IAiSettings
 
 
     /// <summary>
-    /// The number of dimensions that the model should use.
+    /// The number of dimensions that the model should use. When set, the provider must answer with vectors of exactly
+    /// this length: a vector of any other length is refused, and the embeddings task, the vector search and the
+    /// connection test fail with an error. Leave it unset to use the model default. Once an embeddings task uses the
+    /// connection string, this value can no longer be changed: the task has to be deleted and created again.
     /// </summary>
     public int? Dimensions { get; set; }
 

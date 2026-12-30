@@ -19,7 +19,7 @@ public static class AiHelper
         var kernelBuilder = Kernel.CreateBuilder();
         kernelBuilder.Configure(connectionString, withLogging: false);
         var kernel = kernelBuilder.Build();
-        return WithDimensionsCheck(kernel.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(), connectionString);
+        return WithLengthCheck(kernel.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(), connectionString);
     }
 
     [Experimental("SKEXP0001")]
@@ -27,7 +27,7 @@ public static class AiHelper
     {
         var (service, logger) = CreateAiServicesForTest<IEmbeddingGenerator<string, Embedding<float>>,EmbeddingsGenerationConfiguration>(configuration);
 
-        return (WithDimensionsCheck(service, configuration.Connection), logger);
+        return (WithLengthCheck(service, configuration.Connection), logger);
     }
 
     private static (TService, InMemoryLoggerProvider) CreateAiServicesForTest<TService, TConfig>(TConfig configuration)
@@ -44,22 +44,17 @@ public static class AiHelper
         return (llmService, logger);
     }
 
-    private static IEmbeddingGenerator<string, Embedding<float>> WithDimensionsCheck(
+    private static IEmbeddingGenerator<string, Embedding<float>> WithLengthCheck(
         IEmbeddingGenerator<string, Embedding<float>> service, AiConnectionString connectionString)
     {
-        var requested = GetRequestedDimensions(connectionString);
+        // OllamaSettings inherits Dimensions without ever being given one, so it must not be wrapped; it cannot be,
+        // because OllamaSettings.ValidateFields rejects the field and the connection string is validated first.
+        if (connectionString.GetActiveProviderInstance() is not OpenAiBaseSettings { Dimensions: > 0 } settings)
+            return service;
 
-        return requested.HasValue
-            ? new EmbeddingDimensionsVerifier(service, requested.Value)
-            : service;
+        // Azure routes the request by the deployment, not by Model, so name the one that answered.
+        string model = settings is AzureOpenAiSettings azure ? azure.DeploymentName : settings.Model;
+
+        return new EmbeddingLengthVerifier(service, model, settings.Dimensions.Value);
     }
-
-    // Only the providers that are given a `dimensions` argument can disagree about the length.
-    private static int? GetRequestedDimensions(AiConnectionString connectionString) => connectionString?.GetActiveProvider() switch
-    {
-        AiConnectorType.OpenAi => connectionString.OpenAiSettings?.Dimensions,
-        AiConnectorType.AzureOpenAi => connectionString.AzureOpenAiSettings?.Dimensions,
-        AiConnectorType.Google => connectionString.GoogleSettings?.Dimensions,
-        _ => null
-    };
 }
