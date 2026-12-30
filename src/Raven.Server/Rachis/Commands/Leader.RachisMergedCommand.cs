@@ -157,6 +157,13 @@ namespace Raven.Server.Rachis
                     };
                     _leader._entries[index] = state;
                     context.Transaction.InnerTransaction.LowLevelTransaction.AfterCommitWhenNewTransactionsPrevented += AfterCommit;
+
+                    if (_leader._running.IsRaised() == false)
+                    {
+                        // the leader is disposed on another thread, and it goes over the entries only once.
+                        // If it did that before we added ours, nobody else will complete it
+                        tcs.TrySetException(new NotLeadingException(_leaderDisposedMessage));
+                    }
                 }
 
                 _tcs.TrySetResult(state.TaskCompletionSource.Task);

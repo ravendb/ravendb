@@ -1597,7 +1597,7 @@ namespace Raven.Client.Http
 #endif
 
                         builder.Append("The certificate ").Append(Certificate.FriendlyName)
-                            .Append(" contains no private key. Constructing the certificate with the 'X509KeyStorageFlags").Append(flagName).Append("' flag may solve this problem. ");
+                            .Append(" contains no private key. Constructing the certificate with the 'X509KeyStorageFlags.").Append(flagName).Append("' flag may solve this problem. ");
                     }
                     builder.Append("Method: ").Append(request.Method).Append(", Request: ").AppendLine(request.RequestUri.ToString()).Append(msg);
                     throw new AuthorizationException(builder.ToString());
