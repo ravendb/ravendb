@@ -872,6 +872,8 @@ namespace Raven.Client
                 public const string DocumentChangeVector = null;
 
                 public const string DestinationDocumentChangeVector = null;
+
+                public const string ChangeVectorBeforeRevision = null;
             }
         }
 
