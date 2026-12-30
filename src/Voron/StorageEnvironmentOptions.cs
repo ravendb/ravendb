@@ -633,7 +633,7 @@ namespace Voron
                 public WriteAheadJournal Journal;
                 public int StalledMs;
 
-                [UnmanagedCallersOnly]
+                [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
                 public static int JournalZeroingPacing(void* state)
                 {
                     var pacing = (JournalZeroingPacingState)GCHandle.FromIntPtr((IntPtr)state).Target!;

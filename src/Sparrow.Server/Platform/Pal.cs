@@ -5,7 +5,7 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Sparrow.Platform;
 using Sparrow.Utils;
-using unsafe ReadsDoneCallback = delegate* unmanaged<void*, uint*, int, void>;
+using unsafe ReadsDoneCallback = delegate* unmanaged[Cdecl]<void*, uint*, int, void>;
 
 namespace Sparrow.Server.Platform
 {
@@ -123,7 +123,7 @@ namespace Sparrow.Server.Platform
             public long PagesDeferredHot; 
         }
 
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern PalFlags.ErrnoSpecialCodes rvn_get_error_meaning(Int32 error);
 
@@ -172,7 +172,7 @@ namespace Sparrow.Server.Platform
             out Int32 errorCode);
             
         /// <summary>Starts reading the range into the page cache; returns 1 when queued, 0 when dropped. Never blocks.</summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern Int32 rvn_pager_prefetch(
             void* handle, Int64 offset, Int64 length);
@@ -194,7 +194,7 @@ namespace Sparrow.Server.Platform
         /// The largest WILLNEED request the data file's device reads whole, and the file's ticket on its prefetch ring (-1 when
         /// not registered).
         /// </summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern PalFlags.FailCodes rvn_pager_get_prefetch_info(
             void* handle, out PalDefinitions.PagerPrefetchInfo info);
@@ -203,7 +203,7 @@ namespace Sparrow.Server.Platform
         /// Reads the 8 KB pages at the offsets and passes group to the ring's callback when done. Returns 1 when queued, 0 when
         /// dropped for lack of room (no callback). Never waits.
         /// </summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern Int32 rvn_prefetch_ring_read_pages(
             void* ring, Int64 ticket, Int64* offsets, Int32 count, UInt32 group);
@@ -218,11 +218,11 @@ namespace Sparrow.Server.Platform
             void* ring, out Int32 errorCode);
 
         /// <summary>For tests: the ring's next <paramref name="count"/> submits fail with <paramref name="error"/> (an errno); transient errors for <paramref name="giveUpMs"/> fail the ring.</summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern PalFlags.FailCodes rvn_prefetch_ring_fail_submits(void* ring, Int32 count, Int32 error, Int32 giveUpMs);
 
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         [SuppressGCTransition]
         public static extern PalFlags.FailCodes rvn_prefetch_ring_stats(
             void* ring, out PrefetchRingStats stats);
@@ -496,7 +496,7 @@ namespace Sparrow.Server.Platform
         private static extern PalFlags.FailCodes rvn_move_file_durable(byte* src, byte* dst, out Int32 errorCode);
 
         public static PalFlags.FailCodes rvn_create_zeroed_file(string path, long size,
-            delegate* unmanaged<void*, int> pacing, void* pacingState,
+            delegate* unmanaged[Cdecl]<void*, int> pacing, void* pacingState,
             out Int64 zeroedBytes, out Int32 errorCode)
         {
             using var convertPath = new Converter(path);
@@ -505,7 +505,7 @@ namespace Sparrow.Server.Platform
 
         [DllImport(LIBRVNPAL, SetLastError = true)]
         private static extern PalFlags.FailCodes rvn_create_zeroed_file(byte* path, Int64 size,
-            delegate* unmanaged<void*, int> pacing, void* pacingState,
+            delegate* unmanaged[Cdecl]<void*, int> pacing, void* pacingState,
             out Int64 zeroedBytes, out Int32 errorCode);
 
 
