@@ -1,4 +1,4 @@
-import { tablesSchema } from "@/pages/setup/add-app-wizard/app-wizard-validation";
+import { createExternalConnectionSchema, tablesSchema } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -38,6 +38,34 @@ function parseIssues(tables: FormTable[]) {
 
     return result.success ? [] : result.error.issues.map((issue) => ({ ...issue, path: issue.path.join(".") }));
 }
+
+describe("createExternalConnectionSchema", () => {
+    const connection = {
+        appName: "Shop",
+        slug: "shop",
+        mode: "fields" as const,
+        fields: {
+            host: "db",
+            port: 1521,
+            database: "",
+            username: "C##RAVEN_CDC",
+            password: "secret",
+            ssl: "default" as const,
+        },
+        connectionString: "",
+    };
+
+    function fieldIssues(provider: "Npgsql" | "OracleClient") {
+        const result = createExternalConnectionSchema().safeParse({ ...connection, provider });
+
+        return result.success ? [] : result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    }
+
+    it("asks Oracle for a service name instead of a database name", () => {
+        expect(fieldIssues("OracleClient")).toEqual(["fields.database: Service name is required"]);
+        expect(fieldIssues("Npgsql")).toEqual(["fields.database: Database name is required"]);
+    });
+});
 
 describe("tablesSchema enabled tables", () => {
     it("rejects a mapping with every root table disabled", () => {

@@ -12,6 +12,8 @@ internal static class SqlConnectionStringValidation
         ["MySqlConnector.MySqlConnectorFactory"] = "MySqlConnector.MySqlConnectorFactory",
         ["MySqlConnectorFactory"] = "MySqlConnector.MySqlConnectorFactory",
         ["Npgsql"] = "Npgsql",
+        ["Oracle.ManagedDataAccess.Client"] = "Oracle.ManagedDataAccess.Client",
+        ["OracleClient"] = "Oracle.ManagedDataAccess.Client",
         ["SqlClient"] = "Microsoft.Data.SqlClient",
         ["System.Data.SqlClient"] = "System.Data.SqlClient",
     };
@@ -21,6 +23,7 @@ internal static class SqlConnectionStringValidation
         SqlProvider.Npgsql,
         SqlProvider.SqlClient,
         SqlProvider.MySqlConnectorFactory,
+        SqlProvider.OracleClient,
     ];
 
     public static bool TryNormalizeCdcProvider(string provider, out string factoryName, out ApiErrorResponse error)

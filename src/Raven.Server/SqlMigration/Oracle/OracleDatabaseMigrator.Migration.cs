@@ -2,8 +2,11 @@
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Oracle.ManagedDataAccess.Client;
+using Raven.Server.Documents.CdcSink;
 using Raven.Server.SqlMigration.Model;
 using Raven.Server.SqlMigration.Schema;
 using Sparrow.Json.Parsing;
@@ -19,17 +22,12 @@ namespace Raven.Server.SqlMigration.Oracle
         }
 
         /// <summary>
-        /// Oracle uses <c>:pN</c> parameter placeholders, but the shared
-        /// <see cref="GenericDatabaseMigrator.BuildSelectByPrimaryKeyQuery"/> emits <c>@pN</c>.
-        /// FetchRowsAsync was added for the CDC sink's preview endpoint, which already rejects
-        /// Oracle at the handler level (<c>CdcSinkSchemaDiscovery.IsSupportedFactoryName</c>).
-        /// Throw immediately here as a defensive guard so a future caller can't silently
-        /// produce SQL that Oracle cannot bind. If FetchRowsAsync ever needs to run on Oracle,
-        /// override <c>BuildSelectByPrimaryKeyQuery</c> / <c>BuildLimitedSelectQuery</c> with
-        /// Oracle-native syntax (<c>:pN</c> placeholders and <c>FETCH NEXT n ROWS ONLY</c>)
-        /// before removing this override.
+        /// Rows for the CDC Sink's mapping preview, read as the initial load reads them so the preview shows what it stores.
+        /// The shared reader does not work on Oracle. Its SQL uses <c>LIMIT</c> and <c>@pN</c>, it types the keys from
+        /// <see cref="FindSchema"/>, which sees only the tables the login owns, and <c>GetValues</c> throws on a NUMBER of
+        /// more than 28 digits.
         /// </summary>
-        public override Task<MigratorRowFetchResult> FetchRowsAsync(
+        public override async Task<MigratorRowFetchResult> FetchRowsAsync(
             string tableSchema,
             string tableName,
             IReadOnlyList<string> primaryKeyColumns,
@@ -38,14 +36,128 @@ namespace Raven.Server.SqlMigration.Oracle
             int maxRows,
             CancellationToken ct)
         {
-            throw new NotSupportedException(
-                "FetchRowsAsync is not supported on Oracle. " +
-                "The shared row-fetch builder uses @pN parameter placeholders and dialect-specific " +
-                "row-limit syntax that Oracle does not accept. The CDC sink (the only production " +
-                "caller) already rejects Oracle at the handler level; if you need to enable this " +
-                "for Oracle, override BuildSelectByPrimaryKeyQuery / BuildLimitedSelectQuery to use " +
-                "Oracle-native syntax first.");
+            if (maxRows < 1)
+                throw new ArgumentOutOfRangeException(nameof(maxRows), $"{nameof(maxRows)} must be >= 1.");
+
+            if (mode == RowFetchMode.ByPrimaryKey)
+            {
+                if (primaryKeyColumns == null || primaryKeyColumns.Count == 0)
+                    throw new ArgumentException("Cannot fetch by primary key when the target table has no primary key columns configured.", nameof(primaryKeyColumns));
+                if (primaryKeyValues == null || primaryKeyValues.Count != primaryKeyColumns.Count)
+                    throw new ArgumentException($"Expected {primaryKeyColumns.Count} primary-key value(s), got {primaryKeyValues?.Count ?? 0}.", nameof(primaryKeyValues));
+            }
+
+            await using var connection = (OracleConnection)OpenConnection();
+
+            // Same session time zone as the initial load, so TIMESTAMP WITH LOCAL TIME ZONE comes back in UTC.
+            await using (var session = connection.CreateCommand())
+            {
+                session.CommandText = "ALTER SESSION SET TIME_ZONE = 'UTC'";
+                await session.ExecuteNonQueryAsync(ct);
+            }
+
+            await using var cmd = connection.CreateCommand();
+            cmd.BindByName = true;
+
+            var table = QuoteTableForRowFetch(tableSchema, tableName);
+            switch (mode)
+            {
+                case RowFetchMode.First:
+                    var orderBy = new StringBuilder();
+                    if (primaryKeyColumns != null)
+                    {
+                        foreach (var column in primaryKeyColumns)
+                            orderBy.Append(orderBy.Length == 0 ? " ORDER BY " : ", ").Append(QuoteColumnForRowFetch(column));
+                    }
+
+                    cmd.CommandText = BuildLimitedSelectQuery(table, whereClause: string.Empty, orderBy.ToString(), maxRows);
+                    break;
+
+                case RowFetchMode.ByPrimaryKey:
+                    var columnTypes = await ReadTableColumnTypesAsync(connection, tableSchema, tableName, ct);
+                    var where = new StringBuilder();
+                    for (int i = 0; i < primaryKeyColumns.Count; i++)
+                    {
+                        cmd.Parameters.Add(new OracleParameter($"p{i}", ReadKeyValue(primaryKeyValues[i], primaryKeyColumns[i], columnTypes, tableSchema, tableName)));
+                        if (i > 0)
+                            where.Append(" AND ");
+                        where.Append(QuoteColumnForRowFetch(primaryKeyColumns[i])).Append(" = :p").Append(i);
+                    }
+
+                    // Capped as well, in case the configured key columns do not make a row unique.
+                    cmd.CommandText = BuildLimitedSelectQuery(table, where.ToString(), orderByClause: string.Empty, maxRows);
+                    break;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown row-fetch mode.");
+            }
+
+            await using var reader = (OracleDataReader)await cmd.ExecuteReaderAsync(ct);
+
+            var columnNames = new string[reader.FieldCount];
+            for (int i = 0; i < reader.FieldCount; i++)
+                columnNames[i] = reader.GetName(i);
+
+            var rows = new List<object[]>();
+            var unreadableColumns = new Dictionary<string, string>();
+            while (await reader.ReadAsync(ct))
+            {
+                var values = new object[reader.FieldCount];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    try
+                    {
+                        values[i] = reader.IsDBNull(i) ? null : OracleCdcSinkProcess.ReadValue(reader, i);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        // The initial load does not read a column the mapping leaves out, so it can copy a table with such a value.
+                        unreadableColumns[columnNames[i]] = e.Message;
+                    }
+                }
+                rows.Add(values);
+            }
+
+            return new MigratorRowFetchResult { ColumnNames = columnNames, Rows = rows, UnreadableColumns = unreadableColumns };
         }
+
+        private static async Task<Dictionary<string, string>> ReadTableColumnTypesAsync(OracleConnection connection, string tableSchema, string tableName, CancellationToken ct)
+        {
+            var types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var column in await OracleSchemaQueries.FetchTableColumnsAsync(connection, tableSchema, tableName, ct))
+                types[column.Name] = column.DataType;
+
+            if (types.Count == 0)
+                throw new InvalidOperationException($"Table '{tableSchema}.{tableName}' was not found in the source database.");
+
+            return types;
+        }
+
+        /// <summary>
+        /// A key value the user typed, read as the initial load reads its saved paging key. <c>ValueAsObject</c> gives everything
+        /// but numbers as text, which Oracle does not accept for a DATE or TIMESTAMP key.
+        /// </summary>
+        private static object ReadKeyValue(string value, string column, Dictionary<string, string> columnTypes, string tableSchema, string tableName)
+        {
+            if (columnTypes.TryGetValue(column, out var dataType) == false)
+                throw new InvalidOperationException($"Primary key column '{column}' was not found in the schema of table '{tableSchema}.{tableName}'.");
+
+            try
+            {
+                return OracleCdcSinkProcess.ParseKeyParameter(value, dataType);
+            }
+            catch (Exception e) when (e is FormatException or OverflowException)
+            {
+                throw new InvalidOperationException($"Primary key value '{value}' for column '{column}' of table '{tableSchema}.{tableName}' is not a valid {dataType}.", e);
+            }
+        }
+
+        // The preview quotes names exactly as they are stored. The SQL import's QuoteTable and QuoteColumn leave them raw.
+        protected override string QuoteTableForRowFetch(string schema, string tableName) => $"{QuoteColumnForRowFetch(schema)}.{QuoteColumnForRowFetch(tableName)}";
+
+        protected override string QuoteColumnForRowFetch(string columnName) => RowFetchCommandBuilder.QuoteIdentifier(columnName);
+
+        private static readonly OracleCommandBuilder RowFetchCommandBuilder = new OracleCommandBuilder();
 
         protected override string QuoteColumn(string columnName)
         {

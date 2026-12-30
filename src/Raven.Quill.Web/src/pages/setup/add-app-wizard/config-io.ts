@@ -7,6 +7,7 @@ import type {
 } from "@/api/generated/server-api";
 import { type AppFormData, providerSchema, tablesSchema } from "@/pages/setup/add-app-wizard/app-wizard-validation";
 import { type Provider, resolveConnectionString } from "@/pages/setup/add-app-wizard/connection-string";
+import { isDiscoveringEverySchemaByDefault } from "@/pages/setup/add-app-wizard/discover-utils";
 import { resolveProviderFromSourceType } from "@/pages/setup/add-app-wizard/steps/connect/connect-source-options";
 import { mapFormTablesToDto, mapDtoTablesToForm } from "@/pages/setup/add-app-wizard/steps/map-tables/map-tables-dto";
 
@@ -168,8 +169,15 @@ export function collectSourceTableRefs(tables: CdcSinkTableConfig[]): SourceTabl
     return [...refs.values()];
 }
 
-/** Distinct non-default schemas referenced by the config, used to scope discovery on import. */
-export function collectConfigSchemas(tables: CdcSinkTableConfig[]): string[] {
+/**
+ * The schemas to discover a stored config's tables from. Oracle reads every schema the user can read without a
+ * list, as it did when the app was made; the other sources need each schema the config uses.
+ */
+export function collectConfigSchemas(provider: Provider, tables: CdcSinkTableConfig[]): string[] {
+    if (isDiscoveringEverySchemaByDefault(provider)) {
+        return [];
+    }
+
     return [
         ...new Set(
             collectSourceTableRefs(tables)

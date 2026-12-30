@@ -1048,6 +1048,13 @@ public abstract class CdcSinkProcess : IDisposable, ILowMemoryHandler, IAsyncDis
     protected abstract Task BindKeysetParameters(DbCommand cmd, CdcSinkConfiguration.TableInfo tableInfo, List<string> keyColumns, string[] lastKeys, CancellationToken ct);
 
     /// <summary>
+    /// Turns a page's last keyset key into the text the next page starts after, which is also saved so an interrupted
+    /// initial load resumes there. <see cref="BindKeysetParameters"/> parses it back, so a provider overrides this when
+    /// ToString() loses part of the value.
+    /// </summary>
+    protected virtual string InitialLoadKeyToText(object value) => value?.ToString() ?? "";
+
+    /// <summary>
     /// Converts a single column value from the initial load DbDataReader to a
     /// normalized CLR type for the document processor pipeline. Receives the source
     /// table identity so providers can consult their own per-column metadata
@@ -1175,7 +1182,7 @@ public abstract class CdcSinkProcess : IDisposable, ILowMemoryHandler, IAsyncDis
                 for (int i = 0; i < keyColumns.Count; i++)
                 {
                     var idx = CdcSinkTableProcessor.FindColumnIndex(sourceColumns, keyColumns[i]);
-                    newLastKeys[i] = lastValues[idx]?.ToString() ?? "";
+                    newLastKeys[i] = InitialLoadKeyToText(lastValues[idx]);
                 }
                 break;
             }

@@ -32,6 +32,7 @@ export type SetupWizardState = PlannerState &
         discoverResult: DiscoverResponse | null;
         discoverSchemas: string[];
         setDiscoverResult: (result: DiscoverResponse, discoverSchemas: string[]) => void;
+        clearDiscoverSchemas: () => void;
         /** Slug of the app being edited; null while a new app is being created. */
         editedAppSlug: string | null;
         hasEditedSlug: boolean;
@@ -144,6 +145,8 @@ export const useSetupWizardStore = create<SetupWizardState>((set, get, store) =>
             discoverResult: result,
             discoverSchemas,
         }),
+    // Without the connect key, the next connect discovers again, also when the connection is back to the old one.
+    clearDiscoverSchemas: () => set({ discoverSchemas: [], connectKey: null }),
     // The app's schemas are seeded too - discovery only covers the default one otherwise, and
     // tables it misses cannot be verified.
     startEditingApp: (slug, discoverSchemas, initialSelectedTables) =>

@@ -34,7 +34,8 @@ namespace Raven.Server.Documents.CdcSink.Test
             string[] sourceColumnNames,
             List<object[]> rows,
             TestCdcSinkOperation operation,
-            string defaultSchema)
+            string defaultSchema,
+            Dictionary<string, string> unreadableColumns = null)
         {
             var result = new TestCdcSinkMappingResult();
 
@@ -73,6 +74,9 @@ namespace Raven.Server.Documents.CdcSink.Test
                 result.Errors.Add($"Source column layout doesn't match the configured columns: {e.Message}");
                 return result;
             }
+
+            if (unreadableColumns is { Count: > 0 } && ReportUnreadableColumns(processor, sourceColumnNames, unreadableColumns, result) == false)
+                return result;
 
             var isDelete = operation == TestCdcSinkOperation.Delete;
             var ignoreDeletes = isDelete && (targetTable.OnDelete?.IgnoreDeletes ?? false);
@@ -142,6 +146,29 @@ namespace Raven.Server.Documents.CdcSink.Test
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// A column the driver could not read is an error when the task would read it too, and otherwise only a warning. False
+        /// when there is an error.
+        /// </summary>
+        private static bool ReportUnreadableColumns(CdcSinkTableProcessor processor, string[] sourceColumnNames,
+            Dictionary<string, string> unreadableColumns, TestCdcSinkMappingResult result)
+        {
+            var used = CdcSinkTableProcessor.FindColumnsTheProcessorsRead([processor], sourceColumnNames, out var hasPatchScript);
+            for (var i = 0; i < sourceColumnNames.Length; i++)
+            {
+                var column = sourceColumnNames[i];
+                if (unreadableColumns.TryGetValue(column, out var reason) == false)
+                    continue;
+
+                if (used[i] || hasPatchScript)
+                    result.Errors.Add($"Column '{column}' cannot be read from the source database: {reason}");
+                else
+                    result.Warnings.Add($"Column '{column}' is shown as null because its value cannot be read ({reason}). This mapping does not use it.");
+            }
+
+            return result.Errors.Count == 0;
         }
 
         private static bool HasScriptForKey(CdcSinkConfiguration configuration, CdcSinkTableConfig targetTable, bool isDelete)

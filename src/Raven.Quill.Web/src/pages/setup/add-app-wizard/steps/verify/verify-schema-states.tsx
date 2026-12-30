@@ -24,13 +24,16 @@ export function DiscoverLoadingSkeleton() {
     );
 }
 
-export function NoTablesFound({ schemas, onCustomizeSchemas }: { schemas: string[]; onCustomizeSchemas: () => void }) {
-    const scopeLabel =
-        schemas.length === 0
-            ? "the default schema"
-            : schemas.length === 1
-              ? `the "${schemas[0]}" schema`
-              : `schemas: ${schemas.join(", ")}`;
+export function NoTablesFound({
+    schemas,
+    isEverySchemaByDefault,
+    onCustomizeSchemas,
+}: {
+    schemas: string[];
+    isEverySchemaByDefault: boolean;
+    onCustomizeSchemas: () => void;
+}) {
+    const isReadingEverySchema = schemas.length === 0 && isEverySchemaByDefault;
 
     return (
         <div className="flex flex-col items-center justify-center gap-4 rounded-lg border py-16">
@@ -38,9 +41,13 @@ export function NoTablesFound({ schemas, onCustomizeSchemas }: { schemas: string
                 <CircleSlash2Icon className="size-5 text-muted-foreground" aria-hidden="true" />
             </div>
             <div className="text-center">
-                <Text variant="label">We didn&apos;t find any tables in {scopeLabel}</Text>
+                <Text variant="label">
+                    We didn&apos;t find any tables in {describeDiscoveryScope(schemas, isEverySchemaByDefault)}
+                </Text>
                 <Text variant="caption" className="mt-1">
-                    Add other schemas to widen the table discovery scope.
+                    {isReadingEverySchema
+                        ? "The user sees only the tables it was granted access to."
+                        : "Add other schemas to widen the table discovery scope."}
                 </Text>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={onCustomizeSchemas}>
@@ -49,6 +56,18 @@ export function NoTablesFound({ schemas, onCustomizeSchemas }: { schemas: string
             </Button>
         </div>
     );
+}
+
+function describeDiscoveryScope(schemas: string[], isEverySchemaByDefault: boolean): string {
+    if (schemas.length === 1) {
+        return `the "${schemas[0]}" schema`;
+    }
+
+    if (schemas.length > 1) {
+        return `schemas: ${schemas.join(", ")}`;
+    }
+
+    return isEverySchemaByDefault ? "any schema the user can read" : "the default schema";
 }
 
 export function MessageList({

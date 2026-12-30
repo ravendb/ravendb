@@ -39,6 +39,17 @@ public class DashboardAppsEndpointTests(ITestOutputHelper output, QuillCollectio
         Assert.Equal("PostgreSQL", appResp.Source.Type);
     }
 
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task DashboardApps_names_an_Oracle_source()
+    {
+        await using var app = await NewAppAsync(provider: "Oracle.ManagedDataAccess.Client",
+            sourceConnectionString: "Data Source=localhost:1/NOSUCH;User Id=quill;Password=invalid");
+
+        var appResp = (await Host.GetDashboardAppsAsync()).Single(a => a.Slug == app.Slug);
+
+        Assert.Equal("Oracle", appResp.Source.Type);
+    }
+
     /// The test source is unreachable, so every app here is genuinely failing to sync; the row used to
     /// report it as running because the status never consulted the sink's error store.
     [RavenFact(RavenTestCategory.Quill)]

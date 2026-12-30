@@ -853,12 +853,12 @@ namespace SlowTests.Server.Documents.CdcSink
         [RavenFact(RavenTestCategory.Sinks)]
         public async Task ClientOperation_UnsupportedProvider_RejectedBeforeAnySqlIsRun()
         {
-            // DatabaseDriverDispatcher accepts Oracle (SQL Migration supports it), but the CDC
+            // DatabaseDriverDispatcher accepts System.Data.SqlClient (SQL Migration supports it), but the CDC
             // sink does not. The /verify and /schema endpoints already gate on the narrower
             // CDC-supported provider list; ensure /test does the same so an admin can't preview
             // a CDC config the rest of the subsystem will refuse to run. Driver isn't actually
             // loaded — the early gate fires before any SQL connection is attempted, so no
-            // Oracle infrastructure is required for this test.
+            // SQL Server infrastructure is required for this test.
             using var store = GetDocumentStore();
 
             var table = new CdcSinkTableConfig
@@ -882,7 +882,7 @@ namespace SlowTests.Server.Documents.CdcSink
                 },
                 Connection = new SqlConnectionString
                 {
-                    FactoryName = "Oracle.ManagedDataAccess.Client",
+                    FactoryName = "System.Data.SqlClient",
                     ConnectionString = "Data Source=irrelevant;User Id=x;Password=y;",
                 },
                 SourceTableSchema = "dbo",
@@ -896,7 +896,7 @@ namespace SlowTests.Server.Documents.CdcSink
 
             Assert.Empty(result.Results);
             var error = Assert.Single(result.Errors);
-            Assert.Contains("Oracle.ManagedDataAccess.Client", error);
+            Assert.Contains("System.Data.SqlClient", error);
             Assert.Contains("does not support provider", error);
         }
 

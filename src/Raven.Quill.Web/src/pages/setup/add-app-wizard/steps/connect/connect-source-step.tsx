@@ -84,7 +84,7 @@ export function ConnectSourceStep({ isBusy }: WizardBodyComponentProps) {
             />
             <Field data-invalid={invalid}>
                 <FieldLabel>Source database type</FieldLabel>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {PROVIDER_OPTIONS.map((option) => {
                         const isSelected = option.value === value;
 

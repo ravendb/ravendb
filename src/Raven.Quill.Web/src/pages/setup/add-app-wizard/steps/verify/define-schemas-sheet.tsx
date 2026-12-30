@@ -20,6 +20,8 @@ type DefineSchemasSheetProps = {
     isOpen: boolean;
     onOpenChange: (isOpen: boolean) => void;
     initialSchemas: string[];
+    /** Oracle discovers every schema the user can read when no schema is listed. */
+    isEverySchemaByDefault: boolean;
     isDiscovering: boolean;
     /** Persists the schemas and re-runs discovery. Closing the sheet on success is the caller's job. */
     onSave: (schemas: string[]) => Promise<void>;
@@ -29,6 +31,7 @@ export function DefineSchemasSheet({
     isOpen,
     onOpenChange,
     initialSchemas,
+    isEverySchemaByDefault,
     isDiscovering,
     onSave,
 }: DefineSchemasSheetProps) {
@@ -36,7 +39,12 @@ export function DefineSchemasSheet({
         <GuardedSheet open={isOpen} onOpenChange={onOpenChange}>
             <SheetContent side="right">
                 {/* Rendered only while open, so the draft form resets on each open. */}
-                <DefineSchemasSheetBody initialSchemas={initialSchemas} isDiscovering={isDiscovering} onSave={onSave} />
+                <DefineSchemasSheetBody
+                    initialSchemas={initialSchemas}
+                    isEverySchemaByDefault={isEverySchemaByDefault}
+                    isDiscovering={isDiscovering}
+                    onSave={onSave}
+                />
             </SheetContent>
         </GuardedSheet>
     );
@@ -48,6 +56,7 @@ type DefineSchemasFormData = {
 
 function DefineSchemasSheetBody({
     initialSchemas,
+    isEverySchemaByDefault,
     isDiscovering,
     onSave,
 }: Omit<DefineSchemasSheetProps, "isOpen" | "onOpenChange">) {
@@ -65,8 +74,9 @@ function DefineSchemasSheetBody({
             <SheetHeader>
                 <SheetTitle>Define schemas</SheetTitle>
                 <SheetDescription>
-                    Tables are discovered from the default schema of the configured connection. Add one or more schemas
-                    to discover tables from those schemas instead.
+                    {isEverySchemaByDefault
+                        ? "Tables are discovered from every schema the user can read. Add one or more schemas to discover tables from those schemas only."
+                        : "Tables are discovered from the default schema of the configured connection. Add one or more schemas to discover tables from those schemas instead."}
                 </SheetDescription>
             </SheetHeader>
             <div className="flex-1 overflow-y-auto px-4">
@@ -77,8 +87,12 @@ function DefineSchemasSheetBody({
                     defaultValue={{ value: "" }}
                     label="Schemas"
                     addButtonLabel="Add schema"
-                    placeholder="e.g. public"
-                    emptyLabel="No schemas — the connection's default schema is used."
+                    placeholder={isEverySchemaByDefault ? "e.g. HR" : "e.g. public"}
+                    emptyLabel={
+                        isEverySchemaByDefault
+                            ? "No schemas, so every schema the user can read is used."
+                            : "No schemas — the connection's default schema is used."
+                    }
                 />
             </div>
             <SheetFooter>

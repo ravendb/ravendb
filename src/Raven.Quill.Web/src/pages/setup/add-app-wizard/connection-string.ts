@@ -28,10 +28,14 @@ export const DEFAULT_PORT_BY_PROVIDER: Record<Provider, number> = {
     Npgsql: 5432,
     SqlClient: 1433,
     MySqlConnectorFactory: 3306,
+    OracleClient: 1521,
 };
 
+/** Oracle puts the host, port and service into one Data Source value, so it has no keyword per detail. */
+type KeywordProvider = Exclude<Provider, "OracleClient">;
+
 const KEYWORDS_BY_PROVIDER: Record<
-    Provider,
+    KeywordProvider,
     { host: string; port: string | null; database: string; username: string; password: string }
 > = {
     Npgsql: { host: "Host", port: "Port", database: "Database", username: "Username", password: "Password" },
@@ -45,7 +49,7 @@ const KEYWORDS_BY_PROVIDER: Record<
     },
 };
 
-const SSL_BY_PROVIDER: Record<Provider, { keyword: string; require: string; disable: string }> = {
+const SSL_BY_PROVIDER: Record<KeywordProvider, { keyword: string; require: string; disable: string }> = {
     Npgsql: { keyword: "SSL Mode", require: "Require", disable: "Disable" },
     SqlClient: { keyword: "Encrypt", require: "True", disable: "False" },
     MySqlConnectorFactory: { keyword: "SslMode", require: "Required", disable: "None" },
@@ -55,6 +59,10 @@ export function buildConnectionString(provider: Provider | "", values: Connectio
     // No provider chosen yet - there is no dialect to build a string in.
     if (provider === "") {
         return "";
+    }
+
+    if (provider === "OracleClient") {
+        return buildOracleConnectionString(values);
     }
 
     const keywords = KEYWORDS_BY_PROVIDER[provider];
@@ -93,6 +101,52 @@ export function buildConnectionString(provider: Provider | "", values: Connectio
     return pairs.join(";");
 }
 
+function buildOracleConnectionString(values: ConnectionValues): string {
+    const pairs: string[] = [];
+
+    for (const [keyword, value] of [
+        ["Data Source", buildOracleDataSource(values.host.trim(), values.port, values.database.trim())],
+        ["User Id", values.username.trim()],
+        ["Password", values.password],
+    ]) {
+        if (value !== "") {
+            pairs.push(`${keyword}=${escapeOracleValue(value)}`);
+        }
+    }
+
+    return pairs.join(";");
+}
+
+/**
+ * ODP.NET rejects a single-quoted value (ORA-50007) and cannot escape a double quote inside a double-quoted
+ * one. A value already in double quotes is an Oracle quoted name, such as the case-sensitive user "Scott",
+ * and goes in as it is.
+ */
+function escapeOracleValue(value: string): string {
+    return isDoubleQuoted(value) ? value : escapeValue(value, '"');
+}
+
+function isDoubleQuoted(value: string): boolean {
+    return /^"[^"]+"$/.test(value);
+}
+
+/** Oracle's Easy Connect address: host[:port][/service]. */
+function buildOracleDataSource(host: string, port: number | null, serviceName: string): string {
+    if (host === "") {
+        return "";
+    }
+
+    const addressHost = toOracleAddressHost(host);
+    const address = port === null ? addressHost : `${addressHost}:${port}`;
+
+    return serviceName === "" ? address : `${address}/${serviceName}`;
+}
+
+/** Easy Connect needs an IPv6 address in square brackets, or it reads the address's last part as the port. */
+function toOracleAddressHost(host: string): string {
+    return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+}
+
 export function resolveConnectionString(
     connection: Pick<ExternalConnection, "provider" | "mode" | "fields" | "connectionString">,
 ): string {
@@ -101,12 +155,12 @@ export function resolveConnectionString(
         : buildConnectionString(connection.provider, connection.fields);
 }
 
-function escapeValue(value: string): string {
+function escapeValue(value: string, quote: "'" | '"' = "'"): string {
     if (value !== "" && !/[;'"=\r\n]/.test(value) && value === value.trim()) {
         return value;
     }
 
-    return `'${value.replaceAll("'", "''")}'`;
+    return `${quote}${value.replaceAll(quote, quote + quote)}${quote}`;
 }
 
 const FIELD_BY_KEYWORD: Record<string, keyof ConnectionValues> = {
@@ -131,6 +185,11 @@ const FIELD_BY_KEYWORD: Record<string, keyof ConnectionValues> = {
     encrypt: "ssl",
 };
 
+// Only host[:port][/service], the forms the details build, with an IPv6 host in square brackets. Anything else,
+// such as a TNS descriptor or a tcps:// address, stays in the raw editor.
+const ORACLE_EASY_CONNECT_PATTERN =
+    /^(?:\[(?<ipv6Host>[\w.%-]*:[\w.:%-]*)\]|(?<host>[\w.-]+))(?::(?<port>\d+))?(?:\/(?<service>[\w.$#-]+))?$/;
+
 const DISABLE_SSL_VALUES = new Set(["disable", "disabled", "none", "false", "0", "no"]);
 
 // "prefer"/"preferred" are what Npgsql/MySqlConnector do anyway when the keyword is absent.
@@ -154,22 +213,32 @@ export type ConnectionSeed = Pick<ExternalConnection, "mode" | "fields" | "conne
 
 /**
  * Fills the connection inputs from a stored string. The details fields only when they build that exact
- * string: the server keeps what it discovered and planned for that string alone, and a connect with any
- * other one drops it.
+ * string and hold every required detail: the server keeps what it discovered and planned for that string
+ * alone, and a connect with any other one drops it. A missing port, for example, would have to be typed in,
+ * which changes the string.
  */
 export function buildConnectionSeed(provider: Provider, connectionString: string): ConnectionSeed {
-    const { values: fields } = parseConnectionString(connectionString);
+    const { values: fields } = parseConnectionString(provider, connectionString);
 
     if (connectionString === "") {
         return { mode: "fields", fields: { ...fields, port: DEFAULT_PORT_BY_PROVIDER[provider] }, connectionString };
     }
 
-    const isRebuiltExactly = buildConnectionString(provider, fields) === connectionString;
+    const canShowInDetails = hasRequiredDetails(fields) && buildConnectionString(provider, fields) === connectionString;
 
-    return { mode: isRebuiltExactly ? "fields" : "raw", fields, connectionString };
+    return { mode: canShowInDetails ? "fields" : "raw", fields, connectionString };
 }
 
-export function parseConnectionString(connectionString: string): ParsedConnectionString {
+function hasRequiredDetails(values: ConnectionValues): boolean {
+    return (
+        values.host.trim() !== "" &&
+        values.port !== null &&
+        values.database.trim() !== "" &&
+        values.username.trim() !== ""
+    );
+}
+
+export function parseConnectionString(provider: Provider | "", connectionString: string): ParsedConnectionString {
     const values: ConnectionValues = {
         host: "",
         port: null,
@@ -180,6 +249,7 @@ export function parseConnectionString(connectionString: string): ParsedConnectio
     };
     const droppedKeywords: string[] = [];
     let hasRecognizedKeywords = false;
+    const readKeyword = provider === "OracleClient" ? readOracleKeyword : readStandardKeyword;
 
     for (const segment of splitSegments(connectionString)) {
         const separatorIndex = segment.indexOf("=");
@@ -190,30 +260,73 @@ export function parseConnectionString(connectionString: string): ParsedConnectio
         }
 
         const keyword = segment.slice(0, separatorIndex).trim();
-        const value = unquote(segment.slice(separatorIndex + 1).trim());
-        const field = FIELD_BY_KEYWORD[keyword.toLowerCase()];
+        const rawValue = segment.slice(separatorIndex + 1).trim();
+        const readValues = readKeyword(keyword, unquote(rawValue), rawValue);
 
-        if (!field) {
+        if (!readValues) {
             droppedKeywords.push(keyword);
             continue;
         }
 
+        Object.assign(values, readValues);
         hasRecognizedKeywords = true;
-
-        if (field === "port") {
-            values.port = parsePort(value);
-        } else if (field === "ssl") {
-            values.ssl = toSslMode(value);
-        } else if (field === "host") {
-            const { host, port } = splitHostAndPort(value);
-            values.host = host;
-            values.port = port ?? values.port;
-        } else {
-            values[field] = value;
-        }
     }
 
     return { values, droppedKeywords, hasRecognizedKeywords };
+}
+
+function readStandardKeyword(keyword: string, value: string): Partial<ConnectionValues> | null {
+    const field: keyof ConnectionValues | undefined = FIELD_BY_KEYWORD[keyword.toLowerCase()];
+
+    switch (field) {
+        case undefined:
+            return null;
+        case "port":
+            return { port: parsePort(value) };
+        case "ssl":
+            return { ssl: toSslMode(value) };
+        case "host": {
+            // A host without a port keeps a port that an earlier Port keyword set.
+            const { host, port } = splitHostAndPort(value);
+            return port === null ? { host } : { host, port };
+        }
+        case "database":
+            return { database: value };
+        case "username":
+            return { username: value };
+        case "password":
+            return { password: value };
+    }
+}
+
+// ODP.NET has no keyword for the host, port or service: they are all inside the Data Source address. Double
+// quotes around the user are part of its name: they make Oracle match it case-sensitively.
+function readOracleKeyword(keyword: string, value: string, rawValue: string): Partial<ConnectionValues> | null {
+    switch (keyword.toLowerCase()) {
+        case "data source":
+            return parseOracleDataSource(value);
+        case "user id":
+            return { username: isDoubleQuoted(rawValue) ? rawValue : value };
+        case "password":
+            return { password: value };
+        default:
+            return null;
+    }
+}
+
+function parseOracleDataSource(value: string): Pick<ConnectionValues, "host" | "port" | "database"> | null {
+    const groups = ORACLE_EASY_CONNECT_PATTERN.exec(value.trim())?.groups;
+
+    // A bare name is as likely a TNS alias as a host.
+    if (!groups || (groups.port === undefined && groups.service === undefined)) {
+        return null;
+    }
+
+    return {
+        host: groups.ipv6Host ?? groups.host,
+        port: groups.port === undefined ? null : Number(groups.port),
+        database: groups.service ?? "",
+    };
 }
 
 function splitHostAndPort(value: string): { host: string; port: number | null } {

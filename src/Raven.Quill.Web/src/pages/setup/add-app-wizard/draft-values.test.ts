@@ -38,6 +38,17 @@ describe("buildDraftSeed", () => {
         expect(resumedDraft.storeState.connectKey).toBeNull();
     });
 
+    it("resumes an Oracle connection in the details", () => {
+        const connectionString = "Data Source=db.example.com:1521/ORCLPDB1;User Id=C##RAVEN_CDC;Password=secret";
+        const { values } = buildDraftSeed(SLUG, { ...plannerDraft, provider: "OracleClient", connectionString }, null);
+
+        expect(values.externalConnection).toMatchObject({
+            provider: "OracleClient",
+            mode: "fields",
+            fields: { host: "db.example.com", port: 1521, database: "ORCLPDB1", username: "C##RAVEN_CDC" },
+        });
+    });
+
     it("lets the slug follow the app name only while it still derives from it", () => {
         expect(buildDraftSeed("demo-shop", plannerDraft, null).resumedDraft.storeState.hasEditedSlug).toBe(false);
         expect(buildDraftSeed("my-shop", plannerDraft, null).resumedDraft.storeState.hasEditedSlug).toBe(true);

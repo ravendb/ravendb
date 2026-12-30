@@ -24,9 +24,9 @@ export const slugSchema = z
     });
 
 export const providerSchema = z.union(
-    [z.literal("Npgsql"), z.literal("SqlClient"), z.literal("MySqlConnectorFactory")],
+    [z.literal("Npgsql"), z.literal("SqlClient"), z.literal("MySqlConnectorFactory"), z.literal("OracleClient")],
     {
-        error: 'The configuration\'s "provider" must be "Npgsql" (PostgreSQL), "SqlClient" (SQL Server) or "MySqlConnectorFactory" (MySQL).',
+        error: 'The configuration\'s "provider" must be "Npgsql" (PostgreSQL), "SqlClient" (SQL Server), "MySqlConnectorFactory" (MySQL) or "OracleClient" (Oracle).',
     },
 );
 
@@ -247,6 +247,10 @@ const filledConnectionFieldsSchema = z.object({
     username: z.string().trim().min(1, "Username is required"),
 });
 
+const filledOracleConnectionFieldsSchema = filledConnectionFieldsSchema.extend({
+    database: z.string().trim().min(1, "Service name is required"),
+});
+
 /** `takenSlugs` are the slugs of the already existing apps; the new app must not reuse one. */
 export const createExternalConnectionSchema = (takenSlugs: string[] = []) => {
     const normalizedTakenSlugs = new Set(takenSlugs.map((slug) => toSlug(slug)));
@@ -293,7 +297,9 @@ export const createExternalConnectionSchema = (takenSlugs: string[] = []) => {
                 return;
             }
 
-            const fields = filledConnectionFieldsSchema.safeParse(values.fields);
+            const fieldsSchema =
+                values.provider === "OracleClient" ? filledOracleConnectionFieldsSchema : filledConnectionFieldsSchema;
+            const fields = fieldsSchema.safeParse(values.fields);
 
             if (fields.success) {
                 return;

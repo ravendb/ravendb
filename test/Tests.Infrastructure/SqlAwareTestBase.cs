@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using FastTests;
 using Microsoft.Data.SqlClient;
@@ -649,6 +650,181 @@ namespace Tests.Infrastructure
                     con.Close();
                 }
             });
+        }
+
+        /// <summary>
+        /// A common (C##) user, created once per test process with the LogMiner grants and shared by all Oracle CDC tests.
+        /// Each test grants it SELECT on its own tables, as a DBA would.
+        /// </summary>
+        internal const string OracleCdcLoginName = "C##RAVEN_CDC";
+        private const string OracleCdcLoginPassword = "RavenCdc_1";
+
+        private static readonly object OracleCdcLoginLock = new();
+        private static string _oracleCdcLoginReadyForPdb;
+
+        /// <summary>
+        /// Creates a schema for one test in the first open PDB and returns connection strings to that PDB for the schema owner
+        /// and for <see cref="OracleCdcLoginName"/>. WithOracleDatabase works in CDB$ROOT, which would leave the reader's container
+        /// switch and PDB filtering untested. The admin connection string must point at CDB$ROOT.
+        /// </summary>
+        internal virtual DisposableAction WithOracleCdcDatabase(out string ownerConnectionString, out string cdcConnectionString, out string schemaName)
+        {
+            var adminConnectionString = OracleConnectionString.Instance.VerifiedConnectionString.Value;
+            // LogMiner can't read a table whose owner, table or column name is over 30 bytes
+            var owner = $"CDC_{Guid.NewGuid():N}"[..24].ToUpperInvariant();
+            var ownerPassword = "pass";
+            string pdb;
+
+            using (var connection = new OracleConnection(adminConnectionString))
+            {
+                connection.Open();
+                using (var dbCommand = connection.CreateCommand())
+                {
+                    dbCommand.CommandTimeout = CommandTimeout;
+
+                    dbCommand.CommandText = "SELECT name FROM v$pdbs WHERE open_mode = 'READ WRITE' AND name <> 'PDB$SEED' ORDER BY con_id";
+                    pdb = dbCommand.ExecuteScalar() as string;
+                    if (string.IsNullOrEmpty(pdb))
+                        throw new InvalidOperationException("Oracle CDC tests need an open pluggable database (PDB), but the server has none in READ WRITE mode.");
+
+                    EnsureOracleCdcLogin(dbCommand, pdb);
+
+                    dbCommand.CommandText = $"ALTER SESSION SET CONTAINER = \"{pdb}\"";
+                    dbCommand.ExecuteNonQuery();
+
+                    foreach (var cmd in new[]
+                             {
+                                 $"CREATE USER {owner} IDENTIFIED BY \"{ownerPassword}\"",
+                                 $"GRANT CREATE SESSION, CREATE TABLE, UNLIMITED TABLESPACE TO {owner}"
+                             })
+                    {
+                        dbCommand.CommandText = cmd;
+                        dbCommand.ExecuteNonQuery();
+                    }
+                }
+            }
+
+            ownerConnectionString = GetOraclePdbConnectionString(OracleConnectionString.Instance.GetUserConnectionString(owner, ownerPassword), pdb);
+            cdcConnectionString = GetOraclePdbConnectionString(OracleConnectionString.Instance.GetUserConnectionString(OracleCdcLoginName, OracleCdcLoginPassword), pdb);
+            schemaName = owner;
+
+            return new DisposableAction(() =>
+            {
+                using (var con = new OracleConnection(adminConnectionString))
+                {
+                    con.Open();
+                    using (var dbCommand = con.CreateCommand())
+                    {
+                        dbCommand.CommandTimeout = CommandTimeout;
+
+                        dbCommand.CommandText = $"ALTER SESSION SET CONTAINER = \"{pdb}\"";
+                        dbCommand.ExecuteNonQuery();
+
+                        // remove the schema owner's active sessions, or DROP USER fails with ORA-01940
+                        var sessions = new List<string>();
+                        dbCommand.CommandText = $"SELECT sid, serial# FROM v$session WHERE username = '{owner}'";
+                        using (var r = dbCommand.ExecuteReader())
+                        {
+                            while (r.Read())
+                                sessions.Add($"{r.GetValue(0)},{r.GetValue(1)}");
+                        }
+
+                        foreach (var session in sessions)
+                        {
+                            dbCommand.CommandText = $"ALTER SYSTEM KILL SESSION '{session}' IMMEDIATE";
+                            dbCommand.ExecuteNonQuery();
+                        }
+
+                        dbCommand.CommandText = $"DROP USER {owner} CASCADE";
+                        dbCommand.ExecuteNonQuery();
+                    }
+                }
+            });
+        }
+
+        /// <summary>
+        /// Builds the LogMiner dictionary into the redo log now. After DDL the reader mines again from the newest build, so a test
+        /// that runs DDL while older rows are still unread calls this before starting the task, and the re-read covers seconds
+        /// of redo instead of up to a day.
+        /// </summary>
+        internal static void StoreOracleLogDefinitions()
+        {
+            using (var connection = new OracleConnection(OracleConnectionString.Instance.VerifiedConnectionString.Value))
+            {
+                connection.Open();
+                using (var dbCommand = connection.CreateCommand())
+                {
+                    dbCommand.CommandTimeout = CommandTimeout;
+                    dbCommand.CommandText = "BEGIN DBMS_LOGMNR_D.BUILD(OPTIONS => DBMS_LOGMNR_D.STORE_IN_REDO_LOGS); END;";
+                    dbCommand.ExecuteNonQuery();
+                }
+            }
+        }
+
+        private static void EnsureOracleCdcLogin(OracleCommand dbCommand, string pdb)
+        {
+            lock (OracleCdcLoginLock)
+            {
+                if (_oracleCdcLoginReadyForPdb == pdb)
+                    return;
+
+                try
+                {
+                    dbCommand.CommandText = $"CREATE USER {OracleCdcLoginName} IDENTIFIED BY \"{OracleCdcLoginPassword}\" CONTAINER = ALL";
+                    dbCommand.ExecuteNonQuery();
+                }
+                catch (OracleException e) when (e.Number == 1920) // ORA-01920 means the login exists, left from an earlier run or created by another test process
+                {
+                    dbCommand.CommandText = $"ALTER USER {OracleCdcLoginName} IDENTIFIED BY \"{OracleCdcLoginPassword}\" CONTAINER = ALL";
+                    dbCommand.ExecuteNonQuery();
+                }
+
+                var grants = new[]
+                {
+                    "CREATE SESSION, SET CONTAINER, LOGMINING",
+                    "EXECUTE ON SYS.DBMS_LOGMNR",
+                    "EXECUTE ON SYS.DBMS_LOGMNR_D",
+                    "SELECT ON SYS.V_$DATABASE",
+                    "SELECT ON SYS.V_$LOG",
+                    "SELECT ON SYS.V_$LOGFILE",
+                    "SELECT ON SYS.V_$ARCHIVED_LOG",
+                    "SELECT ON SYS.V_$LOGMNR_CONTENTS",
+                    "SELECT ON SYS.V_$LOGMNR_LOGS",
+                    "SELECT ON SYS.V_$TRANSACTION",
+                    "SELECT ON SYS.V_$PDBS"
+                };
+
+                foreach (var grant in grants)
+                {
+                    dbCommand.CommandText = $"GRANT {grant} TO {OracleCdcLoginName} CONTAINER = ALL";
+                    dbCommand.ExecuteNonQuery();
+                }
+
+                // Without CONTAINER_DATA a common user sees only CDB$ROOT's rows in V$ views such as V$TRANSACTION
+                dbCommand.CommandText = $"ALTER USER {OracleCdcLoginName} SET CONTAINER_DATA = (CDB$ROOT, \"{pdb}\") CONTAINER = CURRENT";
+                dbCommand.ExecuteNonQuery();
+
+                _oracleCdcLoginReadyForPdb = pdb;
+            }
+        }
+
+        /// <summary>
+        /// Points a connection string at a PDB through its default service, named after the PDB. For example "host:port/ORCLCDB"
+        /// becomes "host:port/ORCLPDB1", and "(SID=ORCLCDB)" in a descriptor becomes "(SERVICE_NAME=ORCLPDB1)".
+        /// </summary>
+        private static string GetOraclePdbConnectionString(string connectionString, string pdb)
+        {
+            var match = Regex.Match(connectionString, @"(?i)Data\s*Source\s*=\s*(?<ds>[^;]+)");
+            if (match.Success == false)
+                throw new InvalidOperationException("Can't find 'Data Source' in the Oracle connection string.");
+
+            var dataSource = match.Groups["ds"];
+            var value = dataSource.Value.Trim();
+            var newValue = value.StartsWith('(')
+                ? Regex.Replace(value, @"\((?:SID|SERVICE_NAME)\s*=\s*[^)]*\)", $"(SERVICE_NAME={pdb})", RegexOptions.IgnoreCase)
+                : Regex.Replace(value, @"^((?://)?[^/]+)(?:/.*)?$", "$1/" + pdb);
+
+            return connectionString.Substring(0, dataSource.Index) + newValue + connectionString.Substring(dataSource.Index + dataSource.Length);
         }
     }
 }

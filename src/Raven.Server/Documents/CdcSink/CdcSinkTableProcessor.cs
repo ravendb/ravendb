@@ -268,6 +268,73 @@ public class CdcSinkTableProcessor
     }
 
 
+    /// <summary>
+    /// The columns of SELECT * that a mapping, attachment or join of the table's processors reads, and whether one of the
+    /// processors has a patch script, which can read any column.
+    /// </summary>
+    internal static bool[] FindColumnsTheProcessorsRead(IReadOnlyList<CdcSinkTableProcessor> processors, string[] names, out bool hasPatchScript)
+    {
+        var used = new bool[names.Length];
+        hasPatchScript = false;
+        for (var p = 0; p < processors.Count; p++)
+        {
+            var processor = processors[p];
+            MarkUsed(used, processor.PrimaryKeyIndices);
+            MarkUsed(used, processor.ColumnMappingIndices);
+            MarkUsed(used, processor.AttachmentColumnIndices);
+            MarkUsed(used, processor.RootJoinIndices);
+            if (processor.LinkedTableJoinIndices != null)
+            {
+                foreach (var joinIndices in processor.LinkedTableJoinIndices)
+                    MarkUsed(used, joinIndices);
+            }
+
+            // A table embedded more than one level down is placed by each level's join columns, taken from its own
+            // row, whether the mapping stores them or not. An employee goes into its department by its DEPT_ID.
+            if (processor.PathFromRoot != null)
+            {
+                foreach (var segment in processor.PathFromRoot)
+                {
+                    foreach (var joinColumn in segment.JoinMapping.Keys)
+                        MarkUsedByName(used, names, joinColumn);
+                }
+            }
+
+            hasPatchScript |= HasPatchScript(processor);
+        }
+
+        return used;
+
+        static void MarkUsed(bool[] used, int[] indices)
+        {
+            if (indices == null)
+                return;
+            foreach (var index in indices)
+                used[index] = true;
+        }
+
+        // a join column of an upper level that this table's row does not carry is left to the shared code to report
+        static void MarkUsedByName(bool[] used, string[] names, string column)
+        {
+            for (var i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(names[i], column, StringComparison.OrdinalIgnoreCase))
+                {
+                    used[i] = true;
+                    return;
+                }
+            }
+        }
+
+        static bool HasPatchScript(CdcSinkTableProcessor processor)
+        {
+            if (processor.IsRoot)
+                return processor.RootConfig.Patch != null || processor.RootConfig.OnDelete?.Patch != null;
+
+            return processor.EmbeddedConfig.Patch != null || processor.EmbeddedConfig.OnDelete?.Patch != null;
+        }
+    }
+
     internal static int FindColumnIndex(string[] names, string columnName)
     {
         for (int i = 0; i < names.Length; i++)

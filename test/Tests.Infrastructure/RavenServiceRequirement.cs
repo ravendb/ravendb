@@ -87,5 +87,11 @@ public enum RavenServiceRequirement
     /// <summary>
     /// Test requires an Azure SQL Database, given by RAVEN_AZURE_SQL_DATABASE_CONNECTION_STRING.
     /// </summary>
-    AzureSqlDatabase = 1 << 15
+    AzureSqlDatabase = 1 << 15,
+
+    /// <summary>
+    /// Test requires an Oracle CDB in ARCHIVELOG mode with database-wide (ALL) COLUMNS supplemental logging and an open PDB -
+    /// the CDC source prerequisites.
+    /// </summary>
+    OracleSqlCdc = 1 << 16
 }

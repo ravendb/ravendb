@@ -51,4 +51,25 @@ describe("buildEditAppSeed", () => {
         expect(seed.editedApp.planner).toBeNull();
         expect(seed.values.mapTables.tables.length).toBeGreaterThan(0);
     });
+
+    it("reopens an Oracle app in the details and discovers every schema, as creating it did", () => {
+        const connectionString = "Data Source=db.example.com:1521/ORCLPDB1;User Id=C##RAVEN_CDC;Password=secret";
+        const seed = buildEditAppSeed(
+            { ...APP, source: { ...APP.source, type: "Oracle" } },
+            { ...sampleAppCdcConfiguration, connectionString },
+            null,
+            null,
+        );
+
+        if ("error" in seed) {
+            throw new Error(seed.error);
+        }
+
+        expect(seed.values.externalConnection).toMatchObject({
+            provider: "OracleClient",
+            mode: "fields",
+            connectionString,
+        });
+        expect(seed.editedApp.discoverSchemas).toEqual([]);
+    });
 });

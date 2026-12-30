@@ -58,8 +58,44 @@ export function resolveDefaultSchema(provider: Provider, connectionString: strin
         case "SqlClient":
             return "dbo";
         case "MySqlConnectorFactory":
-            return parseConnectionString(connectionString).values.database || "mysql";
+            return parseConnectionString(provider, connectionString).values.database || "mysql";
+        case "OracleClient":
+            return toOracleSchemaName(parseConnectionString(provider, connectionString).values.username);
     }
+}
+
+/** Oracle stores an unquoted name in upper case, so `hr` is the HR schema; a quoted name keeps its case. */
+function toOracleSchemaName(name: string): string {
+    const trimmed = name.trim();
+
+    if (trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+        return trimmed.slice(1, -1);
+    }
+
+    return trimmed.toUpperCase();
+}
+
+/** The schema names as the source stores them, which is how discovery matches them. */
+export function toStoredSchemaNames(provider: Provider | "", schemas: string[]): string[] {
+    if (provider !== "OracleClient") {
+        return schemas;
+    }
+
+    return [...new Set(schemas.map(toOracleSchemaName))];
+}
+
+/** Stored schema names written the way a user types them, so saving them again keeps the same names. */
+export function toTypedSchemaNames(provider: Provider | "", schemas: string[]): string[] {
+    if (provider !== "OracleClient") {
+        return schemas;
+    }
+
+    return schemas.map((name) => (name === name.toUpperCase() ? name : `"${name}"`));
+}
+
+/** Without a schema list, Oracle discovers every schema the user can read; the other sources their default schema only. */
+export function isDiscoveringEverySchemaByDefault(provider: Provider | ""): boolean {
+    return provider === "OracleClient";
 }
 
 export function resolveConnectionDefaultSchema(connection: AppFormData["externalConnection"]): string {

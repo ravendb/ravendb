@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { useFormContext, useFormState } from "react-hook-form";
+import { useFormContext, useFormState, useWatch } from "react-hook-form";
 import { CheckIcon, CircleAlertIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import type { DiscoverResponse, DiscoverTableResponse } from "@/api/generated/server-api";
 import type { WizardBodyComponentProps } from "@/components/form/wizard/form-wizard";
@@ -16,9 +16,12 @@ import type { AppFormData } from "@/pages/setup/add-app-wizard/app-wizard-valida
 import {
     getTableKey,
     hasTableWarnings,
+    isDiscoveringEverySchemaByDefault,
     isTableSupported,
     matchesTableSearch,
     MAX_SELECTED_TABLES,
+    toStoredSchemaNames,
+    toTypedSchemaNames,
     type WarningsFilter,
 } from "@/pages/setup/add-app-wizard/discover-utils";
 import { DefineSchemasSheet } from "@/pages/setup/add-app-wizard/steps/verify/define-schemas-sheet";
@@ -46,6 +49,8 @@ export function VerifySchemaStep({ isBusy }: WizardBodyComponentProps) {
     const discoverResult = useSetupWizardStore((state) => state.discoverResult);
     const discoverSchemas = useSetupWizardStore((state) => state.discoverSchemas);
     const discoverMutation = useDiscoverTablesMutation();
+    const provider = useWatch({ control, name: "externalConnection.provider" });
+    const isEverySchemaByDefault = isDiscoveringEverySchemaByDefault(provider);
 
     const [activeTab, setActiveTab] = useState<VerifyTab>("verified");
     const [search, setSearch] = useState("");
@@ -89,7 +94,7 @@ export function VerifySchemaStep({ isBusy }: WizardBodyComponentProps) {
     const handleSchemasSave = async (schemas: string[]) => {
         let result: DiscoverResponse;
         try {
-            result = await discoverMutation.mutateAsync(schemas);
+            result = await discoverMutation.mutateAsync(toStoredSchemaNames(provider, schemas));
         } catch {
             // The mutation already surfaced the error as a toast; keep the sheet open.
             return;
@@ -214,7 +219,11 @@ export function VerifySchemaStep({ isBusy }: WizardBodyComponentProps) {
                     )}
                 </>
             ) : discoverResult?.success ? (
-                <NoTablesFound schemas={discoverSchemas} onCustomizeSchemas={() => setIsSchemasSheetOpen(true)} />
+                <NoTablesFound
+                    schemas={discoverSchemas}
+                    isEverySchemaByDefault={isEverySchemaByDefault}
+                    onCustomizeSchemas={() => setIsSchemasSheetOpen(true)}
+                />
             ) : null}
 
             {/* shrink-0: the table below claims the column's free space, and Alert scrolls its own
@@ -230,7 +239,8 @@ export function VerifySchemaStep({ isBusy }: WizardBodyComponentProps) {
             <DefineSchemasSheet
                 isOpen={isSchemasSheetOpen}
                 onOpenChange={setIsSchemasSheetOpen}
-                initialSchemas={discoverSchemas}
+                initialSchemas={toTypedSchemaNames(provider, discoverSchemas)}
+                isEverySchemaByDefault={isEverySchemaByDefault}
                 isDiscovering={discoverMutation.isPending}
                 onSave={handleSchemasSave}
             />
