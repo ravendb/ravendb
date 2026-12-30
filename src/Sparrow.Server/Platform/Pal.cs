@@ -178,7 +178,7 @@ namespace Sparrow.Server.Platform
             void* handle, Int64 offset, Int64 length);
 
         /// <summary>Starts reading the range into the page cache, without waiting.</summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         public static extern Int32 rvn_pager_will_need(
             void* handle, Int64 offset, Int64 length);
 
@@ -186,7 +186,7 @@ namespace Sparrow.Server.Platform
         /// Moves the 8 KB pages at the offsets that are not in the page cache to the front and returns their number, without
         /// waiting. Kernel 6.12 and later also start their reads; earlier kernels do not.
         /// </summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         public static extern Int32 rvn_pager_start_reads(
             void* handle, Int64* offsets, Int32 count);
 
@@ -380,7 +380,7 @@ namespace Sparrow.Server.Platform
             }
         };
 
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate PalFlags.FailCodes WriterFunc(
             void* handle,
             page_to_write* buffers,
@@ -391,7 +391,7 @@ namespace Sparrow.Server.Platform
         public static extern WriterFunc rvn_get_writer(void* handle);
 
         /// <summary>For tests: the write ring's registrations fail once <paramref name="max"/> additional files are registered; a negative value removes the limit.</summary>
-        [DllImport(LIBRVNPAL)]
+        [DllImport(LIBRVNPAL, CallingConvention = CallingConvention.Cdecl)]
         public static extern Int32 rvn_io_ring_limit_files_for_testing(Int32 max);
 
         [DllImport(LIBRVNPAL, SetLastError = true)]
