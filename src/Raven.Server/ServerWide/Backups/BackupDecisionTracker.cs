@@ -404,7 +404,7 @@ public sealed class BackupDecisionTracker
         using (context.OpenReadTransaction())
         foreach (var (_, backupStates) in _runner.BackupsPerDatabasePerTaskId)
         {
-            foreach (var (taskId, backupState) in backupStates)
+            foreach (var (_, backupState) in backupStates)
             {
                 if (backupState.Running)
                     continue;
@@ -420,6 +420,11 @@ public sealed class BackupDecisionTracker
                         case ServerBackupRunner.TaskStatus.ActiveByOtherNode:
                             summary.TasksOnOtherNodes++;
                             break;
+
+                        case ServerBackupRunner.TaskStatus.MissingResponsibleNode:
+                            if (backupState.TryGetLatestDecision(out var decision) && decision.Category == BackupDecisionCategory.HeldBack)
+                                AddHeldBackTask(summary.HeldBack, backupState, decision.Detail, decision.Reason, decision.FirstTime);
+                            break;
                     }
 
                     continue;
@@ -429,21 +434,7 @@ public sealed class BackupDecisionTracker
                 {
                     if (latest.Category == BackupDecisionCategory.HeldBack)
                     {
-                        summary.HeldBack.Count++;
-
-                        if (summary.HeldBack.Longest == null || latest.FirstTime < summary.HeldBack.Longest.Since)
-                        {
-                            summary.HeldBack.Longest = new BackupDecisionLogSummary.HeldBackTask
-                            {
-                                Database = backupState.OriginalDatabaseName,
-                                TaskId = taskId,
-                                TaskName = backupState.Configuration.Name,
-                                Detail = latest.Detail,
-                                Reason = latest.Reason,
-                                Since = latest.FirstTime
-                            };
-                        }
-
+                        AddHeldBackTask(summary.HeldBack, backupState, latest.Detail, latest.Reason, latest.FirstTime);
                         continue;
                     }
 
@@ -458,7 +449,7 @@ public sealed class BackupDecisionTracker
                 if (nextBackup == null || nextBackup.DateTime <= now)
                 {
                     if (summary.ServerBlock != null)
-                        summary.HeldBack.Count++;
+                        AddHeldBackTask(summary.HeldBack, backupState, summary.ServerBlock.Detail, summary.ServerBlock.Reason, nextBackup?.DateTime ?? summary.ServerBlock.Since);
 
                     continue;
                 }
@@ -478,5 +469,23 @@ public sealed class BackupDecisionTracker
         }
 
         return summary;
+    }
+
+    private static void AddHeldBackTask(BackupDecisionLogSummary.HeldBackSummary heldBack, DatabaseBackupState backupState, string detail, string reason, DateTime since)
+    {
+        heldBack.Count++;
+
+        if (heldBack.Longest != null && since >= heldBack.Longest.Since)
+            return;
+
+        heldBack.Longest = new BackupDecisionLogSummary.HeldBackTask
+        {
+            Database = backupState.OriginalDatabaseName,
+            TaskId = backupState.Configuration.TaskId,
+            TaskName = backupState.Configuration.Name,
+            Detail = detail,
+            Reason = reason,
+            Since = since
+        };
     }
 }

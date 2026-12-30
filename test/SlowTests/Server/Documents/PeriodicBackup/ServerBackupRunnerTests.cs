@@ -649,28 +649,11 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.True(await WaitForWatchedCountAsync(0),
             $"The watched page did not get the new {outcome} count after the outcomes left the log.");
 
-        async Task<bool> WaitForWatchedCountAsync(long expected, long? waitingForSchedule = null)
+        Task<bool> WaitForWatchedCountAsync(long expected, long? waitingForSchedule = null)
         {
-            using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-
-            try
-            {
-                while (true)
-                {
-                    using var update = await ReceiveJsonAsync(webSocket, waitCts.Token);
-                    var updateSummary = update.RootElement.GetProperty("Summary");
-
-                    if (updateSummary.GetProperty(outcome.ToString()).GetProperty("Count").GetInt64() != expected)
-                        continue;
-
-                    if (waitingForSchedule == null || updateSummary.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64() == waitingForSchedule)
-                        return true;
-                }
-            }
-            catch (Exception) when (waitCts.IsCancellationRequested)
-            {
-                return false;
-            }
+            return WaitForWatchedSummaryAsync(webSocket, x =>
+                x.GetProperty(outcome.ToString()).GetProperty("Count").GetInt64() == expected &&
+                (waitingForSchedule == null || x.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt64() == waitingForSchedule));
         }
 
         BackupDecisionLogSummary.OutcomeSummary GetOutcomeSummary(out long shown)
@@ -1411,6 +1394,65 @@ public class ServerBackupRunnerTests : ClusterTestBase
         Assert.True(await WaitForSummaryCountsAsync(runner), "The deleted task is still counted.");
     }
 
+    [RavenFact(RavenTestCategory.BackupExportImport)]
+    public async Task OpenDecisionLogPageMustShowATaskThatIsDisabledEnabledOrWithoutAResponsibleNode()
+    {
+        using var server = GetNewServer(new ServerCreationOptions
+        {
+            CustomSettings = new Dictionary<string, string>
+            {
+                [RavenConfiguration.GetKey(x => x.Backup.BackupRunnerFrequency)] = "3600"
+            }
+        });
+        using var store = GetDocumentStore(new Options { Server = server });
+        await StoreDocument(store);
+
+        using var webSocket = new ClientWebSocket();
+        using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        {
+            await webSocket.ConnectAsync(new Uri($"{server.WebUrl.Replace("http", "ws")}/admin/periodic-backup/decision-log/watch?take=10"), connectCts.Token);
+        }
+
+        var config = Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"));
+        config.Disabled = true;
+
+        Cluster.SuspendObserver(server);
+
+        try
+        {
+            config.TaskId = (await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(config))).TaskId;
+            Assert.True(await WaitForWatchedSummaryAsync(webSocket, x => HasCounts(x, disabledTasks: 1)), "The watched page did not count the new disabled task.");
+
+            await store.Maintenance.SendAsync(new ToggleOngoingTaskStateOperation(config.TaskId, OngoingTaskType.Backup, disable: false));
+            Assert.True(await WaitForWatchedSummaryAsync(webSocket, x => HasCounts(x, heldBack: 1)), "The watched page did not count the task without a responsible node as held back.");
+
+            var longest = GetSummary(server.ServerStore.ServerBackupRunner).HeldBack.Longest;
+            Assert.Equal(store.Database, longest?.Database);
+            Assert.Equal(config.TaskId, longest.TaskId);
+            Assert.Equal(BackupShouldRunOnThisNodePolicy.Instance.Name, longest.Detail);
+            Assert.Equal("No node is responsible for the task.", longest.Reason);
+        }
+        finally
+        {
+            server.ServerStore.Observer.Suspended = false;
+        }
+
+        Assert.True(await WaitForWatchedSummaryAsync(webSocket, x => HasCounts(x, waitingForSchedule: 1), timeout: 60_000), "The watched page did not count the task as waiting after a node became responsible.");
+
+        await store.Maintenance.SendAsync(new ToggleOngoingTaskStateOperation(config.TaskId, OngoingTaskType.Backup, disable: true));
+        Assert.True(await WaitForWatchedSummaryAsync(webSocket, x => HasCounts(x, disabledTasks: 1)), "The watched page did not count the disabled task.");
+
+        await store.Maintenance.SendAsync(new ToggleOngoingTaskStateOperation(config.TaskId, OngoingTaskType.Backup, disable: false));
+        Assert.True(await WaitForWatchedSummaryAsync(webSocket, x => HasCounts(x, waitingForSchedule: 1)), "The watched page still counts the enabled task as disabled.");
+
+        static bool HasCounts(JsonElement summary, int waitingForSchedule = 0, int heldBack = 0, int disabledTasks = 0)
+        {
+            return summary.GetProperty("WaitingForSchedule").GetProperty("Count").GetInt32() == waitingForSchedule &&
+                   summary.GetProperty("HeldBack").GetProperty("Count").GetInt32() == heldBack &&
+                   summary.GetProperty("DisabledTasks").GetInt32() == disabledTasks;
+        }
+    }
+
     [RavenTheory(RavenTestCategory.BackupExportImport | RavenTestCategory.Cluster | RavenTestCategory.Sharding)]
     [RavenData(DatabaseMode = RavenDatabaseMode.All)]
     public async Task BackupTaskOfAnotherNodeMustBeCountedInTheDecisionLogSummary(Options options)
@@ -1479,6 +1521,12 @@ public class ServerBackupRunnerTests : ClusterTestBase
             state.NextBackup = new NextBackup { DateTime = DateTime.UtcNow, IsFull = true, TaskId = dueTaskId };
             Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 1, heldBack: 1), "The due backup is not held back.");
 
+            var longest = GetSummary(runner).HeldBack.Longest;
+            Assert.Equal(dueTaskId, longest?.TaskId);
+            Assert.Equal(new ServerLowMemoryPolicy().Name, longest.Detail);
+            Assert.StartsWith("The server is low on memory.", longest.Reason);
+            Assert.Equal(state.NextBackup.DateTime, longest.Since);
+
             Cluster.SuspendObserver(server);
             var newTaskId = (await store.Maintenance.SendAsync(new UpdatePeriodicBackupOperation(Backup.CreateBackupConfiguration(NewDataPath(suffix: "BackupFolder"))))).TaskId;
             var newState = await WaitForStateAsync(runner, store.Database, newTaskId);
@@ -1494,7 +1542,7 @@ public class ServerBackupRunnerTests : ClusterTestBase
             testingStuff.SimulateLowMemory = false;
         }
 
-        Assert.True(await WaitForValueAsync(() => WaitForSummaryCountsAsync(runner, waitingForSchedule: 3), true, timeout: 60_000, interval: 100), "The held backups did not return to waiting for their schedule after the hold ended.");
+        Assert.True(await WaitForSummaryCountsAsync(runner, waitingForSchedule: 3, timeout: 60_000), "The held backups did not return to waiting for their schedule after the hold ended.");
         Assert.True(WaitForValue(() => Decisions(server, store.Database, dueTaskId).Any(x => x.Category == BackupDecisionCategory.Completed), true, timeout: 15_000, interval: 250),
             $"The held backup didn't run after the hold ended.{Environment.NewLine}{Dump(Decisions(server, store.Database, dueTaskId))}");
     }
@@ -1504,14 +1552,33 @@ public class ServerBackupRunnerTests : ClusterTestBase
         return runner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 1 }, afterEtag: null).Summary;
     }
 
-    private static Task<bool> WaitForSummaryCountsAsync(ServerBackupRunner runner, int waitingForSchedule = 0, int heldBack = 0, int running = 0, int disabledTasks = 0, int tasksOnOtherNodes = 0)
+    private static Task<bool> WaitForSummaryCountsAsync(ServerBackupRunner runner, int waitingForSchedule = 0, int heldBack = 0, int running = 0, int disabledTasks = 0, int tasksOnOtherNodes = 0, int timeout = 15_000)
     {
         return WaitForValueAsync(() =>
         {
             var summary = GetSummary(runner);
             return Task.FromResult(summary.WaitingForSchedule.Count == waitingForSchedule && summary.HeldBack.Count == heldBack && summary.Running.DatabasesBackingUp == running &&
                                    summary.DisabledTasks == disabledTasks && summary.TasksOnOtherNodes == tasksOnOtherNodes);
-        }, true, timeout: 15_000, interval: 100);
+        }, true, timeout, interval: 100);
+    }
+
+    private static async Task<bool> WaitForWatchedSummaryAsync(ClientWebSocket webSocket, Func<JsonElement, bool> isExpected, int timeout = 15_000)
+    {
+        using var waitCts = new CancellationTokenSource(timeout);
+
+        try
+        {
+            while (true)
+            {
+                using var update = await ReceiveJsonAsync(webSocket, waitCts.Token);
+                if (isExpected(update.RootElement.GetProperty("Summary")))
+                    return true;
+            }
+        }
+        catch (Exception) when (waitCts.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task<DatabaseBackupState> WaitForStateAsync(ServerBackupRunner runner, string database, long taskId)
