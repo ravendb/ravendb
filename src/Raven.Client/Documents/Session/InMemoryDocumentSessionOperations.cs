@@ -2490,9 +2490,12 @@ more responsive application.
 
         protected void UpdateSessionAfterSaveChanges(BatchCommandResult result)
         {
-            var returnedTransactionIndex = result.TransactionIndex;
+            if (result.TransactionIndex == null)
+                return;
+
+            var returnedTransactionIndex = result.TransactionIndex.Value;
             _documentStore.SetLastTransactionIndex(DatabaseName, returnedTransactionIndex);
-            _sessionInfo.LastClusterTransactionIndex = returnedTransactionIndex;
+            _sessionInfo.LastClusterTransactionIndex = Math.Max(returnedTransactionIndex, _sessionInfo.LastClusterTransactionIndex ?? 0);
         }
 
         internal void UpdateSessionAfterConcurrencyConflict(ClusterTransactionConcurrencyException exception)
@@ -2505,10 +2508,7 @@ more responsive application.
             if (index == 0)
                 return;
 
-            UpdateSessionAfterSaveChanges(new BatchCommandResult
-            {
-                TransactionIndex = Math.Max(index, _sessionInfo.LastClusterTransactionIndex ?? 0)
-            });
+            UpdateSessionAfterSaveChanges(new BatchCommandResult { TransactionIndex = index });
         }
 
         internal void OnBeforeConversionToDocumentInvoke(string id, object entity)

@@ -199,6 +199,13 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
 
         Assert.True(Assert.Single(conflict.ConcurrencyViolations).Actual < highestIndex);
         Assert.Equal(highestIndex, loser.Advanced.SessionInfo.LastClusterTransactionIndex);
+
+        // A regular save doesn't clear the remembered index.
+        using var regular = loserStore.OpenAsyncSession();
+        await regular.StoreAsync(new User { Name = "regular" }, "users/3");
+        await regular.SaveChangesAsync();
+
+        Assert.Equal(highestIndex, regular.Advanced.SessionInfo.LastClusterTransactionIndex);
     }
 
     // Holds the server just before it writes the documents. The returned task completes when the server gets there.
