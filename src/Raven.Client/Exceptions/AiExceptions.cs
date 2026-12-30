@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Diagnostics.CodeAnalysis;
 using System.Net;
 
 namespace Raven.Client.Exceptions
@@ -27,7 +26,6 @@ namespace Raven.Client.Exceptions
 
     public sealed class EmbeddingLengthMismatchException(string message) : AiException(message)
     {
-        [DoesNotReturn]
         public static void Throw(string model, int requested, int received)
         {
             throw new EmbeddingLengthMismatchException(
