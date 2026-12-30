@@ -40,6 +40,7 @@ class configurationItem {
         "Indexing.OrderByTicksAutomaticallyWhenDatesAreInvolved",
         "Query.RegexTimeoutInMs",
         "Indexing.Lucene.ReaderTermsIndexDivisor",
+        "Indexing.Lucene.MaxRetainedPostings",
         "Indexing.Corax.IncludeDocumentScore",
         "Indexing.Corax.IncludeSpatialDistance",
         "Indexing.Corax.MaxMemoizationSizeInMb",

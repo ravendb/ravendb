@@ -175,7 +175,7 @@ namespace Raven.Server.Storage.Schema.Updates.Documents
                         do
                         {
                             bool isResumedHash = lastHash != null && hashIt.CurrentKey.AsReadOnlySpan().SequenceEqual(lastHash);
-                            FixedSizeTree ids = readTable.GetFixedSizeTree(hashIndexTree, hashIt.CurrentKey, 0, isGlobal: false);
+                            FixedSizeTree ids = readTable.GetFixedSizeTreeForValue(hashIndexTree, hashIt.CurrentKey, isGlobal: false);
 
                             using (GenerateFlagAndHashKey(step.WriteTx.Allocator, (int)RemoteAttachmentFlags.None, hashIt.CurrentKey, out Slice flagAndHash))
                             using (FixedSizeTree.IFixedSizeIterator idIt = ids.Iterate())
