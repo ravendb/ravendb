@@ -895,6 +895,36 @@ namespace SlowTests.Issues
         }
 
         [RavenFact(RavenTestCategory.Indexes)]
+        public async Task QueryThatWaitsForTheIndexGetsItsResultsWhenTheIndexIsRenamed()
+        {
+            using DocumentStore store = GetDocumentStore(new Options { RunInMemory = false });
+
+            // each document takes a second to index, so the index needs about 25 seconds
+            await store.Maintenance.SendAsync(new PutIndexesOperation(new IndexDefinition
+            {
+                Name = "SlowUsers",
+                Maps = { "from u in docs.Users select new { Name = SlowIndex.Slow.Down(u.Name) }" },
+                AdditionalSources = new Dictionary<string, string>
+                {
+                    ["Slow"] = "namespace SlowIndex { public static class Slow { public static object Down(object name) { System.Threading.Thread.Sleep(1000); return name; } } }"
+                }
+            }));
+            await StoreUsersAsync(store, 25);
+
+            Task<List<User>> query = Task.Run(async () =>
+            {
+                using IAsyncDocumentSession session = store.OpenAsyncSession();
+                return await session.Query<User>("SlowUsers").Customize(x => x.WaitForNonStaleResults(TimeSpan.FromSeconds(90))).ToListAsync();
+            });
+
+            await Task.Delay(TimeSpan.FromSeconds(2)); // the query waits for the index now
+
+            await store.Maintenance.SendAsync(new RenameIndexOperation("SlowUsers", "Users/Slow"));
+
+            Assert.Equal(25, (await query).Count);
+        }
+
+        [RavenFact(RavenTestCategory.Indexes)]
         public async Task DeletingANewIndexWithTheOldNameOfACompletedRenameDeletesIt()
         {
             using var store = GetDocumentStore();

@@ -5317,6 +5317,10 @@ namespace Raven.Server.Documents.Indexes
 
             onBeforeEnvironmentDispose?.Invoke();
 
+            // A query that waits for non-stale results keeps its read transaction open, and the environment waits for it.
+            // Wake it up: it closes the transaction and waits for the queries lock, which we hold.
+            _indexingBatchCompleted.SetAndResetAtomically();
+
             IndexPersistence.Dispose();
 
             _environment.Dispose();
