@@ -332,6 +332,9 @@ public class ServerBackupRunner : IDisposable
 
             var tcs = new TaskCompletionSource<IOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            if (backupState.Logger.IsInfoEnabled)
+                backupState.Logger.Info($"Starting backup task '{backupState.Configuration.Name}' of database '{backupState.DatabaseName}'");
+
             backupState.AddToDecisionLog(BackupDecisionCategory.Started, detail: null, reason: null, DateTime.UtcNow, LogLevel.Info);
 
             var task = database.Operations.AddLocalOperation(
@@ -456,7 +459,49 @@ public class ServerBackupRunner : IDisposable
 
     public long StartBackupNowTask(DocumentDatabase database, long taskId, bool isFullBackup, long operationId, DateTime? startTimeUtc = null, bool ignoreConcurrencyLimit = false)
     {
-        if (TryGetBackupStates(database.Name, out var backupStates) == false || backupStates.TryGetValue(taskId, out var backupState) == false)
+        var backupState = GetDatabaseStateByTaskId(database.Name, taskId);
+
+        if (backupState == null || backupState.TryClaimHeldPlace(operationId) == false)
+            backupState = TakePlaceForBackupNow(database.Name, taskId, ignoreConcurrencyLimit);
+
+        backupState.ResetCancelReason();
+
+        if (StartBackup(database, backupState, isFullBackup, startTimeUtc ?? SystemTime.UtcNow, operationId, isBackupNow: true) == false)
+            throw new InvalidOperationException($"Backup task id: {taskId} was disabled or removed while its backup was starting");
+
+        return operationId;
+    }
+
+    internal void HoldPlaceForBackupNow(string databaseName, long taskId, long operationId, bool ignoreConcurrencyLimit, CancellationToken token)
+    {
+        var backupState = TakePlaceForBackupNow(databaseName, taskId, ignoreConcurrencyLimit);
+        backupState.SetPlaceHeldBy(operationId);
+
+        if (token.IsCancellationRequested)
+        {
+            GiveBackHeldPlace(backupState, operationId);
+            token.ThrowIfCancellationRequested();
+        }
+
+        _ = TimeoutManager.WaitFor(_serverStore.Configuration.Cluster.OperationTimeout.AsTimeSpan * 2, _serverStore.ServerShutdown)
+            .ContinueWith(_ => GiveBackHeldPlace(backupState, operationId));
+    }
+
+    internal void GiveBackHeldPlace(DatabaseBackupState backupState, long operationId)
+    {
+        if (backupState == null || backupState.TryClaimHeldPlace(operationId) == false)
+            return;
+
+        backupState.Running.Lower();
+        ConcurrentBackups.GiveBackPlace(backupState.OriginalDatabaseName);
+
+        if (backupState.Logger.IsInfoEnabled)
+            backupState.Logger.Info($"Gave back the concurrent backups place held for {backupState} under operation id '{operationId}', its backup didn't start.");
+    }
+
+    private DatabaseBackupState TakePlaceForBackupNow(string databaseName, long taskId, bool ignoreConcurrencyLimit)
+    {
+        if (TryGetBackupStates(databaseName, out var backupStates) == false || backupStates.TryGetValue(taskId, out var backupState) == false)
             throw new InvalidOperationException($"Backup task id: {taskId} doesn't exist");
 
         var now = DateTime.UtcNow;
@@ -464,7 +509,7 @@ public class ServerBackupRunner : IDisposable
         if (DisableOngoingTasksPolicy.Instance.CanDoBackup(context: null, _serverStore, backupState, now, out var reason, out var category) == false)
         {
             backupState.AddToDecisionLog(category, DisableOngoingTasksPolicy.Instance.Name, reason, now, DisableOngoingTasksPolicy.Instance.LogLevel);
-            throw new InvalidOperationException($"Backup task is disabled via marker file for database '{database.Name}'.");
+            throw new InvalidOperationException($"Backup task is disabled via marker file for database '{databaseName}'.");
         }
 
         lock (backupStates)
@@ -504,12 +549,7 @@ public class ServerBackupRunner : IDisposable
             throw;
         }
 
-        backupState.ResetCancelReason();
-
-        if (StartBackup(database, backupState, isFullBackup, startTimeUtc ?? SystemTime.UtcNow, operationId, isBackupNow: true) == false)
-            throw new InvalidOperationException($"Backup task id: {taskId} was disabled or removed while its backup was starting");
-
-        return operationId;
+        return backupState;
     }
 
     internal void CheckServerHealthBeforeBackup(string backupName, DatabaseBackupState backupState = null)
@@ -1745,7 +1785,7 @@ public class ServerBackupRunner : IDisposable
             ? $"Could not start backup task '{backupState.Configuration.TaskId}' because there is already a running backup under operation id '{runningTask.Id}'"
             : backupState.StatusUpdateInProgress
                 ? $"Could not start backup task '{backupState.Configuration.TaskId}' because the status of a skipped incremental backup of this task is being saved, please try again in a few seconds"
-                : $"Could not start backup task '{backupState.Configuration.TaskId}' because a backup of this task is already starting";
+                : $"Could not start backup task '{backupState.Configuration.TaskId}' because a backup of this task is already starting, please try again in a few seconds";
 
         return new BackupAlreadyRunningException(message)
         {

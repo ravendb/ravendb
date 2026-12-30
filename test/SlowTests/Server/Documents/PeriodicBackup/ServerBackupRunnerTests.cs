@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Raven.Client.Documents;
@@ -719,8 +720,8 @@ public class ServerBackupRunnerTests : ClusterTestBase
 
         try
         {
-            var refusedOperation = await store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId));
-            var refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => refusedOperation.WaitForCompletionAsync(TimeSpan.FromMinutes(1)));
+            var refused = await Assert.ThrowsAsync<ConcurrentBackupsLimitReachedException>(() => store.Maintenance.SendAsync(new StartBackupOperation(isFullBackup: true, taskId)));
+            Assert.Equal(1, Regex.Matches(refused.Message, "Failed to start Backup Task").Count);
             Assert.Contains("maximum number of concurrent backup tasks", refused.Message);
             Assert.Contains($"on node '{server.ServerStore.NodeTag}'", refused.Message);
             Assert.Equal(1, WaitForValue(() => counter.CurrentNumberOfRunningBackups, 1));

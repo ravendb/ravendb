@@ -90,6 +90,20 @@ namespace Raven.Server.Web.System
                 await processor.ExecuteAsync();
         }
 
+        [RavenAction("/databases/*/admin/backup/concurrency-place", "POST", AuthorizationStatus.DatabaseAdmin, CorsMode = CorsMode.Cluster)]
+        public async Task HoldBackupPlace()
+        {
+            using (var processor = new OngoingTasksHandlerProcessorForHoldBackupPlace(this))
+                await processor.ExecuteAsync();
+        }
+
+        [RavenAction("/databases/*/admin/backup/concurrency-place", "DELETE", AuthorizationStatus.DatabaseAdmin, CorsMode = CorsMode.Cluster)]
+        public async Task GiveBackBackupPlace()
+        {
+            using (var processor = new OngoingTasksHandlerProcessorForGiveBackBackupPlace(this))
+                await processor.ExecuteAsync();
+        }
+
         [RavenAction("/databases/*/admin/backup", "POST", AuthorizationStatus.DatabaseAdmin, CorsMode = CorsMode.Cluster)]
         public async Task BackupDatabaseOnce()
         {

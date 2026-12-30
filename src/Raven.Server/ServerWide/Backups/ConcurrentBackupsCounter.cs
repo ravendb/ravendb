@@ -89,7 +89,7 @@ namespace Raven.Server.ServerWide.Backups
             RunningBackupsChanged?.Invoke(false);
 
             if (logger.IsInfoEnabled)
-                logger.Info($"Starting backup task '{backupName}' of database '{databaseName}'");
+                logger.Info($"Took a concurrent backups place for backup task '{backupName}' of database '{databaseName}'");
 
             return true;
         }
