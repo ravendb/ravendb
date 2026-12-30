@@ -2064,34 +2064,87 @@ public class BackupHistoryTests : ClusterTestBase
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]
-    public async Task BackupHistory_ShouldSortAGroupWhoseFullBackupWasRemovedByTheTaskNameOfItsFirstMatchingRun()
+    public async Task BackupHistory_ShouldReturnEveryPageInTheOrderOfTheFullListingWithFiltersAndRemovedFullBackups()
     {
         using var server = GetNewServer(new ServerCreationOptions { RunInMemory = true });
-        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true });
+        using var store = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"a_{name}" });
+        using var secondStore = GetDocumentStore(new Options { Server = server, RunInMemory = true, ModifyDatabaseName = name => $"b_{name}" });
 
         var now = DateTime.UtcNow;
-        var removedFullBackup = now.AddDays(-35);
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, removedFullBackup, lastFullBackup: removedFullBackup, taskName: "Before");
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, now.AddDays(-29), lastFullBackup: removedFullBackup, isFull: false, taskName: "Before");
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 1, now.AddDays(-28), lastFullBackup: removedFullBackup, isFull: false, error: "RavenDB-28481 failed incremental backup",
-            taskName: "Zulu");
-        await StoreHistoryEntryAsync(server, store.Database, taskId: 2, now.AddDays(-27), lastFullBackup: null, error: "RavenDB-28481 failed full backup", taskName: "Middle");
+        var db = store.Database;
+        var db2 = secondStore.Database;
 
-        Assert.Equal(1, await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now));
+        var removed1 = now.AddDays(-35);
+        await StoreHistoryEntryAsync(server, db, 1, removed1, removed1, taskName: "Alpha", durationInMs: 700);
+        await StoreHistoryEntryAsync(server, db, 1, now.AddDays(-29), removed1, isFull: false, taskName: "Alpha");
+        await StoreHistoryEntryAsync(server, db, 1, now.AddDays(-28), removed1, isFull: false, error: "probe", taskName: "Omega");
+        await StoreHistoryEntryAsync(server, db, 1, now.AddDays(-27.75), removed1, isFull: false, taskName: "Beta");
+        await StoreHistoryEntryAsync(server, db, 1, now.AddDays(-26), now.AddDays(-26), taskName: "Alpha", durationInMs: 300);
+        await StoreHistoryEntryAsync(server, db, 1, now.AddDays(-25), now.AddDays(-26), isFull: false, error: "probe", taskName: "Alpha");
 
-        (DateTime? From, HashSet<BackupRunStatus> Statuses)[] filters = [(now.AddDays(-28.5), []), (null, [BackupRunStatus.Failed])];
-        foreach (var (from, statuses) in filters)
+        await StoreHistoryEntryAsync(server, db, 2, now.AddDays(-29.25), lastFullBackup: null, error: "probe", taskName: "Beta", durationInMs: 50);
+        await StoreHistoryEntryAsync(server, db, 2, now.AddDays(-27), now.AddDays(-27), taskName: "Beta", durationInMs: 900);
+        await StoreHistoryEntryAsync(server, db, 2, now.AddDays(-26.5), now.AddDays(-27), isFull: false, error: "probe", taskName: "Beta");
+        await StoreHistoryEntryAsync(server, db, 2, now.AddDays(-26.25), now.AddDays(-27), isFull: false, taskName: "Beta");
+
+        var removed3 = now.AddDays(-32);
+        await StoreHistoryEntryAsync(server, db2, 3, removed3, removed3, taskName: "Gamma", durationInMs: 100);
+        await StoreHistoryEntryAsync(server, db2, 3, now.AddDays(-31), removed3, isFull: false, taskName: "Gamma");
+        await StoreHistoryEntryAsync(server, db2, 3, now.AddDays(-29.5), removed3, isFull: false, error: "probe", taskName: "Zeta");
+        await StoreHistoryEntryAsync(server, db2, 3, now.AddDays(-28.5), removed3, isFull: false, taskName: "Gamma");
+
+        await StoreHistoryEntryAsync(server, db2, 4, now.AddDays(-24), now.AddDays(-24), taskName: "Delta", durationInMs: 500);
+        await StoreHistoryEntryAsync(server, db2, 4, now.AddDays(-23), now.AddDays(-24), isFull: false, error: "probe", taskName: "Delta");
+        await StoreHistoryEntryAsync(server, db2, 4, now.AddDays(-22), now.AddDays(-22), taskName: "delta", durationInMs: 500);
+
+        await server.ServerStore.BackupHistoryCleaner.CleanupAsync(now);
+
+        Assert.Equal(["Omega", "Beta", "Alpha"], ReadHistoryPage(server, [db], allDatabases: false,
+            new BackupHistoryQuery { From = now.AddDays(-28.75), SortBy = BackupHistorySortBy.TaskName }).History.Groups.Select(group => group.TaskName));
+        Assert.Equal(["Omega", "Beta", "Beta", "Alpha"], ReadHistoryPage(server, [db], allDatabases: false,
+            new BackupHistoryQuery { Statuses = [BackupRunStatus.Failed], SortBy = BackupHistorySortBy.TaskName }).History.Groups.Select(group => group.TaskName));
+
+        string[] databaseNames = [db, db2];
+        var checkedPages = 0;
+        var failures = new List<string>();
+
+        foreach (var groupBy in new[] { BackupHistoryGroupBy.FullBackup, BackupHistoryGroupBy.None })
+        foreach (var sortBy in Enum.GetValues<BackupHistorySortBy>())
+        foreach (var descending in new[] { true, false })
+        foreach (var allDatabases in new[] { false, true })
+        foreach (var statuses in new HashSet<BackupRunStatus>[] { [], [BackupRunStatus.Failed], [BackupRunStatus.Completed] })
+        foreach (var (from, to) in new (DateTime? From, DateTime? To)[] { (null, null), (now.AddDays(-30), null), (now.AddDays(-28.75), now.AddDays(-26.4)), (null, now.AddDays(-28.25)) })
         {
-            foreach (var descending in new[] { true, false })
+            var all = Describe(ReadHistoryPage(server, databaseNames, allDatabases, Query(0, int.MaxValue)).History);
+            for (var start = 0; start < all.Count; start++)
             {
-                var query = new BackupHistoryQuery
+                foreach (var pageSize in new[] { 1, 2 })
                 {
-                    From = from, Statuses = statuses, GroupBy = BackupHistoryGroupBy.FullBackup, SortBy = BackupHistorySortBy.TaskName, Descending = descending, PageSize = 1
-                };
-                var group = Assert.Single(ReadHistoryPage(server, [store.Database], allDatabases: false, query).History.Groups);
-                Assert.Equal(descending ? "Zulu" : "Middle", group.TaskName);
+                    var page = Describe(ReadHistoryPage(server, databaseNames, allDatabases, Query(start, pageSize)).History);
+                    var expected = all.Skip(start).Take(pageSize).ToList();
+                    checkedPages++;
+
+                    if (expected.SequenceEqual(page) == false)
+                    {
+                        failures.Add($"{groupBy}/{sortBy}/desc={descending}/all={allDatabases}/statuses=[{string.Join(",", statuses)}]/from={from:O}/to={to:O}/start={start}/size={pageSize}: " +
+                                     $"expected [{string.Join(", ", expected)}] got [{string.Join(", ", page)}]");
+                    }
+                }
             }
+
+            BackupHistoryQuery Query(int start, int pageSize) => new()
+            {
+                From = from, To = to, Statuses = statuses, GroupBy = groupBy, SortBy = sortBy, Descending = descending, Start = start, PageSize = pageSize, CountTotal = false
+            };
         }
+
+        Assert.True(checkedPages > 100, $"checked {checkedPages} pages");
+        Assert.True(failures.Count == 0, $"{failures.Count} of {checkedPages} pages differ:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(30))}");
+
+        static List<string> Describe(BackupHistory history) =>
+            history.Groups.Count > 0
+                ? history.Groups.Select(g => $"G:{g.DatabaseName}/{g.TaskId}/{g.FullBackup.CreatedAt:O}/{g.FullBackupInHistory}/{g.IncrementalBackupsCount}/{g.TaskName}").ToList()
+                : history.Runs.Select(r => $"R:{r.DatabaseName}/{r.TaskId}/{r.CreatedAt:O}/{r.TaskName}/{r.Status}").ToList();
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport | RavenTestCategory.Sharding)]

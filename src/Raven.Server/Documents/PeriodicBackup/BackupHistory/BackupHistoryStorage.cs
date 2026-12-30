@@ -432,7 +432,7 @@ public class BackupHistoryStorage
             var skipSeriesStartedBeforeRange = query.CanMatchSkipSeriesStartedBeforeFrom ? ReadSkipSeriesStartedBeforeRangeBySortValue(context, table, sources, query) : [];
             var sourcesWithRunsInRange = sources.Where(source => HasRunsCreatedInRange(context, table, source.Source.DatabaseName, fromTicks, toTicks));
             var runs = ReadBySortValue(context, table, sourcesWithRunsInRange, [BackupKind.Full, BackupKind.Incremental], skipSeriesStartedBeforeRange, query, fromTicks, toTicks)
-                .Select(run => new RunRow(run.CreatedAtTicks, run.TaskId, run.Source, run.Reader));
+                .Select(run => new RunRow(run.CreatedAtTicks, run.TaskId, run.Source, run.Reader.Value));
 
             AddRunsOfPage(runs, query, limit, backupHistory);
         }
@@ -689,7 +689,7 @@ public class BackupHistoryStorage
             {
                 var backupKindPrefixSize = GetBackupKindPrefixSize(context, fullBackupsOfSource.Key, BackupKind.Full);
                 return fullBackupsOfSource.Select(fullBackup => new SortedRunRow(ReadSortValue(context, fullBackup.Reader, sortKeyColumn, backupKindPrefixSize),
-                    fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source, Reader: default));
+                    fullBackup.CreatedAtTicks, fullBackup.TaskId, fullBackup.Source, Reader: null));
             });
     }
 
@@ -699,7 +699,7 @@ public class BackupHistoryStorage
         if (query.SortBy == BackupHistorySortBy.Duration)
         {
             foreach (var group in groups)
-                yield return new SortedRunRow(SortValue: [], group.FullBackupTicks, group.TaskId, group.Source, Reader: default);
+                yield return new SortedRunRow(SortValue: [], group.FullBackupTicks, group.TaskId, group.Source, Reader: null);
 
             yield break;
         }
@@ -717,7 +717,7 @@ public class BackupHistoryStorage
                     if (TryGetMatchingEntry(reader, query, out _) == false)
                         continue;
 
-                    yield return new SortedRunRow(ReadSortValue(context, reader, sortKeyColumn, backupKindPrefixSize), group.FullBackupTicks, group.TaskId, group.Source, Reader: default);
+                    yield return new SortedRunRow(ReadSortValue(context, reader, sortKeyColumn, backupKindPrefixSize), group.FullBackupTicks, group.TaskId, group.Source, Reader: null);
                     break;
                 }
             }
@@ -758,8 +758,8 @@ public class BackupHistoryStorage
                 using (BackupHistorySchema.GetLastKeyOfSortValue(context.Allocator, databaseName, backupKind, sortValue, toTicks, out var lastSlice))
                 {
                     var runs = readRows
-                        ? table.SeekBackwardFrom(index, sortValuePrefixSlice, lastSlice, skip: 0).Select(result => (result.Key, result.Result.Reader))
-                        : SeekKeys(table, index, sortValuePrefixSlice, lastSlice, descending: true).Select(key => (Key: key, Reader: default(TableValueReader)));
+                        ? table.SeekBackwardFrom(index, sortValuePrefixSlice, lastSlice, skip: 0).Select(result => (result.Key, Reader: (TableValueReader?)result.Result.Reader))
+                        : SeekKeys(table, index, sortValuePrefixSlice, lastSlice, descending: true).Select(key => (Key: key, Reader: (TableValueReader?)null));
 
                     foreach (var (key, reader) in runs)
                     {
@@ -1117,7 +1117,7 @@ public class BackupHistoryStorage
 
     private readonly record struct RunRow(long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader);
 
-    private readonly record struct SortedRunRow(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader Reader);
+    private readonly record struct SortedRunRow(byte[] SortValue, long CreatedAtTicks, long TaskId, PageSource Source, TableValueReader? Reader);
 
     private readonly record struct GroupRow(long FullBackupTicks, long TaskId, PageSource Source);
 
