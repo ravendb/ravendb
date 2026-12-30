@@ -139,7 +139,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                         ShardNumber = shardNumber,
                         BufferedCommand = bufferedCommand,
                         List = list,
-                        CommandStream = bufferedCommand.ModifyBatchPatchStream(list),
+                        CommandBytes = bufferedCommand.ModifyBatchPatch(list),
                         PositionInResponse = positionInResponse++
                     };
                 }
@@ -147,7 +147,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                 continue;
             }
 
-            var commandStream = bufferedCommand.CommandStream;
+            var commandBytes = bufferedCommand.CommandBytes;
             if (cmd.Type == CommandType.DELETE && cmd.IdPrefixed)
             {
                 if (behavior == ShardedBatchBehavior.TransactionalSingleBucketOnly)
@@ -162,7 +162,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                     {
                         Id = cmd.Id,
                         ShardNumber = shardNumber,
-                        CommandStream = commandStream,
+                        CommandBytes = commandBytes,
                         PositionInResponse = positionInResponse++
                     };
                 }
@@ -176,7 +176,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
             if (bufferedCommand.ModifyIdentityStreamRequired)
             {
                 ModifyId(ref cmd, bufferedCommand.IsServerSideIdentity);
-                commandStream = bufferedCommand.ModifyIdentityStream(cmd);
+                commandBytes = bufferedCommand.ModifyIdentity(cmd);
             }
 
             result = GetShardNumberForCommandType(cmd, bufferedCommand.IsServerSideIdentity, out var documentId);
@@ -191,7 +191,7 @@ public sealed class ShardedBatchCommand : IBatchCommand
                 Id = cmd.Id,
                 ShardNumber = shardNumber,
                 AttachmentStream = stream,
-                CommandStream = commandStream,
+                CommandBytes = commandBytes,
                 PositionInResponse = positionInResponse++
             };
         }

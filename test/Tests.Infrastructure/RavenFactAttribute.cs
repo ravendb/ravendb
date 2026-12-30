@@ -190,6 +190,9 @@ public class RavenFactAttribute : FactAttribute, ITraitAttribute, Xunit.v3.IFact
 
             if (category.HasFlag(RavenTestCategory.Ai))
                 return RavenDataAttributeBase.AiSkipMessage;
+
+            if (category.HasFlag(RavenTestCategory.PostgreSql))
+                return RavenDataAttributeBase.PostgreSqlSkipMessage;
         }
 
         if (licenseRequired && ShouldSkipLicense(out skip))

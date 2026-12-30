@@ -1572,6 +1572,55 @@ namespace SlowTests.Issues
             Assert.Equal(new[] { "orders/1" }, QueryIds<Order>(store, $"from Orders where {where}", ("a", 10), ("b", 20)));
         }
 
+        // RavenDB-28507: Corax reads a pair with a null side as open ended, and past an open upper end it also matches the
+        // documents holding null. Another bound on the field is a comparison of its own, which rejects them, so it must
+        // not be merged into the pair. Lucene throws for a null bound of a numeric pair and is not covered.
+        [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax)]
+        [RavenData("(Age > $five and Age < $none) and Age > $seven", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("Age > $five and Age < $none and Age > $seven", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("Age > $seven and (Age > $five and Age < $none)", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("(Age > $seven and Age < $none) and Age > $five", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("Age > $five and Tag = 't' and Age < $none and Age > $seven", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        [RavenData("Age > 5 and Age < null and Age > 7", "members/3", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        // an open lower end does not match null, with or without the merge
+        [RavenData("(Age > $none and Age < $nine) and Age < $seven", "members/2", SearchEngineMode = RavenSearchEngineMode.Corax)]
+        public void BoundNextToAPairWithANullSideRejectsNull(Options options, string where, string expectedIds)
+        {
+            using var store = GetDocumentStore(options);
+            Store(store,
+                new Member { Id = "members/1", Tag = "t", Age = null },
+                new Member { Id = "members/2", Tag = "t", Age = 6 },
+                new Member { Id = "members/3", Tag = "t", Age = 10 });
+
+            Assert.Equal(expectedIds.Split(','), QueryIds<Member>(store, $"from Members where {where}", ("five", 5), ("seven", 7), ("nine", 9), ("none", null)));
+        }
+
+        private class Member
+        {
+            public string Id { get; set; }
+            public string Tag { get; set; }
+            public int? Age { get; set; }
+        }
+
+        // RavenDB-28506: id() has no exact() field on an auto index, so an exact range over it queries id() itself
+        [RavenTheory(RavenTestCategory.Querying | RavenTestCategory.Corax | RavenTestCategory.Lucene)]
+        [RavenData("exact(id() >= 'users/1' and id() <= 'users/5')", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("exact(id() between 'users/1' and 'users/5')", SearchEngineMode = RavenSearchEngineMode.All)]
+        [RavenData("exact(id() >= $from and id() <= $to)", SearchEngineMode = RavenSearchEngineMode.All)]
+        public void ExactAroundAnIdRangeOnADynamicQuery(Options options, string where)
+        {
+            using var store = GetDocumentStore(options);
+            Store(store,
+                new User { Id = "users/1" },
+                new User { Id = "users/2" },
+                new User { Id = "users/3" },
+                new User { Id = "users/5" },
+                new User { Id = "users/7" });
+
+            Assert.Equal(new[] { "users/1", "users/2", "users/3", "users/5" },
+                QueryIds<User>(store, $"from Users where {where}", ("from", "users/1"), ("to", "users/5")));
+        }
+
         private static void Store(IDocumentStore store, params object[] documents)
         {
             using (var session = store.OpenSession())

@@ -79,6 +79,7 @@ public static partial class CoraxQueryBuilder
     {
         var metadata = builderParameters.Metadata;
         IndexField indexField;
+        VectorOptions vectorOptions;
         string embeddingsGenerationTaskIdentifier;
         var minimumMatch = builderParameters.Index.Configuration.CoraxVectorSearchDefaultMinimumSimilarity;
         if (me.Arguments.Count > 2)
@@ -153,7 +154,7 @@ public static partial class CoraxQueryBuilder
             PortableExceptions.ThrowIfNot<InvalidOperationException>(aiTaskMethod.Name == Constants.VectorSearch.AiTaskMethodName, "Expected to find an AI task method call, but got: " + aiTaskMethod.Name);
             embeddingsGenerationTaskIdentifier = QueryBuilderHelper.GetValue(metadata.Query, metadata, builderParameters.QueryParameters, (ValueExpression)aiTaskMethod.Arguments[0],
                 allowObjectsInParameters: false, allowArraysInParameters: false).Value.ToString();
-            var vectorOptions = VectorHelpers.GetExplicitVectorOptions(builderParameters, fieldName, out indexField);
+            vectorOptions = VectorHelpers.GetExplicitVectorOptions(builderParameters, fieldName, out indexField);
             if (vectorOptions != null)
             {
                 vectorOptions = new VectorOptions()
@@ -186,13 +187,13 @@ public static partial class CoraxQueryBuilder
         int numberOfDimensions;
         if (VectorHelpers.TryRetrieveEmbeddingsGenerationTaskIdentifier(builderParameters, fieldName, out embeddingsGenerationTaskIdentifier))
         {
-            var vectorOptions = VectorHelpers.GetExplicitVectorOptions(builderParameters, fieldName, out indexField);
+            vectorOptions = VectorHelpers.GetExplicitVectorOptions(builderParameters, fieldName, out indexField);
             transformedEmbeddings = VectorHelpers.GetEmbeddingsForQueryParameter(builderParameters, valueType, value, embeddingsGenerationTaskIdentifier, vectorOptions, fieldName);
             CaptureVectorHighlighting(builderParameters, me, fieldName, embeddingsGenerationTaskIdentifier, minimumMatch, transformedEmbeddings.SingleVector, transformedEmbeddings.MultiVector);
         }
         else
         {
-            VectorOptions vectorOptions = VectorHelpers.GetOptions(builderParameters, fieldName, out indexField);
+            vectorOptions = VectorHelpers.GetOptions(builderParameters, fieldName, out indexField);
             
             if (builderParameters.Index.IndexFieldsPersistence.TryReadNumberOfDimensions(fieldName, out  numberOfDimensions) == false)
                 return CoraxVectorItem.BuildEmpty(builderParameters); // no vector indexed
@@ -280,7 +281,7 @@ public static partial class CoraxQueryBuilder
             if (numberOfDimensions != vector.Length)
             {
                 using (vector)
-                    VectorHelpers.ThrowDifferentNumberOfDimensions(indexField, fieldName, vector, numberOfDimensions);
+                    VectorHelpers.ThrowDifferentNumberOfDimensions(vectorOptions, fieldName, vector, numberOfDimensions);
             }
         }
     }
@@ -393,23 +394,19 @@ public static partial class CoraxQueryBuilder
 
             builderParameters.Index.IndexFieldsPersistence.TryReadVectorSourceEmbeddingType(fieldName, out var vectorSourceEmbeddingType);
             
-            var defaultVectorOptions = vectorSourceEmbeddingType switch
+            return vectorSourceEmbeddingType switch
             {
                 VectorEmbeddingType.Single => VectorOptions.Default,
                 VectorEmbeddingType.Text => VectorOptions.DefaultText,
                 _ => throw new InvalidDataException(
                     $"Unknown vector source embedding type: {vectorSourceEmbeddingType}. Implicit configuration support only single and text vector source embedding types.")
             };
-
-            indexField.Vector = defaultVectorOptions;
-            
-            return defaultVectorOptions;
         }
 
-        internal static void ThrowDifferentNumberOfDimensions(in IndexField indexField, in string fieldName, in VectorValue transformedEmbedding,
+        internal static void ThrowDifferentNumberOfDimensions(VectorOptions vectorOptions, in string fieldName, in VectorValue transformedEmbedding,
             in int numberOfDimensions)
         {
-            var (storedDimensions, inputDimensions) = indexField.Vector.DestinationEmbeddingType switch
+            var (storedDimensions, inputDimensions) = vectorOptions.DestinationEmbeddingType switch
             {
                 VectorEmbeddingType.Single => (numberOfDimensions / sizeof(float), transformedEmbedding.Length / sizeof(float)),
                 VectorEmbeddingType.Int8 => (numberOfDimensions - sizeof(float), transformedEmbedding.Length - sizeof(float)),

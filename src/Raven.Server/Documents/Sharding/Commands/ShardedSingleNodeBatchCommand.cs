@@ -101,7 +101,7 @@ public sealed class ShardedSingleNodeBatchCommand : RavenCommand<BlittableJsonRe
                 {
                     writer.WriteStartObject();
 
-                    await writer.WriteArrayAsync("Commands", Commands.Select(c => c.CommandStream));
+                    await writer.WriteArrayAsync("Commands", Commands.Select(c => c.CommandBytes));
 
                     writer.WriteEndObject();
                 }
@@ -133,9 +133,6 @@ public sealed class ShardedSingleNodeBatchCommand : RavenCommand<BlittableJsonRe
 
     public void Dispose()
     {
-        foreach (var command in Commands)
-            command.CommandStream?.Dispose();
-
         if (_uniqueAttachmentStreams != null)
         {
             foreach (var uniqueAttachmentStream in _uniqueAttachmentStreams)

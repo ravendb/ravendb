@@ -62,12 +62,14 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
 
         var chat = store.AI.Conversation(identifier, "chats/",
             new AiConversationCreationOptions());
+        const string userName = "The user's name is Bruce Wayne, also known as Batman";
         bool wasCalled = false;
-        AiAgentActionRequest actionRequest = null;
-        chat.Receive<object>("whoami", (a, args) =>
+        bool answerCalls = false;
+        chat.Receive<object>("whoami", (request, args) =>
         {
-            actionRequest = a;
             wasCalled = true;
+            if (answerCalls)
+                chat.AddActionResponse(request.ToolId, userName);
         });
 
         // asking for the name makes small models call 'whoami' too
@@ -81,7 +83,11 @@ public class RavenDB_24811(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(AiConversationResult.ActionRequired,result.Status);
         Assert.True(wasCalled);
         Assert.Empty(toolPhaseStream.ToString());
-        chat.AddActionResponse(actionRequest.ToolId, "I'm batman");
+
+        // the model may call 'whoami' again after getting the response, 'Receive' answers those calls
+        answerCalls = true;
+        foreach (var request in chat.RequiredActions())
+            chat.AddActionResponse(request.ToolId, userName);
 
         var finalAnswerStream = new StringBuilder();
         result = await chat.StreamAsync<AiAgentBasics.OutputSchema>("Answer", s =>
