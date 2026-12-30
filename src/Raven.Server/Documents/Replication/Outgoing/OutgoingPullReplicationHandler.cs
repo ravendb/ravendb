@@ -98,6 +98,10 @@ namespace Raven.Server.Documents.Replication.Outgoing
         // we need to associate this instance to the replication definition.
         public string PullReplicationDefinitionName;
 
+        private volatile bool _started;
+
+        public bool IsStarted => _started;
+
         public OutgoingPullReplicationHandlerAsHub(ReplicationLoader parent, DocumentDatabase database, PullReplicationAsHub node, TcpConnectionInfo connectionInfo, TcpConnectionOptions tcpConnectionOptions,
             TcpConnectionHeaderMessage.SupportedFeatures supportedVersions) :
             base(parent, database, node, connectionInfo, tcpConnectionOptions)
@@ -110,9 +114,12 @@ namespace Raven.Server.Documents.Replication.Outgoing
 
         public void StartPullReplicationAsHub()
         {
+            _parent.AssertPermittedByHubDefinition(OutgoingPullReplicationParams);
+
             _longRunningSendingWork =
                 PoolOfThreads.GlobalRavenThreadPool.LongRunning(x => RunReplicationWithErrorHandling(PullReplication), null, ThreadNames.ForOutgoingReplication(OutgoingReplicationThreadName,
                     _database.Name, Destination.FromString(), pullReplicationAsHub: true));
+            _started = true;
         }
 
         private void PullReplication()

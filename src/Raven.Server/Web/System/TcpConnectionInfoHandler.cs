@@ -8,7 +8,6 @@ using Raven.Client.Exceptions.Cluster;
 using Raven.Client.Exceptions.Database;
 using Raven.Client.ServerWide;
 using Raven.Server.Documents;
-using Raven.Server.Documents.Replication;
 using Raven.Server.Extensions;
 using Raven.Server.Routing;
 using Raven.Server.ServerWide;
@@ -38,15 +37,9 @@ namespace Raven.Server.Web.System
             var database = GetStringQueryString("database");
             var databaseGroupId = GetStringQueryString("groupId");
             var remoteTask = GetStringQueryString("remote-task");
-            var tag = GetStringQueryString("tag", false);
 
             if (await AuthenticateAsync(HttpContext, ServerStore, database, remoteTask) == false)
                 return;
-
-            if (ServerStore.IdleDatabases.TryGetValue(database, out _) && (tag == ReplicationLoader.PullReplicationAsSinkTag || string.IsNullOrEmpty(tag)))
-            {
-                throw new DatabaseIdleException($"Cannot GetRemoteTaskTopology for PullReplicationAsSink connection because database '{database}' currently is idle.");
-            }
 
             List<string> nodes;
             using (ServerStore.ContextPool.AllocateOperationContext(out TransactionOperationContext context))
@@ -82,7 +75,6 @@ namespace Raven.Server.Web.System
             var remoteTask = GetStringQueryString("remote-task");
             var database = GetStringQueryString("database");
             var verifyDatabase = GetBoolValueQueryString("verify-database", false);
-            var tag = GetStringQueryString("tag", false);
 
             if (ServerStore.IsPassive())
             {
@@ -92,11 +84,6 @@ namespace Raven.Server.Web.System
             // authenticate before looking at the database, so an unauthorized caller can't tell whether it exists or make us load it (RavenDB-28279)
             if (await AuthenticateAsync(HttpContext, ServerStore, database, remoteTask) == false)
                 return;
-
-            if (ServerStore.IdleDatabases.TryGetValue(database, out _) && tag == ReplicationLoader.PullReplicationAsSinkTag)
-            {
-                throw new DatabaseIdleException($"Cannot GetRemoteTaskTcp for PullReplicationAsSink connection because database '{database}' currently is idle.");
-            }
 
             if (verifyDatabase.HasValue && verifyDatabase.Value)
             {

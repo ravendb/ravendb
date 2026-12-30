@@ -106,7 +106,7 @@ namespace Raven.Server.Documents.Replication.Incoming
             HandleReplicationPulse = null;
         }
 
-        public void Start()
+        public virtual void Start()
         {
             if (_incomingWork != null)
                 return;
