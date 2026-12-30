@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Sparrow;
 using Sparrow.Compression;
+using Sparrow.Server;
 using Sparrow.Server.Utils;
 using Voron.Data.Containers;
 using Voron.Global;
@@ -44,12 +46,32 @@ public partial class Hnsw
         internal int* CachedOffsets;
         internal long* CachedEdges;
 
+        // Set when a read transaction loaded only the header of the node: the encoded levels, in a page of the transaction, that
+        // EdgesPerLevel is decoded from when a search first reads the edges of the node.
+        internal byte* EncodedLevels;
+        internal int EncodedLevelsLength;
+        internal int EncodedLevelCount;
+
+        // Set by every change to what Encode writes: a commit writes back only the nodes that have it.
+        internal bool Modified;
+
+        // Gives the node an edge list for each level below levels. A node that gets more levels is written back.
+        internal void EnsureLevels(ByteStringContext allocator, int levels)
+        {
+            if (EdgesPerLevel.Count >= levels)
+                return;
+
+            EdgesPerLevel.SetCapacity(allocator, levels);
+            Modified = true;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal int GetLevelCount() => CachedHeader != null ? CachedHeader->LevelCount : EdgesPerLevel.Count;
+        internal int GetLevelCount() => CachedHeader != null ? CachedHeader->LevelCount : EncodedLevels != null ? EncodedLevelCount : EdgesPerLevel.Count;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal int EdgeCountAtLevel(int level)
         {
+            Debug.Assert(EncodedLevels == null, "The edges of the node were not decoded");
             if (CachedHeader != null)
                 return CachedOffsets[level + 1] - CachedOffsets[level];
             return EdgesPerLevel[level].Count;
@@ -58,6 +80,7 @@ public partial class Hnsw
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal ReadOnlySpan<long> EdgesAtLevel(int level)
         {
+            Debug.Assert(EncodedLevels == null, "The edges of the node were not decoded");
             if (CachedHeader != null)
             {
                 int start = CachedOffsets[level];
