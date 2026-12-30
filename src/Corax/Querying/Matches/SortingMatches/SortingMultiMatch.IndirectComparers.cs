@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using Sparrow;
+using Sparrow.Server;
 
 namespace Corax.Querying.Matches.SortingMatches;
 
@@ -11,13 +12,15 @@ public unsafe partial struct SortingMultiMatch<TInner>
         where TComparer2 : struct, IComparer<int>, IComparer<UnmanagedSpan>
         where TComparer3 : struct, IComparer<int>, IComparer<UnmanagedSpan>
     {
+        private readonly UnmanagedSpan<long> _batchResults;
         private readonly TComparer2 _cmp2;
         private readonly TComparer3 _cmp3;
         private readonly IEntryComparer[] _nextComparers;
         private readonly int _maxDegreeOfInnerComparer;
 
-        public IndirectComparer2(ref SortingMultiMatch<TInner> match, TComparer2 cmp2, TComparer3 cmp3)
+        public IndirectComparer2(ref SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, TComparer2 cmp2, TComparer3 cmp3)
         {
+            _batchResults = batchResults;
             _cmp2 = cmp2;
             _cmp3 = cmp3;
             _nextComparers = match._nextComparers;
@@ -40,7 +43,7 @@ public unsafe partial struct SortingMultiMatch<TInner>
                 };
             }
 
-            return cmp;
+            return cmp == 0 ? _batchResults[x].CompareTo(_batchResults[y]) : cmp;
         }
     }
 
@@ -49,6 +52,7 @@ public unsafe partial struct SortingMultiMatch<TInner>
         where TComparer2 : struct, IComparer<int>, IComparer<UnmanagedSpan>
         where TComparer3 : struct, IComparer<int>, IComparer<UnmanagedSpan>
     {
+        private readonly UnmanagedSpan<long> _batchResults;
         private readonly UnmanagedSpan* _terms;
         private readonly TComparer1 _cmp1;
         private readonly TComparer2 _cmp2;
@@ -56,8 +60,9 @@ public unsafe partial struct SortingMultiMatch<TInner>
         private readonly IEntryComparer[] _nextComparers;
         private readonly int _maxDegreeOfInnerComparer;
 
-        public IndirectComparer(ref SortingMultiMatch<TInner> match, UnmanagedSpan* terms, TComparer1 entryComparer, TComparer2 cmp2, TComparer3 cmp3)
+        public IndirectComparer(ref SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, UnmanagedSpan* terms, TComparer1 entryComparer, TComparer2 cmp2, TComparer3 cmp3)
         {
+            _batchResults = batchResults;
             _terms = terms;
             _cmp1 = entryComparer;
             _cmp2 = cmp2;
@@ -113,7 +118,7 @@ public unsafe partial struct SortingMultiMatch<TInner>
                 };
             }
 
-            return cmp;
+            return cmp == 0 ? _batchResults[x].CompareTo(_batchResults[y]) : cmp;
         }
     }
 }

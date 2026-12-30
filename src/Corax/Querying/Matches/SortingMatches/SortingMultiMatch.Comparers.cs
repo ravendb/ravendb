@@ -140,6 +140,23 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
 
             match._searcher.BoostDocuments(batchResults, readScores, sortedById: true);
 
+            var heapSize = Math.Min(match._take, batchResults.Length);
+            heapSize = heapSize < 0 ? batchResults.Length : heapSize;
+
+            if (heapSize <= batchResults.Length / 4)
+            {
+                var documents = MemoryMarshal.Cast<long, int>(batchTermIds)[(batchTermIds.Length)..];
+                var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, batchResults, comparer2, comparer3);
+                using var _ = llt.Allocator.Allocate(heapSize, out Span<float> terms);
+                var heapSorter = HeapSorterBuilder.BuildCompoundNumericalSorter(documents.Slice(0, heapSize), terms, orderMetadata[0].Ascending, secondaryComparer, match.GetNullIsSmallestForClause(_comparerId));
+
+                for (int i = 0; i < readScores.Length; i++)
+                    heapSorter.Insert(i, readScores[i]);
+
+                heapSorter.Fill(batchResults, ref match._results, ref match._scoresResults, readScores);
+                return;
+            }
+
             // Note! readScores & indexes are aliased and same as batchTermIds
             var indexes = MemoryMarshal.Cast<long, int>(batchTermIds)[..(batchTermIds.Length)];
             for (int i = 0; i < batchTermIds.Length; i++)
@@ -149,7 +166,7 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
             }
 
             match._token.ThrowIfCancellationRequested();
-            EntryComparerHelper.IndirectSort<EntryComparerByScore, TComparer2, TComparer3>(ref match, indexes, batchTerms, new(), comparer2, comparer3);
+            EntryComparerHelper.IndirectSort<EntryComparerByScore, TComparer2, TComparer3>(ref match, batchResults, indexes, batchTerms, new(), comparer2, comparer3);
 
             for (int i = 0; i < indexes.Length; i++)
             {
@@ -220,7 +237,7 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
             var heapSize = Math.Min(match._take, batchResults.Length);
             heapSize = heapSize < 0 ? batchResults.Length : heapSize;
             var indexes = MemoryMarshal.Cast<long, int>(batchTermIds)[..(batchTermIds.Length)];
-            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, comparer2, comparer3);
+            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, batchResults, comparer2, comparer3);
             using var _ = llt.Allocator.Allocate(heapSize, out Span<UnmanagedSpan> terms);
             var sorter = HeapSorterBuilder.BuildCompoundCompactKeySorter(indexes.Slice(0, heapSize), terms, orderMetadata[0].Ascending == false, secondaryComparer, match.GetNullIsSmallestForClause(_comparerId));
            
@@ -284,7 +301,7 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
             
             using var _ = llt.Allocator.Allocate(heapSize, out Span<long> terms);
             var indexes = MemoryMarshal.Cast<long, int>(batchTermIds)[..(batchTermIds.Length)];
-            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, comparer2, comparer3);
+            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, batchResults, comparer2, comparer3);
             var heapSorter = HeapSorterBuilder.BuildCompoundNumericalSorter(indexes.Slice(0, heapSize), terms, orderMetadata[0].Ascending == false, secondaryComparer, match.GetNullIsSmallestForClause(_comparerId));
                 
             for (int i = 0; i < indexes.Length; i++)
@@ -376,7 +393,7 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
             
             using var _ = llt.Allocator.Allocate(heapSize, out Span<double> terms);
             var indexes = MemoryMarshal.Cast<long, int>(batchTermIds)[..(batchTermIds.Length)];
-            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, comparer2, comparer3);
+            var secondaryComparer = new IndirectComparer2<TComparer2, TComparer3>(ref match, batchResults, comparer2, comparer3);
             var heapSorter = HeapSorterBuilder.BuildCompoundNumericalSorter(indexes.Slice(0, heapSize), terms, orderMetadata[0].Ascending == false, secondaryComparer, match.GetNullIsSmallestForClause(_comparerId));
                 
             for (int i = 0; i < indexes.Length; i++)
@@ -477,7 +494,7 @@ public unsafe partial struct SortingMultiMatch<TInner> : IQueryMatch
 
             var heapCapacity = match._take == -1 ? batchResults.Length : Math.Min(match._take, batchResults.Length);
             using var _ = _allocator.Allocate(heapCapacity, out Span<ByteString> terms);
-            var secondaryComparers = new IndirectComparer2<TComparer2, TComparer3>(ref match, comparer2, comparer3);
+            var secondaryComparers = new IndirectComparer2<TComparer2, TComparer3>(ref match, batchResults, comparer2, comparer3);
             var heapSorter = HeapSorterBuilder.BuildCompoundAlphanumericalSorter(documents.Slice(0, heapCapacity), terms, _allocator, orderMetadata[0].Ascending == false, secondaryComparers, match.GetNullIsSmallestForClause(_comparerId));
 
             ContextBoundNativeList<int> nullIndexes = default;

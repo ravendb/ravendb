@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Corax.Querying.Matches.SortingMatches.Meta;
 using Corax.Utils;
 using Sparrow;
+using Sparrow.Server;
 
 namespace Corax.Querying.Matches.SortingMatches;
 
@@ -83,7 +84,7 @@ public unsafe partial struct SortingMultiMatch<TInner>
     
     private struct EntryComparerHelper
     {
-        public static Span<int> NumericSortBatch<TComparer1, TComparer2, TComparer3>(ref SortingMultiMatch<TInner> match, Span<long> batchTermIds, UnmanagedSpan* batchTerms, TComparer1 comparer1, TComparer2 comparer2, TComparer3 comparer3)
+        public static Span<int> NumericSortBatch<TComparer1, TComparer2, TComparer3>(ref SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, Span<long> batchTermIds, UnmanagedSpan* batchTerms, TComparer1 comparer1, TComparer2 comparer2, TComparer3 comparer3)
             where TComparer1 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
@@ -95,22 +96,22 @@ public unsafe partial struct SortingMultiMatch<TInner>
                 indexes[i] = i;
             }
 
-            IndirectSort(ref match, indexes, batchTerms, comparer1, comparer2, comparer3);
+            IndirectSort(ref match, batchResults, indexes, batchTerms, comparer1, comparer2, comparer3);
             
             return indexes;
         }
 
-        public static void IndirectSort<TComparer1, TComparer2, TComparer3>(ref SortingMultiMatch<TInner> match, Span<int> indexes,
+        public static void IndirectSort<TComparer1, TComparer2, TComparer3>(ref SortingMultiMatch<TInner> match, UnmanagedSpan<long> batchResults, Span<int> indexes,
             UnmanagedSpan* batchTerms, TComparer1 comparer1, TComparer2 comparer2, TComparer3 comparer3)
             where TComparer1 : struct, IComparer<UnmanagedSpan>, IEntryComparer
             where TComparer2 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
             where TComparer3 : struct, IComparer<UnmanagedSpan>, IComparer<int>, IEntryComparer
         {
             if (match._orderMetadata[0].Ascending)
-                indexes.Sort(new IndirectComparer<TComparer1, TComparer2, TComparer3>(ref match, batchTerms, comparer1,
+                indexes.Sort(new IndirectComparer<TComparer1, TComparer2, TComparer3>(ref match, batchResults, batchTerms, comparer1,
                 comparer2, comparer3));
             else
-                indexes.Sort(new IndirectComparer<Descending<TComparer1>, TComparer2, TComparer3>(ref match, batchTerms, new(comparer1), comparer2, comparer3));
+                indexes.Sort(new IndirectComparer<Descending<TComparer1>, TComparer2, TComparer3>(ref match, batchResults, batchTerms, new(comparer1), comparer2, comparer3));
             
             // Support for including scores in the projection in case the score comparer is not first. 
             // We only have one chance to copy in the right order before pagination happens
