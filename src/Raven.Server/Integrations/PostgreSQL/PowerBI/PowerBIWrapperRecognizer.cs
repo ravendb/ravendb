@@ -291,17 +291,26 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
 
-                if (func.Args is not { Count: 1 } args)
-                    continue;
-
-                var arg = PgSqlAstHelpers.UnwrapThroughHarmlessNodes(args[0], static n => n.ColumnRef);
-                if (arg?.Fields is not { Count: > 0 } fields)
-                    continue;
-
-                var fieldName = fields[^1].String?.Sval;
                 var outputColumn = rt.Name;
-                if (string.IsNullOrWhiteSpace(fieldName) || string.IsNullOrWhiteSpace(outputColumn))
+                if (IsAggregateFunctionName(name) == false || func.AggDistinct || func.AggFilter != null || func.Over != null || string.IsNullOrWhiteSpace(outputColumn))
+                {
+                    list.Add(new Aggregate(FunctionName: name, FieldName: null, OutputColumn: outputColumn, Translatable: false));
                     continue;
+                }
+
+                if (string.Equals(name, "count", StringComparison.OrdinalIgnoreCase) && (func.AggStar || func.Args is [{ AConst: { Isnull: false } }]))
+                {
+                    list.Add(new Aggregate(FunctionName: name, FieldName: null, OutputColumn: outputColumn));
+                    continue;
+                }
+
+                var arg = func.Args is { Count: 1 } args ? PgSqlAstHelpers.UnwrapThroughHarmlessNodes(args[0], static n => n.ColumnRef) : null;
+                var fieldName = arg?.Fields is { Count: > 0 } fields ? fields[^1].String?.Sval : null;
+                if (string.IsNullOrWhiteSpace(fieldName))
+                {
+                    list.Add(new Aggregate(FunctionName: name, FieldName: null, OutputColumn: outputColumn, Translatable: false));
+                    continue;
+                }
 
                 list.Add(new Aggregate(FunctionName: name, FieldName: fieldName, OutputColumn: outputColumn));
             }
@@ -312,6 +321,13 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
             aggregates = list;
             return true;
         }
+
+        private static bool IsAggregateFunctionName(string name) =>
+            string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "count", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "avg", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "min", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "max", StringComparison.OrdinalIgnoreCase);
 
         private static bool TryExtractOuterProjectedColumns(SelectStmt selectStmt, out List<string> cols)
         {

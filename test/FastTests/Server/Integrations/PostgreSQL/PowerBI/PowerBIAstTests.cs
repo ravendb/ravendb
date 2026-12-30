@@ -14,7 +14,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
     public sealed class PowerBIAstTests(ITestOutputHelper output) : NoDisposalNeeded(output)
     {
         [RavenFact(RavenTestCategory.PostgreSql | RavenTestCategory.PowerBi)]
-        public void Simple_public_table_fetch_should_translate_via_ast_and_strip_table_alias_and_json_projection()
+        public void Simple_public_table_fetch_with_json_should_translate_via_ast_to_a_whole_document_query()
         {
             const string sql = """
                 select "$Table"."id()" as "id()", "$Table"."Company" as "Company", "$Table"."json()" as "json()"
@@ -23,16 +23,8 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
 
             Assert.True(PowerBIFetchQuery.TryParse(sql, Array.Empty<int>(), documentDatabase: null, out var pgQuery));
 
-            var rqlQuery = Assert.IsType<PowerBIRqlQuery>(pgQuery);
-            var queryString = GetQueryString(rqlQuery);
-
-            Assert.NotNull(queryString);
-            Assert.Contains("from 'Orders'", queryString);
-            Assert.Contains("select", queryString, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("id()", queryString, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("$Table.", queryString, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("json()", queryString, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("limit 0, 200", queryString, StringComparison.OrdinalIgnoreCase);
+            var rqlQuery = Assert.IsType<PgSqlTranslatedRqlQuery>(pgQuery);
+            Assert.Equal("from 'Orders' limit 0, 200", GetQueryString(rqlQuery));
         }
 
         // PowerBI's distinct-values probe (slicer / dropdown population): SELECT user_cols + GROUP BY
@@ -83,14 +75,14 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
         public void Wrapped_post_aggregate_narrow_projection_routes_to_PgSqlTranslatedRqlQuery()
         {
             const string sql = """
-                select "_"."Freight",
+                select "_"."Company",
                     "_"."a0"
                 from
                 (
-                    select "rows"."Freight" as "Freight",
+                    select "rows"."Company" as "Company",
                         sum("rows"."Freight") as "a0"
                     from "public"."Orders" "rows"
-                    group by "Freight"
+                    group by "Company"
                 ) "_"
                 where not "_"."a0" is null
                 limit 1000001
@@ -875,7 +867,7 @@ namespace FastTests.Server.Integrations.PostgreSQL.PowerBI
             Assert.NotNull(queryString);
 
             var expected = """
-FROM Users AS u WHERE (((((u.Age > 0 AND u.Name != null) AND ((u.Company != null AND (u.Freight != 5 OR u.Freight = null)) AND (u.OrderedAt >= 1 AND u.OrderedAt <= 10))) AND (u.FirstName != null AND u.Score != 5)) AND ((u.IsActive != true OR u.Score != 5) AND u.Title != null)) AND (((u.Age >= 10 AND u.Age <= 20) AND u.Name IN ('a', 'b', 'c')) AND u.DeletedAt = null))
+FROM Users AS u WHERE (((((u.Age > 0 AND u.Name != null) AND ((u.Company != null AND (u.Freight != 5.0 OR u.Freight = null)) AND (u.OrderedAt >= 1.0 AND u.OrderedAt <= 10.0))) AND (u.FirstName != null AND u.Score != 5.0)) AND ((u.IsActive != true OR u.Score != 5.0) AND u.Title != null)) AND (((u.Age >= 10.0 AND u.Age <= 20.0) AND u.Name IN ('a', 'b', 'c')) AND u.DeletedAt = null))
 ORDER BY u.Name
 SELECT { 
 
@@ -1061,7 +1053,7 @@ SELECT {
             Assert.NotNull(queryString);
 
             var expected = """
-FROM Orders AS o WHERE (o.Company != null AND (((o.Employee != 'X' OR o.Employee = null) AND o.ShippedAt != null) AND (o.Freight >= 10 AND o.Freight <= 20)))
+FROM Orders AS o WHERE (o.Company != null AND (((o.Employee != 'X' OR o.Employee = null) AND o.ShippedAt != null) AND (o.Freight >= 10.0 AND o.Freight <= 20.0)))
 SELECT { 
  Company: o.Company, Employee: o.Employee, Freight: o.Freight, OrderedAt: o.OrderedAt, ShippedAt: o.ShippedAt 
 }

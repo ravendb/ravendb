@@ -29,12 +29,12 @@ namespace Raven.Server.Integrations.PostgreSQL.Types
                 return FromString(Utf8GetString(buffer));
             }
 
-            return buffer.Equals(TrueBuffer);
+            return buffer.Length == 1 && buffer[0] != 0;
         }
 
         public override object FromString(string value)
         {
-            return value.Equals("t");
+            return value.Trim().ToLowerInvariant() is "t" or "true" or "y" or "yes" or "on" or "1";
         }
     }
 }

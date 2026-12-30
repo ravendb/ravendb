@@ -13,7 +13,8 @@ namespace Raven.Server.Integrations.PostgreSQL.PowerBI
     internal sealed record Aggregate(
         string FunctionName,
         string FieldName,
-        string OutputColumn);
+        string OutputColumn,
+        bool Translatable = true);
 
     internal sealed record GroupedAggregateShape(
         List<string> GroupByFields,
