@@ -202,20 +202,19 @@ namespace Raven.Server.Documents.Indexes
 
         private bool _didWork;
         private bool _isReplacing;
+        private bool _environmentIsClosed; // changes only under DrainRunningQueries
+        private bool _startAfterRename; // kept between the attempts of a rename
         public bool IsRolling => Definition.DeploymentMode == IndexDeploymentMode.Rolling;
-        public bool DeployedOnAllNodes
+        public bool IsDeployedOnAllNodes(Dictionary<string, RollingIndex> rollingIndexes)
         {
-            get
-            {
-                if (IsRolling == false)
-                    return true;
+            if (rollingIndexes.TryGetValue(NormalizedName, out RollingIndex rollingIndex) == false)
+                return true; // no deployment in progress
 
-                // if we have no replacement - we are deploying, otherwise the replacement is deploying
-                if (DocumentDatabase.IndexStore.HasReplacement(Name))
-                    return true;
+            if (rollingIndex.RenamedFrom != null)
+                return false; // a rename, of an index in any deployment mode
 
-                return GetNumberOfDeployedNodes() == -1;
-            }
+            // a rolling deployment: while this node has a side-by-side index, the side-by-side index shows it
+            return IsRolling == false || DocumentDatabase.IndexStore.HasReplacement(Name);
         }
 
         public string NormalizedName => Name.Replace(Constants.Documents.Indexing.SideBySideIndexNamePrefix, string.Empty);
@@ -1184,7 +1183,9 @@ namespace Raven.Server.Documents.Indexes
                 DocumentDatabase.IndexStore.ForTestingPurposes?.BeforeRollingIndexFinished?.Invoke(this);
 
                 // We may send the command multiple times so we need a new Id every time.
-                var command = new PutRollingIndexCommand(DocumentDatabase.Name, Definition.Name, nodeTag, DocumentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId());
+                PutRollingIndexCommand command = new PutRollingIndexCommand(DocumentDatabase.Name, Definition.Name, nodeTag, DocumentDatabase.Time.GetUtcNow(), RaftIdGenerator.NewId());
+                if (PutRollingIndexCommand.CanSendDeploymentRaftCommandIndex(DocumentDatabase.ServerStore))
+                    command.DeploymentRaftCommandIndex = Definition.ClusterState?.LastRollingDeploymentIndex;
                 _rollingCompletionTask = DocumentDatabase.ServerStore.SendToLeaderAsync(command).ContinueWith(async t =>
                 {
                     try
@@ -3039,7 +3040,94 @@ namespace Raven.Server.Documents.Indexes
             _indexStorage.Rename(name);
         }
 
-        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, bool? isStale = null)
+        internal void RenameTo(string newName)
+        {
+            Debug.Assert(DocumentDatabase.IndexStore.IsIndexLockHeld(Name) && DocumentDatabase.IndexStore.IsIndexLockHeld(newName),
+                $"Renaming the index '{Name}' to '{newName}' requires the index locks of both names");
+
+            if (string.Equals(Name, newName, StringComparison.Ordinal) && _environmentIsClosed == false)
+                return;
+
+            // Stop outside the drain: the indexing thread can need the drain before it exits (RavenDB-10909).
+            if (Status == IndexRunningStatus.Running)
+            {
+                _startAfterRename = true;
+                Stop(disableIndex: false);
+            }
+
+            _isReplacing = true; // waiting queries use the longer timeout
+
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        using (DrainRunningQueries())
+                        {
+                            try
+                            {
+                                RenameStorage(newName);
+                            }
+                            finally
+                            {
+                                // inside the drain, so it does not wait for queries
+                                if (_startAfterRename && _environmentIsClosed == false)
+                                {
+                                    _startAfterRename = false;
+                                    Start();
+                                }
+                            }
+                        }
+
+                        return;
+                    }
+                    catch (TimeoutException)
+                    {
+                        // queries still run
+                        DocumentDatabase.DatabaseShutdown.ThrowIfCancellationRequested();
+                    }
+                }
+            }
+            finally
+            {
+                _isReplacing = false;
+            }
+        }
+
+        private void RenameStorage(string newName)
+        {
+            _startAfterRename |= CloseEnvironment();
+
+            try
+            {
+                // when an earlier attempt could not open the environment again, the directory can already have the new name
+                if (string.Equals(Name, newName, StringComparison.Ordinal) == false)
+                    MoveStorage(newName);
+            }
+            finally
+            {
+                OpenEnvironment(); // also writes the new name to the storage
+            }
+        }
+
+        private void MoveStorage(string newName)
+        {
+            string oldPath = _environment.Options.BasePath.FullPath;
+            string oldTempPath = _environment.Options.TempPath.FullPath;
+            string newDirectoryName = IndexDefinitionBaseServerSide.GetIndexNameSafeForFileSystem(newName);
+
+            IOExtensions.MoveDirectory(oldPath, Configuration.StoragePath.Combine(newDirectoryName).FullPath);
+
+            Definition.SetName(newName); // in memory
+
+            DocumentDatabase.IndexStore.ForTestingPurposes?.DuringIndexRename_AfterDirectoryMove?.Invoke(this);
+
+            if (Configuration.TempPath != null)
+                IOExtensions.MoveDirectory(oldTempPath, Configuration.TempPath.Combine(newDirectoryName).FullPath);
+        }
+
+        internal virtual IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes, bool? isStale = null)
         {
             using (CurrentlyInUse(out var valid))
             {
@@ -3060,7 +3148,7 @@ namespace Raven.Server.Documents.Indexes
                     if (disposed)
                         return progress;
 
-                    UpdateIndexProgress(queryContext, progress, null, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, null, overallDuration, rollingIndexes);
                     return progress;
                 }
 
@@ -3082,18 +3170,18 @@ namespace Raven.Server.Documents.Indexes
 
                     var stats = _indexStorage.ReadStats(tx);
 
-                    UpdateIndexProgress(queryContext, progress, stats, overallDuration);
+                    UpdateIndexProgress(queryContext, progress, stats, overallDuration, rollingIndexes);
 
                     return progress;
                 }
             }
         }
 
-        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration)
+        private void UpdateIndexProgress(QueryOperationContext queryContext, IndexProgress progress, IndexStats stats, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes)
         {
-            if (DeployedOnAllNodes == false)
+            if (IsDeployedOnAllNodes(rollingIndexes) == false)
             {
-                progress.IndexRollingStatus = DocumentDatabase.IndexStore.GetRollingProgress(NormalizedName);
+                progress.IndexRollingStatus = rollingIndexes.GetValueOrDefault(NormalizedName);
             }
 
             if (progress.IndexRunningStatus == IndexRunningStatus.Running)
@@ -5236,7 +5324,31 @@ namespace Raven.Server.Documents.Indexes
 
         public IDisposable RestartEnvironment(Action onBeforeEnvironmentDispose = null)
         {
-            // shutdown environment
+            bool wasRunning = CloseEnvironment(onBeforeEnvironmentDispose);
+
+            return new DisposableAction(() =>
+            {
+                try
+                {
+                    OpenEnvironment();
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+
+                if (wasRunning)
+                {
+                    // we want to start indexing thread only if we stopped it
+                    StartIndexingThread();
+                }
+            });
+        }
+
+        // Returns true if the indexing thread was running. Can be called again after a failure to close or to open the environment.
+        private bool CloseEnvironment(Action onBeforeEnvironmentDispose = null)
+        {
             if (_isRunningQueriesWriteLockTaken.Value == false)
                 throw new InvalidOperationException("Expected to be called only via DrainRunningQueries");
 
@@ -5251,38 +5363,45 @@ namespace Raven.Server.Documents.Indexes
 
             onBeforeEnvironmentDispose?.Invoke();
 
+            // A query that waits for non-stale results keeps its read transaction open, and the environment waits for it.
+            // Wake it up: it closes the transaction and waits for the queries lock, which we hold.
+            _indexingBatchCompleted.SetAndResetAtomically();
+
+            _environmentIsClosed = true;
+
             IndexPersistence.Dispose();
 
             _environment.Dispose();
 
-            return new DisposableAction(() =>
-            {
-                // restart environment
-                if (_isRunningQueriesWriteLockTaken.Value == false)
-                    throw new InvalidOperationException("Expected to be called only via DrainRunningQueries");
+            return thread != null;
+        }
 
-                var options = CreateStorageEnvironmentOptions(DocumentDatabase, Configuration);
+        private void OpenEnvironment()
+        {
+            if (_isRunningQueriesWriteLockTaken.Value == false)
+                throw new InvalidOperationException("Expected to be called only via DrainRunningQueries");
+
+            StorageEnvironmentOptions options = null;
+            StorageEnvironment environment = null;
+
+            try
+            {
+                options = CreateStorageEnvironmentOptions(DocumentDatabase, Configuration);
 
                 DirectoryExecUtils.SubscribeToOnDirectoryInitializeExec(options, DocumentDatabase.Configuration.Storage, DocumentDatabase.Name, DirectoryExecUtils.EnvironmentType.Index, _logger);
 
-                try
-                {
-                    _environment = StorageLoader.OpenEnvironment(options, StorageEnvironmentWithType.StorageEnvironmentType.Index);
-                    InitializeComponentsUsingEnvironment(DocumentDatabase, _environment);
-                }
-                catch
-                {
-                    Dispose();
-                    options.Dispose();
-                    throw;
-                }
+                environment = StorageLoader.OpenEnvironment(options, StorageEnvironmentWithType.StorageEnvironmentType.Index);
+                _environment = environment;
+                InitializeComponentsUsingEnvironment(DocumentDatabase, _environment);
+            }
+            catch
+            {
+                environment?.Dispose();
+                options?.Dispose();
+                throw;
+            }
 
-                if (thread != null)
-                {
-                    // we want to start indexing thread only if we stopped it
-                    StartIndexingThread();
-                }
-            });
+            _environmentIsClosed = false;
         }
 
         public Size CalculateIndexStorageSize()
@@ -5600,7 +5719,7 @@ namespace Raven.Server.Documents.Indexes
                     return false;
                 }
 
-                return true;
+                return _parent._environmentIsClosed == false; // closed between the attempts of a rename
             }
 
             [DoesNotReturn]

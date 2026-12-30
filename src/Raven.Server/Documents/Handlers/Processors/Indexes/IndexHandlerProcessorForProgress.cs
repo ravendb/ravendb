@@ -37,16 +37,17 @@ internal sealed class IndexHandlerProcessorForProgress : AbstractIndexHandlerPro
         using (context.OpenReadTransaction())
         {
             var overallDuration = Stopwatch.StartNew();
+            Dictionary<string, RollingIndex> rollingIndexes = RequestHandler.Database.IndexStore.GetRollingIndexes();
 
             foreach (var index in RequestHandler.Database.IndexStore.GetIndexes())
             {
                 IndexProgress indexProgress = null;
                 try
                 {
-                    if (index.DeployedOnAllNodes && index.IsStale(context) == false)
+                    if (index.IsDeployedOnAllNodes(rollingIndexes) && index.IsStale(context) == false)
                         continue;
 
-                    indexProgress = index.GetProgress(context, overallDuration);
+                    indexProgress = index.GetProgress(context, overallDuration, rollingIndexes);
                 }
                 catch (ObjectDisposedException)
                 {

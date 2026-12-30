@@ -26,6 +26,8 @@ namespace Raven.Server.Documents.Indexes.Errors
     {
         private readonly Exception _e;
 
+        internal Exception Error => _e;
+
         private readonly DateTime _createdAt;
 
         public FaultyInMemoryIndex(Exception e, string name, IndexingConfiguration configuration, AutoIndexDefinitionBaseServerSide definition, SearchEngineType searchEngineType)
@@ -106,7 +108,7 @@ namespace Raven.Server.Documents.Indexes.Errors
             };
         }
 
-        internal override IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, bool? isStale = null)
+        internal override IndexProgress GetProgress(QueryOperationContext queryContext, Stopwatch overallDuration, Dictionary<string, RollingIndex> rollingIndexes, bool? isStale = null)
         {
             return new IndexProgress
             {
