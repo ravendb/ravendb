@@ -260,7 +260,7 @@ namespace Raven.Client.Documents
 
                 throw new InvalidOperationException(
                     $"The supplied {Certificate.FriendlyName} certificate contains no private key. " +
-                    $"Constructing the certificate with the '{flagName}' flag may solve this problem.");
+                    $"Constructing the certificate with the 'X509KeyStorageFlags.{flagName}' flag may solve this problem.");
             }
 
             try
