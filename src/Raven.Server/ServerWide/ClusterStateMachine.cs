@@ -1040,7 +1040,8 @@ namespace Raven.Server.ServerWide
                     return clusterTransactionResult;
                 }
 
-                OnTransactionDispose(context, index);
+                NotifyDatabaseAboutChanged(context, clusterTransaction.DatabaseName, index, nameof(ClusterTransactionCommand),
+                    DatabasesLandlord.ClusterDatabaseChangeType.PendingClusterTransactions, null);
                 return errors;
             }
             catch (Exception e)

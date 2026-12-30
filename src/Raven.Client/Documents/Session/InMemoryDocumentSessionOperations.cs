@@ -2495,6 +2495,22 @@ more responsive application.
             _sessionInfo.LastClusterTransactionIndex = returnedTransactionIndex;
         }
 
+        internal void UpdateSessionAfterConcurrencyConflict(ClusterTransactionConcurrencyException exception)
+        {
+            if (exception.ConcurrencyViolations == null)
+                return;
+
+            long index = exception.ConcurrencyViolations.Select(violation => violation.Actual).Prepend(0).Max();
+
+            if (index == 0)
+                return;
+
+            UpdateSessionAfterSaveChanges(new BatchCommandResult
+            {
+                TransactionIndex = Math.Max(index, _sessionInfo.LastClusterTransactionIndex ?? 0)
+            });
+        }
+
         internal void OnBeforeConversionToDocumentInvoke(string id, object entity)
         {
             OnBeforeConversionToDocument?.Invoke(this, new BeforeConversionToDocumentEventArgs(this, id, entity));

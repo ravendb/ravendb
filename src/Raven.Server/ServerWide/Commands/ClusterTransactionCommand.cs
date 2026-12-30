@@ -373,24 +373,23 @@ namespace Raven.Server.ServerWide.Commands
 
             foreach (var clusterCommand in ClusterCommands)
             {
-                long current;
                 switch (clusterCommand.Type)
                 {
                     case CommandType.CompareExchangePUT:
                         var put = new AddOrUpdateCompareExchangeCommand(DatabaseName, clusterCommand.Id, clusterCommand.Document, clusterCommand.Index, context, null);
                         put.CurrentTicks = CommandCreationTicks;
-                        if (put.Validate(context, items, out current) == false)
+                        if (put.Validate(context, items, out _) == false)
                         {
-                            errors.Add(GenerateErrorInfo(clusterCommand, current));
+                            errors.Add(GenerateErrorInfo(clusterCommand, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id)));
                             continue;
                         }
                         toExecute.Add(put);
                         break;
                     case CommandType.CompareExchangeDELETE:
                         var delete = new RemoveCompareExchangeCommand(DatabaseName, clusterCommand.Id, clusterCommand.Index, context, null);
-                        if (delete.Validate(context, items, out current) == false)
+                        if (delete.Validate(context, items, out _) == false)
                         {
-                            errors.Add(GenerateErrorInfo(clusterCommand, current, delete: true));
+                            errors.Add(GenerateErrorInfo(clusterCommand, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id), delete: true));
                             continue;
                         }
                         toExecute.Add(delete);
@@ -507,6 +506,16 @@ namespace Raven.Server.ServerWide.Commands
 
                 ClusterCommands.Add(clusterTransactionDataCommand);
             }
+        }
+
+        private long GetCurrentOrTombstoneIndex(ClusterOperationContext context, Table items, string key)
+        {
+            var index = GetCurrentIndex(context, items, key);
+            if (index != null)
+                return index.Value;
+
+            var tombstones = context.Transaction.InnerTransaction.OpenTable(ClusterStateMachine.CompareExchangeTombstoneSchema, ClusterStateMachine.CompareExchangeTombstones);
+            return GetCurrentIndex(context, tombstones, key) ?? CompareExchangeCommandBase.InvalidIndexValue;
         }
 
         private unsafe long? GetCurrentIndex(ClusterOperationContext context, Table items, string key)
