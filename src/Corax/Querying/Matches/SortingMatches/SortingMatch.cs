@@ -294,44 +294,48 @@ public sealed unsafe partial class SortingMatch<TInner> : SortingMatch
 
     private static void SampleRandomOrder(SortingMatch<TInner> match, IBitmapQueryMatch bitmapMatch)
     {
-        var random = new Random(match._orderMetadata.RandomSeed);
-        int take = match._take;
-        ref var bitmap = ref bitmapMatch.BitmapState;
-        long totalCount = bitmapMatch.Count;
+        int count = (int)match.TotalResults;
+        int k = match._take < 0 ? count : Math.Min(match._take, count);
+        Random random = new(match._orderMetadata.RandomSeed);
 
-        if (totalCount == 0)
-            return;
-
-        if (take < 0)
+        // From k >= count / 32 on (measured) swapping all the ids in place beats the sparse swaps + one bulk Select;
+        // Fill gives the ids ascending, so a position is a rank.
+        if (k >= count / 32)
         {
-            // No LIMIT: materialize the whole bitmap in one Fill, then shuffle.
-            match._results.EnsureCapacityFor((int)totalCount);
-            Span<long> bulk = match._results.ToFullCapacitySpan();
-            int filled = bitmapMatch.Fill(bulk);
-            match._results.Count = filled;
-
-            random.Shuffle(match._results.ToSpan());
-        }
-        else
-        {
-            // With LIMIT k: run the first k steps of the shuffle above over ranks, so a smaller take is a prefix of a bigger one,
-            // then resolve all ranks to entry IDs in a single bulk Select call — one container walk instead of one per rank.
-            var allocator = match._searcher.Allocator;
-            int count = (int)totalCount;
-            int k = (int)Math.Min(take, totalCount);
-            match._results.EnsureCapacityFor(k);
-
-            using var ranksList = new ContextBoundNativeList<long>(allocator, k);
-            var swapped = new Dictionary<int, int>(k); // only the positions a swap moved
-            for (int i = 0; i < k; i++)
-            {
-                int j = random.Next(i, count);
-                ranksList.AddUnsafe(swapped.GetValueOrDefault(j, j));
-                swapped[j] = swapped.GetValueOrDefault(i, i);
-            }
-
+            match._results.EnsureCapacityFor(count);
+            Span<long> ids = match._results.ToFullCapacitySpan();
+            int filled = bitmapMatch.Fill(ids);
+            Debug.Assert(filled == count, "One Fill must hand out the whole bitmap");
+            ShuffleFirst(random, k, count, ids, moved: null);
             match._results.Count = k;
-            bitmap.Select(allocator, ranksList.ToSpan(), match._results.ToSpan());
+            return;
+        }
+
+        ByteStringContext allocator = match._searcher.Allocator;
+        using var _ = allocator.Allocate(k, out Span<long> ranks);
+        ShuffleFirst(random, k, count, ranks, new Dictionary<int, int>(k));
+        match._results.EnsureCapacityFor(k);
+        match._results.Count = k;
+        bitmapMatch.BitmapState.Select(allocator, ranks, match._results.ToSpan());
+    }
+
+    // The one Fisher-Yates loop for order by random(): every take draws the same random numbers in the same order, so a
+    // smaller take is a prefix of a bigger one and the pages of a seeded random('x') query fit together, including a last page
+    // that runs as TakeAll. Do not replace it with Random.Shuffle: its algorithm belongs to the runtime and may change.
+    private static void ShuffleFirst(Random random, int k, int count, Span<long> values, Dictionary<int, int> moved)
+    {
+        for (int i = 0; i < k; i++)
+        {
+            int j = random.Next(i, count);
+            if (moved is null)
+            {
+                (values[i], values[j]) = (values[j], values[i]);
+            }
+            else
+            {
+                values[i] = moved.GetValueOrDefault(j, j);
+                moved[j] = moved.GetValueOrDefault(i, i);
+            }
         }
     }
     
