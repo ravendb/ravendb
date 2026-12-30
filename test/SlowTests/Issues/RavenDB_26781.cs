@@ -83,6 +83,7 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
             var deleteIndex = await winnerDelete;
 
             Assert.Equal(deleteIndex, violation.Actual);
+            Assert.Contains($"the value was deleted at index: {deleteIndex}", conflict.Message);
             Assert.Null(user);
         }
         finally

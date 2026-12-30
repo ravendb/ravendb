@@ -373,23 +373,24 @@ namespace Raven.Server.ServerWide.Commands
 
             foreach (var clusterCommand in ClusterCommands)
             {
+                long current;
                 switch (clusterCommand.Type)
                 {
                     case CommandType.CompareExchangePUT:
                         var put = new AddOrUpdateCompareExchangeCommand(DatabaseName, clusterCommand.Id, clusterCommand.Document, clusterCommand.Index, context, null);
                         put.CurrentTicks = CommandCreationTicks;
-                        if (put.Validate(context, items, out _) == false)
+                        if (put.Validate(context, items, out current) == false)
                         {
-                            errors.Add(GenerateErrorInfo(clusterCommand, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id)));
+                            errors.Add(GenerateErrorInfo(clusterCommand, current, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id)));
                             continue;
                         }
                         toExecute.Add(put);
                         break;
                     case CommandType.CompareExchangeDELETE:
                         var delete = new RemoveCompareExchangeCommand(DatabaseName, clusterCommand.Id, clusterCommand.Index, context, null);
-                        if (delete.Validate(context, items, out _) == false)
+                        if (delete.Validate(context, items, out current) == false)
                         {
-                            errors.Add(GenerateErrorInfo(clusterCommand, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id), delete: true));
+                            errors.Add(GenerateErrorInfo(clusterCommand, current, GetCurrentOrTombstoneIndex(context, items, clusterCommand.Id), delete: true));
                             continue;
                         }
                         toExecute.Add(delete);
@@ -414,10 +415,14 @@ namespace Raven.Server.ServerWide.Commands
             return null;
         }
 
-        private static ClusterTransactionErrorInfo GenerateErrorInfo(ClusterTransactionDataCommand clusterCommand, long actualIndex, bool delete = false)
+        private static ClusterTransactionErrorInfo GenerateErrorInfo(ClusterTransactionDataCommand clusterCommand, long currentIndex, long actualIndex, bool delete = false)
         {
+            var actual = currentIndex == actualIndex
+                ? $"actual index: {actualIndex}"
+                : $"the value was deleted at index: {actualIndex}";
+
             var msg = $"Concurrency check failed for {(delete ? "deleting" : "putting")} the key '{clusterCommand.Id}'. " +
-                      $"Requested index: {clusterCommand.Index}, actual index: {actualIndex}";
+                      $"Requested index: {clusterCommand.Index}, {actual}";
 
             var type = ViolationOnType.CompareExchange;
 
