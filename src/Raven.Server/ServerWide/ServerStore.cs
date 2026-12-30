@@ -2012,7 +2012,8 @@ namespace Raven.Server.ServerWide
             var deleteCommand = new DeleteDatabaseCommand(db, raftRequestId)
             {
                 HardDelete = hardDelete,
-                FromNodes = fromNodes
+                FromNodes = fromNodes,
+                UseNormalizedBucketRanges = Engine.CommandsVersionManager.CanUseNormalizedBucketRanges
             };
             return SendToLeaderAsync(deleteCommand);
         }
