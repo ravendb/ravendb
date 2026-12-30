@@ -53,7 +53,7 @@ namespace Raven.Server.Rachis
 
                         using (_engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
                         {
-                            var rv = _connection.Read<RequestVote>(context);
+                            var rv = _connection.Read(context, JsonDeserializationRachis.RequestVote);
 
                             if (_engine.Log.IsDebugEnabled)
                             {

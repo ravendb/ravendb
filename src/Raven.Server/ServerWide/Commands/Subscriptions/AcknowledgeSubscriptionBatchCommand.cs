@@ -38,7 +38,7 @@ namespace Raven.Server.ServerWide.Commands.Subscriptions
         public long LastModifiedIndex;
 
         // for serialization
-        private AcknowledgeSubscriptionBatchCommand() { }
+        internal AcknowledgeSubscriptionBatchCommand() { }
 
         public AcknowledgeSubscriptionBatchCommand(string databaseName, string uniqueRequestId) : base(databaseName, uniqueRequestId)
         {

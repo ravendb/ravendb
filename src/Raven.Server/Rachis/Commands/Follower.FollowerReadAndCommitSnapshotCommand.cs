@@ -100,7 +100,7 @@ public sealed class FollowerReadAndCommitSnapshotCommand : MergedTransactionComm
                 _engine.Log.Debug($"{ToString()}: topology on install snapshot: {topologyJson}");
             }
 
-            var topology = JsonDeserializationRachis<ClusterTopology>.Deserialize(topologyJson);
+            var topology = JsonDeserializationRachis.ClusterTopology(topologyJson);
 
             RachisConsensus.SetTopology(_engine, context, topology);
         }

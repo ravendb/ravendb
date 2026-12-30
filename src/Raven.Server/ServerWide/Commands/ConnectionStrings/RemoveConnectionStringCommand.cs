@@ -16,7 +16,7 @@ namespace Raven.Server.ServerWide.Commands.ConnectionStrings
 {
     public abstract class RemoveConnectionStringCommand<T> : UpdateDatabaseCommand where T : ConnectionString
     {
-        public string ConnectionStringName { get; protected set; }
+        public string ConnectionStringName { get; protected internal set; }
 
         protected RemoveConnectionStringCommand()
         {

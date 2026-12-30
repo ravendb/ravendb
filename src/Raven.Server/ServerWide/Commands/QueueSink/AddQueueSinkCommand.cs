@@ -8,7 +8,7 @@ namespace Raven.Server.ServerWide.Commands.QueueSink
 {
     public class AddQueueSinkCommand: UpdateDatabaseRecordFeaturesCommand
     {
-        public QueueSinkConfiguration Configuration { get; protected set; }
+        public QueueSinkConfiguration Configuration { get; protected internal set; }
         
         public AddQueueSinkCommand()
         {

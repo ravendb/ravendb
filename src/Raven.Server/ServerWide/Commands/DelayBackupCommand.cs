@@ -16,7 +16,7 @@ public sealed class DelayBackupCommand : UpdateValueForDatabaseCommand
     public DateTime OriginalBackupTime;
 
     // ReSharper disable once UnusedMember.Local
-    private DelayBackupCommand()
+    internal DelayBackupCommand()
     {
         // for deserialization
     }

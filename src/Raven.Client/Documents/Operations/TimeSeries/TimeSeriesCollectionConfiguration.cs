@@ -260,22 +260,22 @@ namespace Raven.Client.Documents.Operations.TimeSeries
         /// <summary>
         /// Name of the time series policy, must be unique.
         /// </summary>
-        public string Name { get; protected set; }
+        public string Name { get; protected internal set; }
 
         /// <summary>
         /// How long the data of this policy will be retained
         /// </summary>
-        public TimeValue RetentionTime { get; protected set; }
+        public TimeValue RetentionTime { get; protected internal set; }
 
         /// <summary>
         /// Define the aggregation of this policy
         /// </summary>
-        public TimeValue AggregationTime { get; private set; }
+        public TimeValue AggregationTime { get; internal set; }
 
         internal static TimeSeriesPolicy AfterAllPolices = new TimeSeriesPolicy();
         internal static TimeSeriesPolicy BeforeAllPolices = new TimeSeriesPolicy();
 
-        protected TimeSeriesPolicy()
+        protected internal TimeSeriesPolicy()
         {
         }
 

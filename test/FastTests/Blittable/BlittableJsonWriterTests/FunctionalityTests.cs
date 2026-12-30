@@ -18,17 +18,10 @@ using Xunit;
 
 namespace FastTests.Blittable.BlittableJsonWriterTests
 {
-    public class FunctionalityTests : BlittableJsonTestBase
+    public partial class FunctionalityTests : BlittableJsonTestBase
     {
         public FunctionalityTests(ITestOutputHelper output) : base(output)
         {
-        }
-
-        [RavenFact(RavenTestCategory.Core)]
-        public void Generating_DictionaryDeserializationRoutine_should_work()
-        {
-            Func<BlittableJsonReaderObject, Dictionary<string, long>> deserializationFunc = JsonDeserializationBase.GenerateJsonDeserializationRoutine<Dictionary<string, long>>();
-            Assert.NotNull(deserializationFunc);
         }
 
         [RavenFact(RavenTestCategory.Core)]
@@ -241,8 +234,6 @@ namespace FastTests.Blittable.BlittableJsonWriterTests
         [RavenFact(RavenTestCategory.Core)]
         public void UsingChars()
         {
-            var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<CharClass>();
-
             var djv = new DynamicJsonValue
             {
                 [nameof(CharClass.CharWithValue)] = "a"
@@ -251,12 +242,15 @@ namespace FastTests.Blittable.BlittableJsonWriterTests
             using (var context = JsonOperationContext.ShortTermSingleUse())
             {
                 var json = context.ReadObject(djv, "json");
-                var result = deserialize.Invoke(json);
+                var result = ReadCharClass(json);
 
                 Assert.Equal('a', result.CharWithValue);
                 Assert.Equal(default(char), result.CharNoValue);
             }
         }
+
+        [BlittableJsonDeserializer]
+        private static partial CharClass ReadCharClass(BlittableJsonReaderObject json);
 
         private class CharClass
         {

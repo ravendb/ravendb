@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Server.Json;
 using Sparrow.Json;
 
 namespace Raven.Server.Documents.AI.Settings;
@@ -30,7 +31,7 @@ internal static class OpenAiShared
 
     public static AiError ParseOpenAiError(BlittableJsonReaderObject content, HttpResponseMessage response)
     {
-        var error = OpenAiErrorHolder.Deserializer(content).error;
+        var error = JsonDeserializationServer.OpenAiErrorHolder(content).error;
 
         var errorType = ErrorType.Unknown;
         switch (response.StatusCode)
@@ -132,14 +133,12 @@ internal static class OpenAiShared
     }
 #pragma warning restore CS0618
 
-    private class OpenAiErrorHolder
+    internal sealed class OpenAiErrorHolder
     {
-        public static readonly Func<BlittableJsonReaderObject, OpenAiErrorHolder> Deserializer = JsonDeserializationBase.GenerateJsonDeserializationRoutine<OpenAiErrorHolder>();
-
         public OpenAiError error { get; set; }
     }
 
-    private class OpenAiError
+    internal sealed class OpenAiError
     {
         public string type { get; set; }
         public string message { get; set; }

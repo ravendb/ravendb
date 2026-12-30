@@ -138,7 +138,7 @@ namespace Raven.Client.Documents.Operations.Backups
 
         public UploadType UploadType { get; set; }
 
-        public UploadState UploadState { get; private set; }
+        public UploadState UploadState { get; internal set; }
 
         public long UploadedInBytes { get; set; }
 

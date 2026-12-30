@@ -32,7 +32,7 @@ namespace Raven.Server.ServerWide.Commands.ETL
 
         public DateTime? LastBatchTime { get; set; }
 
-        private UpdateEtlProcessStateCommand()
+        internal UpdateEtlProcessStateCommand()
         {
             // for deserialization
         }

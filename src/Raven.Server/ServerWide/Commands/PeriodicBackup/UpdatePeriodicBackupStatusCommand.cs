@@ -16,7 +16,7 @@ namespace Raven.Server.ServerWide.Commands.PeriodicBackup
         public PeriodicBackupStatus PeriodicBackupStatus;
 
         // ReSharper disable once UnusedMember.Local
-        private UpdatePeriodicBackupStatusCommand()
+        internal UpdatePeriodicBackupStatusCommand()
         {
             // for deserialization
         }

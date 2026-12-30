@@ -50,7 +50,7 @@ public sealed class FollowerApplyCommand : MergedTransactionCommand<ClusterOpera
                         _engine.Log.Info($"Topology changed to {lastTopology}");
                     }
 
-                    var topology = JsonDeserializationRachis<ClusterTopology>.Deserialize(lastTopology);
+                    var topology = JsonDeserializationRachis.ClusterTopology(lastTopology);
                     if (topology.Members.ContainsKey(_engine.Tag) ||
                         topology.Promotables.ContainsKey(_engine.Tag) ||
                         topology.Watchers.ContainsKey(_engine.Tag))

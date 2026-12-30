@@ -9,9 +9,9 @@ namespace Raven.Server.ServerWide.Commands.CdcSink
 {
     public class UpdateCdcSinkCommand : UpdateDatabaseRecordFeaturesCommand
     {
-        public long TaskId { get; protected set; }
+        public long TaskId { get; protected internal set; }
 
-        public CdcSinkConfiguration Configuration { get; protected set; }
+        public CdcSinkConfiguration Configuration { get; protected internal set; }
 
         public UpdateCdcSinkCommand()
         {

@@ -26,7 +26,7 @@ using Xunit;
 
 namespace SlowTests.Server.Documents.AI.GenAi;
 
-public class RavenDB_24648(ITestOutputHelper output) : RavenTestBase(output)
+public partial class RavenDB_24648(ITestOutputHelper output) : RavenTestBase(output)
 {
     private static readonly string BananaPngBase64 = GetBananaBase64();
 
@@ -763,9 +763,23 @@ for(const comment of this.Comments)
                ?? throw new FileNotFoundException($"Embedded resource not found: {resourceName}");
     }
 
-    private static readonly Func<BlittableJsonReaderObject, Post> ToPost = JsonDeserializationClient.GenerateJsonDeserializationRoutine<Post>();
+    [BlittableJsonDeserializer]
+    private static partial Post ToPost(BlittableJsonReaderObject json);
 
-    private class TestCreateGenAiContextOperation : IMaintenanceOperation<GenAiTestScriptResult>
+    [BlittableJsonDeserializer]
+    private static partial TestGenAiResult DeserializeToTestEtlScriptResult(BlittableJsonReaderObject json);
+
+    // The members of GenAiTestScriptResult these tests read. GenAiTestScriptResult itself has a DynamicJsonValue, which cannot be read.
+    private sealed class TestGenAiResult
+    {
+        public List<GenAiResultItem> Results;
+
+        public BlittableJsonReaderObject InputDocument;
+
+        public BlittableJsonReaderObject OutputDocument;
+    }
+
+    private class TestCreateGenAiContextOperation : IMaintenanceOperation<TestGenAiResult>
     {
         private readonly TestGenAiScript _testGenAiScript;
 
@@ -800,13 +814,13 @@ for(const comment of this.Comments)
             };
         }
 
-        public RavenCommand<GenAiTestScriptResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+        public RavenCommand<TestGenAiResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
         {
             return new TestGenAiCommand(_testGenAiScript, conventions);
         }
     }
 
-    private class TestGenAiSendToModelOperation : IMaintenanceOperation<GenAiTestScriptResult>
+    private class TestGenAiSendToModelOperation : IMaintenanceOperation<TestGenAiResult>
     {
         private readonly TestGenAiScript _testGenAiScript;
 
@@ -820,13 +834,13 @@ for(const comment of this.Comments)
             };
         }
 
-        public RavenCommand<GenAiTestScriptResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+        public RavenCommand<TestGenAiResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
         {
             return new TestGenAiCommand(_testGenAiScript, conventions);
         }
     }
 
-    private class TestGenAiUpdateScriptOperation : IMaintenanceOperation<GenAiTestScriptResult>
+    private class TestGenAiUpdateScriptOperation : IMaintenanceOperation<TestGenAiResult>
     {
         private readonly TestGenAiScript _testGenAiScript;
 
@@ -852,13 +866,13 @@ for(const comment of this.Comments)
             };
         }
 
-        public RavenCommand<GenAiTestScriptResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
+        public RavenCommand<TestGenAiResult> GetCommand(DocumentConventions conventions, JsonOperationContext context)
         {
             return new TestGenAiCommand(_testGenAiScript, conventions);
         }
     }
 
-    private class TestGenAiCommand(TestGenAiScript testGenAiScript, DocumentConventions conventions) : RavenCommand<GenAiTestScriptResult>
+    private class TestGenAiCommand(TestGenAiScript testGenAiScript, DocumentConventions conventions) : RavenCommand<TestGenAiResult>
     {
         public override bool IsReadRequest { get; } = true;
         public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
@@ -875,8 +889,5 @@ for(const comment of this.Comments)
         {
             Result = DeserializeToTestEtlScriptResult(response);
         }
-
-        private static readonly Func<BlittableJsonReaderObject, GenAiTestScriptResult> DeserializeToTestEtlScriptResult = JsonDeserializationClient.GenerateJsonDeserializationRoutine<GenAiTestScriptResult>();
-
     }
 }

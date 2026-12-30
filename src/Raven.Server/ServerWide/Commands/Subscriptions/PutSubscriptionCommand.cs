@@ -30,7 +30,7 @@ namespace Raven.Server.ServerWide.Commands.Subscriptions
         public ArchivedDataProcessingBehavior? ArchivedDataProcessingBehavior;
 
         // for serialization
-        protected PutSubscriptionCommand() { }
+        protected internal PutSubscriptionCommand() { }
 
         public PutSubscriptionCommand(string databaseName, string query, string mentor, string uniqueRequestId) : base(databaseName, uniqueRequestId)
         {

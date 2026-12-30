@@ -7,7 +7,7 @@ namespace Raven.Server.ServerWide.Commands
 {
     public sealed class EditTimeSeriesConfigurationCommand : UpdateDatabaseRecordFeaturesCommand
     {
-        public TimeSeriesConfiguration Configuration { get; private set; }
+        public TimeSeriesConfiguration Configuration { get; internal set; }
 
         public EditTimeSeriesConfigurationCommand()
         {

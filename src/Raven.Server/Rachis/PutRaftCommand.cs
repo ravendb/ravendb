@@ -56,7 +56,7 @@ public class PutRaftCommand : RavenCommand<PutRaftCommand.PutRaftCommandResult>,
 
     public override void SetResponse(JsonOperationContext context, BlittableJsonReaderObject response, bool fromCache)
     {
-        Result = PutRaftCommandResultFunc(response);
+        Result = JsonDeserializationRachis.PutRaftCommandResult(response);
     }
 
     public string RaftUniqueRequestId { get; } = RaftIdGenerator.NewId();
@@ -67,6 +67,4 @@ public class PutRaftCommand : RavenCommand<PutRaftCommand.PutRaftCommandResult>,
 
         public object Data { get; set; }
     }
-
-    private static readonly Func<BlittableJsonReaderObject, PutRaftCommandResult> PutRaftCommandResultFunc = JsonDeserializationBase.GenerateJsonDeserializationRoutine<PutRaftCommandResult>();
 }

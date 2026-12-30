@@ -16,7 +16,7 @@ namespace Raven.Client.ServerWide.Operations.Migration
         private const string VoronBackupFile = "RavenDB.Voron.Backup";
         private const string EsentBackupFile = "RavenDB.Backup";
 
-        private OfflineMigrationConfiguration()
+        internal OfflineMigrationConfiguration()
         {
             // for deserialization
         }

@@ -18,7 +18,7 @@ namespace Raven.Server.ServerWide.Commands.ConnectionStrings
 {
     public abstract class PutConnectionStringCommand<T> : UpdateDatabaseCommand where T : ConnectionString
     {
-        public T ConnectionString { get; protected set; }
+        public T ConnectionString { get; protected internal set; }
 
         protected PutConnectionStringCommand()
         {

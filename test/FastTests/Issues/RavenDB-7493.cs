@@ -12,7 +12,7 @@ using Xunit;
 
 namespace FastTests.Issues
 {
-    public class RavenDB_7493 : NoDisposalNeeded
+    public partial class RavenDB_7493 : NoDisposalNeeded
     {
         public RavenDB_7493(ITestOutputHelper output) : base(output)
         {
@@ -25,17 +25,19 @@ namespace FastTests.Issues
             public List<string> ListOfStrings = new List<string>();
         }
 
+        [BlittableJsonDeserializer]
+        private static partial Foo ReadFoo(BlittableJsonReaderObject json);
+
         [RavenFact(RavenTestCategory.Core)]
         public void UseInitialValuesIfNotFoundOnJson()
         {
-            var fun = JsonDeserializationBase.GenerateJsonDeserializationRoutine<Foo>();
             using (var context = JsonOperationContext.ShortTermSingleUse())
             {
                 var djv = new DynamicJsonValue();
 
                 var emptyBlittable = context.ReadObject(djv, "goo");
 
-                var obj = fun(emptyBlittable);
+                var obj = ReadFoo(emptyBlittable);
 
                 Assert.Equal(string.Empty, obj.Bar);
                 Assert.Equal(new List<string>(), obj.ListOfStrings);

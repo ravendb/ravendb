@@ -49,7 +49,7 @@ namespace Raven.Client.Http
 
         private int _lastServerVersionCheck = 0;
 
-        public string LastServerVersion { get; private set; }
+        public string LastServerVersion { get; internal set; }
 
         public string ServerVersion
         {
@@ -57,7 +57,7 @@ namespace Raven.Client.Http
             {
                 return LastServerVersion;
             }
-            private set
+            internal set
             {
                 UpdateServerVersion(value);
             }

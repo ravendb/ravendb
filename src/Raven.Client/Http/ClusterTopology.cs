@@ -188,29 +188,17 @@ namespace Raven.Client.Http
         public string LastNodeId
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
         public string TopologyId
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
         public long Etag
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
 
         public override string ToString()
@@ -224,29 +212,17 @@ namespace Raven.Client.Http
         public Dictionary<string, string> Members 
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
         public Dictionary<string, string> Promotables 
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
         public Dictionary<string, string> Watchers 
         { 
             get; 
-#if NET6_0_OR_GREATER
-            init;
-#else
-            private set;
-#endif
+            internal set;
         }
 
         [JsonIgnore]

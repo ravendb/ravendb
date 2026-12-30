@@ -1,4 +1,5 @@
 ﻿using Raven.Server.Documents.Sharding.Handlers.ContinuationTokens;
+using Raven.Server.Json;
 using Sparrow.Json;
 
 namespace Raven.Server.Documents.Sharding.Handlers
@@ -22,7 +23,7 @@ namespace Raven.Server.Documents.Sharding.Handlers
             public ShardedPagingContinuation GetOrCreateContinuationToken(JsonOperationContext context, int start, int pageSize)
             {
                 var qToken = _handler.GetStringQueryString(ContinuationToken.ContinuationTokenQueryString, required: false);
-                var token = ContinuationToken.FromBase64<ShardedPagingContinuation>(context, qToken) ??
+                var token = ContinuationToken.FromBase64(context, qToken, JsonDeserializationServer.ShardedPagingContinuation) ??
                             new ShardedPagingContinuation(_handler.DatabaseContext, start, pageSize);
                 return token;
             }

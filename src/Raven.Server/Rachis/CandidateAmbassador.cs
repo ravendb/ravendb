@@ -207,7 +207,7 @@ namespace Raven.Server.Rachis
                                             LastLogTerm = lastLogTerm
                                         });
 
-                                    rvr = _connection.Read<RequestVoteResponse>(context);
+                                    rvr = _connection.Read(context, JsonDeserializationRachis.RequestVoteResponse);
 
                                     ClusterCommandsVersion = rvr.ClusterCommandsVersion ?? 400;
 
@@ -269,7 +269,7 @@ namespace Raven.Server.Rachis
                                         LastLogTerm = lastLogTerm
                                     });
 
-                                rvr = _connection.Read<RequestVoteResponse>(context);
+                                rvr = _connection.Read(context, JsonDeserializationRachis.RequestVoteResponse);
                                 ClusterCommandsVersion = rvr.ClusterCommandsVersion ?? 400;
 
                                 if (_engine.Log.IsDebugEnabled)

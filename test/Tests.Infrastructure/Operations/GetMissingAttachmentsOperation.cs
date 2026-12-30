@@ -10,7 +10,7 @@ using Sparrow.Json;
 
 namespace Tests.Infrastructure.Operations;
 
-public class GetMissingAttachmentsOperation : IOperation<MissingAttachmentsResult>
+public partial class GetMissingAttachmentsOperation : IOperation<MissingAttachmentsResult>
 {
     private readonly string _collection;
 
@@ -49,10 +49,12 @@ public class GetMissingAttachmentsOperation : IOperation<MissingAttachmentsResul
                 Result = null;
                 return;
             }
-            var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<MissingAttachmentsResult>();
-            Result = deserialize.Invoke(response);
+            Result = ReadMissingAttachmentsResult(response);
         }
     }
+
+    [BlittableJsonDeserializer]
+    private static partial MissingAttachmentsResult ReadMissingAttachmentsResult(BlittableJsonReaderObject json);
 }
 
 public class MissingAttachmentsResult

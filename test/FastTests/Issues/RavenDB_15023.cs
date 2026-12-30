@@ -8,7 +8,7 @@ using Xunit;
 
 namespace FastTests.Issues
 {
-    public class RavenDB_15023 : NoDisposalNeeded
+    public partial class RavenDB_15023 : NoDisposalNeeded
     {
         public RavenDB_15023(ITestOutputHelper output) : base(output)
         {
@@ -17,7 +17,6 @@ namespace FastTests.Issues
         [RavenFact(RavenTestCategory.Core)]
         public void CanSwitchDefaultComparerInTheDictionary()
         {
-            var deserialize = JsonDeserializationBase.GenerateJsonDeserializationRoutine<MyClass>();
             using (var context = JsonOperationContext.ShortTermSingleUse())
             {
                 var djv = new DynamicJsonValue
@@ -46,7 +45,7 @@ namespace FastTests.Issues
 
                 var json = context.ReadObject(djv, "item");
 
-                var myClass = deserialize(json);
+                var myClass = ReadMyClass(json);
 
                 Assert.Equal(StringComparer.Ordinal, GetComparer(myClass.RegularDictionary));
                 Assert.Equal(StringComparer.Ordinal, GetComparer(myClass.InterfaceDictionary));
@@ -68,6 +67,9 @@ namespace FastTests.Issues
         {
             return ((Dictionary<TType, object>)dictionary).Comparer;
         }
+
+        [BlittableJsonDeserializer]
+        private static partial MyClass ReadMyClass(BlittableJsonReaderObject json);
 
         private class MyClass
         {

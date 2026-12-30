@@ -16,7 +16,7 @@ namespace Raven.Server.ServerWide.Commands.Subscriptions
         public string SubscriptionName;
 
         // for serialization
-        private DeleteSubscriptionCommand() { }
+        internal DeleteSubscriptionCommand() { }
 
         public DeleteSubscriptionCommand(string databaseName, string subscriptionName, string uniqueRequestId) : base(databaseName, uniqueRequestId)
         {

@@ -17,7 +17,7 @@ namespace Raven.Server.ServerWide.Commands.Subscriptions
         public bool HasHighlyAvailableTasks;
         public DateTime LastClientConnectionTime;
 
-        private UpdateSubscriptionClientConnectionTime()
+        internal UpdateSubscriptionClientConnectionTime()
         {
         }
 

@@ -8,25 +8,25 @@ namespace Raven.Server.NotificationCenter.Notifications.Server
 {
     public sealed class ClusterTopologyChanged : Notification
     {
-        private ClusterTopologyChanged() : base(NotificationType.ClusterTopologyChanged, null)
+        internal ClusterTopologyChanged() : base(NotificationType.ClusterTopologyChanged, null)
         {
         }
 
         public override string Id => $"{Type}";
 
-        public ClusterTopology Topology { get; private set; }
+        public ClusterTopology Topology { get; internal set; }
 
-        public Dictionary<string, NodeStatus> Status { get; private set; }
+        public Dictionary<string, NodeStatus> Status { get; internal set; }
 
-        public string Leader { get; private set; }
+        public string Leader { get; internal set; }
 
         public string NodeTag { get; set; }
         
-        public long CurrentTerm { get; private set; }
+        public long CurrentTerm { get; internal set; }
 
         public RachisState CurrentState { get; set; }
 
-        public Dictionary<string, DetailsPerNode> NodeLicenseDetails { get; private set; }
+        public Dictionary<string, DetailsPerNode> NodeLicenseDetails { get; internal set; }
 
         public override DynamicJsonValue ToJson()
         {

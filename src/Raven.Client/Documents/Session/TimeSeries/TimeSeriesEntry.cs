@@ -92,6 +92,8 @@ namespace Raven.Client.Documents.Session.TimeSeries
 
     public sealed class TimeSeriesEntry<T> : TimeSeriesEntry, IPostJsonDeserialization where T : new()
     {
+        // PostDeserialization sets it from Values, and its type is the user's own class, so it is not read from the json.
+        [JsonDeserializationIgnore]
         public new T Value { get; set; }
 
         public void Deconstruct(out DateTime timestamp, out T value)
@@ -263,6 +265,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues First
         {
             get
@@ -278,6 +281,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Last
         {
             get
@@ -293,6 +297,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Min
         {
             get
@@ -308,6 +313,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Max
         {
             get
@@ -323,6 +329,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Sum
         {
             get
@@ -338,6 +345,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Count
         {
             get
@@ -353,6 +361,7 @@ namespace Raven.Client.Documents.Session.TimeSeries
         }
 
         [JsonIgnore]
+        [JsonDeserializationIgnore]
         public TValues Average
         {
             get

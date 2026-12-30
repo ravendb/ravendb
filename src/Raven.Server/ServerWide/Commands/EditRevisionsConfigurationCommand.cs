@@ -8,7 +8,7 @@ namespace Raven.Server.ServerWide.Commands
 {
     public sealed class EditRevisionsConfigurationCommand : UpdateDatabaseRecordFeaturesCommand
     {
-        public RevisionsConfiguration Configuration { get; private set; }
+        public RevisionsConfiguration Configuration { get; internal set; }
 
         public EditRevisionsConfigurationCommand()
         {

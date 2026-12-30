@@ -42,7 +42,7 @@ using NativeMemory = Sparrow.Utils.NativeMemory;
 namespace Tests.Infrastructure
 {
     [Trait("Category", "Rachis")]
-    public class RachisConsensusTestBase : IDisposable
+    public partial class RachisConsensusTestBase : IDisposable
     {
         protected ITestOutputHelper Output { get; }
 
@@ -53,8 +53,11 @@ namespace Tests.Infrastructure
             RachisStateMachine.EnableDebugLongCommit = true;
             Lucene.Net.Util.UnmanagedStringArray.Segment.AllocateMemory = (size, _) => NativeMemory.AllocateMemory(size);
             Lucene.Net.Util.UnmanagedStringArray.Segment.FreeMemory = (ptr, size, _) => NativeMemory.Free(ptr, size);
-            JsonDeserializationCluster.Commands.Add(nameof(TestCommand), JsonDeserializationBase.GenerateJsonDeserializationRoutine<TestCommand>());
+            JsonDeserializationCluster.Commands.Add(nameof(TestCommand), ReadTestCommand);
         }
+
+        [BlittableJsonDeserializer]
+        private static partial TestCommand ReadTestCommand(BlittableJsonReaderObject json);
 
         public RachisConsensusTestBase(ITestOutputHelper output, [CallerFilePath] string sourceFile = "")
         {

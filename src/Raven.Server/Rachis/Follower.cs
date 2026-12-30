@@ -86,7 +86,7 @@ namespace Raven.Server.Rachis
                     }
 
                     _debugRecorder.Record("Wait for entries");
-                    var appendEntries = _connection.Read<AppendEntries>(context);
+                    var appendEntries = _connection.Read(context, JsonDeserializationRachis.AppendEntries);
                     var sp = Stopwatch.StartNew();
 
                     if (appendEntries.Term != _engine.CurrentTerm)
@@ -299,7 +299,7 @@ namespace Raven.Server.Rachis
         {
             using (engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
             {
-                var logLength = connection.Read<LogLengthNegotiation>(context);
+                var logLength = connection.Read(context, JsonDeserializationRachis.LogLengthNegotiation);
 
                 if (logLength.Term < engine.CurrentTerm)
                 {
@@ -581,7 +581,7 @@ namespace Raven.Server.Rachis
                     MidpointTerm = midpointTerm
                 });
 
-                negotiation = connection.Read<LogLengthNegotiation>(context);
+                negotiation = connection.Read(context, JsonDeserializationRachis.LogLengthNegotiation);
 
                 _engine.Timeout.Defer(_connection.Source);
                 if (negotiation.Truncated)

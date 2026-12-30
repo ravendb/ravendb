@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Raven.SourceGenerators</AssemblyName>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsPackable>false</IsPackable>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <!--
+      Same reason as in Raven.Analyzers: repo-wide transitive pinning would pull System.Collections.Immutable
+      and System.Reflection.Metadata past what the host compiler ships, and the generator would fail to load.
+    -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <!--
+      Build-time only generators for RavenDB's own projects. Unlike Raven.Analyzers this assembly never ships:
+      Raven.Client and Raven.Server reference it with OutputItemType="Analyzer", ReferenceOutputAssembly="false"
+      and PrivateAssets="all", so it is neither a runtime reference nor a package dependency.
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Pinned to the same Roslyn as Raven.Analyzers so both restore one package. It only has to load in the
+      compiler that builds RavenDB, so it can be raised when a newer API is needed.
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.4.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
