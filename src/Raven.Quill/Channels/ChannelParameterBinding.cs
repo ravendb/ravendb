@@ -36,6 +36,10 @@ internal static class ChannelParameterBindings
         [
             ChannelParameterSource.Constant, ChannelParameterSource.UserId, ChannelParameterSource.Username,
         ],
+        [ChannelType.WhatsApp] =
+        [
+            ChannelParameterSource.Constant, ChannelParameterSource.UserId, ChannelParameterSource.PhoneNumber,
+        ],
     };
 
     /// Keys of the returned dictionary carry the casing the agent declares, whatever casing was supplied.
@@ -139,7 +143,12 @@ internal static class ChannelParameterBindings
     private static string SampleValueOf(ChannelType channelType, ChannelParameterSource source) =>
         source switch
         {
-            ChannelParameterSource.UserId => channelType == ChannelType.Slack ? "U0000000000" : "1",
+            ChannelParameterSource.UserId => channelType switch
+            {
+                ChannelType.Slack => "U0000000000",
+                ChannelType.WhatsApp => "US.10000000000000000000",
+                _ => "1",
+            },
             ChannelParameterSource.PhoneNumber => "+10000000000",
             ChannelParameterSource.Email => "user@example.com",
             _ => "username",

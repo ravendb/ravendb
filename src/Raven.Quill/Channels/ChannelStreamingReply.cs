@@ -16,7 +16,14 @@ internal abstract class ChannelStreamingReply(int messageLimit, TimeSpan editDeb
 
     protected abstract bool HasOpenMessage { get; }
 
+    /// False for a platform that cannot edit a sent message: nothing is sent before the reply is complete.
     protected virtual bool CanPreview => true;
+
+    /// For a platform with its own formatting signs. Runs on the text that is not sent yet, before it is split.
+    protected virtual string FormatFinal(string text) => text;
+
+    /// For a platform whose formatting would break when the text is cut in the middle of it.
+    protected virtual IReadOnlyList<string> SplitFinal(string text) => MessageSplitter.Split(text, messageLimit);
 
     protected abstract Task ShowPreviewAsync(string text, CancellationToken token);
 
@@ -31,6 +38,9 @@ internal abstract class ChannelStreamingReply(int messageLimit, TimeSpan editDeb
     public async ValueTask OnChunkAsync(string chunk, CancellationToken token)
     {
         _buffer.Append(chunk);
+
+        if (CanPreview == false)
+            return;
 
         if (PendingLength <= messageLimit && DateTime.UtcNow - _lastFlushAt < editDebounce)
             return;
@@ -55,7 +65,7 @@ internal abstract class ChannelStreamingReply(int messageLimit, TimeSpan editDeb
         if (string.IsNullOrWhiteSpace(pending))
             return;
 
-        var parts = MessageSplitter.Split(pending, messageLimit);
+        var parts = SplitFinal(FormatFinal(pending));
         for (var i = 0; i < parts.Count; i++)
         {
             if (i == 0 && HasOpenMessage)
@@ -90,7 +100,7 @@ internal abstract class ChannelStreamingReply(int messageLimit, TimeSpan editDeb
         }
 
         var preview = _buffer.ToString(_flushedUpTo, PendingLength);
-        if (preview.Length == 0 || preview == LastShownText || CanPreview == false)
+        if (preview.Length == 0 || preview == LastShownText)
             return;
 
         await ShowPreviewAsync(preview, token);

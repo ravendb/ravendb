@@ -31,4 +31,6 @@ internal sealed class Channel
     public SlackSettings? Slack { get; set; }
 
     public DiscordSettings? Discord { get; set; }
+
+    public WhatsAppSettings? WhatsApp { get; set; }
 }

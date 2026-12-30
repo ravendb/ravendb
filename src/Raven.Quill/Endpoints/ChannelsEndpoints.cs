@@ -12,6 +12,7 @@ using Raven.Quill.Raven;
 using Raven.Quill.Slack;
 using Raven.Quill.Telegram;
 using Raven.Quill.Logging;
+using Raven.Quill.WhatsApp;
 using Raven.Quill.Wizard;
 using TelegramUser = Telegram.Bot.Types.User;
 
@@ -39,8 +40,7 @@ public static class ChannelsEndpoints
             .Accepts<ProvisionChannelRequest>("application/json")
             .Produces<ProvisionChannelResponse>()
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status501NotImplemented);
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
 
         group.MapGet("/channels", ListChannelsAsync)
             .WithName("channels.list")
@@ -52,14 +52,12 @@ public static class ChannelsEndpoints
             .Accepts<UpdateChannelRequest>("application/json")
             .Produces<ChannelSummaryResponse>()
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status501NotImplemented);
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
 
         group.MapDelete("/channels/{channelId}", DeleteChannelAsync)
             .WithName("channels.delete")
             .Produces(StatusCodes.Status204NoContent)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status501NotImplemented);
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
     }
 
 
@@ -71,6 +69,7 @@ public static class ChannelsEndpoints
         TelegramBotClientFactory botFactory,
         ISlackClient slackClient,
         DiscordSdk discord,
+        WhatsAppApiClient whatsApp,
         QuillLogger<ChannelsLogger> logger,
         HttpContext ctx,
         CancellationToken ct)
@@ -91,7 +90,7 @@ public static class ChannelsEndpoints
         {
             ChannelType.IFrame => await ProvisionIFrameAsync(app, body, store, logger, ctx, ct),
             ChannelType.Telegram => await ProvisionTelegramAsync(app, body, store, channelManager, botFactory, logger, ctx, ct),
-            ChannelType.WhatsApp => ProvisionWhatsAppAsync(),
+            ChannelType.WhatsApp => await ProvisionWhatsAppAsync(app, body, store, whatsApp, channelManager, logger, ct),
             ChannelType.Slack => await ProvisionSlackAsync(app, body, store, slackClient, channelManager, logger, ct),
             ChannelType.Discord => await ProvisionDiscordAsync(app, body, store, discord, channelManager, logger, ct),
             null => Results.BadRequest(new ApiErrorResponse("type is required")),
@@ -104,14 +103,16 @@ public static class ChannelsEndpoints
             type,
             (ChannelType.Telegram, body.Telegram),
             (ChannelType.Slack, body.Slack),
-            (ChannelType.Discord, body.Discord));
+            (ChannelType.Discord, body.Discord),
+            (ChannelType.WhatsApp, body.WhatsApp));
 
     private static IResult? RejectForeignSettings(ChannelType type, UpdateChannelRequest body) =>
         RejectForeignSettings(
             type,
             (ChannelType.Telegram, body.Telegram),
             (ChannelType.Slack, body.Slack),
-            (ChannelType.Discord, body.Discord));
+            (ChannelType.Discord, body.Discord),
+            (ChannelType.WhatsApp, body.WhatsApp));
 
     private static IResult? RejectForeignSettings(
         ChannelType type, params (ChannelType Owner, object? Settings)[] supplied)
@@ -279,7 +280,110 @@ public static class ChannelsEndpoints
         return Results.Ok(new ProvisionChannelResponse(channelId));
     }
 
-    private static IResult ProvisionWhatsAppAsync() => NotImplementedChannel(ChannelType.WhatsApp);
+    private static async Task<IResult> ProvisionWhatsAppAsync(
+        App app,
+        ProvisionChannelRequest body,
+        IDocumentStore store,
+        WhatsAppApiClient whatsApp,
+        ChannelManager channelManager,
+        QuillLogger<ChannelsLogger> logger,
+        CancellationToken ct)
+    {
+        var config = await AgentLookup.FindAsync(store, app.Database, body.AgentId, ct);
+        if (config is null)
+            return Results.BadRequest(new ApiErrorResponse($"unknown agentId '{body.AgentId}'"));
+
+        if (body.AllowedOrigins is { Length: > 0 })
+            return Results.BadRequest(new ApiErrorResponse("allowedOrigins does not apply to WhatsApp channels"));
+
+        var settings = new WhatsAppSettings
+        {
+            AccessToken = body.WhatsApp?.AccessToken?.Trim() ?? "",
+            PhoneNumberId = body.WhatsApp?.PhoneNumberId?.Trim() ?? "",
+            MessagingAccountId = body.WhatsApp?.MessagingAccountId?.Trim() ?? "",
+            AppSecret = body.WhatsApp?.AppSecret?.Trim() ?? "",
+            VerifyToken = Guid.NewGuid().ToString("N"),
+            ConnectedAt = DateTime.UtcNow,
+        };
+        if (WhatsAppConnection.ValidateFormat(settings) is { } formatError)
+            return Results.BadRequest(new ApiErrorResponse(formatError));
+
+        if (TryValidateDisplayName(body.DisplayName, out var nameError) == false)
+            return Results.BadRequest(new ApiErrorResponse(nameError!));
+
+        if (ChannelParameterBindings.TryResolve(config, ChannelType.WhatsApp, body.WhatsApp!.ParameterBindings, out var bindings, out var paramError) == false)
+            return Results.BadRequest(new ApiErrorResponse(paramError!, Code: "missing_parameters"));
+
+        settings.ParameterBindings = bindings;
+
+        if (await WhatsAppConnection.ValidateWithMetaAsync(whatsApp, settings, ct) is { } metaError)
+            return Results.BadRequest(new ApiErrorResponse(metaError));
+
+        var channelId = Guid.NewGuid().ToString("N");
+        var channel = new Channel
+        {
+            Id = Channel.IdPrefix + channelId,
+            Type = ChannelType.WhatsApp,
+            DisplayName = body.DisplayName!,
+            AgentId = config.Identifier,
+            AllowedOrigins = [],
+            Enabled = true,
+            CreatedAt = DateTime.UtcNow,
+            WhatsApp = settings,
+        };
+
+        var (reserved, owner, reservationCv) = await TryReserveWhatsAppNumberAsync(
+            store, settings.PhoneNumberId, app.Database, channel.Id!, ct);
+        if (reserved == false)
+            return Results.BadRequest(new ApiErrorResponse(
+                WhatsAppNumberAlreadyConnected(settings.DisplayPhoneNumber, owner)));
+
+        // only after the reservation: a refused request must not change anything at Meta
+        if (await WhatsAppConnection.SubscribeAppAsync(whatsApp, settings, ct) is { } subscribeError)
+        {
+            await TryReleaseWhatsAppAsync(store, settings.PhoneNumberId, app.Database, channel.Id!);
+            return Results.BadRequest(new ApiErrorResponse(subscribeError));
+        }
+
+        try
+        {
+            using var session = store.OpenAsyncSession(app.Database);
+            await session.StoreAsync(channel, ct);
+            await session.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            await TryReleaseWhatsAppAsync(store, settings.PhoneNumberId, app.Database, channel.Id!);
+            throw;
+        }
+
+        if (await ConfirmWhatsAppReservationAsync(
+                store, settings.PhoneNumberId, app.Database, channel.Id!, reservationCv!, ct) == false)
+        {
+            try
+            {
+                using var session = store.OpenAsyncSession(app.Database);
+                session.Delete(channel.Id!);
+                await session.SaveChangesAsync(ct);
+            }
+            catch (Exception e)
+            {
+                if (logger.IsWarnEnabled)
+                    logger.Warn($"WhatsApp channel {channelId} was not rolled back after losing the number reservation: {e.Message}");
+            }
+
+            await TryReleaseWhatsAppAsync(store, settings.PhoneNumberId, app.Database, channel.Id!);
+            return Results.BadRequest(new ApiErrorResponse(
+                WhatsAppNumberAlreadyConnected(settings.DisplayPhoneNumber, null)));
+        }
+
+        channelManager.Wake();
+
+        if (logger.IsInfoEnabled)
+            logger.Info($"Provisioned WhatsApp channel slug={app.Slug} channelId={channelId} agentId={config.Identifier} phoneNumberId={settings.PhoneNumberId} messagingAccountId={settings.MessagingAccountId}");
+
+        return Results.Ok(new ProvisionChannelResponse(channelId));
+    }
 
     private static async Task<IResult> ProvisionSlackAsync(
         App app,
@@ -513,6 +617,7 @@ public static class ChannelsEndpoints
     private static async Task<IResult> ListChannelsAsync(
         string slug,
         IDocumentStore store,
+        HttpContext ctx,
         CancellationToken ct)
     {
         var app = await AppLookup.LoadAppAsync(store, slug, ct);
@@ -524,7 +629,7 @@ public static class ChannelsEndpoints
 
         var items = channels
             .OrderByDescending(c => c.CreatedAt)
-            .Select(ChannelSummaryResponse.From)
+            .Select(c => ChannelSummaryResponse.From(c, WhatsAppCallbackUrl(ctx, app, c)))
             .ToArray();
 
         return Results.Ok(items);
@@ -540,6 +645,7 @@ public static class ChannelsEndpoints
         TelegramBotClientFactory botFactory,
         ISlackClient slackClient,
         DiscordSdk discord,
+        WhatsAppApiClient whatsApp,
         QuillLogger<ChannelsLogger> logger,
         HttpContext ctx,
         CancellationToken ct)
@@ -563,7 +669,7 @@ public static class ChannelsEndpoints
         {
             ChannelType.IFrame => await UpdateIFrameChannelAsync(session, channel, body, app.Slug, channelId, logger, ctx, ct),
             ChannelType.Telegram => await UpdateTelegramChannelAsync(session, channel, body, app, channelId, store, channelManager, botFactory, logger, ctx, ct),
-            ChannelType.WhatsApp => UpdateWhatsAppChannelAsync(),
+            ChannelType.WhatsApp => await UpdateWhatsAppChannelAsync(session, channel, body, app, channelId, store, whatsApp, channelManager, logger, ctx, ct),
             ChannelType.Slack => await UpdateSlackChannelAsync(session, channel, body, app, channelId, store, slackClient, channelManager, logger, ct),
             ChannelType.Discord => await UpdateDiscordChannelAsync(session, channel, body, app, channelId, store, discord, channelManager, logger, ct),
             _ => Results.BadRequest(new ApiErrorResponse($"unsupported channel type '{channel.Type}'")),
@@ -746,7 +852,85 @@ public static class ChannelsEndpoints
         return Results.Ok(ChannelSummaryResponse.From(channel));
     }
 
-    private static IResult UpdateWhatsAppChannelAsync() => NotImplementedChannel(ChannelType.WhatsApp);
+    private static async Task<IResult> UpdateWhatsAppChannelAsync(
+        IAsyncDocumentSession session,
+        Channel channel,
+        UpdateChannelRequest body,
+        App app,
+        string channelId,
+        IDocumentStore store,
+        WhatsAppApiClient whatsApp,
+        ChannelManager channelManager,
+        QuillLogger<ChannelsLogger> logger,
+        HttpContext ctx,
+        CancellationToken ct)
+    {
+        if (body.AllowedOrigins is { Length: > 0 })
+            return Results.BadRequest(new ApiErrorResponse("allowedOrigins does not apply to WhatsApp channels"));
+
+        if (body.DisplayName is not null)
+        {
+            if (TryValidateDisplayName(body.DisplayName, out var nameError) == false)
+                return Results.BadRequest(new ApiErrorResponse(nameError!));
+            channel.DisplayName = body.DisplayName;
+        }
+
+        var settings = channel.WhatsApp ??= new WhatsAppSettings();
+
+        if (body.WhatsApp?.ParameterBindings is { } suppliedBindings)
+        {
+            var config = await AgentLookup.FindAsync(store, app.Database, channel.AgentId, ct);
+            if (config is null)
+                return Results.BadRequest(new ApiErrorResponse($"unknown agentId '{channel.AgentId}'"));
+
+            if (ChannelParameterBindings.TryResolve(config, ChannelType.WhatsApp, suppliedBindings, out var bindings, out var paramError) == false)
+                return Results.BadRequest(new ApiErrorResponse(paramError!, Code: "missing_parameters"));
+
+            settings.ParameterBindings = bindings;
+        }
+
+        if (body.WhatsApp?.Greeting is { } suppliedGreeting)
+        {
+            var greeting = suppliedGreeting.Trim();
+            if (WhatsAppSettings.ValidateGreeting(greeting) is { } greetingError)
+                return Results.BadRequest(new ApiErrorResponse(greetingError));
+
+            settings.Greeting = greeting.Length == 0 ? null : greeting;
+        }
+
+        if (body.Enabled is not null)
+            channel.Enabled = body.Enabled.Value;
+
+        var tokenRotated = string.IsNullOrWhiteSpace(body.WhatsApp?.AccessToken) == false;
+        if (tokenRotated)
+            settings.AccessToken = body.WhatsApp!.AccessToken!.Trim();
+
+        var appSecretRotated = string.IsNullOrWhiteSpace(body.WhatsApp?.AppSecret) == false;
+        if (appSecretRotated)
+            settings.AppSecret = body.WhatsApp!.AppSecret!.Trim();
+
+        if (tokenRotated || appSecretRotated)
+        {
+            if (WhatsAppConnection.ValidateFormat(settings) is { } formatError)
+                return Results.BadRequest(new ApiErrorResponse(formatError));
+
+            if (await WhatsAppConnection.ValidateWithMetaAsync(whatsApp, settings, ct) is { } metaError)
+                return Results.BadRequest(new ApiErrorResponse(metaError));
+
+            // the new values can belong to another Meta app, which gets no messages until it is subscribed
+            if (await WhatsAppConnection.SubscribeAppAsync(whatsApp, settings, ct) is { } subscribeError)
+                return Results.BadRequest(new ApiErrorResponse(subscribeError));
+        }
+
+        await session.SaveChangesAsync(ct);
+
+        channelManager.Wake();
+
+        if (logger.IsInfoEnabled)
+            logger.Info($"Updated WhatsApp channel slug={app.Slug} channelId={channelId} enabled={channel.Enabled} tokenRotated={tokenRotated} appSecretRotated={appSecretRotated}");
+
+        return Results.Ok(ChannelSummaryResponse.From(channel, WhatsAppCallbackUrl(ctx, app, channel)));
+    }
 
     private static async Task<IResult> UpdateSlackChannelAsync(
         IAsyncDocumentSession session,
@@ -975,7 +1159,8 @@ public static class ChannelsEndpoints
         {
                 ChannelType.IFrame => await DeleteIFrameChannelAsync(session, channel, app.Slug, channelId, logger, ctx, ct),
             ChannelType.Telegram => await DeleteTelegramChannelAsync(session, channel, app, channelId, store, channelManager, logger, ctx, ct),
-            ChannelType.WhatsApp => DeleteWhatsAppChannelAsync(),
+            ChannelType.WhatsApp => await DeleteWhatsAppChannelAsync(
+                session, channel, app, channelId, store, channelManager, logger, ct),
             ChannelType.Slack => await DeleteSlackChannelAsync(session, channel, app, channelId, store, channelManager, logger, ct),
             ChannelType.Discord => await DeleteDiscordChannelAsync(
                 session, channel, app, channelId, store, channelManager, logger, ct),
@@ -1041,7 +1226,29 @@ public static class ChannelsEndpoints
         return Results.NoContent();
     }
 
-    private static IResult DeleteWhatsAppChannelAsync() => NotImplementedChannel(ChannelType.WhatsApp);
+    private static async Task<IResult> DeleteWhatsAppChannelAsync(
+        IAsyncDocumentSession session,
+        Channel channel,
+        App app,
+        string channelId,
+        IDocumentStore store,
+        ChannelManager channelManager,
+        QuillLogger<ChannelsLogger> logger,
+        CancellationToken ct)
+    {
+        // the Meta app stays subscribed: another number of the same messaging account can depend on it
+        session.Delete(channel);
+        await session.SaveChangesAsync(ct);
+
+        if (channel.WhatsApp is { PhoneNumberId.Length: > 0 } settings)
+            await TryReleaseWhatsAppAsync(store, settings.PhoneNumberId, app.Database, channel.Id!);
+
+        channelManager.Wake();
+
+        if (logger.IsInfoEnabled)
+            logger.Info($"Deleted WhatsApp channel slug={app.Slug} channelId={channelId}");
+        return Results.NoContent();
+    }
 
     private static async Task<IResult> DeleteSlackChannelAsync(
         IAsyncDocumentSession session,
@@ -1115,11 +1322,6 @@ public static class ChannelsEndpoints
         IDocumentStore store, long botId, string database, string channelId) =>
         ChannelBotReservations.ReleaseAsync<TelegramBotReservation>(
             store, TelegramBotReservation.IdFor(botId), database, channelId, releaseCompanions: null);
-
-    private static IResult NotImplementedChannel(ChannelType type) =>
-        Results.Problem(
-            detail: $"{type} channels are not yet supported.",
-            statusCode: StatusCodes.Status501NotImplemented);
 
     private static string SlackBotAlreadyConnected(string teamName, string botUserId, string? ownerDatabase)
     {
@@ -1217,6 +1419,41 @@ public static class ChannelsEndpoints
         IDocumentStore store, string botUserId, string database, string channelId) =>
         ChannelBotReservations.ReleaseAsync<DiscordBotReservation>(
             store, DiscordBotReservation.IdFor(botUserId), database, channelId, releaseCompanions: null);
+
+    private static string WhatsAppNumberAlreadyConnected(string displayPhoneNumber, string? ownerDatabase) =>
+        ownerDatabase is null
+            ? $"WhatsApp number {displayPhoneNumber} is already connected"
+            : $"WhatsApp number {displayPhoneNumber} is already connected in app '{ownerDatabase}'";
+
+    private static Task<ChannelBotReservations.Claim> TryReserveWhatsAppNumberAsync(
+        IDocumentStore store, string phoneNumberId, string database, string channelId, CancellationToken ct) =>
+        ChannelBotReservations.TryClaimAsync<WhatsAppNumberReservation>(
+            store, WhatsAppNumberReservation.IdFor(phoneNumberId), database, channelId,
+            channel => channel?.WhatsApp is { } settings && settings.PhoneNumberId == phoneNumberId,
+            storeCompanions: null, ct);
+
+    private static Task<bool> ConfirmWhatsAppReservationAsync(
+        IDocumentStore store, string phoneNumberId, string database, string channelId, string changeVector,
+        CancellationToken ct) =>
+        ChannelBotReservations.TryConfirmAsync(
+            store, WhatsAppNumberReservation.IdFor(phoneNumberId),
+            new WhatsAppNumberReservation { Database = database, ChannelId = channelId },
+            changeVector, ct);
+
+    private static Task TryReleaseWhatsAppAsync(
+        IDocumentStore store, string phoneNumberId, string database, string channelId) =>
+        ChannelBotReservations.ReleaseAsync<WhatsAppNumberReservation>(
+            store, WhatsAppNumberReservation.IdFor(phoneNumberId), database, channelId, releaseCompanions: null);
+
+    private static string? WhatsAppCallbackUrl(HttpContext ctx, App app, Channel channel)
+    {
+        if (channel.Type != ChannelType.WhatsApp)
+            return null;
+
+        // Meta calls public.*, like the visitors of an embedded chat; swap the leading DNS label regardless of caller host
+        var publicHost = ApplianceHost.WithSubdomain(ctx.Request.Host, "public");
+        return $"{ctx.Request.Scheme}://{publicHost.ToUriComponent()}{ctx.Request.PathBase}/apps/{app.Slug}/whatsapp/{channel.ShortId}";
+    }
 
     private static bool TryNormalizeOrigins(string[] origins, out string? error)
     {

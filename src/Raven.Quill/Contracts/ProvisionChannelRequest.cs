@@ -9,7 +9,8 @@ public sealed record ProvisionChannelRequest(
     string? DisplayName = null,
     TelegramProvisionRequest? Telegram = null,
     SlackProvisionRequest? Slack = null,
-    DiscordProvisionRequest? Discord = null);
+    DiscordProvisionRequest? Discord = null,
+    WhatsAppProvisionRequest? WhatsApp = null);
 
 public sealed record TelegramProvisionRequest(
     string? BotToken,
@@ -22,4 +23,11 @@ public sealed record SlackProvisionRequest(
 
 public sealed record DiscordProvisionRequest(
     string? BotToken,
+    Dictionary<string, ChannelParameterBinding>? ParameterBindings = null);
+
+public sealed record WhatsAppProvisionRequest(
+    string? AccessToken,
+    string? PhoneNumberId,
+    string? MessagingAccountId,
+    string? AppSecret,
     Dictionary<string, ChannelParameterBinding>? ParameterBindings = null);

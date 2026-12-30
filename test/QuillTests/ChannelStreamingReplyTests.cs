@@ -36,10 +36,30 @@ public class ChannelStreamingReplyTests(ITestOutputHelper output) : NoDisposalNe
         Assert.Contains("x", reply.Finals);
     }
 
-    private sealed class RecordingReply(int messageLimit)
+    [RavenFact(RavenTestCategory.Quill)]
+    public async Task Nothing_is_sent_before_the_reply_is_complete_when_the_platform_cannot_edit_messages()
+    {
+        var reply = new RecordingReply(messageLimit: 10, canPreview: false);
+
+        await reply.OnChunkAsync("0123456789", CancellationToken.None);
+        await reply.OnChunkAsync("0123456789", CancellationToken.None);
+        await reply.OnChunkAsync("x", CancellationToken.None);
+
+        Assert.Empty(reply.Previews);
+        Assert.Empty(reply.Finals);
+
+        await reply.FinalizeAsync(CancellationToken.None);
+
+        Assert.Empty(reply.Previews);
+        Assert.Equal(["0123456789", "0123456789", "x"], reply.Finals);
+    }
+
+    private sealed class RecordingReply(int messageLimit, bool canPreview = true)
         : ChannelStreamingReply(messageLimit, TimeSpan.Zero)
     {
         private bool _open;
+
+        protected override bool CanPreview => canPreview;
 
         public List<string> Previews { get; } = [];
         public List<string> Finals { get; } = [];

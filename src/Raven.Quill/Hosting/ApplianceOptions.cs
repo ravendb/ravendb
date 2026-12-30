@@ -47,6 +47,8 @@ public sealed class ApplianceOptions
 
     public DiscordOptions Discord { get; set; } = new();
 
+    public WhatsAppOptions WhatsApp { get; set; } = new();
+
     public TimeSpan? ChannelConversationIdleWindow { get; set; } = TimeSpan.FromHours(24);
 
     public TimeSpan ChannelApplyChangesInterval { get; set; } = TimeSpan.FromSeconds(30);

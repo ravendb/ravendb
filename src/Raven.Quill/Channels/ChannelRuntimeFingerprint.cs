@@ -10,7 +10,11 @@ internal static class ChannelRuntimeFingerprint
     public static string Of(Channel channel)
     {
         var inputs = JsonSerializer.SerializeToUtf8Bytes(
-            new { channel.Type, channel.AgentId, channel.Enabled, channel.Telegram, channel.Slack, channel.Discord },
+            new
+            {
+                channel.Type, channel.AgentId, channel.Enabled,
+                channel.Telegram, channel.Slack, channel.Discord, channel.WhatsApp,
+            },
             Options);
         return Convert.ToHexStringLower(SHA256.HashData(inputs));
     }

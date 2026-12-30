@@ -5,6 +5,7 @@ using Raven.Quill.Discord;
 using Raven.Quill.Metrics;
 using Raven.Quill.Slack;
 using Raven.Quill.Telegram;
+using Raven.Quill.WhatsApp;
 
 namespace Raven.Quill.Infrastructure;
 
@@ -21,6 +22,8 @@ public static class QuillConventions
         : type == typeof(TelegramBotReservation) ? "@telegram-bots"
         : type == typeof(SlackBotReservation) ? "@slack-bots"
         : type == typeof(DiscordBotReservation) ? "@discord-bots"
+        : type == typeof(WhatsAppNumberReservation) ? "@whatsapp-numbers"
+        : type == typeof(WhatsAppReceipt) ? "@whatsapp-receipts"
         : type == typeof(ConversationPreview) ? ConversationPreview.Collection // "@ConversationPreviews"
         : type == typeof(UsageMetrics) ? UsageMetrics.Collection
         : type == typeof(AgentActionBindings) ? "@agent-actions"

@@ -69,6 +69,11 @@ public static class Constants
         public const string DiscordApiUrl = "RAVEN_QUILL_DISCORD_API_URL";
 
         /// <summary>
+        /// Base URL of Meta's Graph API, with its version. Validated as an absolute http(s) URL.
+        /// </summary>
+        public const string WhatsAppApiUrl = "RAVEN_QUILL_WHATSAPP_API_URL";
+
+        /// <summary>
         /// License key the appliance activates itself with at startup. Unset, it stays in
         /// NeedsActivation.
         /// </summary>
