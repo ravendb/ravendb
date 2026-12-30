@@ -75,12 +75,22 @@ export const LongValues: Story = {
     play: openAdvancedTrimmingSettings,
 };
 
+export const LongToolName: Story = {
+    play: async ({ canvas }) => {
+        await userEvent.click(await canvas.findByRole("button", { name: /Add new query tool/ }));
+        await userEvent.type(canvas.getByLabelText("Tool name"), LONG_TOOL_NAME);
+    },
+};
+
 function getAgent(args: EditAiAgentStoryArgs): AiAgentConfiguration {
     const agent = AiAgentStubs.getAiAgents().AiAgents[0];
 
     if (args.hasLongValues) {
         return {
             ...agent,
+            Queries: agent.Queries.map((query, index) => (index === 0 ? { ...query, Name: LONG_TOOL_NAME } : query)),
+            Actions: agent.Actions.map((action, index) => (index === 0 ? { ...action, Name: LONG_TOOL_NAME } : action)),
+            SubAgents: agent.SubAgents.map((subAgent) => ({ ...subAgent, Identifier: LONG_TOOL_NAME })),
             MaxModelIterationsPerCall: 2147483647,
             ChatTrimming: {
                 History: null,
@@ -131,3 +141,4 @@ function getAgent(args: EditAiAgentStoryArgs): AiAgentConfiguration {
 }
 
 const LONG_TEXT = "SummarizeTheConversationAndKeepEveryIdentifierThatWasMentioned_";
+const LONG_TOOL_NAME = "GetOrdersByCountryAndCompany_".repeat(8);

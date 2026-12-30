@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormProvider, useForm } from "react-hook-form";
@@ -169,6 +169,26 @@ export const CreateAgentOutOfTokens: Story = {
 
 export const ReviewAgent: Story = {
     render: () => <CapabilityWizardAtStep initialStep="review" />,
+};
+
+export const ReviewAgentLongToolName: Story = {
+    render: () => <CapabilityWizardAtStep initialStep="review" />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement);
+        const longToolName = "GetOrdersByCountryAndCompany_".repeat(6);
+
+        await userEvent.click(await canvas.findByRole("tab", { name: /agent configuration/i }));
+        await userEvent.click(canvas.getByRole("button", { name: /add new query tool/i }));
+        expect(canvas.getByRole("heading", { name: "Configure query tool" })).toBeVisible();
+
+        await userEvent.type(canvas.getByRole("textbox", { name: "Tool name" }), longToolName);
+        expect(canvas.getByRole("heading", { name: longToolName })).toBeVisible();
+
+        const collapseButton = canvas.getByRole("button", { name: "Collapse" });
+        expect(collapseButton.getBoundingClientRect().right).toBeLessThanOrEqual(
+            canvasElement.getBoundingClientRect().right,
+        );
+    },
 };
 
 export const Channels: Story = {

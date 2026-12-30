@@ -143,8 +143,10 @@ function ParameterItem({ index, parameterItem, remove, save, edit }: ParameterIt
 
     return (
         <div className="well p-2 rounded-2 border border-secondary mt-2">
-            <div className="hstack justify-content-between">
-                <h4 className="m-0">Configure parameter</h4>
+            <div className="hstack justify-content-between gap-2">
+                <h4 className="m-0 text-truncate" title={parameterItem.name}>
+                    {parameterItem.name || "Configure parameter"}
+                </h4>
                 <div className="hstack gap-2">
                     <Button variant="danger" onClick={remove}>
                         <Icon icon="trash" margin="m-0" />

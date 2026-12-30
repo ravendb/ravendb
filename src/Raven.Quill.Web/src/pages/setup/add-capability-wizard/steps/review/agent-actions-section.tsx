@@ -60,7 +60,8 @@ function ActionItem({ index, remove }: { index: number; remove: () => void }) {
     return (
         <ConfigItemCard
             isExpanded={action.isExpanded}
-            editTitle="Configure action"
+            name={action.name}
+            titlePlaceholder="Configure action"
             summary={
                 <>
                     <Text variant="label" className="truncate">

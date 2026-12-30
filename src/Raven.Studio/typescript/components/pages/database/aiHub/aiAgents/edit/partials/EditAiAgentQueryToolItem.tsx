@@ -51,7 +51,9 @@ export default function EditAiAgentQueryToolItem({ index, remove, save, edit }: 
         return (
             <div className="well p-2 rounded-2 border border-secondary mt-2 hstack justify-content-between align-items-center gap-3">
                 <div className="tool-info">
-                    <h4 className="m-0">{queryItem.name}</h4>
+                    <h4 className="m-0 text-truncate" title={queryItem.name}>
+                        {queryItem.name}
+                    </h4>
                     <small className="tool-description">{queryItem.description}</small>
                 </div>
                 <div className="hstack gap-2">
@@ -94,8 +96,10 @@ export default function EditAiAgentQueryToolItem({ index, remove, save, edit }: 
 
     return (
         <div className="well p-2 rounded-2 border border-secondary mt-2">
-            <div className="hstack justify-content-between">
-                <h4 className="m-0">Configure query tool</h4>
+            <div className="hstack justify-content-between gap-2">
+                <h4 className="m-0 text-truncate" title={queryItem.name}>
+                    {queryItem.name || "Configure query tool"}
+                </h4>
                 <div className="hstack gap-2">
                     <Button variant="danger" onClick={remove}>
                         <Icon icon="trash" margin="m-0" />

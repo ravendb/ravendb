@@ -71,7 +71,8 @@ function QueryToolItem({ index, remove }: { index: number; remove: () => void })
     return (
         <ConfigItemCard
             isExpanded={tool.isExpanded}
-            editTitle="Configure query tool"
+            name={tool.name}
+            titlePlaceholder="Configure query tool"
             summary={
                 <>
                     <Text variant="label" className="truncate">
