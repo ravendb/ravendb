@@ -362,6 +362,10 @@ namespace Raven.Server.Monitoring.Snmp
             [Description("Number of expired certificates")]
             public const string CertificateExpiredCount = "1.11.6";
 
+            [SnmpDataType(SnmpType.OctetString)]
+            [Description("Semicolon-separated list of names of expiring certificates, sorted by expiration date descending")]
+            public const string CertificateExpiringNames = "1.11.7";
+
             [SnmpDataType(SnmpType.Integer32)]
             [Description("Number of processor on the machine")]
             public const string MachineProcessorCount = "1.12.1";

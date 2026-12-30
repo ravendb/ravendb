@@ -492,6 +492,7 @@ namespace Raven.Server.Monitoring.Snmp
             store.Add(new WellKnownAdminIssuers(server.ServerStore));
             store.Add(new CertificateExpiringCount(server.ServerStore));
             store.Add(new CertificateExpiredCount(server.ServerStore));
+            store.Add(new CertificateExpiringNames(server.ServerStore));
 
             store.Add(new MachineProcessorCount());
             store.Add(new MachineAssignedProcessorCount());
