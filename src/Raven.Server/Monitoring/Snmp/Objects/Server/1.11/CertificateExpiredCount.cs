@@ -21,7 +21,7 @@ namespace Raven.Server.Monitoring.Snmp.Objects.Server
                 var count = 0;
                 var now = _store.Server.Time.GetUtcNow();
 
-                foreach (var notAfter in CertificateExpiringCount.GetAllCertificateExpirationDates(_store))
+                foreach (var (_, notAfter) in CertificateExpiringCount.GetAllCertificateExpirationDates(_store))
                 {
                     if (now > notAfter)
                         count++;
