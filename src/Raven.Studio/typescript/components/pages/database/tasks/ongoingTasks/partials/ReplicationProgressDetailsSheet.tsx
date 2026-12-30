@@ -9,6 +9,9 @@ import Spinner from "react-bootstrap/Spinner";
 import Code from "components/common/Code";
 import { getErrorHeadline } from "components/utils/common";
 import useBoolean from "components/hooks/useBoolean";
+import { useAsyncCallback } from "react-async-hook";
+import { CalculateExactProgressButton } from "components/pages/database/tasks/ongoingTasks/partials/CalculateExactProgressButton";
+import { EstimatedMarker } from "components/common/EstimatedMarker";
 import {
     ProgressDetailsSheetShell,
     useNodeSlider,
@@ -34,6 +37,8 @@ interface ReplicationProgressDetailsSheetProps {
     allNodes: ReplicationProgressSheetNodeInfo[];
     initialNodeIndex: number;
     onNodeChange?: (index: number) => void;
+    // calculates the exact progress of the node at the given index of allNodes
+    fetchExactProgress?: (nodeIndex: number) => Promise<OngoingTaskNodeReplicationProgressDetails[]>;
 }
 
 function ReplicationProgressCard({ label, progress }: { label: string; progress: Progress }) {
@@ -60,9 +65,15 @@ interface ReplicationProgressBodyProps {
     nodeInfo: ReplicationProgressSheetNodeInfo;
     isDebugInfoExpanded: boolean;
     onToggleDebugInfo: () => void;
+    fetchExactProgress?: () => Promise<OngoingTaskNodeReplicationProgressDetails[]>;
 }
 
-function ReplicationProgressBody({ nodeInfo, isDebugInfoExpanded, onToggleDebugInfo }: ReplicationProgressBodyProps) {
+function ReplicationProgressBody(props: ReplicationProgressBodyProps) {
+    const { nodeInfo, isDebugInfoExpanded, onToggleDebugInfo, fetchExactProgress } = props;
+
+    // mounted per node while the panel is open, so the exact progress is kept until the node changes or the panel closes
+    const asyncCalculateExact = useAsyncCallback(async () => fetchExactProgress());
+
     if (nodeInfo.status === "failure") {
         const error = nodeInfo.details?.error;
         const headline = error ? getErrorHeadline(error) : "Unable to load task status";
@@ -85,7 +96,8 @@ function ReplicationProgressBody({ nodeInfo, isDebugInfoExpanded, onToggleDebugI
     }
 
     const hasError = !!nodeInfo.details?.error;
-    const progress: OngoingTaskNodeReplicationProgressDetails[] = nodeInfo.progress ?? [];
+    const estimatedProgress: OngoingTaskNodeReplicationProgressDetails[] = nodeInfo.progress ?? [];
+    const progress = asyncCalculateExact.result ?? estimatedProgress;
 
     const sourceDatabaseCV = nodeInfo.details?.sourceDatabaseChangeVector;
     const lastAcceptedCV = nodeInfo.details?.lastAcceptedChangeVectorFromDestination;
@@ -100,7 +112,10 @@ function ReplicationProgressBody({ nodeInfo, isDebugInfoExpanded, onToggleDebugI
             {hasError && <ReplicationError error={nodeInfo.details.error} />}
             {progress.map((singleProgress, index) => (
                 <div key={"progress-" + index} className="vstack gap-2">
-                    <h4 className="mb-0">Replication process overview</h4>
+                    <h4 className="mb-0 d-flex align-items-center gap-1">
+                        Replication process overview
+                        {singleProgress.estimated && <EstimatedMarker />}
+                    </h4>
                     <div className="replication-progress-grid">
                         <ReplicationProgressCard label="documents" progress={singleProgress.documents} />
                         <ReplicationProgressCard label="tombstones" progress={singleProgress.documentTombstones} />
@@ -116,6 +131,12 @@ function ReplicationProgressBody({ nodeInfo, isDebugInfoExpanded, onToggleDebugI
                     {index !== progress.length - 1 && <hr className="mt-2 mb-0" />}
                 </div>
             ))}
+            {fetchExactProgress && estimatedProgress.some((x) => x.estimated) && (
+                <CalculateExactProgressButton
+                    isCalculating={asyncCalculateExact.loading}
+                    calculate={asyncCalculateExact.execute}
+                />
+            )}
             {hasDebugInfo && (
                 <div className="vstack gap-2">
                     <div className="d-flex align-items-center justify-content-between">
@@ -147,7 +168,7 @@ function ReplicationProgressBody({ nodeInfo, isDebugInfoExpanded, onToggleDebugI
 }
 
 export function ReplicationProgressDetailsSheet(props: ReplicationProgressDetailsSheetProps) {
-    const { taskType, taskName, allNodes, initialNodeIndex, onNodeChange } = props;
+    const { taskType, taskName, allNodes, initialNodeIndex, onNodeChange, fetchExactProgress } = props;
 
     const { selectedIndex, direction, handleNodeChange } = useNodeSlider(initialNodeIndex, onNodeChange);
     const { value: isDebugInfoExpanded, toggle: toggleDebugInfoExpanded } = useBoolean(false);
@@ -165,6 +186,7 @@ export function ReplicationProgressDetailsSheet(props: ReplicationProgressDetail
                 nodeInfo={nodeInfo}
                 isDebugInfoExpanded={isDebugInfoExpanded}
                 onToggleDebugInfo={toggleDebugInfoExpanded}
+                fetchExactProgress={fetchExactProgress ? () => fetchExactProgress(selectedIndex) : undefined}
             />
         </ProgressDetailsSheetShell>
     );

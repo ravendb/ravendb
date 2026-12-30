@@ -19,6 +19,10 @@ import {
 import { withPreventDefault } from "components/utils/common";
 import { ErrorModal } from "components/pages/database/tasks/ongoingTasks/partials/ErrorModal";
 import { SheetPortalOutlet, useViewSheet } from "components/common/splitView/ViewSheet";
+import { useServices } from "hooks/useServices";
+import { useAppSelector } from "components/store";
+import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
+import { mapInternalReplicationProgress } from "components/pages/database/tasks/ongoingTasks/partials/OngoingTasksReducer";
 
 interface TaskDistributionRowProps {
     nodeInfo: Omit<OngoingInternalReplicationNodeInfo, "progress">;
@@ -29,6 +33,7 @@ interface TaskDistributionRowProps {
     isActive: boolean;
     setActiveNodeIndex: (index: number | null) => void;
     ownerId: string;
+    fetchExactProgress: (syntheticNodeIndex: number) => Promise<OngoingTaskNodeInternalReplicationProgressDetails[]>;
 }
 
 function TaskDistributionRow(props: TaskDistributionRowProps) {
@@ -41,6 +46,7 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
         isActive,
         setActiveNodeIndex,
         ownerId,
+        fetchExactProgress,
     } = props;
 
     const shard = (
@@ -115,6 +121,7 @@ function TaskDistributionRow(props: TaskDistributionRowProps) {
                     allNodes={allSyntheticNodes}
                     initialNodeIndex={syntheticNodeIndex}
                     onNodeChange={setActiveNodeIndex}
+                    fetchExactProgress={fetchExactProgress}
                 />
             )}
         </div>
@@ -187,6 +194,22 @@ export function InternalReplicationTaskDistribution(props: InternalReplicationTa
 
     const allSyntheticNodes = useMemo(() => entries.map((e) => e.syntheticNode), [entries]);
 
+    const { tasksService } = useServices();
+    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+
+    // the synthetic nodes of the panel carry a display label, the request needs the real location of the source node
+    const fetchExactProgress = async (syntheticNodeIndex: number) => {
+        const { nodeInfo, progress } = entries[syntheticNodeIndex];
+        const { Results } = await tasksService.getInternalReplicationProgress(
+            databaseName,
+            nodeInfo.location,
+            true,
+            true
+        );
+        const destinationProgress = Results.find((x) => x.DestinationNodeTag === progress?.destinationNodeTag);
+        return destinationProgress ? [mapInternalReplicationProgress(destinationProgress)] : undefined;
+    };
+
     const items = entries.map((entry, index) => (
         <TaskDistributionRow
             key={entry.key}
@@ -198,6 +221,7 @@ export function InternalReplicationTaskDistribution(props: InternalReplicationTa
             isActive={activeSheetOwnerId === ownerId && activeNodeIndex === index}
             setActiveNodeIndex={setActiveNodeIndex}
             ownerId={ownerId}
+            fetchExactProgress={fetchExactProgress}
         />
     ));
 

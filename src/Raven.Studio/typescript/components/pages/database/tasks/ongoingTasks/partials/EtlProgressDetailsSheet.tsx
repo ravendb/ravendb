@@ -14,7 +14,7 @@ import { AnimatePresence, motion } from "motion/react";
 import AceEditor from "components/common/ace/AceEditor";
 import useBoolean from "hooks/useBoolean";
 import { useServices } from "hooks/useServices";
-import { useAsync } from "react-async-hook";
+import { useAsync, useAsyncCallback } from "react-async-hook";
 import { useAppSelector } from "components/store";
 import { databaseSelectors } from "components/common/shell/databaseSliceSelectors";
 import TaskUtils from "components/utils/TaskUtils";
@@ -24,6 +24,9 @@ import {
     ProgressDetailsSheetShell,
     useNodeSlider,
 } from "components/pages/database/tasks/ongoingTasks/partials/ProgressDetailsSheetShell";
+import { CalculateExactProgressButton } from "components/pages/database/tasks/ongoingTasks/partials/CalculateExactProgressButton";
+import { mapEtlProgress } from "components/pages/database/tasks/ongoingTasks/partials/OngoingTasksReducer";
+import { EstimatedMarker } from "components/common/EstimatedMarker";
 import "./EtlProgressDetailsSheet.scss";
 
 interface EtlProgressDetailsSheetProps {
@@ -248,7 +251,10 @@ function ScriptSection({ task, scriptProgress, asyncTaskDefinition, onRequestLoa
     return (
         <div className="well rounded mb-2 p-3">
             <div className="d-flex justify-content-between align-items-center cursor-pointer" onClick={toggleExpanded}>
-                <h4 className="mb-0">{scriptProgress.transformationName}</h4>
+                <h4 className="mb-0 d-flex align-items-center gap-1">
+                    {scriptProgress.transformationName}
+                    {scriptProgress.estimated && <EstimatedMarker />}
+                </h4>
                 <Icon icon={isExpanded ? "collapse-vertical" : "expand-vertical"} margin="m-0" />
             </div>
             <AnimatePresence initial={false}>
@@ -294,6 +300,21 @@ interface EtlProgressBodyProps {
 }
 
 function EtlProgressBody({ task, nodeInfo, asyncTaskDefinition, onRequestScriptDefinitionLoad }: EtlProgressBodyProps) {
+    const { tasksService } = useServices();
+    const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
+
+    // mounted per node while the panel is open, so the exact progress is kept until the node changes or the panel closes
+    const asyncCalculateExact = useAsyncCallback(async () => {
+        const { Results } = await tasksService.getEtlProgress(
+            databaseName,
+            nodeInfo.location,
+            true,
+            task.shared.taskName,
+            true
+        );
+        return Results.find((x) => x.TaskName === task.shared.taskName)?.ProcessesProgress.map(mapEtlProgress);
+    });
+
     if (nodeInfo.status === "failure") {
         const error = nodeInfo.details?.error;
         const headline = error ? getErrorHeadline(error) : "Unable to load task status";
@@ -316,7 +337,8 @@ function EtlProgressBody({ task, nodeInfo, asyncTaskDefinition, onRequestScriptD
     }
 
     const hasError = !!nodeInfo.details?.error;
-    const progress = nodeInfo.etlProgress ?? [];
+    const estimatedProgress = nodeInfo.etlProgress ?? [];
+    const progress = asyncCalculateExact.result ?? estimatedProgress;
 
     if (progress.length === 0 && !hasError) {
         return <div className="text-muted text-center py-3">No progress data available.</div>;
@@ -329,7 +351,10 @@ function EtlProgressBody({ task, nodeInfo, asyncTaskDefinition, onRequestScriptD
             {hasError && <EtlError error={nodeInfo.details.error} />}
             {isSingleScript ? (
                 <div>
-                    <h4 className="mb-2">{progress[0].transformationName}</h4>
+                    <h4 className="mb-2 d-flex align-items-center gap-1">
+                        {progress[0].transformationName}
+                        {progress[0].estimated && <EstimatedMarker />}
+                    </h4>
                     <ScriptBody
                         task={task}
                         scriptProgress={progress[0]}
@@ -349,6 +374,12 @@ function EtlProgressBody({ task, nodeInfo, asyncTaskDefinition, onRequestScriptD
                         />
                     ))}
                 </div>
+            )}
+            {estimatedProgress.some((x) => x.estimated) && (
+                <CalculateExactProgressButton
+                    isCalculating={asyncCalculateExact.loading}
+                    calculate={asyncCalculateExact.execute}
+                />
             )}
         </div>
     );
