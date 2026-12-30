@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Sparrow.Server;
@@ -272,16 +273,20 @@ namespace FastTests.Sparrow
             int activeWriters = 0;
             int violations = 0;
 
-            using CancellationTokenSource stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            // The loops block their threads for the whole run. On x86 the tests cap the pool minimum at 25 threads,
+            // so on the pool they can starve every other work item, including the timer of a CancellationTokenSource.
+            // Hence dedicated threads, and a clock instead of a token to end the run.
+            Stopwatch clock = Stopwatch.StartNew();
+            TimeSpan runFor = TimeSpan.FromSeconds(2);
 
             int readerThreads = Math.Max(2, Environment.ProcessorCount);
             Task[] tasks = new Task[readerThreads + 1];
 
             for (int i = 0; i < readerThreads; i++)
             {
-                tasks[i] = Task.Run(() =>
+                tasks[i] = Task.Factory.StartNew(() =>
                 {
-                    while (!stop.IsCancellationRequested)
+                    while (clock.Elapsed < runFor)
                     {
                         try
                         {
@@ -296,12 +301,12 @@ namespace FastTests.Sparrow
                         {
                         }
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
-            tasks[readerThreads] = Task.Run(() =>
+            tasks[readerThreads] = Task.Factory.StartNew(() =>
             {
-                while (!stop.IsCancellationRequested)
+                while (clock.Elapsed < runFor)
                 {
                     try
                     {
@@ -317,7 +322,7 @@ namespace FastTests.Sparrow
                     {
                     }
                 }
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             Assert.True(Task.WaitAll(tasks, TimeSpan.FromSeconds(10)));
             Assert.Equal(0, violations);
