@@ -6,11 +6,16 @@ import { commonInit } from "./common";
 import { withBootstrap5, withForceRerender, withStorybookContexts } from "test/storybookTestUtils";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 import { userEvent, within } from "storybook/test";
+import moment from "moment";
 import { MockedValue } from "test/mocks/services/AutoMockService";
 import OngoingTasksResult = Raven.Server.Web.System.OngoingTasksResult;
 
 interface PeriodBackupProps {
     isDisabled: boolean;
+    hasDestinations: boolean;
+    hasSchedule: boolean;
+    isNeverBackedUp: boolean;
+    runningBackup: "none" | "localNode" | "otherNode";
     isEncrypted: boolean;
     hasFailedLastBackup: boolean;
     databaseType: "sharded" | "cluster" | "singleNode";
@@ -30,6 +35,26 @@ export default {
                 ongoingTask.TaskState = "Disabled";
                 ongoingTask.TaskConnectionStatus = "NotActive";
             }
+            if (!args.hasDestinations) {
+                ongoingTask.BackupDestinations = [];
+            }
+            if (args.isDisabled || !args.hasDestinations || !args.hasSchedule) {
+                ongoingTask.NextBackup = null;
+            }
+            if (args.runningBackup === "localNode") {
+                ongoingTask.ResponsibleNode = { NodeTag: "A", NodeUrl: "http://raven-a", ResponsibleNode: "A" };
+            }
+            if (args.runningBackup !== "none") {
+                ongoingTask.OnGoingBackup = {
+                    StartTime: moment.utc().add(-1, "minutes").toISOString(),
+                    IsFull: true,
+                    RunningBackupTaskId: 1,
+                };
+            }
+            if (args.isNeverBackedUp) {
+                ongoingTask.LastFullBackup = null;
+                ongoingTask.LastIncrementalBackup = null;
+            }
             ongoingTask.IsEncrypted = args.isEncrypted;
             x.OngoingTasks = [ongoingTask];
             x.PullReplications = [];
@@ -45,11 +70,16 @@ export default {
     },
     args: {
         isDisabled: false,
+        hasDestinations: true,
+        hasSchedule: true,
+        isNeverBackedUp: false,
+        runningBackup: "none",
         isEncrypted: false,
         hasFailedLastBackup: false,
         databaseType: "sharded",
     },
     argTypes: {
+        runningBackup: { control: "radio", options: ["none", "localNode", "otherNode"] },
         databaseType: { control: "radio", options: ["sharded", "cluster", "singleNode"] },
     },
 } satisfies Meta<PeriodBackupProps>;
@@ -68,6 +98,43 @@ export const Disabled: StoryObj<PeriodBackupProps> = {
         isDisabled: true,
     },
     play: expandTaskDetails,
+};
+
+export const DisabledNeverBackedUp: StoryObj<PeriodBackupProps> = {
+    args: {
+        isDisabled: true,
+        isNeverBackedUp: true,
+    },
+};
+
+export const NeverBackedUp: StoryObj<PeriodBackupProps> = {
+    args: {
+        isNeverBackedUp: true,
+    },
+};
+
+export const NoDestinations: StoryObj<PeriodBackupProps> = {
+    args: {
+        hasDestinations: false,
+    },
+};
+
+export const NoSchedule: StoryObj<PeriodBackupProps> = {
+    args: {
+        hasSchedule: false,
+    },
+};
+
+export const RunningOnLocalNode: StoryObj<PeriodBackupProps> = {
+    args: {
+        runningBackup: "localNode",
+    },
+};
+
+export const RunningOnOtherNode: StoryObj<PeriodBackupProps> = {
+    args: {
+        runningBackup: "otherNode",
+    },
 };
 
 export const LastBackupFailed: StoryObj<PeriodBackupProps> = {

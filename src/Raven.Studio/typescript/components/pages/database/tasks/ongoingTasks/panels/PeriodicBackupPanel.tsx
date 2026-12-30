@@ -67,8 +67,16 @@ export function formatBackupType(backupType: BackupType, isFull: boolean) {
 }
 
 function findBackupNowBlockReason(data: OngoingTaskPeriodicBackupInfo, runningOnAnotherNode: boolean): string {
-    if (!data.shared.nextBackup) {
+    if (data.shared.taskState === "Disabled") {
+        return "The task is disabled";
+    }
+
+    if (data.shared.backupDestinations.length === 0) {
         return "No backup destinations";
+    }
+
+    if (!data.shared.nextBackup) {
+        return "No backup is scheduled";
     }
 
     if (runningOnAnotherNode) {
@@ -144,6 +152,11 @@ function Details(props: PeriodicBackupPanelProps & DetailsToggleProps) {
 
     const backupNowInProgress = !!onGoingBackup;
     const neverBackedUp = !data.shared.lastFullBackup;
+    const canShowBackupProgress = isResponsible && backupNowInProgress;
+    const backupNowActionTitle = canShowBackupProgress
+        ? "Click to show the backup progress"
+        : "Click to trigger the backup task now";
+    const isBackupNowMuted = !!backupNowBlockReason && !backupNowInProgress;
 
     const databaseName = useAppSelector(databaseSelectors.activeDatabaseName);
     const hasDatabaseAdminAccess = useAppSelector(accessManagerSelectors.getHasDatabaseAdminAccess)();
@@ -211,18 +224,17 @@ function Details(props: PeriodicBackupPanelProps & DetailsToggleProps) {
                         <Badge
                             as="button"
                             onClick={onBackupNow}
-                            className={classNames("ms-1 rounded-pill backup-now", {
-                                "bg-secondary": !neverBackedUp,
+                            className={classNames("ms-1 rounded-pill border-0 backup-now", {
                                 "bg-info": backupNowInProgress,
                                 "bg-progress": backupNowInProgress,
-                                "bg-warning": !backupNowInProgress && neverBackedUp,
+                                "bg-warning": !backupNowInProgress && !isBackupNowMuted && neverBackedUp,
                             })}
                             disabled={!!backupNowBlockReason}
-                            title={backupNowBlockReason ?? "Click to trigger the backup task now"}
-                            bg="secondary"
+                            title={backupNowBlockReason ?? backupNowActionTitle}
+                            bg={isBackupNowMuted ? "faded-secondary" : "secondary"}
                         >
                             <Icon icon="backup" />
-                            <span>{isResponsible && backupNowInProgress ? "Show backup progress" : "Backup now"}</span>
+                            <span>{canShowBackupProgress ? "Show backup progress" : "Backup now"}</span>
                         </Badge>
                     )}
                 </RichPanelDetailItem>

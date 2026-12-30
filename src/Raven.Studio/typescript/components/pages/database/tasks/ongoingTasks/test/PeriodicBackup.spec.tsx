@@ -43,6 +43,33 @@ describe("Periodic Backup", function () {
         expect(container.queryByTitle(/Last backup failed/)).not.toBeInTheDocument();
     });
 
+    it.each([
+        { reason: "The task is disabled", story: stories.Disabled },
+        { reason: "No backup destinations", story: stories.NoDestinations },
+        { reason: "No backup is scheduled", story: stories.NoSchedule },
+        { reason: "Backup in progress on node C", story: stories.RunningOnOtherNode },
+    ])("blocks 'Backup now' with the reason: $reason", async ({ reason, story }) => {
+        const Story = composeStory(story, stories.default);
+
+        const { screen } = rtlRender(<Story />);
+        const container = within(await screen.findByTestId(containerTestId));
+
+        const backupNowButton = await container.findByRole("button", { name: /Backup now/ });
+        expect(backupNowButton).toBeDisabled();
+        expect(backupNowButton).toHaveAttribute("title", reason);
+    });
+
+    it("offers to show the progress of a running backup", async () => {
+        const Story = composeStory(stories.RunningOnLocalNode, stories.default);
+
+        const { screen } = rtlRender(<Story />);
+        const container = within(await screen.findByTestId(containerTestId));
+
+        const progressButton = await container.findByRole("button", { name: /Show backup progress/ });
+        expect(progressButton).toBeEnabled();
+        expect(progressButton).toHaveAttribute("title", "Click to show the backup progress");
+    });
+
     it("shows the last backup error", async () => {
         const Story = composeStory(stories.LastBackupFailed, stories.default);
 
