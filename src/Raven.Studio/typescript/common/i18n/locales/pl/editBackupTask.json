@@ -66,9 +66,9 @@
         "maxReadOps": "Maksymalna liczba operacji odczytu na sekundę",
         "maxReadOpsPlaceholder": "np. 1000",
         "retentionSwitch": "Ustaw okres przechowywania",
-        "retentionInfo": "Podczas tworzenia pełnej kopii zapasowej RavenDB usuwa każdą pełną kopię zapasową wraz z jej kopiami przyrostowymi, gdy najnowsza z nich jest starsza niż okres przechowywania. Nie jest to obsługiwane w miejscach docelowych Google Cloud i Amazon Glacier.",
+        "retentionInfo": "Podczas tworzenia pełnej kopii zapasowej RavenDB usuwa każdą pełną kopię zapasową wraz z jej kopiami przyrostowymi, gdy najnowsza z nich jest starsza niż okres przechowywania. Nie jest to obsługiwane w miejscach docelowych Amazon Glacier.",
         "retentionTime": "Okres przechowywania",
-        "retentionAlert": "Podczas tworzenia pełnej kopii zapasowej RavenDB usuwa każdą pełną kopię zapasową razem z jej kopiami przyrostowymi, jeśli najnowszy plik w tym zestawie jest starszy niż <strong>{{duration}}</strong>. Automatyczne usuwanie pomija miejsca docelowe Google Cloud i Amazon Glacier.",
+        "retentionAlert": "Podczas tworzenia pełnej kopii zapasowej RavenDB usuwa każdą pełną kopię zapasową razem z jej kopiami przyrostowymi, jeśli najnowszy plik w tym zestawie jest starszy niż <strong>{{duration}}</strong>. Automatyczne usuwanie pomija miejsca docelowe Amazon Glacier.",
         "excludeIndexesSwitch": "Pomiń dane indeksów",
         "excludeIndexesInfo": "Migawka zawiera definicje indeksów, ale nie ich dane. Po przywróceniu bazy danych indeksy są budowane od nowa."
     },
