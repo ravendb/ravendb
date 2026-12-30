@@ -52,6 +52,13 @@ public static class AppsEndpoints
             .WithName("apps.cdcErrors")
             .Produces<CdcError[]>()
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
+        group.MapDelete("/{slug}/cdc/errors", ClearCdcErrorsAsync)
+            .WithName("apps.cdcClearErrors")
+            .WithDescription(
+                "Deletes the stored errors of the app's CDC task. The task itself is not changed, so one that keeps " +
+                "failing stores new errors and one that has stopped stays stopped.")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
         group.MapGet("/{slug}/cdc", GetCdcAsync)
             .WithName("apps.cdcGet")
             .Produces<AppCdcConfigurationResponse>()
@@ -352,6 +359,34 @@ public static class AppsEndpoints
 
         var raw = await CdcPerformanceReader.ReadErrorsAsync(store.Maintenance.ForDatabase(app.Database), ct);
         return Results.Ok(CdcPerformanceShaper.ShapeErrors(raw));
+    }
+
+    private static async Task<IResult> ClearCdcErrorsAsync(
+        string slug,
+        IDocumentStore store,
+        QuillLogger<AppsLogger> logger,
+        HttpContext ctx,
+        CancellationToken ct)
+    {
+        var app = await AppLookup.LoadAppAsync(store, slug, ct);
+        if (app is null)
+            return Results.NotFound(new ApiErrorResponse($"no app with slug '{slug}'"));
+
+        // The server deletes by exact task name and answers success when no task has that name,
+        // so we resolve the task first and send the name it is stored under.
+        var cdc = await AppLookup.LoadCdcTaskAsync(store, app, ct);
+        if (cdc is null)
+            return Results.NotFound(AppLookup.NoCdcTaskError(slug));
+
+        await store.Maintenance.ForDatabase(app.Database).SendAsync(new DeleteCdcSinkErrorsOperation(cdc.TaskName), ct);
+
+        if (logger.IsInfoEnabled)
+            logger.Info($"Cleared CDC errors slug={slug} cdcTask={cdc.TaskName}");
+
+        if (logger.AuditEnabled)
+            logger.Audit("DELETE", $"CDC errors of app '{slug}' (database={app.Database} cdcTask='{cdc.TaskName}')", ctx);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> GetCdcAsync(

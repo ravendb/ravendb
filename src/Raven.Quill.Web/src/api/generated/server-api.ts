@@ -270,7 +270,8 @@ export interface paths {
         get: operations["apps.cdcErrors"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** @description Deletes the stored errors of the app's CDC task. The task itself is not changed, so one that keeps failing stores new errors and one that has stopped stays stopped. */
+        delete: operations["apps.cdcClearErrors"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3007,6 +3008,35 @@ export interface operations {
             };
         };
     };
+    "apps.cdcClearErrors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     "apps.cdcGet": {
         parameters: {
             query?: never;
@@ -5366,6 +5396,7 @@ export const API_ENDPOINTS = {
     },
     apps: {
         aiConnectionStringsList: (slug: string) => `/apps/${encodeURIComponent(slug)}/connection-strings`,
+        cdcClearErrors: (slug: string) => `/apps/${encodeURIComponent(slug)}/cdc/errors`,
         cdcErrors: (slug: string) => `/apps/${encodeURIComponent(slug)}/cdc/errors`,
         cdcGet: (slug: string) => `/apps/${encodeURIComponent(slug)}/cdc`,
         cdcPerformance: (slug: string) => `/apps/${encodeURIComponent(slug)}/cdc/performance`,
@@ -5482,6 +5513,7 @@ export function createServerApi(client: ApiClient) {
         },
         apps: {
             aiConnectionStringsList: (slug: string) => client.get<AiConnectionString[], ApiErrorResponse>(API_ENDPOINTS.apps.aiConnectionStringsList(slug)),
+            cdcClearErrors: (slug: string) => client.delete<void, ApiErrorResponse>(API_ENDPOINTS.apps.cdcClearErrors(slug)),
             cdcErrors: (slug: string) => client.get<CdcError[], ApiErrorResponse>(API_ENDPOINTS.apps.cdcErrors(slug)),
             cdcGet: (slug: string) => client.get<AppCdcConfigurationResponse, ApiErrorResponse>(API_ENDPOINTS.apps.cdcGet(slug)),
             cdcPerformance: (slug: string) => client.get<CdcPerformanceResponse, ApiErrorResponse>(API_ENDPOINTS.apps.cdcPerformance(slug)),

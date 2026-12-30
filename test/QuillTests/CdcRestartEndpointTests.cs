@@ -1,6 +1,5 @@
 using System.Net;
 using QuillTests.E2E.Fixtures;
-using Raven.Client.Documents.Operations.OngoingTasks;
 using Raven.Quill.Auth;
 using Tests.Infrastructure;
 using Xunit;
@@ -9,14 +8,6 @@ namespace QuillTests;
 
 public class CdcRestartEndpointTests(ITestOutputHelper output) : QuillTestBase(output)
 {
-    private static async Task DisableCdcAsync(QuillApp app)
-    {
-        var task = await app.Store.Maintenance.SendAsync(
-            new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(
-            new ToggleOngoingTaskStateOperation(task.TaskId, OngoingTaskType.CdcSink, disable: true));
-    }
-
     [RavenFact(RavenTestCategory.Quill)]
     public async Task CdcRestart_leaves_the_task_running()
     {
@@ -49,7 +40,7 @@ public class CdcRestartEndpointTests(ITestOutputHelper output) : QuillTestBase(o
     public async Task CdcRestart_refuses_a_disabled_task_and_leaves_it_disabled()
     {
         await using var app = await NewAppAsync();
-        await DisableCdcAsync(app);
+        await app.DisableCdcAsync();
 
         var ex = await Assert.ThrowsAsync<QuillHttpException>(() => app.RestartCdcAsync());
         Assert.Equal(HttpStatusCode.Conflict, ex.StatusCode);
@@ -63,9 +54,7 @@ public class CdcRestartEndpointTests(ITestOutputHelper output) : QuillTestBase(o
     {
         await using var app = await NewAppAsync();
 
-        var task = await app.Store.Maintenance.SendAsync(
-            new GetOngoingTaskInfoOperation($"{app.Slug}-cdc", OngoingTaskType.CdcSink));
-        await app.Store.Maintenance.SendAsync(new DeleteOngoingTaskOperation(task.TaskId, OngoingTaskType.CdcSink));
+        await app.DeleteCdcAsync();
 
         var ex = await Assert.ThrowsAsync<QuillHttpException>(() => app.RestartCdcAsync());
         Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
