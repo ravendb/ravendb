@@ -24,6 +24,23 @@ namespace Raven.Client.Exceptions
     {
     }
 
+    public sealed class EmbeddingDimensionsMismatchException(string message) : AiException(message)
+    {
+        public int Requested;
+        public int Received;
+
+        public static void Throw(int requested, int received)
+        {
+            throw new EmbeddingDimensionsMismatchException(
+                $"The embeddings provider returned a vector of {received} dimensions while {requested} were requested. " +
+                "Storing it would put vectors of an unrequested length into the index.")
+            {
+                Requested = requested,
+                Received = received
+            };
+        }
+    }
+
     public sealed class RefusedToAnswerException(string message) : AiException(message)
     {
         public string Refusal;
