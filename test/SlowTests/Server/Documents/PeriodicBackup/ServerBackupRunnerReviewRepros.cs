@@ -15,6 +15,7 @@ using Raven.Client.ServerWide.Operations.Configuration;
 using Raven.Server;
 using Raven.Server.Config;
 using Raven.Server.ServerWide.Backups;
+using Raven.Server.ServerWide.Backups.Policies.Database;
 using Raven.Server.ServerWide.Context;
 using Raven.Server.Utils;
 using Raven.Tests.Core.Utils.Entities;
@@ -169,6 +170,12 @@ public class ServerBackupRunnerReviewRepros : ClusterTestBase
         Assert.True(attempts.Count == 0,
             $"The runner tried to back up disabled database '{store.Database}' ({attempts.Count} Started/Failed decisions after it was disabled). " +
             $"Local status error: {localStatus?.Error?.Exception?.Split(Environment.NewLine).FirstOrDefault() ?? "none"}{Environment.NewLine}{Dump(afterDisable)}");
+
+        var heldBack = server.ServerStore.ServerBackupRunner.Decisions.GetDecisionLogDetails(new BackupDecisionLogFilter { Take = 1 }, afterEtag: null).Summary.HeldBack;
+        Assert.True(heldBack.Count == 1, $"The due backup of the disabled database is not held back.{Environment.NewLine}{Dump(afterDisable)}");
+        Assert.Equal(taskId, heldBack.Longest.TaskId);
+        Assert.Equal(DatabaseStatePolicy.Instance.Name, heldBack.Longest.Detail);
+        Assert.Equal("The database is disabled.", heldBack.Longest.Reason);
     }
 
     [RavenFact(RavenTestCategory.BackupExportImport)]

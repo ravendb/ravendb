@@ -908,6 +908,8 @@ export class ManageServerStubs {
                     },
                 },
                 ServerBlock: null,
+                DisabledTasks: 0,
+                TasksOnOtherNodes: 0,
                 Failed: {
                     Count: 1,
                     Latest: { ...weeklyBackup, Time: minutesAgo(35), Error: failedReason },

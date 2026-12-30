@@ -325,7 +325,7 @@ public class ServerBackupRunner : IDisposable
             {
                 backupTask.TaskCancelToken.Dispose();
 
-                var cancelReason = BackupDisabledPolicy.IsDisabled(backupState.Configuration, out _, out _) ? CancelReasonDisabled : CancelReasonTaskDeleted;
+                var cancelReason = BackupDisabledPolicy.IsDisabled(backupState.Configuration, out _) ? CancelReasonDisabled : CancelReasonTaskDeleted;
                 FinishRunning(backupState, BackupDecisionCategory.Cancelled, cancelReason, GetCancelReasonText(cancelReason), LogLevel.Debug);
                 return false;
             }
@@ -830,21 +830,28 @@ public class ServerBackupRunner : IDisposable
         switch (taskState)
         {
             case TaskStatus.Disabled:
-                BackupDisabledPolicy.IsDisabled(backupState.Configuration, out var reason, out var category);
-                AddDecisionIfChanged(backupState, category, BackupDisabledPolicy.Instance, reason, now);
+                BackupDisabledPolicy.IsDisabled(backupState.Configuration, out var reason);
+                AddDecisionIfChanged(backupState, BackupDecisionCategory.Waiting, BackupDisabledPolicy.Instance, reason, now);
                 break;
 
             case TaskStatus.ActiveByOtherNode:
             case TaskStatus.MissingResponsibleNode:
-                BackupShouldRunOnThisNodePolicy.CanRunOnThisNode(taskState, responsibleNodeTag, backupState, out reason, out category);
+                BackupShouldRunOnThisNodePolicy.CanRunOnThisNode(taskState, responsibleNodeTag, backupState, out reason, out var category);
                 AddDecisionIfChanged(backupState, category, BackupShouldRunOnThisNodePolicy.Instance, reason, now);
                 break;
 
-            case TaskStatus.ActiveByCurrentNode when wasStale:
-                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}' again.", now,
+            case TaskStatus.ActiveByCurrentNode when wasStale || IsHeldBackByMissingResponsibleNode(backupState):
+                backupState.AddToDecisionLog(BackupDecisionCategory.Waiting, BackupShouldRunOnThisNodePolicy.Instance.Name, $"The task is active on node '{_serverStore.NodeTag}'.", now,
                     BackupShouldRunOnThisNodePolicy.Instance.LogLevel);
                 break;
         }
+    }
+
+    private static bool IsHeldBackByMissingResponsibleNode(DatabaseBackupState backupState)
+    {
+        return backupState.TryGetLatestDecision(out var latest) &&
+               latest.Category == BackupDecisionCategory.HeldBack &&
+               latest.Detail == BackupShouldRunOnThisNodePolicy.Instance.Name;
     }
 
     private static void AddDecisionIfChanged(DatabaseBackupState backupState, BackupDecisionCategory category, IDatabaseBackupPolicy policy, string reason, DateTime now)
@@ -955,7 +962,7 @@ public class ServerBackupRunner : IDisposable
 
     public TaskStatus GetTaskStatus(PeriodicBackupConfiguration configuration, string databaseName, out string responsibleNodeTag, ClusterOperationContext context = null)
     {
-        if (BackupDisabledPolicy.IsDisabled(configuration, out _, out _))
+        if (BackupDisabledPolicy.IsDisabled(configuration, out _))
         {
             responsibleNodeTag = null;
             return TaskStatus.Disabled;
@@ -1332,6 +1339,8 @@ public class ServerBackupRunner : IDisposable
             if (IsTracked(trackedName, backupStates) && IsHosted(trackedName) == false)
                 StopTracking(trackedName, backupStates);
         }
+
+        Decisions.MarkSummaryOutdated();
     }
 
     private void ApplyDatabaseRecord(string trackedName)
@@ -1355,10 +1364,12 @@ public class ServerBackupRunner : IDisposable
 
                     if (isHosted == false || backupStates.IsEmpty)
                         StopTracking(trackedName, backupStates);
-
-                    return;
                 }
             }
+
+            Decisions.MarkSummaryOutdated();
+
+            return;
         }
     }
 
@@ -1416,7 +1427,7 @@ public class ServerBackupRunner : IDisposable
                 return;
 
             case DatabaseDisabledException:
-                FinishRunning(backupState, BackupDecisionCategory.Waiting, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.", DatabaseStatePolicy.Instance.LogLevel);
+                FinishRunning(backupState, BackupDecisionCategory.HeldBack, DatabaseStatePolicy.Instance.Name, "The database is disabled or being deleted on this node.", DatabaseStatePolicy.Instance.LogLevel);
                 return;
 
             case DatabaseRestoringException:
@@ -1774,7 +1785,7 @@ public class ServerBackupRunner : IDisposable
         {
             var canStart = isBackupNow
                 ? backupStates.TryGetValue(backupState.Configuration.TaskId, out var current) && ReferenceEquals(current, backupState) &&
-                  BackupDisabledPolicy.IsDisabled(backupState.Configuration, out _, out _) == false
+                  BackupDisabledPolicy.IsDisabled(backupState.Configuration, out _) == false
                 : backupState.Stale == false;
 
             if (canStart == false)
