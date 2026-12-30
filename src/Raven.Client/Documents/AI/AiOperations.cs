@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -187,5 +188,56 @@ public class AiOperations
     public AiConversationMessagesResult GetConversationMessages(GetConversationMessagesOptions parameters)
     {
         return AsyncHelpers.RunSync(() => GetConversationMessagesAsync(parameters));
+    }
+
+    /// <summary>
+    /// Copies a conversation and its sub-conversations into another one, as they were before the message that carries the token.
+    /// </summary>
+    /// <param name="sourceConversationId">The conversation to copy.</param>
+    /// <param name="snapshotToken">The <see cref="AiConversationMessage.SnapshotToken"/> of the message. Empty copies only the agent, parameters and options.</param>
+    /// <param name="newConversationId">The id of the copy, as in <see cref="Conversation"/>; generated when null. An existing conversation is overwritten.</param>
+    /// <param name="expectedChangeVector">The expected change vector of the target: null skips the check, empty requires that it does not exist.</param>
+    /// <param name="token">A cancellation token.</param>
+    public Task<AiForkConversationResult> ForkConversationAsync(
+        string sourceConversationId,
+        string snapshotToken,
+        string newConversationId = null,
+        string expectedChangeVector = null,
+        CancellationToken token = default)
+    {
+        return _executor.SendAsync(new ForkConversationOperation(sourceConversationId, snapshotToken, newConversationId, expectedChangeVector), token);
+    }
+
+    /// <inheritdoc cref="ForkConversationAsync"/>
+    public AiForkConversationResult ForkConversation(
+        string sourceConversationId,
+        string snapshotToken,
+        string newConversationId = null,
+        string expectedChangeVector = null)
+    {
+        return AsyncHelpers.RunSync(() => ForkConversationAsync(sourceConversationId, snapshotToken, newConversationId, expectedChangeVector));
+    }
+
+    /// <summary>
+    /// Restores a conversation and its sub-conversations to what they were before the message that carries the token.
+    /// That message and everything after it are discarded.
+    /// </summary>
+    /// <param name="conversationId">The conversation to rewind.</param>
+    /// <param name="snapshotToken">The <see cref="AiConversationMessage.SnapshotToken"/> of the message. Empty starts the conversation over.</param>
+    /// <param name="expectedChangeVector">The expected change vector of the conversation, or null to skip the check.</param>
+    /// <param name="token">A cancellation token.</param>
+    public Task<AiForkConversationResult> RewindConversationAsync(
+        string conversationId,
+        string snapshotToken,
+        string expectedChangeVector = null,
+        CancellationToken token = default)
+    {
+        return _executor.SendAsync(new RewindConversationOperation(conversationId, snapshotToken, expectedChangeVector), token);
+    }
+
+    /// <inheritdoc cref="RewindConversationAsync"/>
+    public AiForkConversationResult RewindConversation(string conversationId, string snapshotToken, string expectedChangeVector = null)
+    {
+        return AsyncHelpers.RunSync(() => RewindConversationAsync(conversationId, snapshotToken, expectedChangeVector));
     }
 }

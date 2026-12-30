@@ -98,6 +98,12 @@ public class AiConversationMessage : IDynamicJson
     public string SubConversationId { get; set; }
 
     /// <summary>
+    /// The state before this message, to pass to a rewind or a fork; only the first message of a turn has one.
+    /// <c>null</c>: cannot go back to here. Empty: the beginning of the conversation.
+    /// </summary>
+    public string SnapshotToken { get; set; }
+
+    /// <summary>
     /// Serializes this message to a JSON structure.
     /// </summary>
     public DynamicJsonValue ToJson()
@@ -110,7 +116,8 @@ public class AiConversationMessage : IDynamicJson
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
-            [nameof(SubConversationId)] = SubConversationId
+            [nameof(SubConversationId)] = SubConversationId,
+            [nameof(SnapshotToken)] = SnapshotToken
         };
     }
 }

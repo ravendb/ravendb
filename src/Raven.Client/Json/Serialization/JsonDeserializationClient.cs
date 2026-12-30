@@ -400,5 +400,7 @@ namespace Raven.Client.Json.Serialization
         public static readonly Func<BlittableJsonReaderObject, AiConversationCreationOptions> ConversationCreationOptions = GenerateJsonDeserializationRoutine<AiConversationCreationOptions>();
 
         public static readonly Func<BlittableJsonReaderObject, AiConversationMessagesResult> AiConversationMessagesResult = GenerateJsonDeserializationRoutine<AiConversationMessagesResult>();
+
+        public static readonly Func<BlittableJsonReaderObject, AiForkConversationResult> AiForkConversationResult = GenerateJsonDeserializationRoutine<AiForkConversationResult>();
     }
 }

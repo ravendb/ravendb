@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using Raven.Client;
+using Raven.Client.Documents.Commands.Batches;
+using Raven.Client.Exceptions;
+using Raven.Server.Documents.AI;
+using Raven.Server.Documents.Handlers.Batches;
+using Raven.Server.Documents.Handlers.Batches.Commands;
+using Raven.Server.Documents.TransactionMerger.Commands;
+using Raven.Server.ServerWide.Context;
+using Sparrow.Json;
+using Sparrow.Json.Parsing;
+
+namespace Raven.Server.Documents.Handlers.AI.Agents;
+
+/// <summary>
+/// Writes the state a snapshot token names over the target: the revisions it references, or an empty
+/// conversation for an empty token. The target may be the source itself, which is how a rewind works.
+/// </summary>
+internal sealed class ForkConversationCommand : MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>
+{
+    private readonly DocumentDatabase _database;
+    private readonly string _sourceConversationId;
+    private readonly string _newConversationId;
+    private readonly string _snapshotToken;
+    private readonly string _expectedChangeVector;
+
+    public string ResultConversationId { get; private set; }
+    public string ResultChangeVector { get; private set; }
+
+    public ForkConversationCommand(
+        DocumentDatabase database,
+        string sourceConversationId,
+        string newConversationId,
+        string snapshotToken,
+        string expectedChangeVector = null)
+    {
+        _database = database;
+        _sourceConversationId = sourceConversationId;
+        _newConversationId = newConversationId;
+        _snapshotToken = snapshotToken;
+        _expectedChangeVector = expectedChangeVector;
+    }
+
+    protected override long ExecuteCmd(DocumentsOperationContext context)
+    {
+        var targetId = _newConversationId;
+        Debug.Assert(string.IsNullOrEmpty(targetId) == false && targetId.EndsWith("|") == false,
+            $"The target id must be settled before ForkConversationCommand. Got: '{targetId}'");
+
+        // read before anything is deleted: a document this command replaces may be the one it reads
+        var documents = new Dictionary<string, BlittableJsonReaderObject>(StringComparer.OrdinalIgnoreCase);
+        if (_snapshotToken == string.Empty)
+        {
+            AssertTargetIsNotUnder(_sourceConversationId);
+            documents[targetId] = AnEmptyConversation(context, targetId);
+        }
+        else
+        {
+            var token = SnapshotToken.Parse(_snapshotToken);
+
+            // in a fork, the revisions can be of the conversation it was made from
+            string source = null;
+            foreach (var revision in token.GetRevisions(context))
+            {
+                if (source == null)
+                {
+                    source = revision.Id;
+                    AssertTargetIsNotUnder(source);
+                }
+
+                var conversation = ConversationDocument.ToDocument(revision.Id, revision.Data, maxModelIterationsPerCall: 0);
+                conversation.ReplaceRoot(context, source, targetId);
+
+                BlittableJsonReaderArray attachments = null;
+                if (revision.Data.TryGet(Constants.Documents.Metadata.Key, out BlittableJsonReaderObject metadata))
+                    metadata.TryGet(Constants.Documents.Metadata.Attachments, out attachments);
+
+                documents[SnapshotToken.ReplaceRoot(revision.Id, source, targetId)] = conversation.ToBlittable(context, attachments);
+                revision.Dispose();
+            }
+        }
+
+        if (SnapshotToken.IsSubConversation(context, targetId))
+            throw new BadRequestException($"Cannot fork into '{targetId}', which is a sub-conversation of another conversation.");
+
+        foreach (var id in SnapshotToken.GetSubConversations(context, targetId))
+        {
+            if (documents.ContainsKey(id))
+                continue; // overwritten below
+
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out var lowerId))
+                _database.DocumentsStorage.Delete(context, lowerId, id, expectedChangeVector: null);
+        }
+
+        foreach (var (id, data) in documents)
+        {
+            var idLsv = context.GetLazyString(id);
+
+            // the attachments are replaced, not merged
+            using (DocumentIdWorker.GetLoweredIdSliceFromId(context, id, out var lowerId))
+                _database.DocumentsStorage.AttachmentsStorage.DeleteAttachmentsOfDocument(context, lowerId, _database.DocumentsStorage.GetNewChangeVector(context).ChangeVector, _database.Time.GetUtcNow().Ticks);
+            _database.DocumentsStorage.AttachmentsStorage.PutAttachmentRevert(context, idLsv, data, out var hasAttachments);
+
+            _database.DocumentsStorage.Put(context, id, id == targetId ? _expectedChangeVector : null, data,
+                flags: hasAttachments ? DocumentFlags.HasAttachments : DocumentFlags.None,
+                nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
+        }
+
+        new MergedBatchCommand(_database)
+        {
+            ParsedCommands = documents.Keys.Select(id => new BatchRequestParser.CommandData { Id = id, Type = CommandType.ForceRevisionCreation }).ToArray()
+        }.ExecuteDirectly(context);
+
+        // re-read for the final change vector: the revisions can move it
+        using (var final = _database.DocumentsStorage.Get(context, targetId))
+        {
+            ResultConversationId = final.Id;
+            ResultChangeVector = final.ChangeVector;
+        }
+
+        return documents.Count;
+    }
+
+    private void AssertTargetIsNotUnder(string source)
+    {
+        if (SnapshotToken.IsUnder(_newConversationId, source))
+            throw new BadRequestException($"Cannot fork conversation '{source}' into '{_newConversationId}', which is one of its own sub-conversations.");
+    }
+
+    private BlittableJsonReaderObject AnEmptyConversation(DocumentsOperationContext context, string targetId)
+    {
+        using var document = _database.DocumentsStorage.Get(context, _sourceConversationId);
+        if (document == null)
+            throw new BadRequestException($"Conversation '{_sourceConversationId}' no longer exists, so it cannot be started over.");
+
+        var source = ConversationDocument.ToDocument(_sourceConversationId, document.Data, maxModelIterationsPerCall: 0);
+        return ConversationDocument.StartOver(targetId, source).ToBlittable(context);
+    }
+
+    public override IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, MergedTransactionCommand<DocumentsOperationContext, DocumentsTransaction>> ToDto(DocumentsOperationContext context)
+    {
+        return new ForkConversationCommandDto
+        {
+            SourceConversationId = _sourceConversationId,
+            NewConversationId = _newConversationId,
+            SnapshotToken = _snapshotToken,
+            ExpectedChangeVector = _expectedChangeVector
+        };
+    }
+
+    internal class ForkConversationCommandDto : IReplayableCommandDto<DocumentsOperationContext, DocumentsTransaction, ForkConversationCommand>
+    {
+        public string SourceConversationId;
+        public string NewConversationId;
+        public string SnapshotToken;
+        public string ExpectedChangeVector;
+
+        public ForkConversationCommand ToCommand(DocumentsOperationContext context, DocumentDatabase database)
+        {
+            return new ForkConversationCommand(database, SourceConversationId, NewConversationId, SnapshotToken, ExpectedChangeVector);
+        }
+    }
+}

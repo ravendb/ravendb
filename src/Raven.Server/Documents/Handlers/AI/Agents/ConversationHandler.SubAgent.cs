@@ -87,7 +87,8 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
                         { } td => (int)td.TotalSeconds,
                         null => null
                     },
-                    [nameof(AiConversationCreationOptions.MaxModelIterationsPerCall)] = _document.RemainingToolIterations
+                    [nameof(AiConversationCreationOptions.MaxModelIterationsPerCall)] = _document.RemainingToolIterations,
+                    [nameof(AiConversationCreationOptions.SnapshotEachTurn)] = document.SnapshotEachTurn
                 })));
 
             _document.OpenActionCalls.TryAdd(call.Id, new AiAgentActionRequest

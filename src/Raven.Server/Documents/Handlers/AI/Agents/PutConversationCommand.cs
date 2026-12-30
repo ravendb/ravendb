@@ -1,5 +1,7 @@
 ﻿using System.Collections.Generic;
+using Raven.Client.Documents.Commands.Batches;
 using Raven.Client.Documents.Operations.AI.Agents;
+using Raven.Server.Documents.Handlers.Batches;
 using Raven.Server.Documents.Handlers.Batches.Commands;
 using Raven.Server.Documents.TransactionMerger.Commands;
 using Raven.Server.ServerWide.Context;
@@ -46,12 +48,19 @@ namespace Raven.Server.Documents.Handlers.AI.Agents
             _conversationDoc = _conversation.ToBlittable(context);
             PutResult = _database.DocumentsStorage.Put(context, _conversation.Id, _expectedChangeVector, _conversationDoc, nonPersistentFlags: NonPersistentDocumentFlags.SkipSchemaValidation);
 
-            if (Attachments is not null)
+            Attachments?.ExecuteDirectly(context);
+
+            if (_conversation.SnapshotEachTurn)
             {
-                Attachments.ExecuteDirectly(context);
-                var d = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector);// Attachments will change the document change vector; re-read to return the final CV.
-                PutResult.ChangeVector = d.Document.ChangeVector;
+                // not in the attachments batch: it updates the document after all its commands, so the revision would miss that
+                new MergedBatchCommand(_database)
+                {
+                    ParsedCommands = new[] { new BatchRequestParser.CommandData { Id = PutResult.Id, Type = CommandType.ForceRevisionCreation } }
+                }.ExecuteDirectly(context);
             }
+
+            // both can change the document's change vector; re-read to return the final one
+            PutResult.ChangeVector = _database.DocumentsStorage.GetDocumentOrTombstone(context, PutResult.Id, DocumentFields.ChangeVector).Document.ChangeVector;
 
             return 1;
         }

@@ -47,6 +47,12 @@ public sealed class GetConversationMessagesOptions
     /// </summary>
     public AiConversationDetailLevel DetailLevel { get; set; } = AiConversationDetailLevel.Simple;
 
+    /// <summary>
+    /// Read the state named by an <see cref="AiConversationMessage.SnapshotToken"/> instead of the current one.
+    /// Works for the conversation and for its sub-conversations. <c>null</c> reads the current state.
+    /// </summary>
+    public string SnapshotToken { get; set; }
+
     internal void Validate()
     {
         if (string.IsNullOrEmpty(ConversationId))
@@ -97,14 +103,17 @@ public sealed class GetConversationMessagesOperation : IMaintenanceOperation<AiC
         public override HttpRequestMessage CreateRequest(JsonOperationContext ctx, ServerNode node, out string url)
         {
             var sb = new StringBuilder($"{node.Url}/databases/{node.Database}/ai/agent/conversation/messages")
-                .Append($"?conversationId={Uri.EscapeDataString(_params.ConversationId)}");
+                .Append($"?pageSize={_params.PageSize}");
+
+            sb.Append("&conversationId=").Append(Uri.EscapeDataString(_params.ConversationId));
+            if (_params.SnapshotToken != null)
+                sb.Append("&snapshotToken=").Append(Uri.EscapeDataString(_params.SnapshotToken));
 
             if (_params.Before.HasValue)
                 sb.Append("&before=").Append(Uri.EscapeDataString(_params.Before.Value.EnsureUtc().GetDefaultRavenFormat()));
             if (_params.After.HasValue)
                 sb.Append("&after=").Append(Uri.EscapeDataString(_params.After.Value.EnsureUtc().GetDefaultRavenFormat()));
 
-            sb.Append($"&pageSize={_params.PageSize}");
             sb.Append($"&detailLevel={_params.DetailLevel}");
 
             url = sb.ToString();

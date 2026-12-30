@@ -58,6 +58,9 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private bool _cancelPendingActionTools;
     protected int _maxModelIterationsPerCall;
     internal List<string> _persistedAttachmentsNames;
+
+    /// <summary>The state before this turn, to put on its question; null once it is there.</summary>
+    private string _snapshotToken;
     private string _schema;
     public string Schema => _schema;
     public required RavenServer.AuthenticateConnection Authentication;
@@ -124,18 +127,16 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
             ValidateParameterValues(_request.Parameters);
             _document = new ConversationDocument(agentId, _request.Parameters);
             _document.Id = await GetDocumentIdAsync();
+            _document.ChangeVector = string.Empty; // must still be new when the turn is written
 
             if (_request.CreationOptions.ExpirationInSec.HasValue)
             {
                 _document.Expires = TimeSpan.FromSeconds(_request.CreationOptions.ExpirationInSec.Value);
             }
 
-            _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
-            if (_document.InitialOperations(context, _configuration) is { } queries)
-            {
-                // run initial tool calls...
-                await HandleQueryAndAgentCallsAsync(context, queries, token);
-            }
+            _document.SnapshotEachTurn = _request.CreationOptions.SnapshotEachTurn;
+            if (_document.SnapshotEachTurn)
+                _snapshotToken = string.Empty;
         }
         else
         {
@@ -157,8 +158,27 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                         ActualChangeVector = conversation.ChangeVector,
                         Id = _conversationId
                     };
+            }
 
-                _document.ChangeVector = conversation.ChangeVector;
+            // the turn writes back the conversation it read, so it is written against that version:
+            // anything that commits while the model is answering is a conflict, not something to overwrite
+            _document.ChangeVector = conversation.ChangeVector;
+
+            // only the first thing the user says in a turn carries a token, so a further request of a
+            // turn already begun walks the tree for a token that AddQuestion would never be there to take
+            if (_document.SnapshotEachTurn &&
+                (RequestBody.HasUserPrompt(_request.Content) || _request.AttachmentCommands?.ParsedCommands.Count > 0))
+                _snapshotToken = SnapshotToken.Take(context, _conversationId, conversation);
+        }
+
+        // a conversation taken back to before its first question is opened again like a new one
+        if (_document.Messages.Count == 0)
+        {
+            _document.Initialize(context, _configuration, resetRemainingToolIterations: true, _maxModelIterationsPerCall);
+            if (_document.InitialOperations(context, _configuration) is { } queries)
+            {
+                // run initial tool calls...
+                await HandleQueryAndAgentCallsAsync(context, queries, token);
             }
         }
 
@@ -625,11 +645,23 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
     private void AddMessageWithAttachmentsName(JsonOperationContext context, bool isFirstIteration)
     {
         var attachmentNames = string.Join(", ", _request.AttachmentCommands.ParsedCommands.Select(c => c.Name));
-        _document.AddMessage(context, context.ReadObject(new DynamicJsonValue
+        AddQuestion(context, $"[Attachments: {attachmentNames}]", "user/attachments-msg");
+    }
+
+    /// <summary>Only the first thing the user said this turn carries the token.</summary>
+    private void AddQuestion(JsonOperationContext context, object content, string debugTag)
+    {
+        var message = new DynamicJsonValue
         {
             [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-            [ChatCompletionClient.Constants.ResponseFields.Content] = $"[Attachments: {attachmentNames}]"
-        }, "user/attachments-msg"), usage: null); // usage: null
+            [ChatCompletionClient.Constants.ResponseFields.Content] = content
+        };
+
+        if (_snapshotToken != null)
+            message[ChatCompletionClient.Constants.ResponseFields.SnapshotToken] = _snapshotToken;
+
+        _snapshotToken = null;
+        _document.AddMessage(context, context.ReadObject(message, debugTag), usage: null);
     }
 
     private void HandleInternalSystemActions(JsonOperationContext context, List<AiAgentActionRequest> toolCalls, CancellationToken token)
@@ -1040,12 +1072,13 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         return cmd.PutResult.Id;
     }
 
-    private async Task<string> GetDocumentIdAsync()
+    private Task<string> GetDocumentIdAsync() => GetDocumentIdAsync(server, database, _conversationId, _raftId);
+
+    internal static async Task<string> GetDocumentIdAsync(ServerStore server, DocumentDatabase database, string id, string raftId)
     {
-        var id = _conversationId;
-        if (id[^1] == '|')
+        if (string.IsNullOrEmpty(id) == false && id[^1] == '|')
         {
-            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, _raftId ?? Guid.NewGuid().ToString());
+            var r = await server.GenerateClusterIdentityAsync(id, database.IdentityPartsSeparator, database.Name, raftId ?? Guid.NewGuid().ToString());
             id = r.ClusterId;
         }
 
@@ -1178,11 +1211,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
 
         if (RequestBody.HasUserPrompt(_request.Content))
         {
-            _document.AddMessage(context, context.ReadObject(new DynamicJsonValue
-            {
-                [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleUserValue,
-                [ChatCompletionClient.Constants.ResponseFields.Content] = _request.Content
-            }, "user/msg"), usage: null);
+            AddQuestion(context, _request.Content, "user/msg");
         }
 
         return true;
@@ -1257,7 +1286,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
         foreach (var (key, value) in r.ChildUserCalls)
         {
             AddChildrenUserCall(_childUserCalls, key, value);
-            _document.Messages.Add(context.ReadObject(
+            _document.AddMessage(context, context.ReadObject(
                 new DynamicJsonValue
                 {
                     [ChatCompletionClient.Constants.ResponseFields.Role] = ChatCompletionClient.Constants.RequestFields.RoleInternalValue,
@@ -1265,7 +1294,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     [ChatCompletionClient.Constants.ResponseFields.Content] = $"[sub-agent called action-tool '{value.Name}']",
                     [ChatCompletionClient.Constants.ResponseFields.ToolName] = value.Name,
                     [ChatCompletionClient.Constants.ResponseFields.SubConversationId] = value.SubConversationId,
-                }, "tool-call/sub-agent-action-tool"));
+                }, "tool-call/sub-agent-action-tool"), usage: null);
         }
     }
 

@@ -864,6 +864,9 @@ public class ChatCompletionClient : IDisposable
             public const string ToolCallId = "tool_call_id";
             public const string SubConversationId = "subConversationId";
             public const string ToolName = "toolName";
+
+            // the revisions of the state before the message, see SnapshotToken
+            public const string SnapshotToken = "snapshotToken";
         }
 
         public static class Headers
