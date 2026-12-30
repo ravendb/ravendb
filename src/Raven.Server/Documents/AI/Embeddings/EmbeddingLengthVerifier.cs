@@ -6,9 +6,7 @@ using Raven.Client.Exceptions;
 
 namespace Raven.Server.Documents.AI.Embeddings;
 
-// A provider may answer with a vector of a length other than the one it was asked for and still report success:
-// baai/bge-m3 behind an OpenAI compatible endpoint returns 1024 floats for a requested 1025. The answer is refused
-// here because this is the only place that sees both the length that was asked for and the one that came back.
+// A provider can report success and still answer with another length: baai/bge-m3 returns 1024 floats for a requested 1025.
 internal sealed class EmbeddingLengthVerifier(IEmbeddingGenerator<string, Embedding<float>> inner, string model, int requestedDimensions)
     : DelegatingEmbeddingGenerator<string, Embedding<float>>(inner)
 {

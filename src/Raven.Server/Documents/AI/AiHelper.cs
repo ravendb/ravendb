@@ -47,12 +47,10 @@ public static class AiHelper
     private static IEmbeddingGenerator<string, Embedding<float>> WithLengthCheck(
         IEmbeddingGenerator<string, Embedding<float>> service, AiConnectionString connectionString)
     {
-        // OllamaSettings inherits Dimensions without ever being given one, so it must not be wrapped; it cannot be,
-        // because OllamaSettings.ValidateFields rejects the field and the connection string is validated first.
         if (connectionString.GetActiveProviderInstance() is not OpenAiBaseSettings { Dimensions: > 0 } settings)
             return service;
 
-        // Azure routes the request by the deployment, not by Model, so name the one that answered.
+        // Azure routes by the deployment, not by Model.
         string model = settings is AzureOpenAiSettings azure ? azure.DeploymentName : settings.Model;
 
         return new EmbeddingLengthVerifier(service, model, settings.Dimensions.Value);
