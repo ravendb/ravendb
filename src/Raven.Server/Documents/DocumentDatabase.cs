@@ -689,11 +689,10 @@ namespace Raven.Server.Documents
 
                 if (batchCollector.Count == 0)
                 {
-                    var cmpXchgIndex = CompareExchangeStorage.GetLastCompareExchangeIndex(context);
-                    var tombstoneCmpxchgIndex = CompareExchangeStorage.GetLastCompareExchangeTombstoneIndex(context);
-                    var index = Math.Max(cmpXchgIndex, tombstoneCmpxchgIndex);
+                    // nothing is pending in this snapshot, so everything applied so far is done
+                    var lastAppliedIndex = ServerStore.Engine.GetLastCommitIndex(context);
 
-                    ClusterWideTransactionIndexWaiter.SetAndNotifyListenersIfHigher(index);
+                    ClusterWideTransactionIndexWaiter.SetAndNotifyListenersIfHigher(lastAppliedIndex);
                     return (0, 0);
                 }
 

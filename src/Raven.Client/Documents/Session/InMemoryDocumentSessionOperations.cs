@@ -2490,9 +2490,24 @@ more responsive application.
 
         protected void UpdateSessionAfterSaveChanges(BatchCommandResult result)
         {
-            var returnedTransactionIndex = result.TransactionIndex;
+            if (result.TransactionIndex == null)
+                return;
+
+            var returnedTransactionIndex = result.TransactionIndex.Value;
             _documentStore.SetLastTransactionIndex(DatabaseName, returnedTransactionIndex);
-            _sessionInfo.LastClusterTransactionIndex = returnedTransactionIndex;
+            _sessionInfo.LastClusterTransactionIndex = Math.Max(returnedTransactionIndex, _sessionInfo.LastClusterTransactionIndex ?? 0);
+        }
+
+        internal void UpdateSessionAfterConcurrencyConflict(ClusterTransactionConcurrencyException exception)
+        {
+            if (exception.ConcurrencyViolations == null)
+                return;
+
+            var index = 0L;
+            foreach (var violation in exception.ConcurrencyViolations)
+                index = Math.Max(index, violation.Actual);
+
+            UpdateSessionAfterSaveChanges(new BatchCommandResult { TransactionIndex = index });
         }
 
         internal void OnBeforeConversionToDocumentInvoke(string id, object entity)

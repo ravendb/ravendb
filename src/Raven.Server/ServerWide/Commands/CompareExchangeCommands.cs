@@ -145,8 +145,9 @@ namespace Raven.Server.ServerWide.Commands
 
         public const long InvalidIndexValue = -1;
 
-        public bool Validate(ClusterOperationContext context, Table items, out long currentIndex)
+        public bool Validate(ClusterOperationContext context, Table items, out long currentIndex, out bool isTombstone)
         {
+            isTombstone = false;
             if (Index == InvalidIndexValue)
             {
                 currentIndex = InvalidIndexValue;
@@ -155,9 +156,27 @@ namespace Raven.Server.ServerWide.Commands
 
             using (Slice.From(context.Allocator, ActualKey, out Slice keySlice))
             {
-                return Validate(context, keySlice, items, out currentIndex);
+                if (Validate(context, keySlice, items, out currentIndex))
+                    return true;
+
+                if (currentIndex == InvalidIndexValue)
+                    isTombstone = TryGetTombstoneIndex(context, keySlice, out currentIndex);
+
+                return false;
             }
         }
+
+        private static bool TryGetTombstoneIndex(ClusterOperationContext context, Slice keySlice, out long index)
+        {
+            index = InvalidIndexValue;
+            var tombstones = context.Transaction.InnerTransaction.OpenTable(ClusterStateMachine.CompareExchangeTombstoneSchema, ClusterStateMachine.CompareExchangeTombstones);
+            if (tombstones.ReadByKey(keySlice, out var reader) == false)
+                return false;
+
+            index = ClusterStateMachine.ReadCompareExchangeOrTombstoneIndex(reader);
+            return true;
+        }
+
         protected abstract bool Validate(ClusterOperationContext context, Slice keySlice, Table items, out long currentIndex);
 
         public override DynamicJsonValue ToJson(JsonOperationContext context)

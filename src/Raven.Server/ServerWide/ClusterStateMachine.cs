@@ -1026,22 +1026,20 @@ namespace Raven.Server.ServerWide
                 var compareExchangeItems = context.Transaction.InnerTransaction.OpenTable(CompareExchangeSchema, CompareExchange);
 
                 var errors = clusterTransaction.ExecuteCompareExchangeCommands(rawRecord.GetClusterTransactionId(), context, index, compareExchangeItems);
+                ClusterTransactionResult clusterTransactionResult = null;
                 if (errors == null)
                 {
-                    var clusterTransactionResult = new ClusterTransactionResult();
+                    clusterTransactionResult = new ClusterTransactionResult();
                     if (clusterTransaction.HasDocumentsInTransaction)
                     {
                         clusterTransactionResult.GeneratedResult = clusterTransaction.SaveCommandsBatch(context, rawRecord, index);
                     }
-
-                    var notify = DatabasesLandlord.ClusterDatabaseChangeType.PendingClusterTransactions;
-                    NotifyDatabaseAboutChanged(context, clusterTransaction.DatabaseName, index, nameof(ClusterTransactionCommand), notify, null);
-
-                    return clusterTransactionResult;
                 }
 
-                OnTransactionDispose(context, index);
-                return errors;
+                NotifyDatabaseAboutChanged(context, clusterTransaction.DatabaseName, index, nameof(ClusterTransactionCommand),
+                    DatabasesLandlord.ClusterDatabaseChangeType.PendingClusterTransactions, changeState: null);
+
+                return (object)errors ?? clusterTransactionResult;
             }
             catch (Exception e)
             {

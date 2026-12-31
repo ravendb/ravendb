@@ -8,6 +8,7 @@ using Raven.Client.Documents.Identity;
 using Raven.Client.Documents.Linq;
 using Raven.Client.Documents.Session.Operations;
 using Raven.Client.Documents.Session.Operations.Lazy;
+using Raven.Client.Exceptions;
 using Raven.Client.Extensions;
 using Sparrow.Json;
 
@@ -168,7 +169,16 @@ namespace Raven.Client.Documents.Session
                     if (NoTracking)
                         throw new InvalidOperationException($"Cannot execute '{nameof(SaveChangesAsync)}' when entity tracking is disabled in session.");
 
-                    await RequestExecutor.ExecuteAsync(command, Context, _sessionInfo, token).ConfigureAwait(false);
+                    try
+                    {
+                        await RequestExecutor.ExecuteAsync(command, Context, _sessionInfo, token).ConfigureAwait(false);
+                    }
+                    catch (ClusterTransactionConcurrencyException e)
+                    {
+                        UpdateSessionAfterConcurrencyConflict(e);
+                        throw;
+                    }
+
                     UpdateSessionAfterSaveChanges(command.Result);
                     saveChangesOperation.SetResult(command.Result);
                 }

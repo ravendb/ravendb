@@ -55,7 +55,8 @@ namespace Raven.Client.Exceptions
             public long Expected { get; set; }
 
             /// <summary>
-            /// The actual index of the concurrency check
+            /// The actual index of the concurrency check.
+            /// If the value was deleted, this is the index of the delete, or -1 if that index is not known.
             /// </summary>
             public long Actual { get; set; }
 
