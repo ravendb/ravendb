@@ -118,7 +118,10 @@ namespace Voron.Impl.Journal
                 pageInfoPtr = (TransactionHeaderPageInfo*)outputPage;
             }
 
-            long totalRead = sizeof(TransactionHeaderPageInfo) * current->PageCount;
+            if (current->PageCount < 0)
+                throw new InvalidDataException($"Transaction {current->TransactionId} has invalid page count: {current->PageCount}");
+
+            long totalRead = (long)sizeof(TransactionHeaderPageInfo) * current->PageCount;
             if (totalRead > current->UncompressedSize)
                 throw new InvalidDataException($"Attempted to read position {totalRead} from transaction data while the transaction is size {current->UncompressedSize}");
 
