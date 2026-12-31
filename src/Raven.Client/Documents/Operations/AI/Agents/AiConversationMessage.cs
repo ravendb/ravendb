@@ -93,7 +93,7 @@ public class AiConversationMessage : IDynamicJson
     public AiUsage Usage { get; set; }
 
     /// <summary>
-    /// The backend that served this message, when the provider names one. Null otherwise.
+    /// The backend that actually ran the model, when it is named in the response. A router names it, a vendor's own API does not.
     /// </summary>
     public string ServedBy { get; set; }
 
