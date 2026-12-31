@@ -10,7 +10,9 @@ using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 using Raven.Client.Util;
 using Raven.Server.Config;
+using Raven.Server.ServerWide.Context;
 using Raven.Tests.Core.Utils.Entities;
+using SlowTests.Utils;
 using Tests.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -210,6 +212,51 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
         Assert.Equal(highestIndex, regular.Advanced.SessionInfo.LastClusterTransactionIndex);
     }
 
+    [RavenTheory(RavenTestCategory.ClusterTransactions | RavenTestCategory.CompareExchange | RavenTestCategory.ClientApi)]
+    [RavenData(true, DatabaseMode = RavenDatabaseMode.All)]
+    [RavenData(false, DatabaseMode = RavenDatabaseMode.All)]
+    public async Task ReadAfterTombstoneCleanupAndDatabaseReload_ShouldNotHang(Options options, bool conflict)
+    {
+        const string key = "emails/a@example.com";
+
+        using var server = GetNewServer();
+        options.Server = server;
+        options.RunInMemory = false;
+        using var store = GetDocumentStore(options);
+        Cluster.WaitForFirstCompareExchangeTombstonesClean(server);
+
+        await store.Operations.SendAsync(new PutCompareExchangeValueOperation<string>(key, "users/1", index: 0));
+
+        using (var session = store.OpenAsyncSession(ClusterWide))
+        {
+            var value = await session.Advanced.ClusterTransaction.GetCompareExchangeValueAsync<string>(key);
+            if (conflict)
+            {
+                value.Value = "users/2";
+                await store.Operations.SendAsync(new DeleteCompareExchangeValueOperation<string>(key, value.Index));
+                await Assert.ThrowsAsync<ClusterTransactionConcurrencyException>(() => session.SaveChangesAsync());
+            }
+            else
+            {
+                session.Advanced.ClusterTransaction.DeleteCompareExchangeValue(value);
+                await session.SaveChangesAsync();
+            }
+        }
+
+        Assert.NotNull(store.GetLastTransactionIndex(store.Database));
+
+        await CompareExchangeTombstoneCleanerTestHelper.Clean([server], store.Database, ignoreClustrTrx: true);
+
+        using (server.ServerStore.Engine.ContextPool.AllocateOperationContext(out ClusterOperationContext context))
+        using (context.OpenReadTransaction())
+            Assert.Equal(0, server.ServerStore.Cluster.GetNumberOfCompareExchangeTombstones(context, store.Database));
+
+        var database = await GetDocumentDatabaseInstanceForAsync(store, options.DatabaseMode, "users/1", server);
+        Assert.True(server.ServerStore.DatabasesLandlord.UnloadDirectly(database.Name));
+
+        await AssertReadDoesNotHangAsync(store, "users/1");
+    }
+
     [RavenFact(RavenTestCategory.ClusterTransactions | RavenTestCategory.Sharding)]
     public async Task DocumentBehindACommandOfAnotherShard_ShouldBeWritten()
     {
@@ -282,7 +329,7 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var exception = await Record.ExceptionAsync(() => session.LoadAsync<User>(id, timeout.Token));
 
-        Assert.True(exception == null, $"The read after the conflict didn't finish within 15 seconds: {exception}");
+        Assert.True(exception == null, $"The read didn't finish within 15 seconds: {exception}");
     }
 
     private static async Task RegisterAsync(IDocumentStore store, string id, string name)
