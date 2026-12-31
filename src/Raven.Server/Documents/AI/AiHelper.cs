@@ -50,9 +50,6 @@ public static class AiHelper
         if (connectionString.GetActiveProviderInstance() is not OpenAiBaseSettings { Dimensions: > 0 } settings)
             return service;
 
-        // Azure routes by the deployment, not by Model.
-        string model = settings is AzureOpenAiSettings azure ? azure.DeploymentName : settings.Model;
-
-        return new EmbeddingLengthVerifier(service, model, settings.Dimensions.Value);
+        return new RavenEmbeddingGenerator(service, settings);
     }
 }

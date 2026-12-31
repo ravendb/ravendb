@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Raven.Client.Documents.Operations.AI;
-using Raven.Client.Exceptions;
 using Raven.Server.Documents.AI;
 using Raven.Server.Documents.AI.Embeddings;
 using Tests.Infrastructure;
@@ -14,16 +13,16 @@ using Xunit;
 
 namespace FastTests.Server.Documents.AI;
 
-public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposalNeeded(output)
+public class RavenEmbeddingGeneratorTests(ITestOutputHelper output) : NoDisposalNeeded(output)
 {
     private const string Model = "text-embedding-3-small";
 
     [RavenFact(RavenTestCategory.Ai)]
     public async Task GenerateAsync_refuses_a_vector_of_another_length()
     {
-        using var generator = new EmbeddingLengthVerifier(new FixedLengthGenerator(1024), model: Model, requestedDimensions: 1025);
+        using var generator = new RavenEmbeddingGenerator(new FixedLengthGenerator(1024), OpenAiSettingsFor(dimensions: 1025));
 
-        var error = await Assert.ThrowsAsync<EmbeddingLengthMismatchException>(
+        var error = await Assert.ThrowsAsync<EmbeddingsMismatchException>(
             () => generator.GenerateAsync(["a raven"]));
 
         Assert.Contains("returned a vector of 1024 dimensions while 1025 were requested", error.Message);
@@ -34,7 +33,7 @@ public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposal
     public async Task GenerateAsync_returns_the_inner_result_untouched_when_the_length_matches()
     {
         var inner = new FixedLengthGenerator(256);
-        using var generator = new EmbeddingLengthVerifier(inner, model: Model, requestedDimensions: 256);
+        using var generator = new RavenEmbeddingGenerator(inner, OpenAiSettingsFor(dimensions: 256));
 
         var embeddings = await generator.GenerateAsync(["a raven", "an espresso"]);
 
@@ -47,17 +46,17 @@ public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposal
     {
         for (var position = 0; position < 3; position++)
         {
-            using var generator = new EmbeddingLengthVerifier(new FixedLengthGenerator(64, shortenAt: position), model: Model, requestedDimensions: 64);
+            using var generator = new RavenEmbeddingGenerator(new FixedLengthGenerator(64, shortenAt: position), OpenAiSettingsFor(dimensions: 64));
 
-            await Assert.ThrowsAsync<EmbeddingLengthMismatchException>(
+            await Assert.ThrowsAsync<EmbeddingsMismatchException>(
                 () => generator.GenerateAsync(["first", "second", "third"]));
         }
     }
 
     [RavenFact(RavenTestCategory.Ai)]
-    public void GetService_hands_out_the_verifier_and_not_the_generator_it_wraps()
+    public void GetService_hands_out_the_wrapper_and_not_the_generator_it_wraps()
     {
-        using var generator = new EmbeddingLengthVerifier(new FixedLengthGenerator(256), model: Model, requestedDimensions: 256);
+        using var generator = new RavenEmbeddingGenerator(new FixedLengthGenerator(256), OpenAiSettingsFor(dimensions: 256));
 
         Assert.Same(generator, generator.GetService(typeof(IEmbeddingGenerator<string, Embedding<float>>)));
     }
@@ -65,7 +64,7 @@ public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposal
     [RavenFact(RavenTestCategory.Ai)]
     public void The_check_is_added_where_a_length_was_asked_for()
     {
-        Assert.IsType<EmbeddingLengthVerifier>(AiHelper.CreateEmbeddingService(OpenAi(dimensions: 256)));
+        Assert.IsType<RavenEmbeddingGenerator>(AiHelper.CreateEmbeddingService(OpenAi(dimensions: 256)));
     }
 
     [RavenFact(RavenTestCategory.Ai)]
@@ -74,7 +73,7 @@ public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposal
         var generator = AiHelper.CreateEmbeddingService(OpenAi(dimensions: null));
 
         Assert.NotNull(generator);
-        Assert.IsNotType<EmbeddingLengthVerifier>(generator);
+        Assert.IsNotType<RavenEmbeddingGenerator>(generator);
     }
 
     [RavenFact(RavenTestCategory.Ai)]
@@ -91,6 +90,23 @@ public class EmbeddingLengthVerifierTests(ITestOutputHelper output) : NoDisposal
 
         Assert.Contains(nameof(OllamaSettings.Dimensions), error.Message);
     }
+
+    [RavenFact(RavenTestCategory.Ai)]
+    public void Settings_without_a_requested_length_are_refused_by_the_constructor()
+    {
+        var settings = new OpenAiSettings { ApiKey = "no-call-is-made-with-this", Model = Model };
+
+        var error = Assert.Throws<ArgumentException>(() => new RavenEmbeddingGenerator(new FixedLengthGenerator(256), settings));
+
+        Assert.Contains(nameof(OpenAiSettings.Dimensions), error.Message);
+    }
+
+    private static OpenAiSettings OpenAiSettingsFor(int dimensions) => new()
+    {
+        ApiKey = "no-call-is-made-with-this",
+        Model = Model,
+        Dimensions = dimensions
+    };
 
     private static AiConnectionString OpenAi(int? dimensions) => new()
     {

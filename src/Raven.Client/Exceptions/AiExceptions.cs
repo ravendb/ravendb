@@ -24,15 +24,6 @@ namespace Raven.Client.Exceptions
     {
     }
 
-    public sealed class EmbeddingLengthMismatchException(string message) : AiException(message)
-    {
-        public static void Throw(string model, int requested, int received)
-        {
-            throw new EmbeddingLengthMismatchException(
-                $"The embeddings model '{model}' returned a vector of {received} dimensions while {requested} were requested.");
-        }
-    }
-
     public sealed class RefusedToAnswerException(string message) : AiException(message)
     {
         public string Refusal;
