@@ -12,6 +12,7 @@ public enum AiResponseType
 public record AiResponse(AiResponseType Type)
 {
     public object Result;
+    public string ServedBy;
     public List<AiToolCall> ToolCalls;
     public BlittableJsonReaderObject Message;
 }

@@ -400,6 +400,8 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
             if (msg.TryGet(ConversationDocument.UsageProperty, out BlittableJsonReaderObject usageObj) && usageObj != null)
                 usage = JsonDeserializationClient.AiUsage(usageObj);
 
+            msg.TryGet(ConversationDocument.ServedByProperty, out string servedBy);
+
             // For internal messages (sub-agent calls), extract the sub-conversation ID
             string subConversationId = null;
             if (apiRole == AiMessageRole.Internal)
@@ -412,6 +414,7 @@ internal sealed partial class AiAgentProcessorForGetConversationMessages
                 Attachments = attachments,
                 Timestamp = timestamp,
                 Usage = usage,
+                ServedBy = servedBy,
                 SubConversationId = subConversationId
             };
 

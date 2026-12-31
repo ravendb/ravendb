@@ -547,7 +547,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                 isFirstIteration = false;
 
                 bool isNoSchema = r.Type is AiResponseType.Result && _schema == null;
-                _document.AddMessage(context, r.Message, currentTurnUsage, isNoSchema);
+                _document.AddMessage(context, r.Message, currentTurnUsage, isNoSchema, r.ServedBy);
                 _document.UpdateUsage(talker.AiUsage);
                 OnUpdateUsage?.Invoke(database.Name, currentTurnUsage);
 
@@ -875,7 +875,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     [ChatCompletionClient.Constants.RequestFields.Content] = summarization.ResultPrefix + messagesSummary,
                     [ConversationDocument.SummaryProperty] = true
                 },
-                "system/msg"), usage);
+                "system/msg"), usage, servedBy: result.ServedBy);
 
         oldChat.UpdateUsage(usage);
         OnUpdateUsage?.Invoke($"summary/{database.Name}", usage);

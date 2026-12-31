@@ -527,9 +527,16 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         if (usageJson.TryGet(Wire.TotalTokens, out long totalTokens) == false)
             totalTokens = inputTokens + outputTokens;
 
-        long cachedTokens = 0;
+        long? cachedTokens = null;
+        long? cacheWriteTokens = null;
         if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null)
-            inputDetails.TryGet(Wire.CachedTokens, out cachedTokens);
+        {
+            if (inputDetails.TryGet(Wire.CachedTokens, out long? reportedCachedTokens))
+                cachedTokens = reportedCachedTokens;
+
+            if (inputDetails.TryGet(Wire.CacheWriteTokens, out long? reportedCacheWriteTokens))
+                cacheWriteTokens = reportedCacheWriteTokens;
+        }
 
         long reasoningTokens = 0;
         if (usageJson.TryGet(Wire.OutputTokensDetails, out BlittableJsonReaderObject outputDetails) && outputDetails != null)
@@ -538,8 +545,13 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         usage.PromptTokens += inputTokens;
         usage.CompletionTokens += outputTokens;
         usage.TotalTokens += totalTokens;
-        usage.CachedTokens += cachedTokens;
         usage.ReasoningTokens += reasoningTokens;
+
+        if (cachedTokens.HasValue)
+            usage.AddCachedTokens(cachedTokens.Value);
+
+        if (cacheWriteTokens.HasValue)
+            usage.AddCacheWriteTokens(cacheWriteTokens.Value);
     }
 
     protected static class Wire
@@ -609,6 +621,7 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         public const string TotalTokens = "total_tokens";
         public const string InputTokensDetails = "input_tokens_details";
         public const string CachedTokens = "cached_tokens";
+        public const string CacheWriteTokens = "cache_write_tokens";
         public const string OutputTokensDetails = "output_tokens_details";
         public const string ReasoningTokens = "reasoning_tokens";
 

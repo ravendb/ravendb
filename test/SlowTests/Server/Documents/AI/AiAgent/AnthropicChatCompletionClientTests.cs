@@ -139,6 +139,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
                 Assert.Equal(12, usage.PromptTokens);   // input(10) + cache_read(2)
                 Assert.Equal(5, usage.CompletionTokens);
                 Assert.Equal(2, usage.CachedTokens);
+                Assert.Null(usage.CacheWriteTokens);   // the response says nothing about cache creation
                 Assert.Equal(3, usage.ReasoningTokens);
             });
         }
@@ -1056,6 +1057,7 @@ namespace SlowTests.Server.Documents.AI.AiAgent
 
                 Assert.Equal(125, usage.PromptTokens);      // 100 + 20 + 5
                 Assert.Equal(20, usage.CachedTokens);        // cache_read
+                Assert.Equal(5, usage.CacheWriteTokens);     // cache_creation
                 Assert.Equal(50, usage.CompletionTokens);    // output
                 Assert.Equal(175, usage.TotalTokens);        // prompt + completion
                 Assert.Equal(30, usage.ReasoningTokens);     // part of output
