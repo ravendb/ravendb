@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Raven.Server.Config;
 using Raven.Server.Utils;
-using Sparrow.Platform;
 using Sparrow.Server.Platform;
 using Tests.Infrastructure;
 using Voron;
@@ -33,7 +32,7 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
     private const int FileSize = 64 * 1024;
     private const int PageSize = Constants.Storage.PageSize;
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void FullIoRingNamesTheConfigurationOptionThatControlsIt()
     {
         var file = Path.Combine("Databases", "Orders", Constants.DatabaseFilename);
@@ -50,7 +49,7 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         Assert.DoesNotContain("Too many open files", error.Message); // not the errno text of the PAL's EMFILE
     }
 
-    [RavenFact(RavenTestCategory.Voron | RavenTestCategory.Configuration)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron | RavenTestCategory.Configuration, RavenPlatform.Linux)]
     public void IoRingMaxFilesDefaultsToTheProcessLimit()
     {
         var configured = PalConfiguration.IoRingMaxFiles;
@@ -81,11 +80,10 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         }
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void EachDataFileGetsItsOwnWrites()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         UsingDataDirectory(nameof(EachDataFileGetsItsOwnWrites), (options, path) =>
         {
@@ -97,33 +95,28 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
                 for (var i = 0; i < files.Count; i++)
                     AssertPage(files[i].State, 1, (byte)(10 + i), $"file {i}, after every file was written");
 
-                if (PlatformDetails.RunningOnLinux)
-                {
-                    var ring = WriteRingTable($"rf-0.voron");
-                    for (var i = 0; i < files.Count; i++)
-                        Assert.Single(ring.Files, f => f.Value == $"rf-{i}.voron");
+                var ring = WriteRingTable($"rf-0.voron");
+                for (var i = 0; i < files.Count; i++)
+                    Assert.Single(ring.Files, f => f.Value == $"rf-{i}.voron");
 
-                    var configured = PalConfiguration.IoRingFileTableSize;
-                    Output.WriteLine($"the write ring holds {ring.Size} files, {configured} configured");
-                    Assert.True(ring.Size == configured || (ring.Size == 1 << 15 && configured > 1 << 15),
-                        $"the write ring holds {ring.Size} files, {configured} configured"); // older kernels hold at most 32768
-                }
+                var configured = PalConfiguration.IoRingFileTableSize;
+                Output.WriteLine($"the write ring holds {ring.Size} files, {configured} configured");
+                Assert.True(ring.Size == configured || (ring.Size == 1 << 15 && configured > 1 << 15),
+                    $"the write ring holds {ring.Size} files, {configured} configured"); // older kernels hold at most 32768
             }
             finally
             {
                 files.ForEach(f => f.Dispose());
             }
 
-            if (PlatformDetails.RunningOnLinux)
-                Assert.DoesNotContain(RegisteredFiles().SelectMany(r => r.Files.Values), name => name.StartsWith("rf-"));
+            Assert.DoesNotContain(RegisteredFiles().SelectMany(r => r.Files.Values), name => name.StartsWith("rf-"));
         });
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void AClosedFileGetsNoWritesOfTheFileThatTakesItsSlot()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         UsingDataDirectory(nameof(AClosedFileGetsNoWritesOfTheFileThatTakesItsSlot), (options, path) =>
         {
@@ -132,12 +125,11 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
             using var kept = Open(options, Path.Combine(path, "kept.voron"));
             WritePage(closed, 1, 11);
             WritePage(kept, 1, 12);
-            var slot = PlatformDetails.RunningOnLinux ? WriteRingTable("closed.voron").SlotOf("closed.voron") : -1;
+            var slot = WriteRingTable("closed.voron").SlotOf("closed.voron");
             closed.Dispose();
 
             using var next = Open(options, Path.Combine(path, "next.voron"));
-            if (PlatformDetails.RunningOnLinux)
-                Assert.Equal(slot, WriteRingTable("next.voron").SlotOf("next.voron")); // the lowest free slot
+            Assert.Equal(slot, WriteRingTable("next.voron").SlotOf("next.voron")); // the lowest free slot
 
             WritePage(next, 1, 99);
             AssertPage(next.State, 1, 99, "the file in the reused slot");
@@ -150,11 +142,10 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         });
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void AGrownFileKeepsWritingThroughItsSlot()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         UsingDataDirectory(nameof(AGrownFileKeepsWritingThroughItsSlot), (options, path) =>
         {
@@ -181,11 +172,10 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         });
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void AFullTableFailsTheOpenAndFilesThatDoNotWriteThroughTheRingStillOpen()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         UsingDataDirectory(nameof(AFullTableFailsTheOpenAndFilesThatDoNotWriteThroughTheRingStillOpen), (options, path) =>
         {
@@ -218,11 +208,10 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         });
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void ClosedDataFilesReleaseTheirIoRingSlot()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         UsingDataDirectory(nameof(ClosedDataFilesReleaseTheirIoRingSlot), (options, path) =>
         {
@@ -242,11 +231,10 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         });
     }
 
-    [RavenFact(RavenTestCategory.Voron)]
+    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Linux)]
     public void FilesOpenedAndClosedConcurrentlyGetOnlyTheirOwnWrites()
     {
-        if (IoRingIsUsed() == false)
-            return;
+        Assert.SkipUnless(IoRingIsUsed(), "data files are not written through io_uring here (kernel or container without it)");
 
         const int threads = 8, rounds = 100, pages = 8;
         UsingDataDirectory(nameof(FilesOpenedAndClosedConcurrentlyGetOnlyTheirOwnWrites), (options, path) =>
@@ -286,26 +274,11 @@ public unsafe class IoRingRegisteredFilesTests(ITestOutputHelper output) : NoDis
         });
     }
 
-    [RavenMultiplatformFact(RavenTestCategory.Voron, RavenPlatform.Windows)]
-    public void ATemporaryFileIsDeletedWhenItIsClosed()
-    {
-        if (IoRingIsUsed() == false)
-            return;
-
-        UsingDataDirectory(nameof(ATemporaryFileIsDeletedWhenItIsClosed), (options, path) =>
-        {
-            var name = Path.Combine(path, "temporary.voron");
-            using (var file = Open(options, name, Pal.OpenFileFlags.Temporary))
-                WritePage(file, 0, 5);
-            Assert.False(File.Exists(name), "the ring still holds the temporary file open");
-        });
-    }
-
     private bool IoRingIsUsed()
     {
         RuntimeHelpers.RunClassConstructor(typeof(Pal).TypeHandle); // resolves WriteMode=Auto
         Output.WriteLine($"write mode: {PalConfiguration.WriteMode}");
-        return PalConfiguration.WriteMode == Pal.RvnWriteMode.IoRing; // not on macOS, nor with a kernel / container without io_uring
+        return PalConfiguration.WriteMode == Pal.RvnWriteMode.IoRing; // not with a kernel / container without io_uring
     }
 
     private static IDisposable LimitIoRingFiles(int max)

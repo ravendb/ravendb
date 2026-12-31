@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <assert.h>
+#include <malloc.h>
 
 #include "rvn.h"
 #include "rvn_internal.h"
@@ -79,7 +80,16 @@ rvn_open_journal_for_writes(const char* file_name, int32_t transaction_mode, int
         *actual_size = size.QuadPart;
     }
 
-    *handle = hFile;
+    struct journal_handle *jh = calloc(1, sizeof(struct journal_handle));
+    if (jh == NULL)
+    {
+        *detailed_error_code = ERROR_NOT_ENOUGH_MEMORY;
+        rc = FAIL_CALLOC;
+        goto error_clean_With_error;
+    }
+    jh->file = hFile;
+    jh->can_gather = (access_flags & (FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED)) == (FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED);
+    *handle = jh;
     return SUCCESS;
 
 error_cleanup:
@@ -93,16 +103,20 @@ error_clean_With_error:
 EXPORT int32_t
 rvn_close_journal(void* handle, int32_t* detailed_error_code)
 {
-    HANDLE hFile = (HANDLE)handle;
-    if (hFile != INVALID_HANDLE_VALUE &&
-        hFile != NULL &&
-        !CloseHandle(hFile))
+    struct journal_handle *jh = handle;
+    if (jh == NULL)
+        return SUCCESS;
+
+    int32_t rc = SUCCESS;
+    if (jh->file != INVALID_HANDLE_VALUE &&
+        jh->file != NULL &&
+        !CloseHandle(jh->file))
     {
         *detailed_error_code = GetLastError();
-        return FAIL_CLOSE;
+        rc = FAIL_CLOSE;
     }
-
-    return SUCCESS;
+    free(jh);
+    return rc;
 }
 
 EXPORT int32_t
@@ -137,12 +151,75 @@ rvn_free_journal_write_context(void* context, int32_t* detailed_error_code)
     return SUCCESS;
 }
 
+static int32_t
+_write_journal_entries_one_by_one(HANDLE hFile, HANDLE hEvent, struct journal_entry* buffer, int64_t count_of_entries, int64_t offset, int32_t* detailed_error_code)
+{
+    for (int64_t entryIdx = 0; entryIdx < count_of_entries; entryIdx++)
+    {
+        int64_t size = buffer[entryIdx].number_of_4kbs * SYS_PAGE_SIZE;
+        int32_t rc = _write_file(hFile, hEvent, buffer[entryIdx].base, size, offset, detailed_error_code);
+        if(rc != SUCCESS)
+            return rc;
+        offset += size;
+    }
+    return SUCCESS;
+}
+
+// WriteFileGather writes at most ~4 GB, large writes may take multiple calls
+#define MAX_GATHER_4KBS ((int64_t)(UINT32_MAX / SYS_PAGE_SIZE))
+
+/* All the entries in one WriteFileGather (pwritev on posix), so a merged journal write is a single I/O.
+   The disk class driver splits a large one at the adapter's maximum transfer size and sends the pieces concurrently. */
+static int32_t
+_write_journal_gather(HANDLE hFile, HANDLE hEvent, FILE_SEGMENT_ELEMENT* segments, struct journal_entry* buffer, int64_t count_of_entries, int64_t offset, int32_t* detailed_error_code)
+{
+    int64_t entryIdx = 0, idx4KbInEntry = 0;
+    while (entryIdx < count_of_entries)
+    {
+        int64_t n = 0;
+        while (entryIdx < count_of_entries && n < MAX_GATHER_4KBS)
+        {
+            segments[n++].Buffer = PtrToPtr64(buffer[entryIdx].base + idx4KbInEntry * SYS_PAGE_SIZE);
+            if (++idx4KbInEntry == buffer[entryIdx].number_of_4kbs)
+            {
+                entryIdx++;
+                idx4KbInEntry = 0;
+            }
+        }
+        segments[n].Buffer = NULL;
+        DWORD size = (DWORD)(n * SYS_PAGE_SIZE);
+        OVERLAPPED overlapped = {0};
+        overlapped.Offset = (DWORD)(offset & 0xffffffff);
+        overlapped.OffsetHigh = (DWORD)(offset >> 32);
+        overlapped.hEvent = hEvent;
+        ResetEvent(hEvent);
+        if (WriteFileGather(hFile, segments, size, NULL, &overlapped) == FALSE)
+        {
+            DWORD err = GetLastError();
+            if (err != ERROR_IO_PENDING)
+            {
+                *detailed_error_code = err;
+                return FAIL_WRITE_FILE;
+            }
+        }
+        DWORD written;
+        if (!GetOverlappedResult(hFile, &overlapped, &written, TRUE) || written != size)
+        {
+            *detailed_error_code = GetLastError();
+            return FAIL_WRITE_COMPLETION;
+        }
+        offset += size;
+    }
+    return SUCCESS;
+}
+
 EXPORT int32_t
 rvn_write_journal(void* handle, void* context, struct journal_entry* buffer, int64_t count_of_entries, int64_t offset, int32_t* detailed_error_code)
 {
-    HANDLE hFile = (HANDLE)handle;
+    struct journal_handle *jh = handle;
     HANDLE hEvent = (HANDLE)context;
 
+    int64_t total_4kbs = 0;
     for (int64_t entryIdx = 0; entryIdx < count_of_entries; entryIdx++)
     {
         int64_t size = buffer[entryIdx].number_of_4kbs * SYS_PAGE_SIZE;
@@ -151,12 +228,23 @@ rvn_write_journal(void* handle, void* context, struct journal_entry* buffer, int
             *detailed_error_code = ERROR_ARITHMETIC_OVERFLOW;
             return FAIL_MATH_OVERFLOW;
         }
-        int32_t rc = _write_file(hFile, hEvent, buffer[entryIdx].base, size, offset, detailed_error_code);
-        if(rc != SUCCESS)
-            return rc;
-        offset += size;
+        total_4kbs += buffer[entryIdx].number_of_4kbs;
     }
-    return SUCCESS;
+
+    // pure memory journals are buffered and cannot gather; without memory for the segment array, write entry by entry
+    if (count_of_entries > 1 && jh->can_gather)
+    {
+        FILE_SEGMENT_ELEMENT *segments = _malloca((size_t)(rvn_min(total_4kbs, MAX_GATHER_4KBS) + 1) * sizeof(FILE_SEGMENT_ELEMENT));
+        if (segments == NULL)
+            return _write_journal_entries_one_by_one(jh->file, hEvent, buffer, count_of_entries, offset, detailed_error_code);
+        int32_t rc = _write_journal_gather(jh->file, hEvent, segments, buffer, count_of_entries, offset, detailed_error_code);
+        _freea(segments);
+        // under low memory the kernel cannot lock the whole gather for unbuffered I/O: write it all again entry by entry
+        // (same data at the same offsets), _write_file retries in smaller sections
+        if (rc == SUCCESS || *detailed_error_code != ERROR_WORKING_SET_QUOTA)
+            return rc;
+    }
+    return _write_journal_entries_one_by_one(jh->file, hEvent, buffer, count_of_entries, offset, detailed_error_code);
 }
 
 EXPORT int32_t
@@ -167,20 +255,28 @@ rvn_open_journal_for_reads(const char *file_name, void **handle, int32_t *detail
     if(rc != SUCCESS)
         return rc;
 
-    *handle = hFile;
+    struct journal_handle *jh = calloc(1, sizeof(struct journal_handle));
+    if (jh == NULL)
+    {
+        CloseHandle(hFile);
+        *detailed_error_code = ERROR_NOT_ENOUGH_MEMORY;
+        return FAIL_CALLOC;
+    }
+    jh->file = hFile;
+    *handle = jh;
     return SUCCESS;
 }
 
 EXPORT int32_t
 rvn_read_journal(void* handle, void* buffer, int64_t required_size, int64_t offset, int64_t* actual_size, int32_t* detailed_error_code)
 {
-    return _read_file((HANDLE)handle, buffer, required_size, offset, actual_size, detailed_error_code);
+    return _read_file(((struct journal_handle *)handle)->file, buffer, required_size, offset, actual_size, detailed_error_code);
 }
 
 EXPORT int32_t
 rvn_truncate_journal(void* handle, int64_t size, int32_t* detailed_error_code)
 {
-    HANDLE hFile = (HANDLE)handle;
+    HANDLE hFile = ((struct journal_handle *)handle)->file;
 
     if (FlushFileBuffers(hFile) == FALSE)
     {

@@ -529,7 +529,7 @@ namespace Voron
 
             public override (Pager Pager, Pager.State State) InitializeDataPager()
             {
-                var flags = EnablePrefetching ? Pal.OpenFileFlags.Prefetch : Pal.OpenFileFlags.None;
+                var flags = Pal.OpenFileFlags.DataFile | (EnablePrefetching ? Pal.OpenFileFlags.Prefetch : Pal.OpenFileFlags.None);
                 if(Encryption.IsEnabled)
                     flags |= Pal.OpenFileFlags.Encrypted;
                 if (ForceUsing32BitsPager || PlatformDetails.Is32Bits)
@@ -1530,7 +1530,7 @@ namespace Voron
 
             public override unsafe (Pager Pager, Pager.State State) InitializeDataPager()
             {
-                var flags = Pal.OpenFileFlags.Temporary;
+                var flags = Pal.OpenFileFlags.DataFile | Pal.OpenFileFlags.Temporary;
                 if (Encryption.IsEnabled)
                     flags |= Pal.OpenFileFlags.Encrypted;
                 if (ForceUsing32BitsPager || PlatformDetails.Is32Bits)

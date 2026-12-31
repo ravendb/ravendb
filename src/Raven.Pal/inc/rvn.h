@@ -36,7 +36,8 @@ enum
     OPEN_FILE_DO_NOT_MAP = (1<<9),
     OPEN_FILE_RANDOM_ACCESS = (1<<10),
     OPEN_FILE_PREFETCH = (1<<11),
-    OPEN_FILE_ANONYMOUS = (1<<12)
+    OPEN_FILE_ANONYMOUS = (1<<12),
+    OPEN_FILE_DATA_FILE = (1<<13)
 };
 
 enum
@@ -95,6 +96,7 @@ typedef enum rvn_write_mode
     rvn_write_mode_vectored_file_io,
     rvn_write_mode_file_io,
     rvn_write_mode_io_ring,
+    rvn_write_mode_mmap,
 } rvn_write_mode;
 
 typedef enum rvn_configuration_version

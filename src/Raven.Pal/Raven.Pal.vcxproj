@@ -143,7 +143,6 @@
   <ItemGroup>
     <ClCompile Include="src\shared_all.c" />
     <ClCompile Include="src\slots.c" />
-    <ClCompile Include="src\win\ioring.c" />
     <ClCompile Include="test-win.c" />
     <ClCompile Include="src\rvngetpalver.c" />
     <ClCompile Include="src\win\fileutils.c" />

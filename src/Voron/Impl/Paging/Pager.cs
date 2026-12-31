@@ -137,7 +137,6 @@ public unsafe partial class Pager : IDisposable
     {
         var max = PalConfiguration.IoRingFileTableSize;
         var suggested = max * 2;
-        var withoutRing = PlatformDetails.RunningOnWindows ? Pal.RvnWriteMode.FileIo : Pal.RvnWriteMode.VectoredFileIo;
         var message =
             $"Cannot open the data file '{filename}': the I/O ring that writes data files is full. 'Storage.IoRingMaxFiles' sets its size to {max} files" +
             (PalConfiguration.IoRingMaxFiles == null ? " (the default: the process's limit on open files). " : ". ") +
@@ -147,7 +146,7 @@ public unsafe partial class Pager : IDisposable
         if (PlatformDetails.RunningOnLinux)
             message += "On Linux, the I/O ring holds at most the limit on open files of the RavenDB process ('ulimit -n'; raise it with LimitNOFILE in the systemd unit), " +
                        $"and older kernels (such as 5.10) at most 32768 files, whatever the value.{Environment.NewLine}";
-        return message + $"To stop using the I/O ring, set 'Storage.WriteMode' to '{withoutRing}'.";
+        return message + $"To stop using the I/O ring, set 'Storage.WriteMode' to '{Pal.RvnWriteMode.VectoredFileIo}'.";
     }
 
     public static void RaiseError(string filename, int errorCode, PalFlags.FailCodes rc, long initialFileSize, [CallerMemberName] string? caller = null)
