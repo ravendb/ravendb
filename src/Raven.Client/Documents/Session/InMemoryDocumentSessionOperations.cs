@@ -2503,10 +2503,9 @@ more responsive application.
             if (exception.ConcurrencyViolations == null)
                 return;
 
-            var index = exception.ConcurrencyViolations.Select(violation => violation.Actual).Prepend(0).Max();
-
-            if (index == 0)
-                return;
+            var index = 0L;
+            foreach (var violation in exception.ConcurrencyViolations)
+                index = Math.Max(index, violation.Actual);
 
             UpdateSessionAfterSaveChanges(new BatchCommandResult { TransactionIndex = index });
         }
