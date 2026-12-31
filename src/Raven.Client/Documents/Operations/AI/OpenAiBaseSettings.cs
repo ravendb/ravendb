@@ -51,7 +51,7 @@ public abstract class OpenAiBaseSettings : AbstractAiSettings, IAiSettings
 
 
     /// <summary>
-    /// The number of dimensions that the model should use.
+    /// The number of dimensions that the model should use. When set, a vector of any other length is refused.
     /// </summary>
     public int? Dimensions { get; set; }
 

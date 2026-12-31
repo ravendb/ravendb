@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Raven.Client.Documents.Operations.AI;
+using Raven.Server.Documents.AI.Embeddings;
 using Raven.Server.Documents.ETL.Providers.AI;
 using Raven.Server.Documents.ETL.Providers.AI.Extensions;
 using Microsoft.SemanticKernel.Services;
@@ -18,12 +19,16 @@ public static class AiHelper
         var kernelBuilder = Kernel.CreateBuilder();
         kernelBuilder.Configure(connectionString, withLogging: false);
         var kernel = kernelBuilder.Build();
-        return kernel.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>();
+        return WithLengthCheck(kernel.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(), connectionString);
     }
 
     [Experimental("SKEXP0001")]
     public static (IEmbeddingGenerator<string, Embedding<float>>, InMemoryLoggerProvider) CreateEmbeddingServicesForTest(EmbeddingsGenerationConfiguration configuration)
-        => CreateAiServicesForTest<IEmbeddingGenerator<string, Embedding<float>>,EmbeddingsGenerationConfiguration>(configuration);
+    {
+        var (service, logger) = CreateAiServicesForTest<IEmbeddingGenerator<string, Embedding<float>>,EmbeddingsGenerationConfiguration>(configuration);
+
+        return (WithLengthCheck(service, configuration.Connection), logger);
+    }
 
     private static (TService, InMemoryLoggerProvider) CreateAiServicesForTest<TService, TConfig>(TConfig configuration)
         where TConfig : AbstractAiIntegrationConfiguration
@@ -37,5 +42,14 @@ public static class AiHelper
         var logger = (InMemoryLoggerProvider)kernel.GetRequiredService<ILoggerProvider>();
 
         return (llmService, logger);
+    }
+
+    private static IEmbeddingGenerator<string, Embedding<float>> WithLengthCheck(
+        IEmbeddingGenerator<string, Embedding<float>> service, AiConnectionString connectionString)
+    {
+        if (connectionString.GetActiveProviderInstance() is not OpenAiBaseSettings { Dimensions: > 0 } settings)
+            return service;
+
+        return new RavenEmbeddingGenerator(service, settings);
     }
 }
