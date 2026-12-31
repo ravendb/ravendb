@@ -35,6 +35,7 @@ public sealed class ShardedClusterTransactionRequestProcessor : AbstractClusterT
         return new ClusterTransactionCommand(
             RequestHandler.DatabaseContext.DatabaseName,
             RequestHandler.DatabaseContext.IdentityPartsSeparator,
+            RequestHandler.DatabaseContext.DatabaseRecord.GetClusterTransactionId(),
             parsedCommands,
             options,
             raftRequestId);

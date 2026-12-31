@@ -22,6 +22,7 @@ using Raven.Client.Exceptions.Database;
 using Raven.Client.Util;
 using Raven.Server;
 using Raven.Server.Config;
+using Raven.Server.ServerWide.Commands;
 using Raven.Server.Utils;
 using Raven.Tests.Core.Utils.Entities;
 using Sparrow.Extensions;
@@ -845,6 +846,80 @@ namespace RachisTests.DatabaseCluster
 
                     await session.SaveChangesAsync();
                 }
+            }
+        }
+
+        // RavenDB-28498
+        [RavenTheory(RavenTestCategory.ClusterTransactions)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public async Task ClusterWideTransaction_WhenDocumentIsCreatedAgainBeforeItsExpiredCompareExchangeIsRemoved_ShouldAllowToUpdateIt(Options options)
+        {
+            using var server = GetNewServer();
+            options.Server = server;
+            using var store = InternalGetDocumentStore(options);
+            server.ServerStore.Observer.Suspended = true; // the test itself removes the expired compare exchange values
+
+            const string id = "testObjs/0";
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var entity = new TestObj();
+                await session.StoreAsync(entity, id);
+
+                var expires = SystemTime.UtcNow.AddMinutes(-5);
+                session.Advanced.GetMetadataFor(entity)[Constants.Documents.Metadata.Expires] = expires.GetDefaultRavenFormat(isUtc: true);
+                await session.SaveChangesAsync();
+            }
+
+            // the expiration deletes only the document, its atomic guard stays until the next cleanup of expired compare exchange values
+            using (var session = store.OpenAsyncSession())
+            {
+                session.Delete(id);
+                await session.SaveChangesAsync();
+            }
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new TestObj { Prop = "Created again" }, id);
+                await session.SaveChangesAsync();
+            }
+
+            await server.ServerStore.SendToLeaderAsync(new DeleteExpiredCompareExchangeCommand(SystemTime.UtcNow.Ticks, take: 1024, RaftIdGenerator.NewId()));
+
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var entity = await session.LoadAsync<TestObj>(id);
+                entity.Prop = "Updated";
+                await session.SaveChangesAsync();
+            }
+        }
+
+        // RavenDB-28498
+        [RavenTheory(RavenTestCategory.ClusterTransactions)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public async Task ClusterWideTransaction_WhenCompareExchangeExpiredButDocumentStillExists_ShouldAllowToUpdateIt(Options options)
+        {
+            using var server = GetNewServer();
+            options.Server = server;
+            using var store = InternalGetDocumentStore(options);
+            server.ServerStore.Observer.Suspended = true; // the expired atomic guard must stay
+
+            const string id = "testObjs/0";
+            using (var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var entity = new TestObj();
+                await session.StoreAsync(entity, id);
+
+                var expires = SystemTime.UtcNow.AddMinutes(-5);
+                session.Advanced.GetMetadataFor(entity)[Constants.Documents.Metadata.Expires] = expires.GetDefaultRavenFormat(isUtc: true);
+                await session.SaveChangesAsync();
+            }
+
+            for (var i = 0; i < 2; i++)
+            {
+                using var session = store.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+                var entity = await session.LoadAsync<TestObj>(id);
+                entity.Prop = $"Updated {i}";
+                await session.SaveChangesAsync();
             }
         }
 

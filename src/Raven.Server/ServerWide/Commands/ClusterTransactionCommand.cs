@@ -221,6 +221,7 @@ namespace Raven.Server.ServerWide.Commands
         public ClusterTransactionCommand(
             string databaseName,
             char identityPartsSeparator,
+            string clusterTransactionId,
             ArraySegment<BatchRequestParser.CommandData> commandParsedCommands,
             ClusterTransactionOptions options,
             string uniqueRequestId) : base(uniqueRequestId)
@@ -228,6 +229,7 @@ namespace Raven.Server.ServerWide.Commands
             AssertDatabaseName(databaseName);
 
             DatabaseName = databaseName;
+            ClusterTransactionId = clusterTransactionId;
             Options = options;
             CommandCreationTicks = SystemTime.UtcNow.Ticks;
 
@@ -441,6 +443,47 @@ namespace Raven.Server.ServerWide.Commands
             };
         }
 
+        // A put over an expired value is accepted whatever index it expects, but it is written only if the index matches.
+        // The returned commands remove the values that would block such puts, they have to be applied before this transaction.
+        // The apply code itself must not be changed for that, otherwise the nodes of a mixed version cluster would store different values.
+        public List<RemoveCompareExchangeCommand> GetExpiredCompareExchangeValuesToRemove(ClusterOperationContext context)
+        {
+            var toRemove = new List<RemoveCompareExchangeCommand>();
+            var items = context.Transaction.InnerTransaction.OpenTable(ClusterStateMachine.CompareExchangeSchema, ClusterStateMachine.CompareExchange);
+
+            foreach (var command in ClusterCommands.Concat(DatabaseCommands))
+            {
+                string key;
+                long index;
+                switch (command.Type)
+                {
+                    case CommandType.CompareExchangePUT:
+                        (key, index) = (command.Id, command.Index);
+                        break;
+                    case CommandType.PUT when Options.DisableAtomicDocumentWrites == false:
+                        (key, index) = GetAtomicGuard(command.Id, command.ChangeVector, ClusterTransactionId);
+                        break;
+                    default:
+                        continue;
+                }
+
+                var put = new AddOrUpdateCompareExchangeCommand(DatabaseName, key, command.Document, index, context, null)
+                {
+                    CurrentTicks = CommandCreationTicks
+                };
+
+                if (put.Validate(context, items, out var current) && current != index && current != CompareExchangeCommandBase.InvalidIndexValue)
+                    toRemove.Add(new RemoveCompareExchangeCommand(DatabaseName, key, current, contextToReturnResult: null, RaftIdGenerator.DontCareId));
+            }
+
+            return toRemove;
+        }
+
+        private static (string Key, long Index) GetAtomicGuard(string docId, string changeVector, string clusterTransactionId)
+        {
+            return (ClusterWideTransactionHelper.GetAtomicGuardKey(docId), ChangeVectorUtils.GetEtagById(changeVector, clusterTransactionId));
+        }
+
         private void EnsureAtomicDocumentWrites(string clusterTransactionId, ClusterOperationContext context, Table items, long index)
         {
             if (SerializedDatabaseCommands == null)
@@ -454,12 +497,8 @@ namespace Raven.Server.ServerWide.Commands
             {
                 var cmdType = dbCmd[nameof(ClusterTransactionDataCommand.Type)].ToString();
                 var docId = dbCmd[nameof(ClusterTransactionDataCommand.Id)].ToString();
-                var atomicGuardKey = ClusterWideTransactionHelper.GetAtomicGuardKey(docId);
                 var changeVector = dbCmd[nameof(ClusterTransactionDataCommand.ChangeVector)]?.ToString();
-                long changeVectorIndex = 0;
-
-                if (changeVector != null)
-                    changeVectorIndex = ChangeVectorUtils.GetEtagById(changeVector, clusterTransactionId);
+                var (atomicGuardKey, changeVectorIndex) = GetAtomicGuard(docId, changeVector, clusterTransactionId);
 
                 if (FromBackup)
                     changeVectorIndex = GetCurrentIndex(context, items, atomicGuardKey) ?? 0;
