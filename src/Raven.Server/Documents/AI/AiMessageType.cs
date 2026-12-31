@@ -12,6 +12,8 @@ public enum AiResponseType
 public record AiResponse(AiResponseType Type)
 {
     public object Result;
+    // the backend that actually served the call, when the provider names one
+    public string ServedBy;
     public List<AiToolCall> ToolCalls;
     public BlittableJsonReaderObject Message;
 }

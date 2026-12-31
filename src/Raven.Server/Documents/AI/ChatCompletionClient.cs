@@ -149,6 +149,7 @@ public class ChatCompletionClient : IDisposable
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
 
+        string servedBy = null;
         var state = _provider.CreateStreamState();
         state.Response = response;
         state.StructuredOutput = structuredOutput;
@@ -181,6 +182,9 @@ public class ChatCompletionClient : IDisposable
             }
 
             trace?.CaptureSseEvent(streamingContext, sseEvent.Data);
+
+            // repeated on every chunk; the blittable lives for this iteration only, so the string is copied out
+            servedBy ??= sseEvent.Data.TryGet(Constants.ResponseFields.Provider, out string reported) ? reported : null;
 
             var result = _provider.ProcessStreamEvent(parsingContext, sseEvent.Data, state, usage);
 
@@ -218,6 +222,7 @@ public class ChatCompletionClient : IDisposable
         }
 
         var streamedResponse = _provider.BuildStreamedResponse(streamingContext, state, response);
+        streamedResponse.ServedBy = servedBy;
 
         // A promoted reasoning fallback still has to reach the callback. In structured mode the parser already
         // wrote the property into the buffer while the finalizer replayed it, so only the flush is needed.
@@ -399,7 +404,12 @@ public class ChatCompletionClient : IDisposable
             Debug.Assert(false, "we should never get here");
         }
 
-        return _provider.ParseResponse(context, response, responseContent, usage, structuredOutput: request.Schema != null);
+        var parsed = _provider.ParseResponse(context, response, responseContent, usage, structuredOutput: request.Schema != null);
+
+        if (responseContent.TryGet(Constants.ResponseFields.Provider, out string servedBy))
+            parsed.ServedBy = servedBy;
+
+        return parsed;
     }
 
     protected virtual Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken token) => _client.SendAsync(request, token);
@@ -834,6 +844,7 @@ public class ChatCompletionClient : IDisposable
         public static class ResponseFields
         {
             public const string Names = "names";
+            public const string Provider = "provider";
             public const string Choices = "choices";
             public const string Message = "message";
             public const string Content = "content";

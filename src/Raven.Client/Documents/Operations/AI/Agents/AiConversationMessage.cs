@@ -93,6 +93,11 @@ public class AiConversationMessage : IDynamicJson
     public AiUsage Usage { get; set; }
 
     /// <summary>
+    /// The backend that served this message, when the provider names one. Null otherwise.
+    /// </summary>
+    public string ServedBy { get; set; }
+
+    /// <summary>
     /// For Internal role messages: the ID of the sub-conversation this message relates to.
     /// </summary>
     public string SubConversationId { get; set; }
@@ -110,6 +115,7 @@ public class AiConversationMessage : IDynamicJson
             [nameof(Timestamp)] = Timestamp,
             [nameof(ToolCalls)] = ToolCalls != null ? new DynamicJsonArray(ToolCalls) : null,
             [nameof(Usage)] = Usage?.ToJson(),
+            [nameof(ServedBy)] = ServedBy,
             [nameof(SubConversationId)] = SubConversationId
         };
     }

@@ -249,10 +249,11 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
 
     public const string DateProperty = "date";
     public const string UsageProperty = "usage";
+    public const string ServedByProperty = "served_by";
     public const string SummaryProperty = "summary";
     public const string OutputSchemaProperty = "output_schema";
 
-    public void AddMessage(JsonOperationContext context, BlittableJsonReaderObject msg, AiUsage usage, bool isNoSchema = false)
+    public void AddMessage(JsonOperationContext context, BlittableJsonReaderObject msg, AiUsage usage, bool isNoSchema = false, string servedBy = null)
     {
         var currentDate = DateTime.UtcNow;
         if (currentDate <= LastMessageAt)
@@ -264,6 +265,8 @@ public partial class ConversationDocument([NotNull] string agent, BlittableJsonR
             msg.Modifications[UsageProperty] = usage.ToJson();
         if (isNoSchema)
             msg.Modifications[OutputSchemaProperty] = "none";
+        if (servedBy != null)
+            msg.Modifications[ServedByProperty] = servedBy;
         Messages.Add(msg);
         LastMessageAt = currentDate;
     }
