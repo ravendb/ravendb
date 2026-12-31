@@ -875,7 +875,7 @@ public partial class ConversationHandler(ServerStore server, DocumentDatabase da
                     [ChatCompletionClient.Constants.RequestFields.Content] = summarization.ResultPrefix + messagesSummary,
                     [ConversationDocument.SummaryProperty] = true
                 },
-                "system/msg"), usage);
+                "system/msg"), usage, servedBy: result.ServedBy);
 
         oldChat.UpdateUsage(usage);
         OnUpdateUsage?.Invoke($"summary/{database.Name}", usage);

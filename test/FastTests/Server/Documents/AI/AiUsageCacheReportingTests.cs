@@ -8,7 +8,8 @@ namespace FastTests.Server.Documents.AI;
 
 public class AiUsageCacheReportingTests(ITestOutputHelper output) : NoDisposalNeeded(output)
 {
-    // The shapes below are responses recorded from the live providers, trimmed to the usage object.
+    // The shapes below come from live responses, trimmed to the usage object: the first two from OpenAI's
+    // Chat Completions, the third from an OpenAI-compatible router that also reports what it wrote to the cache.
 
     [RavenFact(RavenTestCategory.Ai)]
     public void A_provider_that_says_nothing_about_caching_leaves_both_counters_unknown()
@@ -66,6 +67,16 @@ public class AiUsageCacheReportingTests(ITestOutputHelper output) : NoDisposalNe
 
         Assert.Equal(10, usage.CachedTokens);
         Assert.Null(usage.CacheWriteTokens);
+    }
+
+    [RavenFact(RavenTestCategory.Ai)]
+    public void A_null_the_provider_sent_is_not_a_reported_zero()
+    {
+        var usage = UsageFrom("""
+            { "prompt_tokens": 9, "prompt_tokens_details": { "cached_tokens": null } }
+            """);
+
+        Assert.Null(usage.CachedTokens);
     }
 
     private static AiUsage UsageFrom(string json)

@@ -531,10 +531,10 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         long? cacheWriteTokens = null;
         if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null)
         {
-            if (inputDetails.TryGet(Wire.CachedTokens, out long reportedCachedTokens))
+            if (inputDetails.TryGet(Wire.CachedTokens, out long? reportedCachedTokens))
                 cachedTokens = reportedCachedTokens;
 
-            if (inputDetails.TryGet(Wire.CacheWriteTokens, out long reportedCacheWriteTokens))
+            if (inputDetails.TryGet(Wire.CacheWriteTokens, out long? reportedCacheWriteTokens))
                 cacheWriteTokens = reportedCacheWriteTokens;
         }
 

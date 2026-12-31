@@ -34,11 +34,11 @@ public class AiUsage : IDynamicJson
 
         if (json.TryGet("prompt_tokens_details", out BlittableJsonReaderObject promptDetails) && promptDetails != null)
         {
-            if (promptDetails.TryGet("cached_tokens", out long cachedTokens))
-                AddCachedTokens(cachedTokens);
+            if (promptDetails.TryGet("cached_tokens", out long? cachedTokens) && cachedTokens.HasValue)
+                AddCachedTokens(cachedTokens.Value);
 
-            if (promptDetails.TryGet("cache_write_tokens", out long cacheWriteTokens))
-                AddCacheWriteTokens(cacheWriteTokens);
+            if (promptDetails.TryGet("cache_write_tokens", out long? cacheWriteTokens) && cacheWriteTokens.HasValue)
+                AddCacheWriteTokens(cacheWriteTokens.Value);
         }
 
         if (json.TryGet("completion_tokens_details", out BlittableJsonReaderObject completionTokensDetails) && completionTokensDetails != null)

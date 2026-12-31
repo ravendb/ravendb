@@ -360,13 +360,12 @@ internal sealed partial class AnthropicChatCompletionProvider : AbstractChatComp
 
         usageJson.TryGet(Wire.InputTokens, out long inputTokens);
         usageJson.TryGet(Wire.OutputTokens, out long outputTokens);
-        var reportsCacheRead = usageJson.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
-        var reportsCacheWrite = usageJson.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
+        usageJson.TryGet(Wire.CacheReadInputTokens, out long? cacheRead);
+        usageJson.TryGet(Wire.CacheCreationInputTokens, out long? cacheCreation);
 
         // Prompt tokens = fresh input + cache-read + cache-creation; cached = cache-read.
-        UpdateUsage(usage, promptTokens: inputTokens + cacheRead + cacheCreation, completionTokens: outputTokens,
-            cachedTokens: reportsCacheRead ? cacheRead : null, cacheWriteTokens: reportsCacheWrite ? cacheCreation : null,
-            reasoningTokens: ThinkingTokens(usageJson));
+        UpdateUsage(usage, promptTokens: inputTokens + (cacheRead ?? 0) + (cacheCreation ?? 0), completionTokens: outputTokens,
+            cachedTokens: cacheRead, cacheWriteTokens: cacheCreation, reasoningTokens: ThinkingTokens(usageJson));
     }
 
     private static void UpdateUsage(AiUsage usage, long promptTokens, long completionTokens, long? cachedTokens, long? cacheWriteTokens, long reasoningTokens)

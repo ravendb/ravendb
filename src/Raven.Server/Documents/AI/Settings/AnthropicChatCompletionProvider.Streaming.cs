@@ -29,10 +29,10 @@ internal sealed partial class AnthropicChatCompletionProvider
                     startMessage.TryGet(Wire.Usage, out BlittableJsonReaderObject startUsage) && startUsage != null)
                 {
                     startUsage.TryGet(Wire.InputTokens, out long inputTokens);
-                    var reportsCacheRead = startUsage.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
-                    var reportsCacheWrite = startUsage.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
-                    UpdateUsage(usage, promptTokens: inputTokens + cacheRead + cacheCreation, completionTokens: 0,
-                        cachedTokens: reportsCacheRead ? cacheRead : null, cacheWriteTokens: reportsCacheWrite ? cacheCreation : null, reasoningTokens: 0);
+                    startUsage.TryGet(Wire.CacheReadInputTokens, out long? cacheRead);
+                    startUsage.TryGet(Wire.CacheCreationInputTokens, out long? cacheCreation);
+                    UpdateUsage(usage, promptTokens: inputTokens + (cacheRead ?? 0) + (cacheCreation ?? 0), completionTokens: 0,
+                        cachedTokens: cacheRead, cacheWriteTokens: cacheCreation, reasoningTokens: 0);
                 }
                 return default;
 

@@ -467,6 +467,37 @@ namespace SlowTests.Server.Documents.AI
             Assert.True(JToken.DeepEquals(expectedJson, actualJson), $"Expected:{Environment.NewLine}{expectedJson}{Environment.NewLine}Actual:{Environment.NewLine}{actualJson}");
         }
 
+        [RavenTheory(RavenTestCategory.Ai)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Usage_KeepsWhatTheResponseSaysAboutTheCache(bool reportsCacheWrite)
+        {
+            // the shape OpenAI returns on this route: the write counter sits next to the read one,
+            // and an endpoint that does not report it leaves it unknown rather than zero
+            var inputDetails = reportsCacheWrite
+                ? """{"cached_tokens":1024,"cache_write_tokens":512}"""
+                : """{"cached_tokens":1024}""";
+
+            var response =
+                """{"id":"resp_mock","object":"response","model":"gpt-5.4","status":"completed","incomplete_details":null,"error":null,"output":[""" +
+                ResponsesWire.TextMessage("ok") +
+                """],"usage":{"input_tokens":2048,"input_tokens_details":""" + inputDetails +
+                ""","output_tokens":3,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":2051}}""";
+
+            await WithClient(Settings(), _ => Ok(response), async (client, ctx) =>
+            {
+                var usage = new AiUsage();
+                await SendAsync(client, ctx, streaming: false, structured: false, usage);
+
+                Assert.Equal(1024, usage.CachedTokens);
+
+                if (reportsCacheWrite)
+                    Assert.Equal(512, usage.CacheWriteTokens);
+                else
+                    Assert.Null(usage.CacheWriteTokens);
+            });
+        }
+
         private static void AssertUsage(AiUsage usage)
         {
             Assert.Equal(ResponsesWire.InputTokens, usage.PromptTokens);
