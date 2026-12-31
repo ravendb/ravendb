@@ -848,6 +848,142 @@ namespace RachisTests.DatabaseCluster
             }
         }
 
+        [RavenTheory(RavenTestCategory.ClusterTransactions)]
+        [RavenData(DatabaseMode = RavenDatabaseMode.All)]
+        public async Task ClusterWideTransaction_WhenSentToRestartedNodeBeforeItHearsFromLeader_ShouldFailOnConcurrentChange(Options options)
+        {
+            const string id = "testObjs/0";
+            var (nodes, leader) = await CreateRaftCluster(3, shouldRunInMemory: false, leaderIndex: 0, watcherCluster: true);
+            var node = nodes.First(n => n != leader);
+
+            options.Server = leader;
+            options.ReplicationFactor = nodes.Count;
+            options.RunInMemory = false;
+            using var store = InternalGetDocumentStore(options);
+            using var disposable = LocalGetDocumentStores([leader, node], store.Database, out var stores);
+            var (leaderStore, nodeStore) = (stores[0], stores[1]);
+
+            using (var session = leaderStore.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new TestObj(), id);
+                await session.SaveChangesAsync();
+            }
+
+            WaitForDocument<TestObj>(nodeStore, id, o => o != null);
+            using var firstUserSession = nodeStore.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide });
+            var oldCopy = await firstUserSession.LoadAsync<TestObj>(id);
+
+            using (var secondUserSession = leaderStore.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                var loaded = await secondUserSession.LoadAsync<TestObj>(id);
+                loaded.Prop = "Second user";
+                await secondUserSession.SaveChangesAsync();
+            }
+
+            node = await RestartNodeWithoutConnectionToLeaderAsync(leader, node, nodeStore);
+            WaitForDocument<TestObj>(nodeStore, id, o => o.Prop == "Second user");
+
+            oldCopy.Prop = "First user";
+            var saveTask = firstUserSession.SaveChangesAsync();
+            await AssertWaitsForLeaderAsync(node, saveTask);
+
+            leader.ServerStore.Engine.ForTestingPurposesOnly().NodeTagsToDisconnect = null;
+            await Assert.ThrowsAnyAsync<ConcurrencyException>(() => saveTask);
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions | RavenTestCategory.Smuggler)]
+        public async Task ClusterWideTransaction_WhenImportToRestartedNodeBeforeItHearsFromLeader_ShouldCreateCompareExchange()
+        {
+            const string id = "testObjs/0";
+            var file = GetTempFileName();
+            var (nodes, leader) = await CreateRaftCluster(3, shouldRunInMemory: false, leaderIndex: 0, watcherCluster: true);
+            var node = nodes.First(n => n != leader);
+
+            using var store = InternalGetDocumentStore(new Options { Server = leader, ReplicationFactor = nodes.Count, RunInMemory = false });
+            using var disposable = LocalGetDocumentStores([leader, node], store.Database, out var stores);
+            var (leaderStore, nodeStore) = (stores[0], stores[1]);
+
+            using (var source = GetDocumentStore(new Options { Server = leader }))
+            {
+                using (var session = source.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+                {
+                    await session.StoreAsync(new TestObj(), id);
+                    await session.SaveChangesAsync();
+                }
+
+                var exportOperation = await source.Smuggler.ExportAsync(new DatabaseSmugglerExportOptions(), file);
+                await exportOperation.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
+            }
+
+            node = await RestartNodeWithoutConnectionToLeaderAsync(leader, node, nodeStore);
+
+            var importOptions = new DatabaseSmugglerImportOptions { OperateOnTypes = DatabaseItemType.Documents | DatabaseItemType.CompareExchange };
+            var importOperation = await nodeStore.Smuggler.ImportAsync(importOptions, file);
+            var importTask = importOperation.WaitForCompletionAsync(TimeSpan.FromMinutes(1));
+            await AssertWaitsForLeaderAsync(node, importTask);
+
+            leader.ServerStore.Engine.ForTestingPurposesOnly().NodeTagsToDisconnect = null;
+            await importTask;
+
+            var compareExchange = await leaderStore.Operations.SendAsync(new GetCompareExchangeValuesOperation<TestObj>(""));
+            Assert.EndsWith(id, Assert.Single(compareExchange).Key, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [RavenFact(RavenTestCategory.ClusterTransactions)]
+        public async Task ClusterWideTransaction_WhenSentToRestartedNodeInMixedClusterBelow52_ShouldNotCreateCompareExchange()
+        {
+            const string id = "testObjs/0";
+            var settings = new Dictionary<string, string> { [RavenConfiguration.GetKey(x => x.Cluster.MaximalAllowedClusterVersion)] = "42000" };
+            var (nodes, leader) = await CreateRaftCluster(3, shouldRunInMemory: false, leaderIndex: 0, customSettings: settings, watcherCluster: true);
+            var node = nodes.First(n => n != leader);
+
+            using var store = InternalGetDocumentStore(new Options { Server = leader, ReplicationFactor = nodes.Count, RunInMemory = false });
+            using var disposable = LocalGetDocumentStores([leader, node], store.Database, out var stores);
+            var (leaderStore, nodeStore) = (stores[0], stores[1]);
+
+            node = await RestartNodeWithoutConnectionToLeaderAsync(leader, node, nodeStore);
+
+            using (var session = nodeStore.OpenAsyncSession(new SessionOptions { TransactionMode = TransactionMode.ClusterWide }))
+            {
+                await session.StoreAsync(new TestObj(), id);
+                var saveTask = session.SaveChangesAsync();
+                await AssertWaitsForLeaderAsync(node, saveTask);
+
+                leader.ServerStore.Engine.ForTestingPurposesOnly().NodeTagsToDisconnect = null;
+                await saveTask;
+            }
+
+            Assert.Equal(42_000, node.ServerStore.Engine.CommandsVersionManager.CurrentClusterMinimalVersion);
+            Assert.Empty(await leaderStore.Operations.SendAsync(new GetCompareExchangeValuesOperation<TestObj>("")));
+        }
+
+        private async Task<RavenServer> RestartNodeWithoutConnectionToLeaderAsync(RavenServer leader, RavenServer node, IDocumentStore nodeStore)
+        {
+            leader.ServerStore.Engine.ForTestingPurposesOnly().NodeTagsToDisconnect = [node.ServerStore.NodeTag];
+            var disposed = await DisposeServerAndWaitForFinishOfDisposalAsync(node);
+
+            node = GetNewServer(new ServerCreationOptions
+            {
+                CustomSettings = new Dictionary<string, string> { [RavenConfiguration.GetKey(x => x.Core.ServerUrls)] = disposed.Url },
+                RunInMemory = false,
+                DeletePrevious = false,
+                DataDirectory = disposed.DataDirectory
+            });
+
+            using (var session = nodeStore.OpenAsyncSession())
+                await session.Advanced.ExistsAsync("testObjs/0"); // loads the database
+
+            return node;
+        }
+
+        private static async Task AssertWaitsForLeaderAsync(RavenServer node, Task task)
+        {
+            Assert.NotEqual(task, await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(1))));
+
+            // the node learns the version of the cluster only from the leader
+            Assert.Equal(0, node.ServerStore.Engine.CommandsVersionManager.CurrentClusterMinimalVersion);
+        }
+
         private static async Task<string> AddDebugInfoAsync(string backupPath, int count)
         {
             var sb = new StringBuilder();

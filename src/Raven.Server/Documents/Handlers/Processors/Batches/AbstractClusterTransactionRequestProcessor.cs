@@ -56,14 +56,13 @@ public abstract class AbstractClusterTransactionRequestProcessor<TRequestHandler
 
         var raftRequestId = RequestHandler.GetRaftRequestIdFromQuery();
 
-        var options =
-            new ClusterTransactionOptions(taskId: raftRequestId, disableAtomicDocumentWrites,
-                RequestHandler.ServerStore.Engine.CommandsVersionManager.CurrentClusterMinimalVersion)
-            {
-                WaitForIndexesTimeout = waitForIndexesTimeout,
-                WaitForIndexThrow = waitForIndexThrow,
-                SpecifiedIndexesQueryString = specifiedIndexesQueryString.Count > 0 ? specifiedIndexesQueryString.ToArray() : null
-            };
+        var clusterMinVersion = await RequestHandler.ServerStore.Engine.WaitForClusterVersionAsync(token);
+        var options = new ClusterTransactionOptions(taskId: raftRequestId, disableAtomicDocumentWrites, clusterMinVersion)
+        {
+            WaitForIndexesTimeout = waitForIndexesTimeout,
+            WaitForIndexThrow = waitForIndexThrow,
+            SpecifiedIndexesQueryString = specifiedIndexesQueryString.Count > 0 ? specifiedIndexesQueryString.ToArray() : null
+        };
 
         var clusterTransactionCommand = CreateClusterTransactionCommand(parsedCommands, options, raftRequestId);
         clusterTransactionCommand.Timeout = Timeout.InfiniteTimeSpan; // we rely on the http token to cancel the command
