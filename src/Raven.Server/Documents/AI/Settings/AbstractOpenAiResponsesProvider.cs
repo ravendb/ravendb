@@ -527,9 +527,10 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         if (usageJson.TryGet(Wire.TotalTokens, out long totalTokens) == false)
             totalTokens = inputTokens + outputTokens;
 
-        long cachedTokens = 0;
-        if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null)
-            inputDetails.TryGet(Wire.CachedTokens, out cachedTokens);
+        long? cachedTokens = null;
+        if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null &&
+            inputDetails.TryGet(Wire.CachedTokens, out long reportedCachedTokens))
+            cachedTokens = reportedCachedTokens;
 
         long reasoningTokens = 0;
         if (usageJson.TryGet(Wire.OutputTokensDetails, out BlittableJsonReaderObject outputDetails) && outputDetails != null)
@@ -538,8 +539,10 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         usage.PromptTokens += inputTokens;
         usage.CompletionTokens += outputTokens;
         usage.TotalTokens += totalTokens;
-        usage.CachedTokens += cachedTokens;
         usage.ReasoningTokens += reasoningTokens;
+
+        if (cachedTokens.HasValue)
+            usage.AddCachedTokens(cachedTokens.Value);
     }
 
     protected static class Wire

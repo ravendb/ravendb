@@ -15,8 +15,8 @@ public class AiUsage : IDynamicJson
     public long CompletionTokens { get; set; }
     /// <summary>Total number of tokens used (prompt + completion).</summary>
     public long TotalTokens { get; set; }
-    /// <summary>Number of tokens served from cache (e.g., embeddings cache), if available.</summary>
-    public long CachedTokens { get; set; }
+    /// <summary>Number of tokens the provider served from its prompt cache. Null when the provider said nothing about caching.</summary>
+    public long? CachedTokens { get; set; }
     /// <summary>The part of the completion tokens used for reasoning by the model.</summary>
     public long ReasoningTokens { get; set; }
 
@@ -33,7 +33,7 @@ public class AiUsage : IDynamicJson
         if (json.TryGet("prompt_tokens_details", out BlittableJsonReaderObject promptDetails) && promptDetails != null)
         {
             if (promptDetails.TryGet("cached_tokens", out long cachedTokens))
-                CachedTokens += cachedTokens;
+                AddCachedTokens(cachedTokens);
         }
 
         if (json.TryGet("completion_tokens_details", out BlittableJsonReaderObject completionTokensDetails) && completionTokensDetails != null)
@@ -45,13 +45,17 @@ public class AiUsage : IDynamicJson
         }
     }
 
+    internal void AddCachedTokens(long cachedTokens) => CachedTokens = (CachedTokens ?? 0) + cachedTokens;
+
     internal void Add(AiUsage other)
     {
         PromptTokens += other.PromptTokens;
         CompletionTokens += other.CompletionTokens;
         TotalTokens += other.TotalTokens;
-        CachedTokens += other.CachedTokens;
         ReasoningTokens += other.ReasoningTokens;
+
+        if (other.CachedTokens.HasValue)
+            AddCachedTokens(other.CachedTokens.Value);
     }
 
     /// <summary>
@@ -99,7 +103,10 @@ public class AiUsage : IDynamicJson
         writer.WriteComma();
         
         writer.WritePropertyName(nameof(CachedTokens));
-        writer.WriteInteger(CachedTokens);
+        if (CachedTokens.HasValue)
+            writer.WriteInteger(CachedTokens.Value);
+        else
+            writer.WriteNull();
         writer.WriteComma();
 
         writer.WritePropertyName(nameof(ReasoningTokens));
