@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using Raven.Client.Documents.Operations.CompareExchange;
 using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 using Raven.Client.Util;
+using Raven.Server.Config;
 using Raven.Tests.Core.Utils.Entities;
 using Tests.Infrastructure;
 using Xunit;
@@ -206,6 +208,47 @@ public class RavenDB_26781(ITestOutputHelper output) : RavenTestBase(output)
         await regular.SaveChangesAsync();
 
         Assert.Equal(highestIndex, regular.Advanced.SessionInfo.LastClusterTransactionIndex);
+    }
+
+    [RavenFact(RavenTestCategory.ClusterTransactions | RavenTestCategory.Sharding)]
+    public async Task DocumentBehindACommandOfAnotherShard_ShouldBeWritten()
+    {
+        // The worker of each shard reads one command at a time.
+        var options = Options.ForMode(RavenDatabaseMode.Sharded);
+        options.ModifyDatabaseRecord += record => record.Settings[RavenConfiguration.GetKey(x => x.Cluster.MaxClusterTransactionsBatchSize)] = "1";
+        using var store = GetDocumentStore(options);
+
+        var sharding = await Sharding.GetShardingConfigurationAsync(store);
+        var shards = sharding.Shards.Keys.ToArray();
+        var first = Sharding.GetRandomIdForShard(sharding, shards[0]);
+        var other = Sharding.GetRandomIdForShard(sharding, shards[1]);
+        var last = Sharding.GetRandomIdForShard(sharding, shards[0]);
+
+        using var allowDocumentWrite = new ManualResetEventSlim();
+        var writePaused = await PauseDocumentWritesAsync(store, options, first, allowDocumentWrite);
+        var saves = new List<Task>();
+
+        try
+        {
+            saves.Add(SaveUserAsync(store, first, "first"));
+            await writePaused.WaitAsync(TimeSpan.FromSeconds(30));
+
+            foreach (var id in new[] { other, last })
+            {
+                saves.Add(SaveUserAsync(store, id, id));
+                var guard = new GetCompareExchangeValueOperation<object>(ClusterWideTransactionHelper.GetAtomicGuardKey(id));
+                await AssertWaitForNotNullAsync(() => store.Operations.SendAsync(guard));
+            }
+        }
+        finally
+        {
+            allowDocumentWrite.Set();
+        }
+
+        await Task.WhenAll(saves).WaitAsync(TimeSpan.FromSeconds(15));
+
+        using var session = store.OpenAsyncSession();
+        Assert.Equal(last, (await session.LoadAsync<User>(last))?.Name);
     }
 
     // Holds the server just before it writes the documents. The returned task completes when the server gets there.

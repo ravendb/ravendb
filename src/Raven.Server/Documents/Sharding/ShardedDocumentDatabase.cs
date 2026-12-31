@@ -183,14 +183,23 @@ public sealed class ShardedDocumentDatabase : DocumentDatabase
     protected override ClusterTransactionBatchCollector CollectCommandsBatch(ClusterOperationContext context, long lastCompletedClusterTransactionIndex, int take)
     {
         var batchCollector = new ShardedClusterTransactionBatchCollector(this, take);
-        var readCommands = ClusterTransactionCommand.ReadCommandsBatch(context, ShardedDatabaseName, fromCount: _nextClusterCommand, lastCompletedClusterTransactionIndex, take);
+        // 'take' counts only this shard's commands, so an empty batch means that nothing is left for it
+        var readCommands = ClusterTransactionCommand.ReadCommandsBatch(context, ShardedDatabaseName, fromCount: _nextClusterCommand, lastCompletedClusterTransactionIndex, take: long.MaxValue);
 
         foreach (var command in readCommands)
         {
             batchCollector.MaxIndex = command.Index;
             batchCollector.MaxCommandCount = command.PreviousCount + command.Commands.Count;
-            if (command.ShardNumber == ShardNumber)
-                batchCollector.Add(command);
+
+            if (command.ShardNumber != ShardNumber)
+            {
+                command.Dispose();
+                continue;
+            }
+
+            batchCollector.Add(command);
+            if (--take <= 0)
+                break;
         }
 
         return batchCollector;
