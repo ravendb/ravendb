@@ -23,6 +23,7 @@ public sealed class BackupGroup
                 CreatedAt = entry.LastFullBackup.Value,
                 DurationInMs = null,
                 Error = null,
+                BackupType = entry.BackupType,
                 BackupKind = BackupKind.Full,
                 LastFullBackup = entry.LastFullBackup,
             };

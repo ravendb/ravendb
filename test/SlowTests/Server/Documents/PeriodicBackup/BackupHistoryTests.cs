@@ -3289,7 +3289,7 @@ public class BackupHistoryTests : ClusterTestBase
         {
             TaskId = 1,
             IsFull = false,
-            BackupType = BackupType.Backup,
+            BackupType = BackupType.Snapshot,
             NodeTag = Server.ServerStore.NodeTag,
             LastFullBackup = lastFullBackup,
             LastFullBackupInternal = lastFullBackup,
@@ -3302,6 +3302,7 @@ public class BackupHistoryTests : ClusterTestBase
         {
             var group = Assert.Single(await GetHistoryGroupsAsync(context, store, [store.Database], "taskId=1"));
             Assert.False(GetBool(group, "FullBackupInHistory"));
+            Assert.Equal(nameof(BackupType.Snapshot), GetString(GetObject(group, "FullBackup"), "BackupType"));
             Assert.Null(GetString(GetObject(group, "FullBackup"), "Status"));
             Assert.Null(GetString(GetObject(group, "FullBackup"), "NodeTag"));
             Assert.Equal(1, GetLong(group, "IncrementalBackupsCount"));
