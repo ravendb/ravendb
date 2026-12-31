@@ -17,6 +17,8 @@ public class AiUsage : IDynamicJson
     public long TotalTokens { get; set; }
     /// <summary>Number of tokens the provider served from its prompt cache. Null when the provider said nothing about caching.</summary>
     public long? CachedTokens { get; set; }
+    /// <summary>Number of tokens the provider wrote into its prompt cache. Null when the provider said nothing about it.</summary>
+    public long? CacheWriteTokens { get; set; }
     /// <summary>The part of the completion tokens used for reasoning by the model.</summary>
     public long ReasoningTokens { get; set; }
 
@@ -34,6 +36,9 @@ public class AiUsage : IDynamicJson
         {
             if (promptDetails.TryGet("cached_tokens", out long cachedTokens))
                 AddCachedTokens(cachedTokens);
+
+            if (promptDetails.TryGet("cache_write_tokens", out long cacheWriteTokens))
+                AddCacheWriteTokens(cacheWriteTokens);
         }
 
         if (json.TryGet("completion_tokens_details", out BlittableJsonReaderObject completionTokensDetails) && completionTokensDetails != null)
@@ -47,6 +52,8 @@ public class AiUsage : IDynamicJson
 
     internal void AddCachedTokens(long cachedTokens) => CachedTokens = (CachedTokens ?? 0) + cachedTokens;
 
+    internal void AddCacheWriteTokens(long cacheWriteTokens) => CacheWriteTokens = (CacheWriteTokens ?? 0) + cacheWriteTokens;
+
     internal void Add(AiUsage other)
     {
         PromptTokens += other.PromptTokens;
@@ -56,6 +63,9 @@ public class AiUsage : IDynamicJson
 
         if (other.CachedTokens.HasValue)
             AddCachedTokens(other.CachedTokens.Value);
+
+        if (other.CacheWriteTokens.HasValue)
+            AddCacheWriteTokens(other.CacheWriteTokens.Value);
     }
 
     /// <summary>
@@ -69,6 +79,7 @@ public class AiUsage : IDynamicJson
             [nameof(CompletionTokens)] = CompletionTokens,
             [nameof(TotalTokens)] = TotalTokens,
             [nameof(CachedTokens)] = CachedTokens,
+            [nameof(CacheWriteTokens)] = CacheWriteTokens,
             [nameof(ReasoningTokens)] = ReasoningTokens
         };
     }
@@ -81,6 +92,7 @@ public class AiUsage : IDynamicJson
             PromptTokens = Math.Max(current.PromptTokens - previousTotalWithoutReasoning, 0), // in case the model gives us crappy results and current.PromptTokens - previousTotalWithoutReasoning < 0
             TotalTokens = Math.Max(current.TotalTokens - previousTotalWithoutReasoning, 0), // in case the model gives us crappy results and current.TotalTokens - previousTotalWithoutReasoning < 0
             CachedTokens = current.CachedTokens, // we don't want to subtract cached tokens, as they are only for the last response
+            CacheWriteTokens = current.CacheWriteTokens, // same as the cached tokens above
             CompletionTokens = current.CompletionTokens, // we don't want to subtract completion tokens, as they are only for the last response
             ReasoningTokens = current.ReasoningTokens
         };
@@ -105,6 +117,13 @@ public class AiUsage : IDynamicJson
         writer.WritePropertyName(nameof(CachedTokens));
         if (CachedTokens.HasValue)
             writer.WriteInteger(CachedTokens.Value);
+        else
+            writer.WriteNull();
+        writer.WriteComma();
+
+        writer.WritePropertyName(nameof(CacheWriteTokens));
+        if (CacheWriteTokens.HasValue)
+            writer.WriteInteger(CacheWriteTokens.Value);
         else
             writer.WriteNull();
         writer.WriteComma();

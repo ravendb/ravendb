@@ -360,15 +360,16 @@ internal sealed partial class AnthropicChatCompletionProvider : AbstractChatComp
 
         usageJson.TryGet(Wire.InputTokens, out long inputTokens);
         usageJson.TryGet(Wire.OutputTokens, out long outputTokens);
-        var reportsCache = usageJson.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
-        usageJson.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
+        var reportsCacheRead = usageJson.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
+        var reportsCacheWrite = usageJson.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
 
         // Prompt tokens = fresh input + cache-read + cache-creation; cached = cache-read.
         UpdateUsage(usage, promptTokens: inputTokens + cacheRead + cacheCreation, completionTokens: outputTokens,
-            cachedTokens: reportsCache ? cacheRead : null, reasoningTokens: ThinkingTokens(usageJson));
+            cachedTokens: reportsCacheRead ? cacheRead : null, cacheWriteTokens: reportsCacheWrite ? cacheCreation : null,
+            reasoningTokens: ThinkingTokens(usageJson));
     }
 
-    private static void UpdateUsage(AiUsage usage, long promptTokens, long completionTokens, long? cachedTokens, long reasoningTokens)
+    private static void UpdateUsage(AiUsage usage, long promptTokens, long completionTokens, long? cachedTokens, long? cacheWriteTokens, long reasoningTokens)
     {
         usage.PromptTokens += promptTokens;
         usage.CompletionTokens += completionTokens;
@@ -377,6 +378,9 @@ internal sealed partial class AnthropicChatCompletionProvider : AbstractChatComp
 
         if (cachedTokens.HasValue)
             usage.AddCachedTokens(cachedTokens.Value);
+
+        if (cacheWriteTokens.HasValue)
+            usage.AddCacheWriteTokens(cacheWriteTokens.Value);
     }
 
     private static long ThinkingTokens(BlittableJsonReaderObject usageJson) =>

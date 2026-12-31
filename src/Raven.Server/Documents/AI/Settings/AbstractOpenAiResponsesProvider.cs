@@ -528,9 +528,15 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
             totalTokens = inputTokens + outputTokens;
 
         long? cachedTokens = null;
-        if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null &&
-            inputDetails.TryGet(Wire.CachedTokens, out long reportedCachedTokens))
-            cachedTokens = reportedCachedTokens;
+        long? cacheWriteTokens = null;
+        if (usageJson.TryGet(Wire.InputTokensDetails, out BlittableJsonReaderObject inputDetails) && inputDetails != null)
+        {
+            if (inputDetails.TryGet(Wire.CachedTokens, out long reportedCachedTokens))
+                cachedTokens = reportedCachedTokens;
+
+            if (inputDetails.TryGet(Wire.CacheWriteTokens, out long reportedCacheWriteTokens))
+                cacheWriteTokens = reportedCacheWriteTokens;
+        }
 
         long reasoningTokens = 0;
         if (usageJson.TryGet(Wire.OutputTokensDetails, out BlittableJsonReaderObject outputDetails) && outputDetails != null)
@@ -543,6 +549,9 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
 
         if (cachedTokens.HasValue)
             usage.AddCachedTokens(cachedTokens.Value);
+
+        if (cacheWriteTokens.HasValue)
+            usage.AddCacheWriteTokens(cacheWriteTokens.Value);
     }
 
     protected static class Wire
@@ -612,6 +621,7 @@ internal abstract partial class AbstractOpenAiResponsesProvider : AbstractChatCo
         public const string TotalTokens = "total_tokens";
         public const string InputTokensDetails = "input_tokens_details";
         public const string CachedTokens = "cached_tokens";
+        public const string CacheWriteTokens = "cache_write_tokens";
         public const string OutputTokensDetails = "output_tokens_details";
         public const string ReasoningTokens = "reasoning_tokens";
 

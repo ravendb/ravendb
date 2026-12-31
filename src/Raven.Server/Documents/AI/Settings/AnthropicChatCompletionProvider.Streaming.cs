@@ -29,9 +29,10 @@ internal sealed partial class AnthropicChatCompletionProvider
                     startMessage.TryGet(Wire.Usage, out BlittableJsonReaderObject startUsage) && startUsage != null)
                 {
                     startUsage.TryGet(Wire.InputTokens, out long inputTokens);
-                    startUsage.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
-                    startUsage.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
-                    UpdateUsage(usage, promptTokens: inputTokens + cacheRead + cacheCreation, completionTokens: 0, cachedTokens: cacheRead, reasoningTokens: 0);
+                    var reportsCacheRead = startUsage.TryGet(Wire.CacheReadInputTokens, out long cacheRead);
+                    var reportsCacheWrite = startUsage.TryGet(Wire.CacheCreationInputTokens, out long cacheCreation);
+                    UpdateUsage(usage, promptTokens: inputTokens + cacheRead + cacheCreation, completionTokens: 0,
+                        cachedTokens: reportsCacheRead ? cacheRead : null, cacheWriteTokens: reportsCacheWrite ? cacheCreation : null, reasoningTokens: 0);
                 }
                 return default;
 
@@ -101,7 +102,8 @@ internal sealed partial class AnthropicChatCompletionProvider
                 return default;
 
             case Wire.EventMessageStop:
-                UpdateUsage(usage, promptTokens: 0, completionTokens: progress.OutputTokens, cachedTokens: 0, reasoningTokens: progress.ThinkingTokens);
+                UpdateUsage(usage, promptTokens: 0, completionTokens: progress.OutputTokens, cachedTokens: null, cacheWriteTokens: null,
+                    reasoningTokens: progress.ThinkingTokens);
                 return new StreamEventResult(null, stop: true);
 
             case Wire.EventError:
