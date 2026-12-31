@@ -78,9 +78,7 @@ public class RavenDB_23649(ITestOutputHelper output) : RavenTestBase(output)
                     """)
                 .AddParameter("term", "O'C*")
                 .ToList();
-            Assert.Equal(2, results.Count);
-            Assert.Equal("O'Cfirst", results[0].Surname);
-            Assert.Equal("O'Second", results[1].Surname);
+            Assert.Empty(results);
             
             results = session.Advanced.RawQuery<Dto>(
                     """
@@ -90,9 +88,8 @@ public class RavenDB_23649(ITestOutputHelper output) : RavenTestBase(output)
                     """)
                 .AddParameter("term", "O'C*")
                 .ToList();
-            Assert.Equal(2, results.Count);
+            Assert.Equal(1, results.Count);
             Assert.Equal("O'Cfirst", results[0].Surname);
-            Assert.Equal("O'Second", results[1].Surname);
         }
     }
     

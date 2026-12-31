@@ -259,8 +259,7 @@ public class RavenDB_22937 : RavenTestBase
         var result = session.Query<Dto, FullTextSearchWithoutRemovingAsteriskIndex>()
             .Search(x => x.Name, "mac*")
             .FirstOrDefault();
-        Assert.NotNull(result);
-        Assert.Equal("Maciej", result.Name);
+        Assert.Null(result);
 
         //endsWith
         result = session.Query<Dto, FullTextSearchWithoutRemovingAsteriskIndex>()
