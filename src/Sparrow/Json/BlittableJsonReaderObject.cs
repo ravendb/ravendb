@@ -1236,7 +1236,7 @@ namespace Sparrow.Json
                 if (rootTokenType == BlittableJsonToken.StartObject)
                 {
                     var id = ReadNumber(_mem + current, mainPropIdSize);
-                    if ((id > numberOfPropsNames) || (id < 0))
+                    if ((id >= numberOfPropsNames) || (id < 0))
                         ThrowInvalidPropertiesId();
                     current += mainPropIdSize;
                 }
