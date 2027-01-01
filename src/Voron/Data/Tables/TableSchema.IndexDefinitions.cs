@@ -538,6 +538,17 @@ namespace Voron.Data.Tables
 
             public int CachePosition = -1;
 
+            internal Slice DeleteBufferName;
+
+            internal Slice DeleteBufferAllocatorName;
+
+            internal void CreateDeleteBufferNames(ByteStringContext context)
+            {
+                var name = Name.ToString();
+                Slice.From(context, name + EtagTree.DeleteBufferSuffix, ByteStringType.Immutable, out DeleteBufferName);
+                Slice.From(context, name + EtagTree.DeleteBufferAllocatorSuffix, ByteStringType.Immutable, out DeleteBufferAllocatorName);
+            }
+
             public long GetValue(in TableValueReader value)
             {
                 var ptr = value.Read(StartIndex, out int totalSize);
@@ -586,6 +597,7 @@ namespace Voron.Data.Tables
 
                 currentPtr = input.Read(2, out currentSize);
                 Slice.From(context, currentPtr, currentSize, ByteStringType.Immutable, out output.Name);
+                output.CreateDeleteBufferNames(context); 
 
                 return output;
             }

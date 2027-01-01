@@ -39,7 +39,7 @@ namespace FastTests.Voron.FixedSize
 
                 var key = EntriesPerPage + 7L;
 
-                Assert.Equal(1L, fst.Delete(key).NumberOfEntriesDeleted);
+                Assert.True(fst.Delete(key));
                 Assert.False(fst.Contains(key));
                 Assert.True(fst.ReadPtr(key, out _) == null);
                 Assert.Equal(count - 1L, fst.NumberOfEntries);
@@ -76,7 +76,7 @@ namespace FastTests.Voron.FixedSize
                 }
 
                 var deleted = EntriesPerPage * 10L + 30;
-                Assert.Equal(1L, fst.Delete(deleted).NumberOfEntriesDeleted);
+                Assert.True(fst.Delete(deleted));
                 keys.Remove(deleted);
 
                 // the new key sorts between the neighbours of the tombstone, so it can take over its slot
@@ -111,7 +111,7 @@ namespace FastTests.Voron.FixedSize
                 // free up a few slots in the middle of the full page
                 for (int i = 100; i < 110; i++)
                 {
-                    Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                    Assert.True(fst.Delete(i));
                     expected.Remove(i);
                 }
 
@@ -163,7 +163,7 @@ namespace FastTests.Voron.FixedSize
                         continue;
                     }
 
-                    Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                    Assert.True(fst.Delete(i));
                 }
 
                 fst.ValidateTree_Forced();
@@ -193,7 +193,7 @@ namespace FastTests.Voron.FixedSize
                     // including at the very start of the tree
                     if (i % 7 < 3)
                     {
-                        Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                        Assert.True(fst.Delete(i));
                         continue;
                     }
 
@@ -272,7 +272,7 @@ namespace FastTests.Voron.FixedSize
                 {
                     if (i % 3 == 0)
                     {
-                        Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                        Assert.True(fst.Delete(i));
                         continue;
                     }
 
@@ -307,7 +307,7 @@ namespace FastTests.Voron.FixedSize
                 {
                     if (i % 2 == 0)
                     {
-                        Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                        Assert.True(fst.Delete(i));
                         continue;
                     }
 
@@ -352,7 +352,7 @@ namespace FastTests.Voron.FixedSize
 
                 // there is no room for a bitmap in this page, so it has to be split before it can be converted
                 var deleted = EntriesPerPage / 2L;
-                Assert.Equal(1L, fst.Delete(deleted).NumberOfEntriesDeleted);
+                Assert.True(fst.Delete(deleted));
                 expected.Remove(deleted);
 
                 Assert.True(fst.PageCount > 1);
@@ -384,7 +384,7 @@ namespace FastTests.Voron.FixedSize
                 {
                     if (i < count / 2 && i % 3 == 0)
                     {
-                        Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                        Assert.True(fst.Delete(i));
                         continue;
                     }
 
@@ -404,7 +404,7 @@ namespace FastTests.Voron.FixedSize
                     if (expected.Contains(i) == false || i % 5 == 0)
                         continue;
 
-                    Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                    Assert.True(fst.Delete(i));
                     expected.Remove(i);
                 }
 
@@ -438,7 +438,7 @@ namespace FastTests.Voron.FixedSize
                     var key = random.Next(keyRange);
 
                     if (random.Next(10) < 5)
-                        Assert.Equal(reference.Remove(key) ? 1L : 0L, fst.Delete(key).NumberOfEntriesDeleted);
+                        Assert.Equal(reference.Remove(key), fst.Delete(key));
                     else
                         Assert.Equal(reference.Add(key), Add(fst, key, valueSize));
 
@@ -486,7 +486,7 @@ namespace FastTests.Voron.FixedSize
                 {
                     if (i % 4 == 1)
                     {
-                        Assert.Equal(1L, fst.Delete(i).NumberOfEntriesDeleted);
+                        Assert.True(fst.Delete(i));
                         continue;
                     }
 

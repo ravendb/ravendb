@@ -1,6 +1,7 @@
 using System;
 using Tests.Infrastructure;
 using Voron;
+using Voron.Data.Fixed;
 using Xunit;
 
 namespace FastTests.Voron.FixedSize
@@ -27,7 +28,8 @@ namespace FastTests.Voron.FixedSize
                 for (var i = 0; i < 1_000; i++)
                 {
                     var key = 3 * random.NextInt64(1, 100_001);
-                    Assert.True(fst.TryGetLeafPageNumber(key, out var pageNumber));
+                    Assert.Equal(FixedSizeTree.LeafLookup.NotRead, fst.LookupLeaf(key, out var pageNumber, out var nextLeafFirstKey));
+                    Assert.True(key < nextLeafFirstKey);
                     var page = fst.GetReadOnlyPage(pageNumber);
                     Assert.True(page.IsLeaf);
                     var found = false;
@@ -47,7 +49,11 @@ namespace FastTests.Voron.FixedSize
                 var fst = tx.FixedTreeFor(treeId, valSize: 8);
                 for (long i = 1; i <= 10; i++)
                     fst.Add(i, new byte[8]);
-                Assert.False(fst.TryGetLeafPageNumber(5, out _)); // embedded, then a single page: the root is the leaf
+                Assert.Equal(FixedSizeTree.LeafLookup.InParent, fst.LookupLeaf(5, out _, out _));
+
+                for (long i = 11; i <= 200; i++)
+                    fst.Add(i, new byte[8]);
+                Assert.Equal(FixedSizeTree.LeafLookup.Root, fst.LookupLeaf(5, out _, out _));
                 tx.Commit();
             }
         }

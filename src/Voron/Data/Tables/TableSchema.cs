@@ -144,6 +144,12 @@ namespace Voron.Data.Tables
                     " by another schema, but would be at " + _fixedSizeIndexes.Count + " here. A definition instance " +
                     "shared between schemas must occupy the same position in all of them (or use a distinct instance).");
             }
+            if (index.DeleteBufferName.HasValue == false)  
+            {
+                using (StorageEnvironment.GetStaticContext(out var context))
+                    index.CreateDeleteBufferNames(context);
+            }
+
             _fixedSizeIndexes[index.Name] = index;
 
             return this;

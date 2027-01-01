@@ -85,7 +85,7 @@ namespace Voron.Data.Tables
                 {
                     // training dictionaries is expensive, only do that if we see that the current compressed
                     // value is significantly worse than the previous one
-                    var etagTree = table.GetFixedSizeTree(schema.CompressedEtagSourceIndex);
+                    var etagTree = table.GetEtagTree(schema.CompressedEtagSourceIndex);
                     if (ShouldRetrain(etagTree))
                         MaybeTrainCompressionDictionary(table, etagTree);
                 }
@@ -112,7 +112,7 @@ namespace Voron.Data.Tables
             }
         }
 
-        private bool ShouldRetrain(FixedSizeTree etagTree)
+        private bool ShouldRetrain(EtagTree etagTree)
         {
             using (var it = etagTree.Iterate())
             {
@@ -152,7 +152,7 @@ namespace Voron.Data.Tables
             return count;
         }
 
-        private void MaybeTrainCompressionDictionary(Table table, FixedSizeTree etagsTree)
+        private void MaybeTrainCompressionDictionary(Table table, EtagTree etagsTree)
         {
             // the idea is that we'll get better results by including the most recently modified documents
             // by iterating over the tag index, which is guaranteed to be always increasing
