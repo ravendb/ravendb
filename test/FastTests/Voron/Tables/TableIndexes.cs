@@ -326,7 +326,7 @@ namespace FastTests.Voron.Tables
                 // each def resolves, by its cache position, to a fixed size tree whose name matches
                 foreach (var def in new[] { defA, defB, defC })
                 {
-                    var tree = table.GetFixedSizeTree(def);
+                    var tree = table.GetEtagTree(def);
                     Assert.True(SliceComparer.Equals(def.Name, tree.Name),
                         $"position {def.CachePosition} resolved to tree '{tree.Name}' but the def is '{def.Name}'");
                 }

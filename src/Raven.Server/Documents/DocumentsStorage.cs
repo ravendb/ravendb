@@ -650,7 +650,7 @@ namespace Raven.Server.Documents
                 }
             }
 
-            return ReadLastEtagFrom(tx, AllDocsEtagsSlice);
+            return ReadLastEtagFrom(tx, Schemas.Documents.AllDocsEtagsIndex);
         }
 
         public static long ReadLastTombstoneEtag(Transaction tx)
@@ -662,7 +662,7 @@ namespace Raven.Server.Documents
                     return cache.LastTombstoneEtag;
                 }
             }
-            return ReadLastEtagFrom(tx, AllTombstonesEtagsSlice);
+            return ReadLastEtagFrom(tx, Schemas.Tombstones.AllTombstonesEtagsIndex);
         }
 
         public static long ReadLastConflictsEtag(Transaction tx)
@@ -674,7 +674,7 @@ namespace Raven.Server.Documents
                     return cache.LastConflictEtag;
                 }
             }
-            return ReadLastEtagFrom(tx, Schemas.Conflicts.AllConflictedDocsEtagsSlice);
+            return ReadLastEtagFrom(tx, Schemas.Conflicts.AllConflictedDocsEtagsIndex);
         }
 
         public static long ReadLastRevisionsEtag(Transaction tx)
@@ -686,7 +686,7 @@ namespace Raven.Server.Documents
                     return cache.LastRevisionsEtag;
                 }
             }
-            return ReadLastEtagFrom(tx, Schemas.Revisions.AllRevisionsEtagsSlice);
+            return ReadLastEtagFrom(tx, Schemas.Revisions.AllRevisionsEtagsIndex);
         }
 
         public long ReadLastAttachmentsEtag(Transaction tx)
@@ -711,7 +711,7 @@ namespace Raven.Server.Documents
                     return cache.LastCounterEtag;
                 }
             }
-            return ReadLastEtagFrom(tx, Schemas.Counters.AllCountersEtagSlice);
+            return ReadLastEtagFrom(tx, Schemas.Counters.AllCountersEtagIndex);
         }
 
         public static long ReadLastTimeSeriesEtag(Transaction tx)
@@ -723,13 +723,12 @@ namespace Raven.Server.Documents
                     return cache.LastTimeSeriesEtag;
                 }
             }
-            return ReadLastEtagFrom(tx, Schemas.TimeSeries.AllTimeSeriesEtagSlice);
+            return ReadLastEtagFrom(tx, Schemas.TimeSeries.AllTimeSeriesEtagIndex);
         }
 
-        private static long ReadLastEtagFrom(Transaction tx, Slice name)
+        private static long ReadLastEtagFrom(Transaction tx, TableSchema.FixedSizeKeyIndexDef index)
         {
-            var fst = new FixedSizeTree(tx.LowLevelTransaction, tx.LowLevelTransaction.RootObjects,
-                                        name, sizeof(long), clone: false);
+            var fst = tx.EtagTreeFor(index);
 
             using var it = fst.Iterate();
             return it.SeekToLast() ? it.CurrentKey : 0;
@@ -1368,7 +1367,7 @@ namespace Raven.Server.Documents
             }
         }
 
-        private const int PagesToUpdatePerDocument = 4; // its page, its section header, its two etag index leaves
+        private const int PagesToUpdatePerDocument = 2; // its page and its section header
 
         private int GetPagesToUpdate(DocumentsOperationContext context, string id, Span<long> pages)
         {
@@ -1389,7 +1388,7 @@ namespace Raven.Server.Documents
         {
             var table = context.Transaction.InnerTransaction.OpenTable(DocumentDatabase.GetDocsSchemaForCollection(collectionName),
                 collectionName.GetTableName(CollectionTableType.Documents));
-            return table?.GetPagesToUpdate(storageId, pages, Schemas.Documents.AllDocsEtagsIndex, Schemas.Documents.CollectionEtagsIndex) ?? 0;
+            return table?.GetPagesToUpdate(storageId, pages) ?? 0;
         }
 
         public Document GetByEtag(DocumentsOperationContext context, long etag)
@@ -1413,7 +1412,7 @@ namespace Raven.Server.Documents
 
         public long GetNumberOfTombstones(DocumentsOperationContext context)
         {
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(AllTombstonesEtagsIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(AllTombstonesEtagsIndex);
             return fst.NumberOfEntries;
         }
 
@@ -2620,7 +2619,7 @@ namespace Raven.Server.Documents
         public long GetNumberOfDocuments(DocumentsOperationContext context)
         {
             var fstIndex = Schemas.Documents.AllDocsEtagsIndex;
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(fstIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(fstIndex);
             return fst.NumberOfEntries;
         }
 

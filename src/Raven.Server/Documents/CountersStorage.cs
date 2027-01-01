@@ -2145,7 +2145,7 @@ namespace Raven.Server.Documents
 
         public long GetNumberOfCounterTombstoneEntries(DocumentsOperationContext context)
         {
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(AllCounterTombstonesEtagIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(AllCounterTombstonesEtagIndex);
             return fst.NumberOfEntries;
         }
 
@@ -2483,7 +2483,7 @@ namespace Raven.Server.Documents
 
         public long GetNumberOfCounterEntries(DocumentsOperationContext context)
         {
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(AllCountersEtagIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(AllCountersEtagIndex);
             return fst.NumberOfEntries;
         }
 

@@ -145,8 +145,12 @@ namespace Voron.Impl.Compaction
                     }
                     foreach (var index in schema.FixedSizeIndexes.Values)
                     {
-                        if (index.IsGlobal)
-                            globalTableIndexesToSkipCopying.Add(index.Name.ToString());
+                        if (index.IsGlobal == false)
+                            continue;
+                        // the table copy rebuilds the index, and has no buffered deletes
+                        globalTableIndexesToSkipCopying.Add(index.Name.ToString());
+                        globalTableIndexesToSkipCopying.Add(index.DeleteBufferName.ToString());
+                        globalTableIndexesToSkipCopying.Add(index.DeleteBufferAllocatorName.ToString());
                     }
                     foreach (var index in schema.DynamicKeyIndexes.Values)
                     {

@@ -699,7 +699,7 @@ namespace Raven.Server.Documents
         
         public long GetNumberOfConflicts(Transaction tx)
         {
-            var index = tx.GetGlobalFixedSizeTree(AllConflictedDocsEtagsSlice, sizeof(long), isIndexTree: true);
+            var index = tx.EtagTreeFor(Schemas.Conflicts.AllConflictedDocsEtagsIndex);
             return index.NumberOfEntries;
         }
 

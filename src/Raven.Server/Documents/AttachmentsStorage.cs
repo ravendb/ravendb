@@ -79,7 +79,7 @@ namespace Raven.Server.Documents
         public static long ReadLastEtag(Transaction tx)
         {
             var tableTree = tx.ReadTree(AttachmentsMetadataSlice, RootObjectType.Table);
-            var fst = tableTree.FixedTreeFor(AttachmentsEtagSlice, valSize: sizeof(long));
+            var fst = tx.EtagTreeFor(tableTree, AttachmentsEtagIndex);
 
             using var it = fst.Iterate();
             return it.SeekToLast() ? it.CurrentKey : 0;

@@ -1145,6 +1145,8 @@ namespace Voron
                                 if (SliceComparer.AreEqual(currentKey, NewPageAllocator.AllocationStorage)) // will be counted inside pre allocated buffers report
                                     continue;
                                 RegisterPages(tx.FixedTreeFor(currentKey).AllPages(), name);
+                                if (name.EndsWith(EtagTree.DeleteBufferAllocatorSuffix, StringComparison.Ordinal))
+                                    RegisterPages(new NewPageAllocator(tx.LowLevelTransaction, tx.LowLevelTransaction.RootObjects, currentKey).AllPages(), name + "/PreAllocatedPages");
                                 break;
                             case RootObjectType.Table:
                                 var tableTree = tx.ReadTree(currentKey, RootObjectType.Table);
@@ -1169,6 +1171,12 @@ namespace Voron
 
                                     var fixedSizeTree = new FixedSizeTree(tx.LowLevelTransaction, tableTree, index.Name, sizeof(long));
                                     RegisterPages(fixedSizeTree.AllPages(), name + "/" + index.Name);
+
+                                    var deleteBuffer = new FixedSizeTree(tx.LowLevelTransaction, tableTree, index.DeleteBufferName, 0);
+                                    RegisterPages(deleteBuffer.AllPages(), name + "/" + index.DeleteBufferName);
+                                    var deleteBufferAllocator = new NewPageAllocator(tx.LowLevelTransaction, tableTree, index.DeleteBufferAllocatorName);
+                                    RegisterPages(deleteBufferAllocator.GetAllocationStorageFst().AllPages(), name + "/" + index.DeleteBufferAllocatorName);
+                                    RegisterPages(deleteBufferAllocator.AllPages(), name + "/" + index.DeleteBufferAllocatorName + "/PreAllocatedPages");
                                 }
 
                                 foreach (var index in tableSchema.Indexes.Values)

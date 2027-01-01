@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -41,6 +41,16 @@ namespace Voron.Data.Fixed
         private readonly int _tombstonesCapacity;
 
         private NewPageAllocator _newPageAllocator;
+
+        internal enum AddWithoutGrowingResult
+        {
+            Added,
+            AlreadyExists,
+            /// <summary>The embedded tree is full, the add would move it to a page.</summary>
+            EmbeddedFull,
+            /// <summary>The leaf is full, the add would split it.</summary>
+            LeafFull
+        }
 
         private static readonly ObjectPool<FastStack<FixedSizeTreePage<TVal>>> CursorObjectPool = new(() => new FastStack<FixedSizeTreePage<TVal>>(8));
         private FastStack<FixedSizeTreePage<TVal>> _cursor;
@@ -301,6 +311,48 @@ namespace Voron.Data.Fixed
             return new DirectAddScope(this);
         }
 
+        internal AddWithoutGrowingResult TryAddWithoutGrowing(TVal key, out long leafPageNumber)
+        {
+            ThrowIfReadOnly(_tx, "Cannot add a value in a read only transaction");
+            System.Diagnostics.Debug.Assert(_valSize == 0, "only for trees without values, the caller writes no value");
+            leafPageNumber = default; // set only for LeafFull
+
+            _changes++;
+            bool isNew;
+            using (new DirectAddScope(this))
+            {
+                switch (Type)
+                {
+                    case null:
+                        _changes++;
+                        AddNewEntry(key);
+                        return AddWithoutGrowingResult.Added;
+                    case RootObjectType.EmbeddedFixedSizeTree:
+                        var header = (FixedSizeTreeHeader.Embedded*)_parent.DirectRead(_treeName);
+                        if (header->NumberOfEntries >= _maxEmbeddedEntries && Contains(key) == false)
+                            return AddWithoutGrowingResult.EmbeddedFull;
+                        AddEmbeddedEntry(key, out isNew);
+                        break;
+                    case RootObjectType.FixedSizeTree:
+                        if (_rightmostLeafPageNumber != -1 && key > _treeMaxKey && TryAppendToRightmostLeaf(key, out isNew, out _))
+                            break;
+                        var page = FindPageFor(key);
+                        if (page.LastMatch != 0 && page.NumberOfTombstones == 0 && page.NumberOfEntries + 1 > _tombstonesCapacity)
+                        {
+                            leafPageNumber = page.PageNumber;
+                            return AddWithoutGrowingResult.LeafFull;
+                        }
+                        AddToLeaf(page, key, out isNew);
+                        break;
+                    default:
+                        ThrowInvalidFixedSizeTreeType();
+                        return default;
+                }
+            }
+
+            return isNew ? AddWithoutGrowingResult.Added : AddWithoutGrowingResult.AlreadyExists;
+        }
+
         [DoesNotReturn]
         private void ThrowInvalidFixedSizeTreeType()
         {
@@ -358,8 +410,11 @@ namespace Voron.Data.Fixed
             if (_rightmostLeafPageNumber != -1 && key > _treeMaxKey && TryAppendToRightmostLeaf(key, out isNew, out byte* appended))
                 return appended;
 
-            var page = FindPageFor(key);
+            return AddToLeaf(FindPageFor(key), key, out isNew);
+        }
 
+        private byte* AddToLeaf(FixedSizeTreePage<TVal> page, TVal key, out bool isNew)
+        {
             page = ModifyPage(page);
 
             if (_lastMatch == 0) // update
@@ -542,6 +597,65 @@ namespace Voron.Data.Fixed
             {
                 throw new InvalidOperationException($"Expected number of entries {header->NumberOfEntries}, actual {numberOfEntriesInTree}");
             }
+
+            ValidateKeyRanges(GetReadOnlyPage(header->RootPageNumber), TVal.MinValue, TVal.MaxValue, hasUpperBound: false);
+        }
+
+        // every key under a branch entry is at least its key, and smaller than the key of the next entry
+        private void ValidateKeyRanges(FixedSizeTreePage<TVal> page, TVal lowerBound, TVal upperBound, bool hasUpperBound)
+        {
+            for (int i = 0; i < page.NumberOfEntries; i++)
+            {
+                var key = page.GetKey(i);
+                bool isChecked = page.IsBranch ? i > 0 : page.IsTombstoned(i) == false;
+                if (isChecked && (key < lowerBound || (hasUpperBound && key >= upperBound)))
+                    throw new InvalidOperationException($"Page {page.PageNumber} has the key {key} at {i}, outside of its range [{lowerBound}, {upperBound})");
+
+                if (page.IsBranch == false)
+                    continue;
+
+                bool hasNext = i + 1 < page.NumberOfEntries;
+                ValidateKeyRanges(GetReadOnlyPage(page.GetEntry(i)->PageNumber),
+                    i == 0 ? lowerBound : key,
+                    hasNext ? page.GetKey(i + 1) : upperBound,
+                    hasNext || hasUpperBound);
+            }
+        }
+
+        /// <summary>
+        /// Copies the live keys of the leaf <paramref name="leafPageNumber"/> to <paramref name="destination"/>, in order, or
+        /// all the keys when the tree is embedded (then the page number is not used). Returns how many.
+        /// </summary>
+        internal int CopyLeafKeys(long leafPageNumber, Span<TVal> destination)
+        {
+            int count = 0;
+            switch (Type)
+            {
+                case null:
+                    return 0;
+                case RootObjectType.EmbeddedFixedSizeTree:
+                    var ptr = _parent.DirectRead(_treeName);
+                    var header = (FixedSizeTreeHeader.Embedded*)ptr;
+                    byte* dataStart = ptr + sizeof(FixedSizeTreeHeader.Embedded);
+                    for (int i = 0; i < header->NumberOfEntries; i++)
+                    {
+                        destination[count++] = FixedSizeTreePage<TVal>.GetEntry(dataStart, i, _entrySize)->GetKey<TVal>();
+                    }
+
+                    return count;
+                case RootObjectType.FixedSizeTree:
+                    var leaf = GetReadOnlyPage(leafPageNumber);
+                    System.Diagnostics.Debug.Assert(leaf.IsLeaf);
+                    for (int i = 0; i < leaf.NumberOfEntries; i++)
+                    {
+                        if (leaf.IsTombstoned(i) == false)
+                            destination[count++] = leaf.GetKey(i);
+                    }
+                    return count;
+                default:
+                    ThrowInvalidFixedSizeTreeType();
+                    return 0;
+            }
         }
 
         internal FixedSizeTreePage<TVal> GetReadOnlyPage(long pageNumber)
@@ -555,34 +669,55 @@ namespace Voron.Data.Fixed
             return _tx.GetPageHeader<FixedSizeTreePageHeader>(pageNumber);
         }
 
-        /// <summary>
-        /// The leaf page that holds <paramref name="key"/>, found without reading the leaf: the branch pages on the way are
-        /// read (they are usually in memory). False when there is no leaf to read: the tree is embedded or one page, or the
-        /// walk already read the leaf. This does not use or fill the per transaction search state.
-        /// </summary>
-        public bool TryGetLeafPageNumber(TVal key, out long pageNumber)
+        internal enum LeafLookup
         {
-            pageNumber = -1;
+            /// <summary>The leaf was not read: only the branch pages on the way were.</summary>
+            NotRead,
+            /// <summary>There is no leaf page: the entries are in the parent's value, or the tree does not exist.</summary>
+            InParent,
+            /// <summary>The root is the leaf.</summary>
+            Root,
+            /// <summary>The walk reached a leaf above the deepest level (deletes can leave one), and read it.</summary>
+            AlreadyRead
+        }
+
+        /// <summary>
+        /// Finds the leaf that holds <paramref name="key"/> without reading it. <paramref name="pageNumber"/> is the leaf page,
+        /// not set for <see cref="LeafLookup.InParent"/>. Every key from <paramref name="key"/> up to, not including,
+        /// <paramref name="nextLeafFirstKey"/> is in the same leaf (<c>TVal.MaxValue</c> for the last leaf). This does not use
+        /// or fill the per transaction search state.
+        /// </summary>
+        internal LeafLookup LookupLeaf(TVal key, out long pageNumber, out TVal nextLeafFirstKey)
+        {
+            pageNumber = default;
+            nextLeafFirstKey = TVal.MaxValue;
             if (Type != RootObjectType.FixedSizeTree)
-                return false; // an embedded tree is part of its parent's value
+                return LeafLookup.InParent;
             var header = (FixedSizeTreeHeader.Large*)_parent.DirectRead(_treeName);
             if (header->Depth < 2)
-                return false; // the root is the leaf
+            {
+                pageNumber = header->RootPageNumber;
+                return LeafLookup.Root;
+            }
             var page = GetReadOnlyPage(header->RootPageNumber);
             for (var level = 1; ; level++)
             {
-                // Deletions can leave a leaf above the deepest level, so the page in hand is checked: a leaf was already
-                // read. No path is deeper than Depth, so below the last branch level there is a leaf, which we do not read.
+                // below the last branch level there is a leaf, which we do not read
                 if (page.IsLeaf)
-                    return false;
+                {
+                    pageNumber = page.PageNumber;
+                    return LeafLookup.AlreadyRead;
+                }
                 BinarySearch(ref page, key);
                 if (page.LastMatch < 0 && page.LastSearchPosition > 0)
                     page.LastSearchPosition--;
+                if (page.LastSearchPosition + 1 < page.NumberOfEntries)
+                    nextLeafFirstKey = page.GetKey(page.LastSearchPosition + 1);
                 var childPageNumber = page.GetEntry(page.LastSearchPosition)->PageNumber;
                 if (level == header->Depth - 1)
                 {
                     pageNumber = childPageNumber;
-                    return true;
+                    return LeafLookup.NotRead;
                 }
                 page = GetReadOnlyPage(childPageNumber);
             }
@@ -1106,7 +1241,8 @@ namespace Voron.Data.Fixed
             }
         }
 
-        public DeletionResult Delete(TVal key)
+        /// <summary>True when the key was in the tree.</summary>
+        public bool Delete(TVal key)
         {
             ThrowIfReadOnly(_tx, "Cannot delete a value in a read only transaction");
 
@@ -1115,7 +1251,7 @@ namespace Voron.Data.Fixed
             {
                 case null:
                     // nothing to do
-                    return new DeletionResult();
+                    return false;
                 case RootObjectType.EmbeddedFixedSizeTree:
                     return RemoveEmbeddedEntry(key);
                 case RootObjectType.FixedSizeTree:
@@ -1126,26 +1262,20 @@ namespace Voron.Data.Fixed
             return default;
         }
 
-        public struct DeletionResult
-        {
-            public long NumberOfEntriesDeleted;
-            public bool TreeRemoved;
-        }
-
-        private DeletionResult RemoveLargeEntry(TVal key)
+        private bool RemoveLargeEntry(TVal key)
         {
             _rightmostLeafPageNumber = -1; // a delete can change the rightmost leaf / max key; drop the append cache
 
             var page = FindPageFor(key);
             if (page.LastMatch != 0)
-                return new DeletionResult();
+                return false;
 
             page = ModifyPage(page);
 
             if (page.HasTombstonesBitmap)
             {
                 if (page.IsTombstoned(page.LastSearchPosition))
-                    return new DeletionResult(); // the key is only physically there, it was already tombstoned
+                    return false; // the key is only physically there, it was already tombstoned
             }
             else if (page.NumberOfEntries > _tombstonesCapacity)
             {
@@ -1176,7 +1306,7 @@ namespace Voron.Data.Fixed
 
             ValidateTree();
 
-            return new DeletionResult { NumberOfEntriesDeleted = 1 };
+            return true;
         }
 
         private FixedSizeTreePage<TVal> RebalancePage(FixedSizeTreePage<TVal> page)
@@ -1201,29 +1331,7 @@ namespace Voron.Data.Fixed
             parentPage = ModifyPage(parentPage);
 
             if (page.NumberOfActiveEntries == 0)// empty page, delete it and fix the parent
-            {
-                // fix the implicit less than ref
-                if (parentPage.LastSearchPosition == 0
-                    // if we are 2 or less, we'll remove our entry and the parent page
-                    // will be rebalanced in turn, so we shouldn't modify the relevant
-                    // entry
-                    && parentPage.NumberOfEntries > 2) 
-                {
-                    parentPage.NumberOfEntries--;
-                    // remove the first value
-                    parentPage.StartPosition += BranchEntrySize;
-                    // set the next value (now the first), to be smaller than everything
-                    parentPage.SetKey(TVal.MinValue, 0);
-                }
-                else
-                {
-                    // need to remove from midway through. At any rate, we'll rebalance on next call
-                    parentPage.RemoveEntry(parentPage.LastSearchPosition);
-                }
-                FreePage(page.PageNumber);
-                
-                return parentPage;
-            }
+                return RemoveChild(page, parentPage);
 
             if (page.IsBranch && page.NumberOfEntries == 1)
             {
@@ -1424,6 +1532,130 @@ namespace Voron.Data.Fixed
             }
         }
 
+        // parentPage is modifiable and positioned at page; page is freed
+        private FixedSizeTreePage<TVal> RemoveChild(FixedSizeTreePage<TVal> page, FixedSizeTreePage<TVal> parentPage)
+        {
+            // fix the implicit less than ref
+            if (parentPage.LastSearchPosition == 0
+                // if we are 2 or less, we'll remove our entry and the parent page
+                // will be rebalanced in turn, so we shouldn't modify the relevant
+                // entry
+                && parentPage.NumberOfEntries > 2) 
+            {
+                parentPage.NumberOfEntries--;
+                // remove the first value
+                parentPage.StartPosition += BranchEntrySize;
+                // set the next value (now the first), to be smaller than everything
+                parentPage.SetKey(TVal.MinValue, 0);
+            }
+            else
+            {
+                // need to remove from midway through. At any rate, we'll rebalance on next call
+                parentPage.RemoveEntry(parentPage.LastSearchPosition);
+            }
+            FreePage(page.PageNumber);
+
+            return parentPage;
+        }
+
+        /// <summary>
+        /// The number of live keys from <paramref name="from"/> to <paramref name="to"/>, both included. A leaf inside the range
+        /// adds its count from the page header; only the first and the last leaf are searched.
+        /// </summary>
+        internal long CountRange(TVal from, TVal to)
+        {
+            if (from > to)
+                return 0;
+
+            switch (Type)
+            {
+                case null:
+                    return 0;
+                case RootObjectType.EmbeddedFixedSizeTree:
+                    var ptr = _parent.DirectRead(_treeName);
+                    var embedded = (FixedSizeTreeHeader.Embedded*)ptr;
+                    var data = ptr + sizeof(FixedSizeTreeHeader.Embedded);
+                    return UpperBound(data, embedded->NumberOfEntries, to) - LowerBound(data, embedded->NumberOfEntries, from);
+            }
+
+            long count = 0;
+            var lowerBound = from;
+            var isLeafStart = false; // lowerBound is below every key of the leaf
+            while (true)
+            {
+                LookupLeaf(lowerBound, out long pageNumber, out TVal nextLeafFirstKey);
+                var leaf = GetReadOnlyPage(pageNumber);
+                var isLastLeaf = nextLeafFirstKey == TVal.MaxValue || nextLeafFirstKey > to;
+
+                if (isLeafStart && isLastLeaf == false)
+                {
+                    count += leaf.NumberOfActiveEntries;
+                }
+                else
+                {
+                    var entries = leaf.Pointer + leaf.StartPosition;
+                    var first = isLeafStart ? 0 : LowerBound(entries, leaf.NumberOfEntries, lowerBound);
+                    var last = isLastLeaf ? UpperBound(entries, leaf.NumberOfEntries, to) : leaf.NumberOfEntries;
+                    count += leaf.CountActiveEntriesFrom(first) - leaf.CountActiveEntriesFrom(last);
+                }
+
+                if (isLastLeaf)
+                    return count;
+
+                lowerBound = nextLeafFirstKey;
+                isLeafStart = true;
+            }
+        }
+
+        // the position of the first entry that is not smaller than key
+        private int LowerBound(byte* entries, int numberOfEntries, TVal key)
+        {
+            if (numberOfEntries == 0)
+                return 0;
+            var position = BinarySearch(entries, numberOfEntries, key, _entrySize);
+            return _lastMatch > 0 ? position + 1 : position;
+        }
+
+        // the position of the first entry that is greater than key
+        private int UpperBound(byte* entries, int numberOfEntries, TVal key)
+        {
+            if (numberOfEntries == 0)
+                return 0;
+            var position = BinarySearch(entries, numberOfEntries, key, _entrySize);
+            return _lastMatch >= 0 ? position + 1 : position;
+        }
+
+        /// <summary>
+        /// Removes the first leaf and all its entries in one step. 
+        /// Fails when the tree is embedded or the root is the leaf.
+        /// </summary>
+        internal bool TryRemoveFirstLeaf()
+        {
+            ThrowIfReadOnly(_tx, "Cannot delete a value in a read only transaction");
+            if (Type != RootObjectType.FixedSizeTree)
+                return false;
+
+            var page = FindPageFor(TVal.MinValue);
+            if (_cursor.Count == 0)
+                return false; // the root is the leaf
+
+            _changes++;
+            _rightmostLeafPageNumber = -1;
+            using (ModifyLargeHeader(out FixedSizeTreeHeader.Large* header))
+            {
+                header->NumberOfEntries -= page.NumberOfActiveEntries;
+            }
+
+            page = RemoveChild(page, ModifyPage(_cursor.Pop()));
+            while (page.IsValid)
+            {
+                page = RebalancePage(page);
+            }
+
+            ValidateTree();
+            return true;
+        }
+
         private FixedSizeTreePage<TVal> RebalanceRootPage(FixedSizeTreePage<TVal> page)
         {
             FixedSizeTreeHeader.Large* largeHeader;
@@ -1489,7 +1721,7 @@ namespace Voron.Data.Fixed
             return default;
         }
 
-        private DeletionResult RemoveEmbeddedEntry(TVal key)
+        private bool RemoveEmbeddedEntry(TVal key)
         {
             byte* ptr = _parent.DirectRead(_treeName);
             var header = (FixedSizeTreeHeader.Embedded*)ptr;
@@ -1497,13 +1729,13 @@ namespace Voron.Data.Fixed
             var pos = BinarySearch(ptr + sizeof(FixedSizeTreeHeader.Embedded), startingEntryCount, key, _entrySize);
             if (_lastMatch != 0)
             {
-                return new DeletionResult(); // not here, nothing to do
+                return false; // not here, nothing to do
             }
             if (startingEntryCount == 1)
             {
                 // only single entry, just remove it
                 _parent.Delete(_treeName);
-                return new DeletionResult { NumberOfEntriesDeleted = 1, TreeRemoved = true };
+                return true;
             }
 
             using (_tx.Allocator.Allocate(Constants.Storage.PageSize, out ByteString tmp))
@@ -1525,7 +1757,7 @@ namespace Voron.Data.Fixed
                     header->ValueSize = _valSize;
                     header->RootObjectType = RootObjectType.EmbeddedFixedSizeTree;
                 }
-                return new DeletionResult { NumberOfEntriesDeleted = 1 };
+                return true;
             }
         }
 

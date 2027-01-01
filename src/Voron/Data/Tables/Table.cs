@@ -212,7 +212,7 @@ namespace Voron.Data.Tables
 
         public bool Read(ByteStringContext context, TableSchema.FixedSizeKeyIndexDef index, long value, out TableValueReader reader)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (fst.Read(value, out var read))
             {
@@ -711,7 +711,7 @@ namespace Voron.Data.Tables
                 using (indexDef.GetValue(_tx.Allocator, value, out Slice val))
                 {
                     var fst = GetFixedSizeTree(indexTree, val.Clone(_tx.Allocator), 0, indexDef.IsGlobal);
-                    if (fst.Delete(id).NumberOfEntriesDeleted == 0)
+                    if (fst.Delete(id) == false)
                     {
                         ThrowInvalidAttemptToRemoveValueFromIndexAndNotFindingIt(id, indexDef.Name);
                     }
@@ -731,37 +731,27 @@ namespace Voron.Data.Tables
 
             foreach (var indexDef in _schema.FixedSizeIndexes.Values)
             {
-                var index = GetFixedSizeTree(indexDef);
+                var index = GetEtagTree(indexDef);
                 var key = indexDef.GetValue(value);
-                if (index.Delete(key).NumberOfEntriesDeleted == 0)
+                if (index.Delete(key, direct: _directEtagDeletes) == false)
                 {
                     ThrowInvalidAttemptToRemoveValueFromIndexAndNotFindingIt(id, indexDef.Name);
                 }
             }
         }
 
+        
         /// <summary>
-        /// The pages that updating the value <paramref name="id"/> modifies and reading it did not bring in: its whole page,
-        /// its section header page and the leaf pages of its entries in the given fixed-size indexes. Returns how many it put
-        /// in <paramref name="pages"/>, which needs room for 2 + <paramref name="indexes"/>.Length.
+        /// Pages modified when updating the value with the given <paramref name="id"/>.
         /// </summary>
-        public int GetPagesToUpdate(long id, Span<long> pages, params ReadOnlySpan<TableSchema.FixedSizeKeyIndexDef> indexes)
+        /// <returns></returns>
+        public int GetPagesToUpdate(long id, Span<long> pages)
         {
             var llt = _tx.LowLevelTransaction;
             var count = 0;
             count = Add(llt, pages, count, id / Constants.Storage.PageSize);
             if (id % Constants.Storage.PageSize != 0) // a small value: its section header page tracks its space
                 count = Add(llt, pages, count, RawDataSection.GetSectionPageNumber(llt, id));
-
-            if (indexes.IsEmpty == false)
-            {
-                DirectRead(id, out TableValueReader value);
-                foreach (var indexDef in indexes)
-                {
-                    if (GetFixedSizeTree(indexDef).TryGetLeafPageNumber(indexDef.GetValue(value), out var leaf))
-                        count = Add(llt, pages, count, leaf);
-                }
-            }
             return count;
 
             // a page in scratch is in memory, and its data file copy is stale
@@ -781,8 +771,7 @@ namespace Voron.Data.Tables
         {
             foreach (var fsi in _schema.FixedSizeIndexes)
             {
-                var fixedSizeTree = GetFixedSizeTree(fsi.Value);
-                fixedSizeTree.ValidateTree_Forced();
+                GetEtagTree(fsi.Value).ValidateTree_Forced();
             }
         }
 
@@ -1056,11 +1045,16 @@ namespace Voron.Data.Tables
 
                 foreach (var indexDef in _schema.FixedSizeIndexes.Values)
                 {
-                    var index = GetFixedSizeTree(indexDef);
+                    var index = GetEtagTree(indexDef);
                     var oldKey = indexDef.GetValue(oldVer);
                     var newKey = indexDef.GetValue(_tx.Allocator, newVer);
 
-                    if (oldKey != newKey || forceUpdate)
+                    if (oldKey == newKey)
+                    {
+                        if (forceUpdate)
+                            index.Add(newKey, idAsSlice); // overwrites the entry in place
+                    }
+                    else
                     {
                         index.Delete(oldKey);
                         if (index.Add(newKey, idAsSlice) == false)
@@ -1095,7 +1089,7 @@ namespace Voron.Data.Tables
             else
             {
                 var fst = GetFixedSizeTree(tree, val.Clone(_tx.Allocator), 0, dynamicKeyIndexDef.IsGlobal);
-                if (fst.Delete(id).NumberOfEntriesDeleted == 0)
+                if (fst.Delete(id) == false)
                 {
                     ThrowInvalidAttemptToRemoveValueFromIndexAndNotFindingIt(id, dynamicKeyIndexDef.Name);
                 }
@@ -1177,7 +1171,7 @@ namespace Voron.Data.Tables
                 var fixedSizeIndex = _schema.FixedSizeIndexes.Values.FirstOrDefault(x => x.IsGlobal == false);
                 if (fixedSizeIndex != null)
                 {
-                    var fst = GetFixedSizeTree(fixedSizeIndex);
+                    var fst = GetEtagTree(fixedSizeIndex);
                     using (var it = fst.Iterate(_prefetch))
                     {
                         if (it.Seek(long.MinValue) == false)
@@ -1304,7 +1298,7 @@ namespace Voron.Data.Tables
 
                 foreach (var indexDef in _schema.FixedSizeIndexes.Values)
                 {
-                    var index = GetFixedSizeTree(indexDef);
+                    var index = GetEtagTree(indexDef);
                     var key = indexDef.GetValue(value);
                     if (index.Add(key, idAsSlice) == false)
                         ThrowInvalidDuplicateFixedSizeTreeKey(key, indexDef);
@@ -1318,23 +1312,33 @@ namespace Voron.Data.Tables
             throw new VoronErrorException("Attempt to add duplicate value " + key + " to " + indexDef.Name + " on " + Name);
         }
 
-        private FixedSizeTree[] _resolvedFsiTrees;
+        private EtagTree[] _resolvedEtagTrees;
 
-        public FixedSizeTree GetFixedSizeTree(TableSchema.FixedSizeKeyIndexDef indexDef)
+        public EtagTree GetEtagTree(TableSchema.FixedSizeKeyIndexDef indexDef)
         {
             Debug.Assert(indexDef.CachePosition >= 0, $"fixed size index {indexDef.Name} has no cache position - it never went through DefineFixedSizeIndex");
-            var trees = _resolvedFsiTrees ??= new FixedSizeTree[_schema.FixedSizeIndexes.Count];
-            ref FixedSizeTree tree = ref trees[indexDef.CachePosition];
-            if (tree != null)
+            var trees = _resolvedEtagTrees ??= new EtagTree[_schema.FixedSizeIndexes.Count];
+            ref EtagTree tree = ref trees[indexDef.CachePosition];
+            if (tree.Index != null)
             {
                 Debug.Assert(SliceComparer.Equals(tree.Name, indexDef.Name),
                     $"fixed size tree cache position {indexDef.CachePosition} holds '{tree.Name}' but was asked for '{indexDef.Name}' on table {Name}");
                 return tree;
             }
 
-            return tree = indexDef.IsGlobal
-                ? _tx.GetGlobalFixedSizeTree(indexDef.Name, sizeof(long), isIndexTree: true, newPageAllocator: GlobalPageAllocator)
-                : GetFixedSizeTree(_tx.ReadTree(Name), indexDef.Name, sizeof(long), isGlobal: false, isIndexTree: true);
+            if (indexDef.IsGlobal)
+            {
+                return tree = new EtagTree(
+                    _tx.GetGlobalFixedSizeTree(indexDef.Name, sizeof(long), isIndexTree: true, newPageAllocator: GlobalPageAllocator),
+                    _tx.GetGlobalFixedSizeTree(indexDef.DeleteBufferName, 0, isIndexTree: true),
+                    indexDef.DeleteBufferAllocatorName);
+            }
+
+            var parent = _tx.ReadTree(Name);
+            return tree = new EtagTree(
+                GetFixedSizeTree(parent, indexDef.Name, sizeof(long), isGlobal: false, isIndexTree: true),
+                _tx.GetNestedFixedSizeTree(parent, indexDef.DeleteBufferName, 0, isIndexTree: true, newPageAllocator: null),
+                indexDef.DeleteBufferAllocatorName);
         }
 
         internal FixedSizeTree GetFixedSizeTree(Tree parent, Slice name, ushort valSize, bool isGlobal, bool isIndexTree = false)
@@ -1544,14 +1548,14 @@ namespace Voron.Data.Tables
 
         public long GetNumberOfEntriesAfter(TableSchema.FixedSizeKeyIndexDef index, long afterValue, out long totalCount, Stopwatch overallDuration)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             return fst.GetNumberOfEntriesAfter(afterValue, out totalCount, overallDuration, EstimationAccuracy.EstimateIfLongRunning);
         }
 
         public long GetNumberOfEntriesFor(TableSchema.FixedSizeKeyIndexDef index)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
             return fst.NumberOfEntries;
         }
 
@@ -2002,7 +2006,7 @@ namespace Voron.Data.Tables
 
         public bool ReadFirst(TableSchema.FixedSizeKeyIndexDef index, out TableValueReader reader)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2114,7 +2118,7 @@ namespace Voron.Data.Tables
             if (skip < 1)
                 throw new ArgumentOutOfRangeException(nameof(skip), "The skip must be positive and non zero.");
 
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             // Dictionary training can be extremely IO intensive, therefore as illustrated in RavenDB-21106 we need to have
             // an heuristic that allows us to get good dictionaries but at the same time minimizing the IO usage specially
@@ -2226,7 +2230,7 @@ namespace Voron.Data.Tables
 
         public IEnumerable<TableValueReader> SeekForwardFrom(FixedSizeKeyIndexDef index, long key, long skip)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2270,7 +2274,7 @@ namespace Voron.Data.Tables
 
         public bool ReadLast(TableSchema.FixedSizeKeyIndexDef index, out TableValueReader reader)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2287,7 +2291,7 @@ namespace Voron.Data.Tables
         
         public IEnumerable<TableValueReader> SeekBackwardFromLast(TableSchema.FixedSizeKeyIndexDef index, long skip = 0)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
             using (var it = fst.Iterate(_prefetch))
             {
                 if (it.SeekToLast() == false)
@@ -2306,7 +2310,7 @@ namespace Voron.Data.Tables
 
         public IEnumerable<TableValueReader> SeekBackwardFrom(TableSchema.FixedSizeKeyIndexDef index, long key, long skip = 0)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
             using (var it = fst.Iterate(_prefetch))
             {
                 if (it.SeekBackward(key) == false)
@@ -2325,7 +2329,7 @@ namespace Voron.Data.Tables
 
         public bool HasEntriesGreaterThanStartAndLowerThanOrEqualToEnd(TableSchema.FixedSizeKeyIndexDef index, long start, long end)
         {
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2380,6 +2384,9 @@ namespace Voron.Data.Tables
             return true;
         }
 
+        // a range delete in etag order writes each index leaf once, so it does not use the delete buffers
+        private bool _directEtagDeletes;
+
         public long DeleteBackwardFrom(FixedSizeKeyIndexDef index, long value, long numberOfEntriesToDelete, BeforeDeleteAction beforeDelete = null)
         {
             AssertWritableTable();
@@ -2387,19 +2394,37 @@ namespace Voron.Data.Tables
             if (numberOfEntriesToDelete < 0)
                 ThrowNonNegativeNumberOfEntriesToDelete();
 
+            var directEtagDeletes = _directEtagDeletes;
+            _directEtagDeletes = true;
+            try
+            {
+                return DeleteBackwardFromInternal(index, value, numberOfEntriesToDelete, beforeDelete);
+            }
+            finally
+            {
+                _directEtagDeletes = directEtagDeletes;
+            }
+        }
+
+        private long DeleteBackwardFromInternal(FixedSizeKeyIndexDef index, long value, long numberOfEntriesToDelete, BeforeDeleteAction beforeDelete)
+        {
             long deleted = 0;
-            var fst = GetFixedSizeTree(index);
+            long seekFrom = long.MinValue;
+            var fst = GetEtagTree(index);
             // deleting from a table can shift things around, so we delete 
             // them one at a time
             while (deleted < numberOfEntriesToDelete)
             {
                 using (var it = fst.Iterate(_prefetch))
                 {
-                    if (it.Seek(long.MinValue) == false)
+                    // the keys before seekFrom are deleted, start after them so we do not step over the buffered ones again
+                    if (it.Seek(seekFrom) == false)
                         return deleted;
 
                     if (it.CurrentKey > value)
                         return deleted;
+
+                    seekFrom = it.CurrentKey;
 
                     var id = it.CreateReaderForCurrent().Read<long>();
 
@@ -2426,7 +2451,7 @@ namespace Voron.Data.Tables
         public bool FindByIndex(TableSchema.FixedSizeKeyIndexDef index, long value, out TableValueReader reader)
         {
             reader = default;
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2445,7 +2470,7 @@ namespace Voron.Data.Tables
         {
             AssertWritableTable();
 
-            var fst = GetFixedSizeTree(index);
+            var fst = GetEtagTree(index);
 
             using (var it = fst.Iterate(_prefetch))
             {
@@ -2628,7 +2653,7 @@ namespace Voron.Data.Tables
                 if (fst.Value.IsGlobal)
                     continue;
 
-                var tree = GetFixedSizeTree(fst.Value);
+                var tree = GetEtagTree(fst.Value);
                 if (tree.NumberOfEntries != NumberOfEntries)
                     throw new InvalidDataException($"Mismatch in fixed sized tree {fst.Key} size to table size: {tree.NumberOfEntries} != {NumberOfEntries}");
             }
@@ -2651,7 +2676,7 @@ namespace Voron.Data.Tables
 
             foreach (var fsi in _schema.FixedSizeIndexes)
             {
-                var indexNumberOfEntries = GetFixedSizeTree(fsi.Value).NumberOfEntries;
+                var indexNumberOfEntries = GetEtagTree(fsi.Value).NumberOfEntries;
                 if (fsi.Value.IsGlobal == false)
                 {
                     if (NumberOfEntries != indexNumberOfEntries)
@@ -2712,8 +2737,9 @@ namespace Voron.Data.Tables
                 if (index.Value.IsGlobal)
                     continue;
 
-                var fst = GetFixedSizeTree(index.Value);
-                report.AddIndex(fst, includeDetails);
+                var etagTree = GetEtagTree(index.Value);
+                report.AddIndex(etagTree.Index, includeDetails);
+                report.AddIndex(etagTree.DeleteBuffer, includeDetails);
             }
 
             foreach (var index in _schema.Indexes)
