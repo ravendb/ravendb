@@ -448,6 +448,45 @@ namespace Voron.Recovery
                                 continue;
                             }
 
+                            if (rawHeader->RawDataFlags.HasFlag(RawDataPageFlags.Indirect))
+                            {
+                                // the ids name slots: each slot is the offset of its entry's data (0 for a free slot), then
+                                // the size of the data with the compressed flag in the top bit
+                                if (PageHeader.SizeOf + rawHeader->NumberOfSlots * 2 * sizeof(ushort) > _pageSize)
+                                {
+                                    var message =
+                                        $"RawDataSmallPage #{rawHeader->PageNumber} at {GetFilePosition(startOffset, mem)} has {rawHeader->NumberOfSlots} slots, more than fit in {_pageSize} bytes";
+                                    mem = PrintErrorAndAdvanceMem(message, mem);
+                                    continue;
+                                }
+
+                                var slots = (ushort*)(page + PageHeader.SizeOf);
+                                for (var slot = 0; slot < rawHeader->NumberOfSlots; slot++)
+                                {
+                                    int offset = slots[2 * slot];
+                                    if (offset == 0)
+                                        continue;
+
+                                    var sizeAndFlags = (short)slots[2 * slot + 1];
+                                    int size = sizeAndFlags & RawDataSection.RawDataEntrySizes.ValueOnlyMask;
+                                    bool compressed = (sizeAndFlags & RawDataSection.RawDataEntrySizes.CompressedFlagMask) != 0;
+                                    if (offset + size > _pageSize)
+                                    {
+                                        var message =
+                                            $"RawDataSmallPage #{rawHeader->PageNumber} has an invalid entry in slot {slot} at {GetFilePosition(startOffset, mem + offset)}";
+                                        mem = PrintErrorAndAdvanceMem(message, mem);
+                                        break;
+                                    }
+
+                                    if (WriteRawDataEntry(page + offset, size, compressed, documentsWriter, revisionsWriter, conflictsWriter, countersWriter, timeSeriesWriter,
+                                            context, startOffset, rawHeader->TableType) == false)
+                                        break;
+                                }
+
+                                mem += _pageSize;
+                                continue;
+                            }
+
                             if (rawHeader->NextAllocation > _pageSize)
                             {
                                 var message =
@@ -496,28 +535,10 @@ namespace Voron.Recovery
                                     break;
                                 }
 
-                                int sizeInBytes = entry->UsedSize;
-                                byte* ptr = currMem + sizeof(RawDataSection.RawDataEntrySizes);
-                                byte* buffer = null;
-                                if (entry->IsCompressed)
-                                {
-                                    buffer = Decompress(ref ptr, ref sizeInBytes);
-                                }
-
-                                try
-                                {
-                                    if (Write(ptr,
-                                        sizeInBytes,
-                                        documentsWriter, revisionsWriter,
-                                        conflictsWriter, countersWriter, timeSeriesWriter,
-                                        context, startOffset, ((RawDataSmallPageHeader*)page)->TableType) == false)
-                                        break;
-                                }
-                                finally
-                                {
-                                    if (buffer != null)
-                                        Marshal.FreeHGlobal((IntPtr)buffer);
-                                }
+                                if (WriteRawDataEntry(currMem + sizeof(RawDataSection.RawDataEntrySizes), entry->UsedSize, entry->IsCompressed,
+                                        documentsWriter, revisionsWriter, conflictsWriter, countersWriter, timeSeriesWriter,
+                                        context, startOffset, rawHeader->TableType) == false)
+                                    break;
                             }
 
                             mem += _pageSize;
@@ -1286,6 +1307,24 @@ namespace Voron.Recovery
             writer.WriteComma();
             writer.WritePropertyName(docType);
             writer.WriteStartArray();
+        }
+
+        private bool WriteRawDataEntry(byte* ptr, int sizeInBytes, bool compressed, BlittableJsonTextWriter documentsWriter, BlittableJsonTextWriter revisionsWriter,
+            BlittableJsonTextWriter conflictsWriter, BlittableJsonTextWriter countersWriter, BlittableJsonTextWriter timeSeries, JsonOperationContext context, long startOffset, byte tableType)
+        {
+            byte* buffer = null;
+            if (compressed)
+                buffer = Decompress(ref ptr, ref sizeInBytes);
+
+            try
+            {
+                return Write(ptr, sizeInBytes, documentsWriter, revisionsWriter, conflictsWriter, countersWriter, timeSeries, context, startOffset, tableType);
+            }
+            finally
+            {
+                if (buffer != null)
+                    Marshal.FreeHGlobal((IntPtr)buffer);
+            }
         }
 
         private bool Write(byte* mem, int sizeInBytes, BlittableJsonTextWriter documentsWriter, BlittableJsonTextWriter revisionsWriter,

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -39,6 +39,8 @@ namespace Voron.Data.Tables
     {
         private readonly LowLevelTransaction _llt;
         private readonly Tree _parentTree;
+        private readonly Slice _storageName;
+        private readonly bool _keepEmptySections;
         internal static readonly Slice AllocationStorage;
         internal static readonly Slice AllocationStorageSize;
         private int _numberOfPagesToAllocate;
@@ -64,6 +66,7 @@ namespace Voron.Data.Tables
         {
             _llt = llt;
             _parentTree = parentTree;
+            _storageName = AllocationStorage;
 
             _numberOfPagesToAllocate = NumberOfPagesInSection;
 
@@ -77,6 +80,20 @@ namespace Voron.Data.Tables
             }
         }
 
+        /// <summary>
+        /// An allocator with its own sections, kept in <paramref name="storageName"/>. Its sections always have
+        /// <see cref="NumberOfPagesInSection"/> pages, and are allocated on first use. A section that becomes empty stays
+        /// reserved for this allocator.
+        /// </summary>
+        public NewPageAllocator(LowLevelTransaction llt, Tree parentTree, Slice storageName)
+        {
+            _llt = llt;
+            _parentTree = parentTree;
+            _storageName = storageName;
+            _numberOfPagesToAllocate = NumberOfPagesInSection;
+            _keepEmptySections = true;
+        }
+
         public void Create()
         {
             // we need to decide what is the size that we'll be allocating upfront
@@ -86,7 +103,7 @@ namespace Voron.Data.Tables
             // for the most part, we'll usually run in the same environment, so there is no
             // change here. The key is that we can now handle it better with integration.
 
-            var fixedSizeTree = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            var fixedSizeTree = _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
 
             // we store this as a fixed size tree with a single element because we can't store raw values inside the RootObjects
             var fixedSizeTreeSize = _parentTree.FixedTreeFor(AllocationStorageSize, valSize: sizeof(int));
@@ -156,7 +173,7 @@ namespace Voron.Data.Tables
 
         public unsafe Page AllocateSinglePage(long nearbyPage)
         {
-            var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            var fst = _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
             using (var it = fst.Iterate())
             {
                 Page page;
@@ -257,8 +274,8 @@ namespace Voron.Data.Tables
                 var result = vec.Set(positionInBitmap, false);
                 if (result is not 0)
                     return; // if there are any other bits set, we _know_ it can't be zero, can save scanning whole thing
-                if (vec.AllEmpty() is false)
-                    return; // there are still busy pages here
+                if (_keepEmptySections || vec.AllEmpty() is false)
+                    return; // there are still busy pages here, or the section stays reserved
 
                 // can delete & free it all...
                 fst.Delete(pageNumber);
@@ -277,7 +294,7 @@ namespace Voron.Data.Tables
 
         public unsafe void FreePage(long pageNumber)
         {
-            var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            var fst = _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
             using (var it = fst.Iterate())
             {
                 if (it.Seek(pageNumber) == false) // this is past the end of the section
@@ -310,7 +327,7 @@ namespace Voron.Data.Tables
 
         public unsafe Report GetNumberOfPreAllocatedFreePages()
         {
-            var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            var fst = _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
 
             if (fst.NumberOfEntries == 0)
                 return new Report();
@@ -348,7 +365,7 @@ namespace Voron.Data.Tables
         
         public unsafe List<long> AllPages()
         {
-            var fst = _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            var fst = _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
 
             var results = new List<long>();
 
@@ -382,7 +399,7 @@ namespace Voron.Data.Tables
 
         internal FixedSizeTree GetAllocationStorageFst()
         {
-            return _parentTree.FixedTreeFor(AllocationStorage, valSize: BitmapSize);
+            return _parentTree.FixedTreeFor(_storageName, valSize: BitmapSize);
         }
 
         internal FixedSizeTree GetAllocationStorageSizeFst()

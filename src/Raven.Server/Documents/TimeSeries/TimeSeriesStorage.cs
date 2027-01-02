@@ -193,7 +193,7 @@ namespace Raven.Server.Documents.TimeSeries
         public long GetNumberOfTimeSeriesDeletedRanges(DocumentsOperationContext context)
         {
             var fstIndex = Schemas.DeletedRanges.AllDeletedRangesEtagIndex;
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(fstIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(fstIndex);
             return fst.NumberOfEntries;
         }
 
@@ -2869,7 +2869,7 @@ namespace Raven.Server.Documents.TimeSeries
         public long GetNumberOfTimeSeriesSegments(DocumentsOperationContext context)
         {
             var fstIndex = Schemas.TimeSeries.AllTimeSeriesEtagIndex;
-            var fst = context.Transaction.InnerTransaction.FixedTreeFor(fstIndex.Name, sizeof(long));
+            var fst = context.Transaction.InnerTransaction.EtagTreeFor(fstIndex);
             return fst.NumberOfEntries;
         }
 

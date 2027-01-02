@@ -41,9 +41,7 @@ namespace FastTests.Voron.FixedSize
                         var victimIdx = rnd.Next(live.Count);
                         var victim = live[victimIdx];
 
-                        var result = fst.Delete(victim);
-                        Assert.True(result.NumberOfEntriesDeleted == 1,
-                            $"tx {txn}, op {i}: delete of existing key {victim} removed {result.NumberOfEntriesDeleted} entries");
+                        Assert.True(fst.Delete(victim), $"tx {txn}, op {i}: delete of existing key {victim} did not find it");
 
                         fst.Add(next, new byte[8]);
                         live[victimIdx] = next;

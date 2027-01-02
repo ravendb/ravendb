@@ -85,9 +85,12 @@ namespace Voron.Data.RawData
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                return (ushort*)((byte*)_sectionHeader + ReservedHeaderSpace);
+                return AvailableSpaceOf(_sectionHeader);
             }
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static ushort* AvailableSpaceOf(RawDataSmallSectionPageHeader* sectionHeader) => (ushort*)((byte*)sectionHeader + ReservedHeaderSpace);
 
         public List<long> GetAllIdsInSectionContaining(long id)
         {
@@ -125,25 +128,42 @@ namespace Voron.Data.RawData
         public void FillAllIdsInPage(long pageNumber, List<long> ids)
         {
             var pageHeader = PageHeaderFor(_llt, pageNumber + 1);
-            var offset = sizeof(RawDataSmallPageHeader);
-            while (offset + sizeof(RawDataEntrySizes) < Constants.Storage.PageSize)
+            if (IndirectRawDataPage.IsIndirect(pageHeader) == false)
             {
-                var sizes = (RawDataEntrySizes*)((byte*)pageHeader + offset);
-                if (sizes->IsFreed == false)
+                LegacyFillAllIdsInPageWithPositions(pageHeader, ids, _sectionHeader->NumberOfEntries);
+                return;
+            }
+
+            var slots = IndirectRawDataPage.Slots(pageHeader);
+            for (int slot = 0; slot < pageHeader->NumberOfSlots && ids.Count < _sectionHeader->NumberOfEntries; slot++)
+            {
+                if (slots[slot].IsFree == false)
+                    ids.Add(IndirectRawDataPage.IdFor(pageHeader, slot));
+            }
+
+            // legacy: a page written before indirect pages, where an id is the position of its entry
+            static void LegacyFillAllIdsInPageWithPositions(RawDataSmallPageHeader* pageHeader, List<long> ids, int numberOfEntries)
+            {
+                var offset = sizeof(RawDataSmallPageHeader);
+                while (offset + sizeof(RawDataEntrySizes) < Constants.Storage.PageSize)
                 {
-                    var currentId = (pageHeader->PageNumber * Constants.Storage.PageSize) + offset;
+                    var sizes = (RawDataEntrySizes*)((byte*)pageHeader + offset);
+                    if (sizes->IsFreed == false)
+                    {
+                        var currentId = (pageHeader->PageNumber * Constants.Storage.PageSize) + offset;
 
-                    var posInPage = (int)(currentId % Constants.Storage.PageSize);
+                        var posInPage = (int)(currentId % Constants.Storage.PageSize);
 
-                    if (posInPage >= pageHeader->NextAllocation)
-                        break;
+                        if (posInPage >= pageHeader->NextAllocation)
+                            break;
 
-                    ids.Add(currentId);
+                        ids.Add(currentId);
 
-                    if (ids.Count == _sectionHeader->NumberOfEntries)
-                        break;
+                        if (ids.Count == numberOfEntries)
+                            break;
+                    }
+                    offset += sizeof(short) * 2 + sizes->AllocatedSize;
                 }
-                offset += sizeof(short) * 2 + sizes->AllocatedSize;
             }
         }
 
@@ -188,19 +208,60 @@ namespace Voron.Data.RawData
         {
             VoronExceptions.ThrowIfReadOnly(_llt, $"Attempted to modify page {id} in a read only transaction");
 
-            if (GetRawDataEntrySizeFor(_llt, id, out var pageHeader, out var posInPage)->AllocatedSize < size)
+            var entry = GetEntry(_llt, id, out var pageHeader, out var dataOffset);
+            if (entry.AllocatedSize < size)
             {
                 writePos = (byte*)0;
                 return false; // can't write here
             }
 
             pageHeader = ModifyPage(pageHeader);
-            writePos = ((byte*)pageHeader + posInPage + sizeof(short) /*allocated*/+ sizeof(short) /*used*/);
-            var entry = ((RawDataEntrySizes*)((byte*)pageHeader + posInPage));
-            entry->UsedSize_Buffer = (short)size;
-            entry->IsCompressed = compressed;
+            writePos = (byte*)pageHeader + dataOffset;
+            if (IndirectRawDataPage.IsIndirect(pageHeader) == false)
+            {
+                LegacyWriteDirectWithPositions(pageHeader, dataOffset, size, compressed);
+                return true;
+            }
 
+            IndirectRawDataPage.Slots(pageHeader)[IndirectRawDataPage.SlotOf(id)].Set(size, compressed);
+            if (size < entry.Size)
+            {
+                var sectionHeader = ModifySectionHeader(OwningSectionHeader(pageHeader));
+                AvailableSpaceOf(sectionHeader)[pageHeader->PageNumberInSection] += (ushort)(entry.Size - size);
+                sectionHeader->AllocatedSize -= entry.Size - size;
+            }
             return true;
+
+            // legacy: a page written before indirect pages, where an id is the position of its entry
+            static void LegacyWriteDirectWithPositions(RawDataSmallPageHeader* pageHeader, int dataOffset, int size, bool compressed)
+            {
+                var sizes = (RawDataEntrySizes*)((byte*)pageHeader + dataOffset - sizeof(RawDataEntrySizes));
+                sizes->UsedSize_Buffer = (short)size;
+                sizes->IsCompressed = compressed;
+            }
+        }
+
+        // the value's page can be in another section of the same owner, and the header of that section tracks the space of the page
+        private RawDataSmallSectionPageHeader* OwningSectionHeader(RawDataSmallPageHeader* pageHeader)
+        {
+            var sectionPageNumber = pageHeader->PageNumber - pageHeader->PageNumberInSection - 1;
+            if (sectionPageNumber == _sectionHeader->PageNumber)
+                return _sectionHeader;
+
+            var sectionHeader = (RawDataSmallSectionPageHeader*)_llt.GetPage(sectionPageNumber).Pointer;
+            if (sectionHeader->SectionOwnerHash != _sectionHeader->SectionOwnerHash)
+                VoronUnrecoverableErrorException.Raise(_llt,
+                    $"Cannot change page {pageHeader->PageNumber} because the raw data section starting in {sectionPageNumber} belongs to a different owner");
+            return sectionHeader;
+        }
+
+        private RawDataSmallSectionPageHeader* ModifySectionHeader(RawDataSmallSectionPageHeader* sectionHeader)
+        {
+            if (sectionHeader->PageNumber != _sectionHeader->PageNumber)
+                return (RawDataSmallSectionPageHeader*)_llt.ModifyPage(sectionHeader->PageNumber).Pointer;
+
+            EnsureHeaderModified(); // keeps _sectionHeader on the modified page
+            return _sectionHeader;
         }
 
         public byte* DirectRead(long id, out int size, out bool compressed)
@@ -210,52 +271,84 @@ namespace Voron.Data.RawData
 
         public static byte* DirectRead(LowLevelTransaction tx, long id, out int size, out bool compressed)
         {
-            RawDataEntrySizes* sizes = GetRawDataEntrySizeFor(tx, id);
-
-            size = sizes->UsedSize;
-            compressed = sizes->IsCompressed;
-            return (byte*)sizes + sizeof(RawDataEntrySizes);
+            var entry = GetEntry(tx, id);
+            size = entry.Size;
+            compressed = entry.IsCompressed;
+            return entry.Data;
         }
 
-        public static RawDataEntrySizes* GetRawDataEntrySizeFor(LowLevelTransaction tx, long id)
+        public readonly struct RawDataEntry(byte* data, int size, int allocatedSize, bool isCompressed)
         {
-            return GetRawDataEntrySizeFor(tx, id, out _, out _);
+            public readonly byte* Data = data;
+            public readonly int Size = size;
+            public readonly int AllocatedSize = allocatedSize;
+            public readonly bool IsCompressed = isCompressed;
         }
 
-        private static RawDataEntrySizes* GetRawDataEntrySizeFor(LowLevelTransaction tx, long id, out RawDataSmallPageHeader* pageHeader, out int posInPage)
+        public static RawDataEntry GetEntry(LowLevelTransaction tx, long id) => GetEntry(tx, id, out _, out _);
+
+        // dataOffset is where the value's data is in the page
+        private static RawDataEntry GetEntry(LowLevelTransaction tx, long id, out RawDataSmallPageHeader* pageHeader, out int dataOffset)
         {
-            posInPage = (int)(id % Constants.Storage.PageSize);
+            var posInPage = (int)(id % Constants.Storage.PageSize);
             var pageNumberInSection = (id - posInPage) / Constants.Storage.PageSize;
             pageHeader = PageHeaderFor(tx, pageNumberInSection);
 
-            if (posInPage >= pageHeader->NextAllocation)
-            {
-                if (posInPage == 0)
-                    VoronUnrecoverableErrorException.Raise(tx,
-                        $"Asked to load a large value from a raw data section page {pageHeader->PageNumber}, this is a bug");
-
+            if (posInPage == 0)
                 VoronUnrecoverableErrorException.Raise(tx,
-                    $"Asked to load a past the allocated values: {id} from page {pageHeader->PageNumber}");
-            }
+                    $"Asked to load a large value from a raw data section page {pageHeader->PageNumber}, this is a bug");
 
-            if (posInPage + sizeof(RawDataEntrySizes) > Constants.Storage.PageSize)
+            if (IndirectRawDataPage.IsIndirect(pageHeader) == false)
+                return LegacyGetEntryWithPositions(tx, id, posInPage, pageHeader, out dataOffset);
+
+            var slotIndex = posInPage - 1;
+            if (slotIndex >= pageHeader->NumberOfSlots)
                 VoronUnrecoverableErrorException.Raise(tx,
-                    $"Asked to load a value whose header runs past the end of the page: {id} from page {pageHeader->PageNumber}");
+                    $"Asked to load a value past the slots of the page: {id} from page {pageHeader->PageNumber}");
 
-            var sizes = (RawDataEntrySizes*)((byte*)pageHeader + posInPage);
-            if (sizes->IsFreed)
+            var slot = IndirectRawDataPage.Slots(pageHeader)[slotIndex];
+            if (slot.IsFree)
                 VoronUnrecoverableErrorException.Raise(tx,
                     $"Asked to load a value that was already freed: {id} from page {pageHeader->PageNumber}");
 
-            if (sizes->AllocatedSize < sizes->UsedSize)
+            if (slot.Offset < pageHeader->FloorOfData)
                 VoronUnrecoverableErrorException.Raise(tx,
-                    $"Asked to load a value that where the allocated size is smaller than the used size: {id} from page {pageHeader->PageNumber}");
+                    $"Asked to load a value whose slot points below the entries: {id} from page {pageHeader->PageNumber}");
 
-            if (posInPage + sizeof(RawDataEntrySizes) + sizes->AllocatedSize > Constants.Storage.PageSize)
+            if (slot.Offset + slot.Size > Constants.Storage.PageSize)
                 VoronUnrecoverableErrorException.Raise(tx,
                     $"Asked to load a value that runs past the end of the page: {id} from page {pageHeader->PageNumber}");
 
-            return sizes;
+            dataOffset = slot.Offset;
+            return new RawDataEntry((byte*)pageHeader + dataOffset, slot.Size, slot.Size, slot.IsCompressed);
+
+            // legacy: a page written before indirect pages, where an id is the position of its entry
+            static RawDataEntry LegacyGetEntryWithPositions(LowLevelTransaction tx, long id, int posInPage, RawDataSmallPageHeader* pageHeader, out int dataOffset)
+            {
+                if (posInPage >= pageHeader->NextAllocation)
+                    VoronUnrecoverableErrorException.Raise(tx,
+                        $"Asked to load a past the allocated values: {id} from page {pageHeader->PageNumber}");
+
+                if (posInPage + sizeof(RawDataEntrySizes) > Constants.Storage.PageSize)
+                    VoronUnrecoverableErrorException.Raise(tx,
+                        $"Asked to load a value whose header runs past the end of the page: {id} from page {pageHeader->PageNumber}");
+
+                var sizes = (RawDataEntrySizes*)((byte*)pageHeader + posInPage);
+                if (sizes->IsFreed)
+                    VoronUnrecoverableErrorException.Raise(tx,
+                        $"Asked to load a value that was already freed: {id} from page {pageHeader->PageNumber}");
+
+                if (sizes->AllocatedSize < sizes->UsedSize)
+                    VoronUnrecoverableErrorException.Raise(tx,
+                        $"Asked to load a value that where the allocated size is smaller than the used size: {id} from page {pageHeader->PageNumber}");
+
+                if (posInPage + sizeof(RawDataEntrySizes) + sizes->AllocatedSize > Constants.Storage.PageSize)
+                    VoronUnrecoverableErrorException.Raise(tx,
+                        $"Asked to load a value that runs past the end of the page: {id} from page {pageHeader->PageNumber}");
+
+                dataOffset = posInPage + sizeof(RawDataEntrySizes);
+                return new RawDataEntry((byte*)pageHeader + dataOffset, sizes->UsedSize, sizes->AllocatedSize, sizes->IsCompressed);
+            }
         }
 
         /// <summary>The owner hash that a table named <paramref name="tableName"/> writes in the headers of its data pages.</summary>
@@ -269,6 +362,8 @@ namespace Voron.Data.RawData
                 ? ((RawDataOverflowPageHeader*)page.Pointer)->SectionOwnerHash // a large value starts its own overflow pages
                 : ((RawDataSmallPageHeader*)page.Pointer)->SectionOwnerHash;
         }
+
+        public static bool IsInIndirectPage(LowLevelTransaction tx, long id) => IndirectRawDataPage.IsIndirect(PageHeaderFor(tx, id / Constants.Storage.PageSize));
 
         public static long GetSectionPageNumber(LowLevelTransaction tx, long id)
         {
@@ -329,25 +424,44 @@ namespace Voron.Data.RawData
                 return actualSection.Free(id);
             }
 
+            if (IndirectRawDataPage.IsIndirect(pageHeader) == false)
+            {
+                LegacyFreeWithPositions(pageHeader, posInPage);
+                return this;
+            }
+
+            var size = GetEntry(_llt, id).Size; // validates the id
             pageHeader = ModifyPage(pageHeader);
-            if (posInPage >= pageHeader->NextAllocation)
-                VoronUnrecoverableErrorException.Raise(_llt, $"Asked to load a past the allocated values: {id} from page {pageHeader->PageNumber}");
-
-            var sizes = (RawDataEntrySizes*)((byte*)pageHeader + posInPage);
-            if (sizes->IsFreed)
-                VoronUnrecoverableErrorException.Raise(_llt, $"Asked to free a value that was already freed: {id} from page {pageHeader->PageNumber}");
-
-            sizes->SetFreed();
-            Memory.Set((byte*)pageHeader + posInPage + sizeof(RawDataEntrySizes), 0, sizes->AllocatedSize);
+            var freedInPage = IndirectRawDataPage.Free(pageHeader, IndirectRawDataPage.SlotOf(id));
             pageHeader->NumberOfEntries--;
 
             EnsureHeaderModified();
             _sectionHeader->NumberOfEntries--;
-            var sizeFreed = sizes->AllocatedSize + (sizeof(short) * 2);
-            _sectionHeader->AllocatedSize -= sizeFreed;
-            AvailableSpace[pageHeader->PageNumberInSection] += (ushort)sizeFreed;
-
+            _sectionHeader->AllocatedSize -= size + sizeof(IndirectRawDataPage.Slot);
+            AvailableSpace[pageHeader->PageNumberInSection] += (ushort)freedInPage;
             return this;
+
+            // legacy: a page written before indirect pages, where an id is the position of its entry
+            void LegacyFreeWithPositions(RawDataSmallPageHeader* pageHeader, int posInPage)
+            {
+                pageHeader = ModifyPage(pageHeader);
+                if (posInPage >= pageHeader->NextAllocation)
+                    VoronUnrecoverableErrorException.Raise(_llt, $"Asked to load a past the allocated values: {id} from page {pageHeader->PageNumber}");
+
+                var sizes = (RawDataEntrySizes*)((byte*)pageHeader + posInPage);
+                if (sizes->IsFreed)
+                    VoronUnrecoverableErrorException.Raise(_llt, $"Asked to free a value that was already freed: {id} from page {pageHeader->PageNumber}");
+
+                sizes->SetFreed();
+                Memory.Set((byte*)pageHeader + posInPage + sizeof(RawDataEntrySizes), 0, sizes->AllocatedSize);
+                pageHeader->NumberOfEntries--;
+
+                EnsureHeaderModified();
+                _sectionHeader->NumberOfEntries--;
+                var sizeFreed = sizes->AllocatedSize + (sizeof(short) * 2);
+                _sectionHeader->AllocatedSize -= sizeFreed;
+                AvailableSpace[pageHeader->PageNumberInSection] += (ushort)sizeFreed;
+            }
         }
 
         public event DataMovedDelegate DataMoved;
@@ -398,12 +512,56 @@ namespace Voron.Data.RawData
             return pageHeader;
         }
 
-        protected virtual void OnDataMoved(long previousId, long newid, byte* data, int size, bool compressed)
+        protected void OnDataMoved(ReadOnlySpan<MovedValue> moved)
         {
             var onDataMoved = DataMoved;
             if (onDataMoved == null)
                 throw new InvalidOperationException("Trying to move data, but no one is listening to the move!");
-            onDataMoved(previousId, newid, data, size, compressed);
+            onDataMoved(moved);
+        }
+
+        /// <summary>
+        /// Writes a value that no longer fits its entry inside the same page, with the same id: into the page's free space, or
+        /// after compacting the page. Only an indirect page can do that. The old content of the entry is gone afterward, so the
+        /// caller copies it first. False, and nothing changes, when the page has no room.
+        /// </summary>
+        public bool TryUpdateInPage(long id, int size, bool compressed, out byte* writePos)
+        {
+            VoronExceptions.ThrowIfReadOnly(_llt, $"Attempted to modify page {id} in a read only transaction");
+
+            var oldSize = GetEntry(_llt, id, out var pageHeader, out var oldOffset).Size;
+            writePos = null;
+            if (IndirectRawDataPage.IsIndirect(pageHeader) == false)
+                return false;
+
+            var sectionHeader = OwningSectionHeader(pageHeader);
+            var pageInSection = pageHeader->PageNumberInSection;
+            bool fitsInFreeSpace = IndirectRawDataPage.ContiguousFreeSpace(pageHeader) >= size;
+            if (fitsInFreeSpace == false && AvailableSpaceOf(sectionHeader)[pageInSection] + oldSize < size)
+                return false;
+
+            var slot = IndirectRawDataPage.SlotOf(id);
+            pageHeader = ModifyPage(pageHeader);
+            sectionHeader = ModifySectionHeader(sectionHeader);
+            var availableSpace = AvailableSpaceOf(sectionHeader);
+            if (fitsInFreeSpace)
+            {
+                Memory.Set((byte*)pageHeader + oldOffset, 0, oldSize); // the old data becomes free space inside the page
+                availableSpace[pageInSection] = (ushort)(availableSpace[pageInSection] + oldSize - size);
+                IndirectRawDataPage.Allocate(pageHeader, slot, size, compressed, out writePos);
+            }
+            else
+            {
+                IndirectRawDataPage.Compact(_llt, pageHeader, skipSlot: slot);
+                if (IndirectRawDataPage.ContiguousFreeSpace(pageHeader) < size)
+                    VoronUnrecoverableErrorException.Raise(_llt,
+                        $"Page {pageHeader->PageNumber} was counted with {availableSpace[pageInSection]} free bytes, but has only {IndirectRawDataPage.ContiguousFreeSpace(pageHeader)} after compaction");
+                IndirectRawDataPage.Allocate(pageHeader, slot, size, compressed, out writePos);
+                availableSpace[pageInSection] = (ushort)IndirectRawDataPage.ContiguousFreeSpace(pageHeader);
+            }
+
+            sectionHeader->AllocatedSize += size - oldSize;
+            return true;
         }
 
         internal void FreeRawDataSectionPages()

@@ -103,13 +103,13 @@ public class RavenDB_27837 : RavenTestBase
             var section = (RawDataSmallSectionPageHeader*)llt.GetPage(sectionPage).Pointer;
 
             var firstPage = (RawDataSmallPageHeader*)llt.GetPage(sectionPage + 1).Pointer;
-            var bigRow = ((RawDataSection.RawDataEntrySizes*)((byte*)firstPage + sizeof(RawDataSmallPageHeader)))->AllocatedSize + sizeof(RawDataSection.RawDataEntrySizes);
+            var bigRow = IndirectRawDataPage.Slots(firstPage)[0].Size + sizeof(IndirectRawDataPage.Slot);
 
             var rows = 0;
             for (var i = section->LastUsedPage; i < section->NumberOfPages; i++)
             {
                 var page = (RawDataSmallPageHeader*)llt.GetPage(sectionPage + i + 1).Pointer;
-                var tail = VoronConstants.Storage.PageSize - page->NextAllocation;
+                var tail = IndirectRawDataPage.ContiguousFreeSpace(page);
                 if (tail > bigRow)
                     rows += Math.Max(1, tail / bigRow);
             }

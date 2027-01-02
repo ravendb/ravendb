@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Sparrow.Binary;
 using Sparrow.Server;
 using FastTests.Voron;
+using FastTests.Voron.RawData;
 using Tests.Infrastructure;
 using Voron;
 using Voron.Data.RawData;
@@ -49,7 +50,7 @@ namespace SlowTests.Voron.Issues
                 tx.LowLevelTransaction.ModifyPage(sectionPage);
                 var section = new RawDataSection(tx.LowLevelTransaction, sectionPage);
                 var firstPage = (RawDataSmallPageHeader*)tx.LowLevelTransaction.GetPage(sectionPage + 1).Pointer;
-                Assert.Equal(Constants.Storage.PageSize - firstPage->NextAllocation, section.AvailableSpace[0]);
+                Assert.Equal(IndirectRawDataPage.ContiguousFreeSpace(firstPage), section.AvailableSpace[0]);
                 Assert.True(section.AvailableSpace[0] < 3000);
                 section.AvailableSpace[0] = 4000; // the first page is full, but the ledger says otherwise
                 tx.Commit();
@@ -69,7 +70,8 @@ namespace SlowTests.Voron.Issues
                 for (var i = 1; i <= numberOfPages; i++)
                 {
                     var page = (RawDataSmallPageHeader*)tx.LowLevelTransaction.GetPage(sectionPage + i).Pointer;
-                    Assert.True(page->NextAllocation <= Constants.Storage.PageSize, $"page {page->PageNumber} allocated up to {page->NextAllocation}");
+                    Assert.True(IndirectRawDataPage.ContiguousFreeSpace(page) >= 0,
+                        $"page {page->PageNumber} has {page->NumberOfSlots} slots and entries from {page->FloorOfData}");
                 }
 
                 CreateSchemas(tx, out _, out var plain);
@@ -100,10 +102,8 @@ namespace SlowTests.Voron.Issues
 
             using (var tx = Env.WriteTransaction())
             {
-                var page = tx.LowLevelTransaction.ModifyPage(id / Constants.Storage.PageSize);
-                var sizes = (RawDataSection.RawDataEntrySizes*)(page.Pointer + id % Constants.Storage.PageSize);
-                sizes->AllocatedSize = 8190; // 64 + 4 + 8190 runs past the 8192 byte page
-                sizes->UsedSize = 8190;
+                var page = (RawDataSmallPageHeader*)tx.LowLevelTransaction.ModifyPage(id / Constants.Storage.PageSize).Pointer;
+                IndirectRawDataPage.Slots(page)[IndirectRawDataPage.SlotOf(id)].Set(8190, compressed: false); // runs past the 8192 byte page
                 tx.Commit();
             }
 
@@ -126,9 +126,10 @@ namespace SlowTests.Voron.Issues
             {
                 CreateSchemas(tx, out _, out var plain);
                 plain.Create(tx, "Items", 16);
-                var table = tx.OpenTable(plain, "Items");
-                Insert(tx, table, "item", 100, new Random(27558), new Dictionary<string, byte[]>());
-                sectionPage = table.ActiveDataSmallSection.PageNumber;
+                sectionPage = tx.OpenTable(plain, "Items").ActiveDataSmallSection.PageNumber;
+                // this test is about pages written before indirect pages
+                PagesWithPositions.Make(tx.LowLevelTransaction, sectionPage);
+                PagesWithPositions.Write(tx.LowLevelTransaction, sectionPage, 0, new byte[100]);
                 tx.Commit();
             }
 
@@ -164,7 +165,10 @@ namespace SlowTests.Voron.Issues
             {
                 CreateSchemas(tx, out _, out var plain);
                 plain.Create(tx, "Items", 16);
-                id = Insert(tx, tx.OpenTable(plain, "Items"), "item", 100, new Random(27558), new Dictionary<string, byte[]>());
+                var sectionPage = tx.OpenTable(plain, "Items").ActiveDataSmallSection.PageNumber;
+                // this test is about pages written before indirect pages
+                PagesWithPositions.Make(tx.LowLevelTransaction, sectionPage);
+                id = PagesWithPositions.Write(tx.LowLevelTransaction, sectionPage, 0, new byte[100]);
                 tx.Commit();
             }
 
@@ -179,7 +183,7 @@ namespace SlowTests.Voron.Issues
             using (var tx = Env.ReadTransaction())
             {
                 var idOfEntryWithHeaderPastTheEnd = pageNumber * Constants.Storage.PageSize + Constants.Storage.PageSize - 2;
-                var e = Assert.Throws<VoronUnrecoverableErrorException>(() => RawDataSection.GetRawDataEntrySizeFor(tx.LowLevelTransaction, idOfEntryWithHeaderPastTheEnd));
+                var e = Assert.Throws<VoronUnrecoverableErrorException>(() => RawDataSection.GetEntry(tx.LowLevelTransaction, idOfEntryWithHeaderPastTheEnd));
                 Assert.Contains("header runs past the end of the page", e.Message);
             }
         }
@@ -221,9 +225,10 @@ namespace SlowTests.Voron.Issues
             {
                 CreateSchemas(tx, out _, out var plain);
                 plain.Create(tx, "Items", 16);
-                var table = tx.OpenTable(plain, "Items");
-                id = Insert(tx, table, "item", 100, new Random(27558), new Dictionary<string, byte[]>());
-                sectionPage = table.ActiveDataSmallSection.PageNumber;
+                sectionPage = tx.OpenTable(plain, "Items").ActiveDataSmallSection.PageNumber;
+                // these tests are about pages written before indirect pages
+                PagesWithPositions.Make(tx.LowLevelTransaction, sectionPage);
+                id = PagesWithPositions.Write(tx.LowLevelTransaction, sectionPage, 0, new byte[100]);
                 tx.Commit();
             }
 

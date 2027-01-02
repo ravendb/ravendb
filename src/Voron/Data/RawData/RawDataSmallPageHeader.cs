@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Voron.Data.RawData
@@ -30,6 +30,12 @@ namespace Voron.Data.RawData
 
         [FieldOffset(14)]
         public ushort PageNumberInSection;
+
+        [FieldOffset(16)]
+        public ushort NumberOfSlots;
+
+        [FieldOffset(18)]
+        public ushort FloorOfData;
 
         [FieldOffset(22)]
         public ulong SectionOwnerHash;
