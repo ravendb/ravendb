@@ -8,8 +8,9 @@ public class From72003 : ISchemaUpdate
 
     public bool Update(UpdateStep step)
     {
-        // RavenDB-28454: the etag indexes have delete buffers. They are created empty on first use, so nothing changes here;
-        // the new version keeps older versions, which do not read the buffers, from opening the storage.
+        // RavenDB-28454: the etag indexes have delete buffers, created empty on first use. 
+        // RavenDB-28445: new raw data sections have indirect pages.
+        // Nothing changes here; the new version keeps older versions, which read neither, from opening the storage.
         return true;
     }
 }

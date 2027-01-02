@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Voron.Data.RawData
 {
@@ -9,5 +9,9 @@ namespace Voron.Data.RawData
         Header = 1,
         Small = 2,
         Large = 4,
+        /// <summary>
+        /// A small data page whose ids name slots, not positions: an entry can move inside its page and keep its id.
+        /// </summary>
+        Indirect = 8,
     }
 }

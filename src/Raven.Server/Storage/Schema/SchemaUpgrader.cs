@@ -16,13 +16,13 @@ namespace Raven.Server.Storage.Schema
         {
             public const int ServerVersion = 80_000;
             
-            public const int ConfigurationVersion = 50_000;
+            public const int ConfigurationVersion = 80_000;
 
             public const int DocumentsVersion = 80_000;
 
-            public const int LuceneIndexVersion = 62_000;
+            public const int LuceneIndexVersion = 80_000;
 
-            public const int CoraxIndexVersion = 62_000;
+            public const int CoraxIndexVersion = 80_000;
 
             public static (int Version, StorageType Type) GetIndexVersionAndStorageType(SearchEngineType type) => type switch
             {

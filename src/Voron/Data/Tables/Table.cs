@@ -128,23 +128,29 @@ namespace Voron.Data.Tables
             }
         }
 
-        private void OnDataMoved(long previousId, long newId, byte* data, int size, bool compressed)
+        private void OnDataMoved(ReadOnlySpan<MovedValue> moved)
         {
 #if DEBUG
-            if (IsOwned(previousId) == false || IsOwned(newId) == false)
+            foreach (ref readonly var value in moved)
             {
-                VoronUnrecoverableErrorException.Raise(_tx.LowLevelTransaction,
-                    $"Cannot move data in section because the old ({previousId}) or new ({newId}) belongs to a different owner");
-
+                if (IsOwned(value.PreviousId) == false || IsOwned(value.NewId) == false)
+                {
+                    VoronUnrecoverableErrorException.Raise(_tx.LowLevelTransaction,
+                        $"Cannot move data in section because the old ({value.PreviousId}) or new ({value.NewId}) belongs to a different owner");
+                }
             }
 #endif
-            var tvr = new TableValueReader(data, size);
-            DeleteValueFromIndex(previousId, tvr);
-            InsertIndexValuesFor(newId, tvr);
-
-            if (compressed)
+            // all the old ids go first: a new id can be the old id of another value in the list
+            foreach (ref readonly var value in moved)
             {
-                _tx.CachedDecompressedBuffersByStorageId.Remove(previousId);
+                DeleteValueFromIndex(value.PreviousId, new TableValueReader(value.Data, value.Size));
+            }
+
+            foreach (ref readonly var value in moved)
+            {
+                InsertIndexValuesFor(value.NewId, new TableValueReader(value.Data, value.Size));
+                if (value.Compressed)
+                    _tx.CachedDecompressedBuffersByStorageId.Remove(value.PreviousId);
             }
         }
 
@@ -380,8 +386,8 @@ namespace Voron.Data.Tables
             // here we rely on the fact that RawDataSmallSection can
             // read any RawDataSmallSection piece of data, not just something that
             // it exists in its own section, but anything from other sections as well
-            var sizes = RawDataSection.GetRawDataEntrySizeFor(_tx.LowLevelTransaction, id);
-            return (sizes->AllocatedSize, sizes->IsCompressed);
+            var entry = RawDataSection.GetEntry(_tx.LowLevelTransaction, id);
+            return (entry.AllocatedSize, entry.IsCompressed);
         }
 
         public long Update(long id, TableValueBuilder builder, bool forceUpdate = false)
@@ -419,13 +425,43 @@ namespace Voron.Data.Tables
                         forceUpdate);
                     if (oldCompressed)
                     {
-                    oldDataDecompressedScope.Dispose();
+                        oldDataDecompressedScope.Dispose();
                         _tx.ForgetAbout(id);
                     }
 
                     builder.CopyTo(pos);
 
                     return id;
+                }
+
+                // then, inside its page with the same id (an indirect page), so the other indexes stay as they are
+                if (prevIsSmall && RawDataSection.IsInIndirectPage(_tx.LowLevelTransaction, id))
+                {
+                    // moving the value inside its page overwrites the old content, which the index update still reads
+                    var oldValue = oldData;
+                    ByteStringContext<ByteStringMemoryCache>.InternalScope oldValueCopyScope = default;
+                    if (oldCompressed == false)
+                    {
+                        oldValueCopyScope = _tx.Allocator.Allocate(oldDataSize, out ByteString oldValueCopy);
+                        Memory.Copy(oldValueCopy.Ptr, oldData, oldDataSize);
+                        oldValue = oldValueCopy.Ptr;
+                    }
+
+                    if (ActiveDataSmallSection.TryUpdateInPage(id, size, builder.Compressed, out pos))
+                    {
+                        UpdateValuesFromIndex(id, new TableValueReader(oldValue, oldDataSize), builder, forceUpdate);
+                        oldValueCopyScope.Dispose();
+                        if (oldCompressed)
+                        {
+                            oldDataDecompressedScope.Dispose();
+                            _tx.ForgetAbout(id);
+                        }
+
+                        builder.CopyTo(pos);
+                        return id;
+                    }
+
+                    oldValueCopyScope.Dispose();
                 }
             }
             else if (prevIsSmall == false)
@@ -666,7 +702,8 @@ namespace Voron.Data.Tables
 
                 Memory.Copy(writePos, pos, itemSize);
 
-                OnDataMoved(idToMove, newId, dataPtr, dataSize, compressed);
+                var moved = new MovedValue(idToMove, newId, dataPtr, dataSize, compressed);
+                OnDataMoved(new ReadOnlySpan<MovedValue>(in moved));
 
                 // avoiding try / finally or using here for perf reasons
                 // if we get an error, it will get cleaned up by the context anyway
@@ -2872,8 +2909,8 @@ namespace Voron.Data.Tables
                     return page.Flags.HasFlag(PageFlags.Compressed);
                 }
 
-                var sizes = RawDataSection.GetRawDataEntrySizeFor(table._tx.LowLevelTransaction, id);
-                return sizes->IsCompressed;
+                var entry = RawDataSection.GetEntry(table._tx.LowLevelTransaction, id);
+                return entry.IsCompressed;
             }
         }
     }

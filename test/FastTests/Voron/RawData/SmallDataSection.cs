@@ -99,7 +99,7 @@ namespace FastTests.Voron.RawData
             using (var tx = Env.WriteTransaction())
             {
                 var section = new ActiveRawDataSmallSection(tx, pageNumber);
-                section.DataMoved += (previousId, newId, data, size, compressed) => { };
+                section.DataMoved += moved => { };
                 int allocationSize = 1020;
 
                 long id;
